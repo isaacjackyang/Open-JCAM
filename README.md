@@ -2,6 +2,10 @@
 
 開源多軸 CAM 開發版。目前可執行的流程包含 STL 球刀曲面加工、從三角網格產生 A/C 同動刀路、三軸平刀加工、虛擬旋轉台運動學、球頭三維材料移除、XYZC 車銑工序互鎖，五種控制器的三軸直線 NC 草稿，以及虛擬 A/C 雙轉台的 LinuxCNC 五軸後處理與 NC 切削模擬。Python 與 Rust 核心可獨立執行。離線 HTML 使用同一個 Rust 核心編譯成的 WebAssembly。
 
+## Windows 啟動工作台
+
+在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式會優先使用專案的 `.venv` 或系統的 Python 3.10 以上版本，以預設瀏覽器開啟本機工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。STEP／IGES 讀取與精確實體模擬需要本機服務與相容的 FreeCAD 環境；Python 專案依賴可用 `python -m pip install .` 安裝。
+
 ## CAD 曲面精度與精確去料
 
 執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可在「曲面精加工」匯入。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。

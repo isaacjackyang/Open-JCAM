@@ -1,5 +1,6 @@
 node_modules/
-dist/
+dist/*
+!dist/Open-JCAM-Setup.html
 rust/target/
 __pycache__/
 *.egg-info/
