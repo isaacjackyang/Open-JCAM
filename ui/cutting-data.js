@@ -68,7 +68,7 @@ function cuttingSpeedField(field, title, level) {
 }
 
 // A single workpiece material feeds all automatic operations. Manual operations retain their settings.
-function cuttingPanel(host, part, op, button, pending) {
+function cuttingPanel(host, part, op, button, pending, machineBox) {
   const panel = el("details"),
     grid = el("div", undefined, "grid"),
     output = el("output");
@@ -91,8 +91,20 @@ function cuttingPanel(host, part, op, button, pending) {
       field,
       "整件加工速度檔位",
       part.speed_level ?? "normal",
-    ),
-    { rpm: limit, feed: feedLimit } = machineLimitFields(field, part.machine);
+    );
+  const overrides=el("details"), limitsGrid=el("div",undefined,"grid");
+  overrides.append(el("summary","此零件的機台上限"),limitsGrid);
+  machineBox.append(overrides);
+  const {rpm:limit,feed:feedLimit}=machineLimitFields((text,input)=>{
+    const l=el("label",text);l.append(input);limitsGrid.append(l);return input;
+  },part.machine);
+  feedLimit.oninput=limit.oninput=pending;
+  button(overrides,"套用零件機台上限",async()=>{
+    const draft=structuredClone(part);
+    if(!limit.reportValidity() || !feedLimit.reportValidity())return;
+    draft.machine.max_spindle_rpm=limit.valueAsNumber;draft.machine.max_cutting_feed_mm_min=feedLimit.valueAsNumber;
+    await nativeCall("plan",draft);openPart(draft,partSelected);
+  });
   const { profiles, grades } = CAM_MATERIALS;
   choices(
     family,
@@ -123,12 +135,8 @@ function cuttingPanel(host, part, op, button, pending) {
   }
   list(part.material_id);
   async function candidate() {
-    if (!limit.reportValidity() || !feedLimit.reportValidity())
-      throw Error("請檢查轉速與切削進給上限。");
     const draft = structuredClone(part);
     draft.speed_level = level.value;
-    draft.machine.max_spindle_rpm = +limit.value;
-    draft.machine.max_cutting_feed_mm_min = +feedLimit.value;
     if (grade.value) draft.material_id = grade.value;
     else delete draft.material_id;
     // Freeze the last effective values when disabling material-based calculation.
@@ -197,8 +205,6 @@ function cuttingPanel(host, part, op, button, pending) {
   grade.onchange =
     level.onchange =
     mode.onchange =
-    feedLimit.oninput =
-    limit.oninput =
       () => {
         pending();
         preview();
@@ -274,8 +280,12 @@ function methodCuttingPanel(host, job, spec, onApply) {
           4),
   );
   if (saved.diameter_mm !== undefined) diameter.value = saved.diameter_mm;
-  const flutes = num("試算刃數", saved.flutes ?? 2),
-    { rpm, feed: rate } = machineLimitFields(add, saved, true);
+  const flutes = num("試算刃數", saved.flutes ?? 2);
+  const machineBox=el("details"),limitGrid=el("div",undefined,"grid");
+  machineBox.append(el("summary","這份工法檔的試算機台"),limitGrid);section.append(machineBox);
+  const {rpm,feed:rate}=machineLimitFields((text,input)=>{
+    const label=el("label",text);label.append(input);limitGrid.append(label);return input;
+  },job.cutting_setup ?? preferredForMethod(spec)?.machine ?? saved,true);
   flutes.step = flutes.min = 1;
   flutes.max = 32;
   const apply = el("button", "將試算值帶入工法"),

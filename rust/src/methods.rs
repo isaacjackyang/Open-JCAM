@@ -296,11 +296,12 @@ impl Machine<'_> {
                 ))
             }
             "projected_outline" => projected_outline(&args[0]),
-            "tool_class" => {
+            "tool_class" | "method_machine" => {
+                let field = if name == "tool_class" { "tool_role" } else { "machine" };
                 let cat: Value = serde_json::from_str(CATALOG).unwrap();
                 cat["methods"]
                     .get(args[0].as_str().ok_or("invalid method")?)
-                    .map(|v| v["tool_role"].clone())
+                    .map(|v| v[field].clone())
                     .ok_or("unknown method".into())
             }
             "len" => Ok(json!(args[0].as_array().ok_or("expected array")?.len())),

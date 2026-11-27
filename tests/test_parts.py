@@ -34,6 +34,17 @@ def single(project, method, tool):
 
 
 class PartProjects(unittest.TestCase):
+    def test_machine_profile_keeps_indexing_distinct_from_simultaneous_motion(self):
+        project = fixture("fourth-axis.part.json")
+        project["machine_profile_architecture"] = "xyz_a"
+        joint = next(k for k, spec in methods.CATALOG["methods"].items() if spec["machine"] == "sim_a")
+        project["operations"][0]["job"] = methods.example(joint)
+        for plan in (parts.plan, lambda part: rust("plan", part)):
+            with self.assertRaisesRegex(ValueError, "simultaneous rotary motion"):
+                plan(project)
+            with self.assertRaisesRegex(ValueError, "differs from physical axes"):
+                plan(project | {"machine_profile_architecture": "xyzc"})
+
     def test_cad_revision_selection_and_causal_stock(self):
         project = plate()
         report = parts.plan(project)

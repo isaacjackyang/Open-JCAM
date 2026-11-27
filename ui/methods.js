@@ -1,11 +1,18 @@
 // Standalone projects use the same catalog and Rust worker as the native CLI.
 const methodDrafts = new Map();
 let methodKey = 'poly_pocket';
+function preferredForMethod(spec) {
+  const p=preferredMachine();
+  const mode={xyz:"mill",xyz_a:"index4",xyz_ac:"index5",sim_a:"sim4",sim_ac:"sim5",xyzc:"turn"}[spec.machine];
+  return p && machines[p.architecture].modes.includes(mode) ? p : null;
+}
 function newMethod(key) {
   const spec = CAM_METHODS.methods[key], parameters = {};
   for (const name of spec.fields) parameters[name] = structuredClone(CAM_METHODS.fields[name].default);
   Object.assign(parameters, structuredClone(spec.defaults || {}));
-  const job = {version:1,method:key,post:'linuxcnc',parameters};
+  const profile = preferredForMethod(spec);
+  const post = profile && spec.linear_nc ? profile.post : 'linuxcnc';
+  const job = {version:1,method:key,post,parameters};
   for (const name of ['feed_mm_min','entry_feed_mm_min','spindle_rpm']) job[name] = CAM_METHODS.common[name].default;
   if (['XYZC','XYZA','XYZAC','tool_pose'].includes(spec.axes)) Object.assign(job,structuredClone(CAM_METHODS.rotary_example));
   return job;

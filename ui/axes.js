@@ -1,8 +1,17 @@
 const motionDrafts = new Map();
+function motionKey() {return scopedKey(profileBinding.get(config),config.machine+"/"+config.operation);}
+function motionGeometry(architecture) {
+  const p=preferredMachine();
+  if(p?.architecture!==architecture)
+    return {limits:structuredClone(CAM_MOTION.limits),pivot_mm:[...CAM_MOTION.pivot_mm]};
+  return {limits:Object.fromEntries([..."XYZAC"].map((axis,i)=>[axis,[...p.machine.limits[i]]])),
+    pivot_mm:[...p.machine.pivot_mm]};
+}
 function makeMotion() {
   const m = structuredClone(CAM_MOTION);
   m.machine = config.machine;
   m.operation = config.operation;
+  Object.assign(m,motionGeometry(config.machine));
   if (config.operation === "mill") for (const p of m.poses) p.axis = [0, 0, 1];
   if (["sim4", "index4"].includes(config.operation))
     m.poses[2].axis = [0, -0.6, 0.8];
@@ -18,20 +27,14 @@ function axisView(content) {
   toolbar.append(sampleButton);
   content.append(toolbar);
   sampleButton.onclick = () => {
-    remember();
     const next = {
       ...config,
       machine: "sim_ac",
       operation: "sim5",
       post: "linuxcnc",
     };
-    config = {
-      ...next,
-      options: optionCache.get(key(next)) || {},
-      tools: toolCache.get(next.machine) || [],
-      m_codes: codeCache.get(pair(next)) || [],
-    };
-    motionDrafts.set("sim_ac/sim5", structuredClone(CAM_MOTION));
+    activateContext(next);
+    motionDrafts.set(motionKey(),structuredClone(CAM_MOTION));
     render();
   };
   if (config.machine === "xyzc") {
@@ -43,7 +46,7 @@ function axisView(content) {
     );
     return;
   }
-  const id = config.machine + "/" + config.operation;
+  const id = motionKey();
   if (!motionDrafts.has(id)) motionDrafts.set(id, makeMotion());
   const draft = motionDrafts.get(id),
     run = el("button", "求解軸路徑", "primary"),

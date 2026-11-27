@@ -5,11 +5,13 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
+import sqlite3
 import sys
 import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from axiscam.machine_library import library, RevisionConflict
 from axiscam.step_import import MAX_BYTES, import_bytes
 
 
@@ -25,6 +27,12 @@ def handler(html, python, lib, token):
             self.wfile.write(contents)
 
         def do_GET(self):
+            if self.path == "/machine-library" and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}" and self.headers.get("X-AxisCAM-Key") == token:
+                try:
+                    self.send_data(200, "application/json", json.dumps(library()).encode())
+                except (OSError, sqlite3.Error) as error:
+                    self.send_data(500, "application/json", json.dumps({"error": str(error)}).encode())
+                return
             if (
                 self.path != "/"
                 or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}"
@@ -41,7 +49,7 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/exact-stock")
+                self.path not in ("/step", "/iges", "/exact-stock", "/machine-library")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
@@ -59,7 +67,12 @@ def handler(html, python, lib, token):
                 data = self.rfile.read(size)
                 if len(data) != size:
                     raise ValueError("incomplete STEP upload")
-                if self.path == "/exact-stock":
+                if self.path == "/machine-library":
+                    update = json.loads(data)
+                    if not isinstance(update, dict):
+                        raise ValueError("無效的機台庫資料")
+                    topology = library(update)
+                elif self.path == "/exact-stock":
                     from axiscam.exact_stock import simulate
 
                     topology = simulate(json.loads(data), python=python, lib=lib)
@@ -80,7 +93,9 @@ def handler(html, python, lib, token):
                         topology, allow_nan=False, separators=(",", ":")
                     ).encode(),
                 )
-            except (ValueError, OSError) as e:
+            except RevisionConflict as e:
+                self.send_data(409, "application/json", json.dumps({"error": str(e)}).encode())
+            except (ValueError, OSError, sqlite3.Error) as e:
                 self.send_data(
                     422, "application/json", json.dumps({"error": str(e)}).encode()
                 )

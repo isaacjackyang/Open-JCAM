@@ -6,7 +6,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
       : cad.kind === "exact_stock"
         ? "實體模擬"
         : "STEP";
-  const faces = mode === "faces",
+  const inspect = mode === "view";
+  const faces = inspect || mode === "faces",
     multi = mode !== "edge",
     records = faces
       ? cad.faces
@@ -24,9 +25,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
   );
   const canvas = el("canvas", undefined, "axis-canvas");
   canvas.width = 800;
-  canvas.height = 340;
+  canvas.height = host.closest(".cad-stage") ? 510 : 340;
   canvas.style.cssText =
-    "aspect-ratio:800/340;touch-action:none;cursor:crosshair;display:block";
+    "aspect-ratio:800/"+canvas.height+";touch-action:none;cursor:crosshair;display:block";
   canvas.setAttribute("aria-label", format + " 面與邊預覽");
   list.multiple = multi;
   list.size = 4;
@@ -52,6 +53,10 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     );
   toolbar.append(preset, read);
   host.append(toolbar, canvas, hint, list);
+  if (inspect) {
+    list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
+    canvas.style.cursor="grab";
+  }
   const ctx = canvas.getContext("2d"),
     w = canvas.width,
     h = canvas.height;
@@ -240,7 +245,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     if (!drag) return;
     const click = !drag.moved;
     drag = null;
-    if (!click) return;
+    if (!click || inspect) return;
     const b = canvas.getBoundingClientRect(),
       x = Math.floor(((e.clientX - b.left) * w) / b.width),
       y = Math.floor(((e.clientY - b.top) * h) / b.height);

@@ -16,9 +16,13 @@ function orientCurrentSurface() {
   const job = structuredClone(surfaceDraft);
   const project = {
     surface: job,
-    pivot_mm: structuredClone(CAM_MOTION.pivot_mm),
-    limits: structuredClone(CAM_MOTION.limits),
+    ...motionGeometry("sim_ac"),
   };
+  const machine=preferredMachine();
+  if(machine?.architecture==="sim_ac") {
+    job.post=machine.post;
+    project.ac_post={linear_mm_min:machine.machine.linear_rate,rotary_deg_min:machine.machine.rotary_rate};
+  }
   const min = [Infinity, Infinity, Infinity],
     max = [-Infinity, -Infinity, -Infinity];
   for (const tri of job.triangles_mm)
@@ -257,7 +261,7 @@ function orientationPanel(content) {
       "application/json",
     );
   send.onclick = () => {
-    motionDrafts.set("sim_ac/sim5", structuredClone(result.motion));
+    motionDrafts.set(motionKey(), structuredClone(result.motion));
     page = 6;
     render();
   };

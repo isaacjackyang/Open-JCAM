@@ -299,6 +299,10 @@ def prepare_part(ctx, part):
         "turning blank needs an XYZC machine",
     )
     model = machine["model"]
+    architecture = ctx.getv(part, "machine_profile_architecture", "")
+    if architecture != "":
+        models = {"xyz": "xyz", "xyz_a": "xyza", "sim_a": "xyza", "xyz_ac": "xyzac", "sim_ac": "xyzac", "xyzc": "xyzc"}
+        require(models[architecture] == model, "machine profile architecture differs from physical axes")
     park = machine["park"]
     require(
         (model == "xyzac" or model == "xyza" or park[3] == 0)
@@ -315,6 +319,10 @@ def prepare_part(ctx, part):
         setup = ctx.lookup(setups, op["setup"])
         user_blocks(ctx, machine["macros"], ctx.getv(op, "before", []))
         user_blocks(ctx, machine["macros"], ctx.getv(op, "after", []))
+        if architecture != "":
+            required = ctx.method_machine(method)
+            if required == "sim_a" or required == "sim_ac":
+                require(architecture == "sim_ac" or architecture == required, "operation requires simultaneous rotary motion")
         role = ctx.tool_class(method)
         require(tool["role"] == role, "incompatible tool role")
         require(tool["flute_mm"] <= tool["stickout_mm"], "flute exceeds stickout")

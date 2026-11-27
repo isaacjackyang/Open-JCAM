@@ -1139,6 +1139,14 @@
         "high"
       ],
       "default": "normal"
+    },
+    "machine_profile_architecture": {
+      "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xyzc"]
+    },
+    "machine_profile_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "required": [

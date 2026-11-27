@@ -55,7 +55,7 @@ function machinePreview(canvas,part,trace) {
 let partDraft=structuredClone(CAM_PART),partSelected=0,partTicket=0;
 function newMillPart(name) {
   const limits = CAM_MATERIALS.machine_presets.standard;
-  return {
+  const part = {
     kind: 'part', version: 1, name, material_id: '6061-T6',
     speed_level: config.options.speed_level ?? 'normal',
     machine: {
@@ -66,6 +66,12 @@ function newMillPart(name) {
     },
     setups: [structuredClone(CAM_PART.setups[0])], tools: [], operations: [],
   };
+  const profile=preferredMachine();
+  if(profile) {
+    if(profile.machine.model==="xyzc") throw Error("這是定軸銑削零件，請在機台庫選擇銑床。");
+    assignMachine(part,profile);
+  }
+  return part;
 }
 function defaultBoxStock() {
   return {min_mm: [-10, -15, -10], max_mm: [50, 15, 0], pitch_mm: 0.25};
@@ -74,15 +80,17 @@ function newStockPart() {
   const part = newMillPart('虛擬毛坯零件');
   part.inspection_stock = defaultBoxStock();
   const job = newMethod('slot');
+  job.post=preferredMachine()?.post ?? job.post;
   job.parameters.channel = job.parameters.dia;
   const tool = availableTool(part, job);
   part.operations.push({id: 'OP1', tool: tool.id, setup: part.setups[0].id, job});
   openPart(part);
 }
 function openPart(project,index=0){
-  partDraft=project;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=11;render();
+  partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=11;render();
 }
 function appendMethodToPart(job){
+  job=structuredClone(job);job.post=partDraft.operations[0].job.post;
   const tool=availableTool(partDraft,job);
   let n=partDraft.operations.length+1;while(partDraft.operations.some(o=>o.id==='OP'+n))n++;
   partDraft.operations.push({id:'OP'+n,tool:tool.id,setup:partDraft.setups[0].id,job:structuredClone(job)});
@@ -93,7 +101,7 @@ function partPanel(host){
   const title=el('input');title.value=part.name;title.setAttribute('aria-label','零件名稱');
   const bar=el('div',undefined,'row actions'),msg=el('p');
   const names={xyz:'XYZ 三軸銑床',xyza:'XYZ + A 四軸銑床',xyzac:'XYZ + A/C 雙轉台銑床',xyzc:'XYZC 車銑複合機'};
-  const desc=el('p',names[part.machine.model]+' · '+part.setups.length+' 組裝夾 · '+part.tools.length+' 把刀');
+  const desc=el('p',(part.machine_profile_name?part.machine_profile_name+' · ':'')+names[part.machine.model]+' · '+part.setups.length+' 組裝夾 · '+part.tools.length+' 把刀');
   msg.setAttribute('role','status');host.append(title,desc,bar,msg);
   function button(parent,label,fn,primary=false){
     const b=el('button',label,primary?'primary':undefined);parent.append(b);
@@ -130,7 +138,9 @@ function partPanel(host){
     try{const result=await nativeCall('estimate-time',part);if(rev===partTicket&&timing.isConnected)cycleTimeView(timing,result);}
     catch(e){if(rev===partTicket)timing.textContent='';throw e;}
   });
-  timingSettings(host,part,button);
+  const machineBox=el('details');machineBox.append(el('summary','零件機台與後處理'));host.append(machineBox);
+  button(machineBox,'管理機台設定檔',()=>gotoPage(13));
+  timingSettings(machineBox,part,button);
   const stockForm=boxStockForm(host,part,invalidate,inspect);
   let materialView=null,materialRequest=0;
   const material=el('section');material.id='material-inspection';host.append(material);
@@ -176,10 +186,10 @@ function partPanel(host){
   button(edits,'工序下移',()=>move(1)).disabled=partSelected===part.operations.length-1;
   button(edits,'移除選取工序',()=>{part.operations.splice(partSelected,1);openPart(part,partSelected);}).disabled=part.operations.length<2;
   const assigned=el('div',undefined,'row');host.append(assigned);
-  function selector(name,options,val,fn){
-    const l=el('label',name),s=el('select');choices(s,options,val);l.append(s);assigned.append(l);s.onchange=()=>{fn(s.value);openPart(part,partSelected)};return s;
+  function selector(name,options,val,fn,parent=assigned){
+    const l=el('label',name),s=el('select');choices(s,options,val);l.append(s);parent.append(l);s.onchange=()=>{fn(s.value);openPart(part,partSelected)};return s;
   }
-  selector('整件後處理',{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{for(const o of part.operations)o.job.post=v;});
+  selector('整件後處理',{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{for(const o of part.operations)o.job.post=v;},machineBox);
   selector('使用裝夾',Object.fromEntries(part.setups.map(s=>[s.id,s.id+' · G'+s.wcs])),op.setup,v=>op.setup=v);
   selector('使用刀具',Object.fromEntries(part.tools.map(t=>[t.id,t.id+' · Ø'+t.diameter_mm])),op.tool,v=>op.tool=v);
   if(['rest_flat','rest_rough'].includes(op.job.method))selector('前刀剩料',{'':'專案參數',...Object.fromEntries(part.operations.slice(0,partSelected).map(o=>[o.id,o.id]))},op.stock_from||'',v=>{if(v)op.stock_from=v;else delete op.stock_from;});
@@ -188,9 +198,9 @@ function partPanel(host){
     button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;page=12;render();});
     if(mode){
       const stale=staleCad(op,cad);
-      host.append(el('h2',(cad.kind==='iges_topology'?'IGES':'STEP')+' 幾何選取'),el('p',cad.source+' · 弦差 '+cad.deflection_mm+' mm'));
+      const heading=el('h2',cad.source+' · 加工幾何');host.insertBefore(heading,bar);
       const warning=el('p','模型版本已變更，請重新選取這道工序的加工幾何。');if(op.source_sha256&&stale)host.append(warning);
-      const picker=el('div');host.append(picker);
+      const picker=el('div');host.insertBefore(picker,bar);
       const groups=[stale?[]:cadIds(op,mode),...(op.island_edges||[]).map(g=>stale?[]:[...g])];
       if(stale&&op.island_edges?.length)host.append(el('p','外框與各島均須完成選取，才會採用新版邊界。'));
       let group=0;
@@ -204,10 +214,13 @@ function partPanel(host){
         }
         if(groups.every(g=>g.length)&&op.source_sha256===cad.sha256){warning.remove();table.rows[partSelected+1]?.querySelector('.cad-stale')?.remove();}
       });}paint();
+    }else{
+      const stage=el("section");host.insertBefore(stage,bar);stage.append(el("h2",cad.source));
+      cadPicker(stage,cad,"view",[],()=>{});
     }
   }
   machiningRegionPanel(host,part,op,button,pending);
-  cuttingPanel(host,part,op,button,pending);
+  cuttingPanel(host,part,op,button,pending,machineBox);
   const settings=el('div');host.append(settings);
   const showSettings=row=>{
     const editOp=structuredClone(op);
@@ -267,15 +280,27 @@ function partPanel(host){
       const c=el('canvas',undefined,'axis-canvas');c.width=t.occupied.length;c.height=t.occupied[0].length;const g=c.getContext('2d');g.fillStyle='#96c3ae';t.occupied.forEach((row,x)=>row.forEach((v,y)=>{if(v)g.fillRect(x,c.height-1-y,1,1)}));plot.append(c);}
   }
   function pending(){invalidate();materialButton.disabled=timeButton.disabled=run.disabled=save.disabled=true;msg.textContent='表單有未套用的修改，請儲存或取消編輯。';}
-  partForms(host,part,button,pending);
-  const detail=el('details');detail.append(el('summary','編輯工序、刀庫、裝夾與機型參數'));host.append(detail);
-  const controls=[];
-  for(const [label,value,apply] of [['選取工序 JSON',op,v=>part.operations[partSelected]=v],['刀庫 JSON',part.tools,v=>part.tools=v],['裝夾 JSON',part.setups,v=>part.setups=v],['機型與 M 碼 JSON',part.machine,v=>part.machine=v]]){
-    const l=el('label',label),area=el('textarea');area.rows=5;area.style.width='100%';area.value=JSON.stringify(value,null,2);l.append(area);detail.append(l);controls.push([area,apply]);area.oninput=()=>{invalidate();run.disabled=save.disabled=true;msg.textContent='參數有待套用的修改。';};
+  partForms(host,part,button,pending,machineBox);
+  function jsonEditor(parent,title,items,applyLabel) {
+    const detail=el("details");detail.append(el("summary",title));parent.append(detail);
+    const controls=items.map(([label,value,set])=>{
+      const l=el("label",label),area=el("textarea");area.rows=5;area.value=JSON.stringify(value,null,2);
+      l.append(area);detail.append(l);area.oninput=pending;return [area,set];
+    });
+    button(detail,applyLabel,async()=>{
+      const draft=structuredClone(part);
+      for(const [area,set] of controls)set(draft,JSON.parse(area.value));
+      await nativeCall("plan",draft);openPart(draft,partSelected);
+    });
   }
-  button(detail,'套用專案參數',async()=>{const draft=structuredClone(part);const vals=controls.map(([area])=>JSON.parse(area.value));draft.operations[partSelected]=vals[0];draft.tools=vals[1];draft.setups=vals[2];draft.machine=vals[3];await nativeCall('plan',draft);openPart(draft,partSelected);});
+  jsonEditor(host,"進階工序、刀庫與裝夾參數",[
+    ["選取工序 JSON",op,(p,v)=>p.operations[partSelected]=v],
+    ["刀庫 JSON",part.tools,(p,v)=>p.tools=v],
+    ["裝夾 JSON",part.setups,(p,v)=>p.setups=v],
+  ],"套用專案參數");
+  jsonEditor(machineBox,"進階零件機台參數",[["機型與 M 碼 JSON",part.machine,(p,v)=>p.machine=v]],"套用零件機台參數");
   if(part.machine.model==='xyzac'){
-    const cal=el('details');cal.append(el('summary','用量測點校正 A/C 旋轉中心'));host.append(cal);
+    const cal=el('details');cal.append(el('summary','用量測點校正 A/C 旋轉中心'));machineBox.append(cal);
     const label=el('label','A、C 旋轉量測點 JSON'),file=el('input');file.type='file';file.accept='.json';label.append(file);cal.append(label);
     const out=el('output');cal.append(out);let fit=null;
     const apply=button(cal,'採用量測中心',()=>{if(fit){part.machine.pivot_mm=fit.pivot_mm;openPart(part,partSelected);}});apply.disabled=true;

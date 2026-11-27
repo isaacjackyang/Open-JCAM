@@ -1,5 +1,5 @@
 // Edit an isolated record. References are updated together after project validation.
-function partForms(host, part, button, markDirty) {
+function partForms(host, part, button, markDirty, machineBox) {
   const roles = {
     flat: "平刀",
     ball: "球刀",
@@ -98,7 +98,7 @@ function partForms(host, part, button, markDirty) {
   for (const spec of specs) {
     const section = el("details");
     section.append(el("summary", spec.title));
-    host.append(section);
+    (spec.key === "macros" ? machineBox : host).append(section);
     if (spec.key === "tools") {
       const l = el("label", "刀庫容量（刀位數）"),
         cap = el("input");
@@ -108,9 +108,9 @@ function partForms(host, part, button, markDirty) {
       cap.step = 1;
       cap.value = part.machine.magazine_capacity ?? "";
       l.append(cap);
-      section.append(l);
+      machineBox.append(l);
       cap.oninput = markDirty;
-      button(section, "套用刀庫容量", async () => {
+      button(machineBox, "套用刀庫容量", async () => {
         const draft = structuredClone(part);
         if (!cap.reportValidity()) throw Error("請檢查刀庫容量");
         if (cap.value) draft.machine.magazine_capacity = Number(cap.value);

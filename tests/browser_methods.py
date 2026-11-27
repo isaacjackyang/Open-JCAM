@@ -15,6 +15,7 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.context.set_offline(True)
     page.set_content((root / "dist/Open-JCAM-Setup.html").read_text())
+    page.get_by_role("button", name="工法庫", exact=True).click()
     family = page.get_by_label("工法分類")
     operation = page.get_by_label("加工工法", exact=True)
 

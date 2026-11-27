@@ -76,7 +76,18 @@ function availableTool(part, job) {
   part.tools.push(tool);
   return tool;
 }
+const cadSelections = new WeakMap();
+const cadCameras = new WeakMap();
 function cadWorkspace(host) {
+  const toolbarMain=el("div",undefined,"row cad-actions");
+  host.append(toolbarMain);
+  const noModel=el("button","從虛擬毛坯開始");
+  noModel.onclick=()=>{try{newStockPart();}catch(e){note(e.message,true);}};
+  const stl=el("button","STL 曲面加工");stl.onclick=()=>gotoPage(8);
+  const manage=el("button",preferredMachine()?.name || "選擇加工機台");
+  manage.onclick=()=>gotoPage(13);
+  const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
+  host.append(layout);layout.append(stage,inspector);host=inspector;
   const choose = el("button", "開啟 STEP / IGES 檔"),
     drop = el("div", undefined, "step-drop"),
     file = el("input");
@@ -90,7 +101,7 @@ function cadWorkspace(host) {
     file.value = "";
   };
   drop.append(choose, el("span", "或拖入 .step、.stp、.igs、.iges"), file);
-  host.append(drop);
+  toolbarMain.append(drop,noModel,stl,manage);
   const tolerance = el("input"),
     tolLabel = el("label", "曲面離散弦差 mm");
   tolerance.type = "number";
@@ -127,9 +138,12 @@ function cadWorkspace(host) {
       ),
     );
   const cad = cadModel;
-  if (!cad) return;
+  if (!cad) {
+    const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);cadRevision++;render();};
+    stage.append(el("p","開啟模型以選取加工面或邊。"),sample);return;
+  }
   host.append(
-    el("h2", cad.source),
+    el("h2", "加工幾何"),
     el(
       "p",
       cad.faces.length +
@@ -155,18 +169,20 @@ function cadWorkspace(host) {
   choices(
     target,
     matching
-      ? { new: "新建三軸零件", append: "加入目前零件" }
-      : { new: "新建三軸零件" },
-    matching ? "append" : "new",
+      ? { new: "新建銑削零件", append: "加入目前零件" }
+      : { new: "新建銑削零件" },
+    matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
   );
   choices(
     method,
     Object.fromEntries(
       Object.keys(cadModes).map((k) => [k, CAM_METHODS.methods[k].label]),
     ),
-    "mesh_radial",
+    cadSelections.get(cad)?.method ?? "mesh_radial",
   );
+  const machineSummary=el("p");
   label("工序目的地", target);
+  toolbar.append(machineSummary);
   label((cad.kind === "iges_topology" ? "IGES" : "STEP") + " 加工工法", method);
   const setup = el("select");
   choices(
@@ -174,7 +190,7 @@ function cadWorkspace(host) {
     Object.fromEntries(
       partDraft.setups.map((s) => [s.id, s.id + " · G" + s.wcs]),
     ),
-    partDraft.setups[0].id,
+    partDraft.setups.find(s=>s.id===cadSelections.get(cad)?.setup)?.id ?? partDraft.setups[0].id,
   );
   label("現有裝夾", setup);
   const depth = el("input");
@@ -200,12 +216,22 @@ function cadWorkspace(host) {
   const pick = el("section"),
     status = el("p"),
     create = el("button", "從選取幾何建立工序", "primary");
-  host.append(pick, create, status);
+  stage.append(el("h2",cad.source),pick);host.append(create,status);
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],
     epoch = 0,
     region = 0;
+  function rememberPicks() {
+    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,depth:depth.value,ids,rings,region});
+  }
+  function showMachine() {
+    const p=preferredMachine();
+    const post=target.value==="new" ? p?.post ?? "linuxcnc" : partDraft.operations[0].job.post;
+    const model=target.value==="new" ? p?.name ?? machines.xyz.name : partDraft.machine_profile_name ?? partDraft.machine.model.toUpperCase();
+    machineSummary.textContent="工序機台 · "+model+" · "+posts[post];
+  }
+  showMachine();
   function ready() {
     return (
       ids.length > 0 &&
@@ -214,23 +240,24 @@ function cadWorkspace(host) {
     );
   }
   depth.oninput = () => {
-    epoch++;
+    rememberPicks();epoch++;
     create.disabled = !ready();
   };
-  function configure() {
+  function configure(previous) {
     depth.disabled =
       !CAM_METHODS.methods[method.value].fields.includes("depth");
     depth.parentElement.hidden = depth.disabled;
-    if (!depth.disabled) depth.value = newMethod(method.value).parameters.depth;
+    if (!depth.disabled) depth.value = previous?.depth ?? newMethod(method.value).parameters.depth;
     epoch++;
-    region = 0;
-    ids = [];
-    rings = [];
+    region = previous?.region ?? 0;
+    ids = previous?.ids ?? [];
+    rings = previous?.rings ?? [];
     setup.disabled = target.value === "new";
     status.textContent = "";
     repaint();
   }
   function repaint() {
+    rememberPicks();
     pick.replaceChildren();
     const key = method.value,
       mode = cadModes[key];
@@ -269,13 +296,16 @@ function cadWorkspace(host) {
       pick.append(groups, add, remove);
     }
     create.disabled = !ready();
-    cadPicker(pick, cad, mode, region ? rings[region - 1] : ids, (v) => {
+    const camera = cadCameras.get(cad)?.();
+    const readCamera = cadPicker(pick, cad, mode, region ? rings[region - 1] : ids, (v) => {
       epoch++;
       if (region) rings[region - 1] = v;
       else ids = v;
+      rememberPicks();
       create.disabled = !ready();
       status.textContent = "";
-    });
+    }, camera);
+    cadCameras.set(cad,readCamera);
     if (mode === "hole_edges")
       pick.append(
         el(
@@ -284,11 +314,12 @@ function cadWorkspace(host) {
         ),
       );
   }
-  method.onchange = target.onchange = configure;
+  method.onchange = () => configure();
+  target.onchange = () => {showMachine();setup.disabled=target.value==="new";epoch++;rememberPicks();};
   setup.onchange = () => {
-    epoch++;
+    rememberPicks();epoch++;
   };
-  configure();
+  configure(cadSelections.get(cad));
   create.onclick = async () => {
     const version = epoch;
     try {
@@ -306,6 +337,7 @@ function cadWorkspace(host) {
         (s) => s.id === (fresh ? part.setups[0].id : setup.value),
       );
       if (fresh) {
+        job.post=preferredMachine()?.post ?? job.post;
         const first =
           mode === "faces" ? null : cad.edges.find((e) => e.id === ids[0]);
         s.model_origin_mm = [
@@ -392,6 +424,7 @@ function cadWorkspace(host) {
       create.disabled = true;
       await nativeCall("plan", part);
       if (create.isConnected && revision === cadRevision && version === epoch) {
+        cadSelections.delete(cad);
         openPart(part, part.operations.length - 1);
         note(
           "已從 " +

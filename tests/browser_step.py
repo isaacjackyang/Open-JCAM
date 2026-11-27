@@ -37,10 +37,12 @@ try:
         def pick_top(x, y, center, span):
             canvas = page.get_by_label("STEP 面與邊預覽")
             bounds = canvas.bounding_box()
+            width, height = canvas.evaluate("c=>[c.width,c.height]")
+            scale = (height - 32) / span
             canvas.click(
                 position={
-                    "x": bounds["width"] * (400 + (x - center[0]) * 308 / span) / 800,
-                    "y": bounds["height"] * (170 - (y - center[1]) * 308 / span) / 340,
+                    "x": bounds["width"] * (width/2 + (x - center[0]) * scale) / width,
+                    "y": bounds["height"] * (height/2 - (y - center[1]) * scale) / height,
                 }
             )
 
@@ -77,6 +79,7 @@ try:
         assert "X6.0000000 Y8.0000000" in code and "X18.0000000 Y8.0000000" in code
         btn("估算加工時間").click()
         expect(page.locator("#part-time")).to_contain_text("已知時間小計")
+        page.get_by_text("零件機台與後處理", exact=True).click()
         page.get_by_text("機台動作時間（秒）", exact=True).click()
         for key, val in [("每次換刀", "8"), ("主軸啟動", "2"), ("主軸停止", "1")]:
             page.get_by_label(key, exact=True).fill(val)

@@ -43,11 +43,13 @@ with sync_playwright() as pw:
         export.click()
     assert "M66" in Path(file.value.path()).read_text()
     # A new machine action is assigned to an operation without editing JSON.
+    page.get_by_text("零件機台與後處理", exact=True).click()
     page.get_by_text("整件機台 M 碼",exact=True).click()
     page.get_by_label("整件機台 M 碼項目").select_option("new")
     page.get_by_label("機台動作識別碼").fill("conveyor")
     page.get_by_label("M 碼號碼",exact=True).fill("129")
     page.get_by_role("button",name="儲存整件機台 M 碼").click()
+    expect(page.get_by_label("整件機台 M 碼項目").locator("option", has_text="conveyor")).to_have_count(1)
     page.get_by_text("工序切削參數與機台動作",exact=True).click()
     page.get_by_label("工序前可用動作").select_option("conveyor")
     page.get_by_role("button",name="加入工序前動作").click()
@@ -74,6 +76,7 @@ with sync_playwright() as pw:
     run.click()
     expect(export).to_be_enabled()
     expect(page.get_by_text("side-finish · 選用 A 90° / C 0°")).to_be_visible()
+    page.get_by_text("零件機台與後處理", exact=True).click()
     page.get_by_text("用量測點校正 A/C 旋轉中心").click()
     page.get_by_label("A、C 旋轉量測點 JSON").set_input_files(
         str(root / "examples/virtual-pivot.calibration.json")

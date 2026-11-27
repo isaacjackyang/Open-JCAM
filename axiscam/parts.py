@@ -89,6 +89,10 @@ class Context(methods.Context):
         raise ValueError("missing reference " + str(key))
 
     @staticmethod
+    def method_machine(method):
+        return methods.CATALOG["methods"][method]["machine"]
+
+    @staticmethod
     def tool_class(method):
         if not isinstance(method, str) or method not in methods.CATALOG["methods"]:
             raise ValueError("unknown method")

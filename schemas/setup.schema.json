@@ -336,7 +336,8 @@
             "live_index",
             "live_interp"
           ],
-          "x-axis": "A"
+          "x-axis": "A",
+          "x-scope": "machine"
         },
         "winding_c": {
           "title": "C 軸跨圈方向",
@@ -364,7 +365,8 @@
             "live_index",
             "live_interp"
           ],
-          "x-axis": "C"
+          "x-axis": "C",
+          "x-scope": "machine"
         },
         "rewind": {
           "title": "無可行旋轉路徑時",
@@ -387,7 +389,8 @@
             "sim5",
             "live_index",
             "live_interp"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "branch": {
           "title": "逆解選取",
@@ -406,7 +409,8 @@
           "x-modes": [
             "sim5",
             "index5"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "singularity": {
           "title": "接近奇異點",
@@ -426,7 +430,8 @@
           },
           "x-modes": [
             "sim5"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "tilt_bound": {
           "title": "調姿容許偏差",
@@ -467,7 +472,8 @@
             "sim5",
             "live_index",
             "live_interp"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "turn_strategy": {
           "title": "車削工序",
@@ -509,7 +515,8 @@
           },
           "x-modes": [
             "turn"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "turn_speed": {
           "title": "主軸轉速模式",
@@ -601,7 +608,8 @@
             "turn",
             "live_index",
             "live_interp"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "tool_pick": {
           "title": "刀具替換",
@@ -616,7 +624,8 @@
           "x-labels": {
             "exact": "指定刀具",
             "sister": "可用姊妹刀"
-          }
+          },
+          "x-scope": "machine"
         },
         "missing_tool": {
           "title": "缺刀或壽命不足",
@@ -631,7 +640,8 @@
           "x-labels": {
             "stop": "中止排程",
             "request": "建立備刀需求"
-          }
+          },
+          "x-scope": "machine"
         },
         "tool_order": {
           "title": "跨工序換刀排序",
@@ -724,7 +734,8 @@
           "x-labels": {
             "segments": "公差內線性化",
             "native": "原生圓弧"
-          }
+          },
+          "x-scope": "machine"
         },
         "chord": {
           "title": "幾何弦差",
@@ -733,7 +744,8 @@
           "type": "number",
           "default": 0.01,
           "minimum": 0.0001,
-          "x-unit": "mm"
+          "x-unit": "mm",
+          "x-scope": "machine"
         },
         "cycle": {
           "title": "鑽孔循環輸出",
@@ -757,7 +769,8 @@
             "sim5",
             "live_index",
             "live_interp"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "tcp": {
           "title": "刀尖點補償責任",
@@ -776,7 +789,8 @@
           "x-modes": [
             "sim4",
             "sim5"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "nc_units": {
           "title": "NC 長度單位",
@@ -791,7 +805,8 @@
           "x-labels": {
             "mm": "公制 mm",
             "inch": "英制 inch"
-          }
+          },
+          "x-scope": "machine"
         },
         "sequence": {
           "title": "NC 行號",
@@ -806,7 +821,8 @@
           "x-labels": {
             "none": "省略",
             "numbered": "逐段編號"
-          }
+          },
+          "x-scope": "machine"
         },
         "speed_level": {
           "type": "string",
@@ -836,7 +852,8 @@
           "x-group": "切削方式",
           "x-modes": [
             "mill"
-          ]
+          ],
+          "x-scope": "machine"
         },
         "max_cutting_feed_mm_min": {
           "type": "number",
@@ -849,7 +866,8 @@
           "x-group": "切削方式",
           "x-modes": [
             "mill"
-          ]
+          ],
+          "x-scope": "machine"
         }
       },
       "required": []
