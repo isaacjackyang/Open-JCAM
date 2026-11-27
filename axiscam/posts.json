@@ -1,0 +1,7 @@
+{
+  "siemens":{"header":[],"footer":[],"metric":710,"inch":700,"reset":"G40 D0","extension":"mpf"},
+  "fanuc":{"header":["%","O0300"],"footer":["%"],"metric":21,"inch":20,"reset":"G40 G49 G80","extension":"nc"},
+  "mitsubishi":{"header":["%","O0300"],"footer":["%"],"metric":21,"inch":20,"reset":"G40 G49 G80","extension":"nc"},
+  "grbl":{"header":[],"footer":[],"metric":21,"inch":20,"reset":"G40 G49","extension":"nc"},
+  "linuxcnc":{"header":[],"footer":[],"metric":21,"inch":20,"reset":"G40 G49","extension":"ngc"}
+}

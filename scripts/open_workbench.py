@@ -1,0 +1,118 @@
+"""Serve the offline Open-JCAM workbench with a local STEP reader."""
+
+import argparse
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import secrets
+import sys
+import webbrowser
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from axiscam.step_import import MAX_BYTES, import_bytes
+
+
+def handler(html, python, lib, token):
+    class Workbench(BaseHTTPRequestHandler):
+        def send_data(self, status, kind, contents):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(contents)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(contents)
+
+        def do_GET(self):
+            if (
+                self.path != "/"
+                or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}"
+            ):
+                self.send_error(404)
+                return
+            meta = f'<meta name="axiscam-step" content="{token}">'.encode()
+            self.send_data(
+                200,
+                "text/html; charset=utf-8",
+                html.replace(b"</head>", meta + b"</head>", 1),
+            )
+
+        def do_POST(self):
+            host = f"127.0.0.1:{self.server.server_port}"
+            if (
+                self.path not in ("/step", "/iges", "/exact-stock")
+                or self.headers.get("Host") != host
+                or self.headers.get("Origin") != "http://" + host
+                or self.headers.get("X-AxisCAM-Key") != token
+            ):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if (
+                    not 0
+                    < size
+                    <= (2 * MAX_BYTES if self.path == "/exact-stock" else MAX_BYTES)
+                ):
+                    raise ValueError("STEP file exceeds size limit or is empty")
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError("incomplete STEP upload")
+                if self.path == "/exact-stock":
+                    from axiscam.exact_stock import simulate
+
+                    topology = simulate(json.loads(data), python=python, lib=lib)
+                else:
+                    topology = import_bytes(
+                        data,
+                        "model.igs" if self.path == "/iges" else "model.step",
+                        python=python,
+                        lib=lib,
+                        deflection_mm=float(
+                            self.headers.get("X-AxisCAM-Deflection", "0.05")
+                        ),
+                    )
+                self.send_data(
+                    200,
+                    "application/json",
+                    json.dumps(
+                        topology, allow_nan=False, separators=(",", ":")
+                    ).encode(),
+                )
+            except (ValueError, OSError) as e:
+                self.send_data(
+                    422, "application/json", json.dumps({"error": str(e)}).encode()
+                )
+
+    return Workbench
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--python", default=None)
+    ap.add_argument("--freecad-lib", default=None)
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+    page = ROOT / "Open-JCAM-Workbench.html"
+    if not page.exists():
+        page = ROOT / "dist/Open-JCAM-Setup.html"
+    with ThreadingHTTPServer(
+        ("127.0.0.1", args.port),
+        handler(
+            page.read_bytes(), args.python, args.freecad_lib, secrets.token_urlsafe(24)
+        ),
+    ) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(url, flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

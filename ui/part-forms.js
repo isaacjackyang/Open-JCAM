@@ -1,0 +1,392 @@
+// Edit an isolated record. References are updated together after project validation.
+function partForms(host, part, button, markDirty) {
+  const roles = {
+    flat: "平刀",
+    ball: "球刀",
+    form: "成形刀",
+    drill: "鑽刀",
+    turn: "車刀",
+    live_axial: "軸向動力刀",
+    live_radial: "徑向動力刀",
+  };
+  const specs = [
+    {
+      key: "tools",
+      title: "整件刀庫",
+      fields: [
+        ["id", "刀具識別碼"],
+        ["slot", "刀位", "number"],
+        ["role", "刀具類型", roles],
+        ["diameter_mm", "刀徑 mm", "number"],
+        ["flutes","有效刃數","number"],
+        ["substrate","刀具材質",{carbide:"硬質合金",hss:"高速鋼"}],
+        ["flute_mm", "有效刃長 mm", "number"],
+        ["stickout_mm", "伸出量 mm", "number"],
+        ["holder_diameter_mm", "刀柄外徑 mm", "number"],
+        ["holder_length_mm", "刀柄長度 mm", "number"],
+        ["point_angle_deg", "刀尖角 °", "optionalNumber"],
+        ["remaining_min", "可用壽命 min", "optionalNumber"],
+        ["sister_group", "姊妹刀群組", "optionalText"],
+        ["offset", "刀長補正號", "optionalNumber"],
+        ["occupied_slots", "連續占用刀位數", "optionalNumber"],
+        ["thread_angle_deg", "車螺紋刀尖夾角 °", "optionalNumber"],
+      ],
+      initial: () => ({
+        id: "",
+        slot: Math.max(0, ...part.tools.map((t) => t.slot)) + 1,
+        role: "flat",
+        diameter_mm: 4,
+        flute_mm: 10,
+        stickout_mm: 20,
+        holder_diameter_mm: 16,
+        holder_length_mm: 32,
+      }),
+    },
+    {
+      key: "setups",
+      title: "整件裝夾",
+      fields: [
+        ["id", "裝夾識別碼"],
+        [
+          "wcs",
+          "工件座標系",
+          { 54: "G54", 55: "G55", 56: "G56", 57: "G57", 58: "G58", 59: "G59" },
+        ],
+        ["origin_mm", "機台工件零點 mm", "vector"],
+        ["model_origin_mm", "模型原點 mm", "vector"],
+        ["model_axes", "模型座標基底", "matrix"],
+        ["escape", "退離方向", { X: "X", Z: "Z" }],
+      ],
+      initial: () => ({
+        id: "",
+        wcs:
+          [54, 55, 56, 57, 58, 59].find(
+            (n) => !part.setups.some((s) => s.wcs === n),
+          ) || 54,
+        origin_mm: [0, 0, 0],
+        model_origin_mm: [0, 0, 0],
+        model_axes: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ],
+        escape: "Z",
+      }),
+    },
+    {
+      key: "macros",
+      title: "整件機台 M 碼",
+      fields: [
+        ["id", "機台動作識別碼"],
+        ["code", "M 碼號碼", "number"],
+        ["input", "完成信號輸入（-1 為同步巨集）", "number"],
+        ["level", "完成電位", { 1: "高", 0: "低" }],
+        ["timeout_s", "等待秒數", "number"],
+      ],
+      initial: () => ({
+        id: "",
+        code:
+          Array.from({ length: 100 }, (_, i) => 100 + i).find(
+            (k) => !part.machine.macros.some((m) => m.code === k),
+          ) ?? 100,
+        input: -1,
+        level: 1,
+        timeout_s: 5,
+      }),
+    },
+  ];
+  for (const spec of specs) {
+    const section = el("details");
+    section.append(el("summary", spec.title));
+    host.append(section);
+    if (spec.key === "tools") {
+      const l = el("label", "刀庫容量（刀位數）"),
+        cap = el("input");
+      cap.type = "number";
+      cap.min = 1;
+      cap.max = 999;
+      cap.step = 1;
+      cap.value = part.machine.magazine_capacity ?? "";
+      l.append(cap);
+      section.append(l);
+      cap.oninput = markDirty;
+      button(section, "套用刀庫容量", async () => {
+        const draft = structuredClone(part);
+        if (!cap.reportValidity()) throw Error("請檢查刀庫容量");
+        if (cap.value) draft.machine.magazine_capacity = Number(cap.value);
+        else delete draft.machine.magazine_capacity;
+        await nativeCall("plan", draft);
+        openPart(draft, partSelected);
+      });
+    }
+    const records = (p) =>
+      spec.key === "macros" ? p.machine.macros : p[spec.key];
+    const select = el("select");
+    select.setAttribute("aria-label", spec.title + "項目");
+    for (const [i, item] of records(part).entries()) {
+      const o = el("option", item.id);
+      o.value = i;
+      select.append(o);
+    }
+    const fresh = el("option", "新增項目");
+    fresh.value = "new";
+    select.append(fresh);
+    section.append(select);
+    const panel = el("div");
+    section.append(panel);
+    function edit() {
+      panel.replaceChildren();
+      const index = select.value === "new" ? -1 : Number(select.value);
+      const old = records(part)[index],
+        template = old || spec.initial(),
+        read = [];
+      for (const [key, label, type] of spec.fields) {
+        const item = el("label", label),
+          value = template[key] ?? ({flutes:2,substrate:"carbide"})[key];
+        panel.append(item);
+        if (type === "vector" || type === "matrix") {
+          const vectors = type === "matrix" ? value : [value],
+            rows = [];
+          for (const [r, vector] of vectors.entries()) {
+            const row = el("div", undefined, "row");
+            item.append(row);
+            const boxes = [];
+            vector.forEach((n, k) => {
+              const input = el("input");
+              input.type = "number";
+              input.step = "any";
+              input.value = n;
+              input.required = true;
+              input.setAttribute(
+                "aria-label",
+                label +
+                  " " +
+                  (type === "matrix" ? "XYZ"[r] + " " : "") +
+                  "XYZ"[k],
+              );
+              row.append(input);
+              boxes.push(input);
+            });
+            rows.push(boxes);
+          }
+          read.push((obj) => {
+            const r = rows.map((v) => v.map(number));
+            obj[key] = type === "matrix" ? r : r[0];
+          });
+          continue;
+        }
+        const list = type && typeof type === "object";
+        const field = el(list ? "select" : "input");
+        field.setAttribute("aria-label", label);
+        item.append(field);
+        if (list) choices(field, type, String(value));
+        else {
+          field.type =
+            type === "number" || type === "optionalNumber" ? "number" : "text";
+          field.step = "any";
+          field.value = value ?? "";
+        }
+        read.push((obj) => {
+          if (
+            !field.value &&
+            ["optionalNumber", "optionalText"].includes(type)
+          ) {
+            delete obj[key];
+            return;
+          }
+          obj[key] =
+            field.type === "number"
+              ? number(field)
+              : ["level", "wcs"].includes(key)
+                ? Number(field.value)
+                : field.value.trim();
+        });
+      }
+      function number(field) {
+        if (field.value.trim() === "" || !Number.isFinite(Number(field.value)))
+          throw Error("請填寫有效數字");
+        return Number(field.value);
+      }
+      panel.oninput = () => {
+        markDirty();
+        select.disabled = true;
+      };
+      button(panel, "儲存" + spec.title, async () => {
+        const next = structuredClone(template);
+        for (const apply of read) apply(next);
+        const draft = structuredClone(part),
+          rows = records(draft);
+        if (index < 0) rows.push(next);
+        else rows[index] = next;
+        if (
+          old &&
+          old.id !== next.id &&
+          spec.key === "macros" &&
+          part.machine.model === "xyzc" &&
+          [
+            "orient",
+            "engage_c",
+            "release_c",
+            "clamp",
+            "unclamp",
+            "live_start",
+            "live_stop",
+          ].includes(old.id)
+        )
+          throw Error("車銑交接使用此動作識別碼，可修改其 M 碼與信號。");
+        if (old && old.id !== next.id)
+          for (const op of draft.operations) {
+            if (spec.key === "tools" && op.tool === old.id) op.tool = next.id;
+            if (spec.key === "setups" && op.setup === old.id)
+              op.setup = next.id;
+            if (spec.key === "macros")
+              for (const hook of ["before", "after"])
+                if (op[hook])
+                  op[hook] = op[hook].map((v) => (v === old.id ? next.id : v));
+          }
+        await nativeCall("plan", draft);
+        openPart(draft, partSelected);
+      });
+      button(panel, "取消編輯", () => openPart(part, partSelected));
+      if (old)
+        button(panel, "移除" + spec.title + "項目", async () => {
+          if (
+            part.operations.some((op) =>
+              spec.key === "tools"
+                ? op.tool === old.id
+                : spec.key === "setups"
+                  ? op.setup === old.id
+                  : [...(op.before || []), ...(op.after || [])].includes(
+                      old.id,
+                    ),
+            )
+          )
+            throw Error("工序仍使用這個項目");
+          const draft = structuredClone(part);
+          records(draft).splice(index, 1);
+          await nativeCall("plan", draft);
+          openPart(draft, partSelected);
+        });
+    }
+    select.onchange = edit;
+    edit();
+  }
+}
+
+function operationSettings(host, part, op, button, markDirty, cutting) {
+  const section = el("details"),
+    grid = el("div", undefined, "grid");
+  section.append(el("summary", "工序切削參數與機台動作"), grid);
+  host.append(section);
+  const draft = structuredClone(op),
+    p = draft.job.parameters,
+    spec = CAM_METHODS.methods[op.job.method];
+  const reserved = new Set([
+    "orient",
+    "engage_c",
+    "release_c",
+    "clamp",
+    "unclamp",
+    "live_start",
+    "live_stop",
+  ]);
+  const updates = [];
+  function numeric(owner, key, title, def) {
+    const l = el("label", title),
+      f = el("input");
+    f.type = "number";
+    f.required = true;
+    f.step = def.type === "integer" ? "1" : "any";
+    if (def.minimum !== undefined) f.min = def.minimum;
+    if (def.maximum !== undefined) f.max = def.maximum;
+    f.value = owner[key];
+    f.disabled = Object.hasOwn(cutting.rates,key)||Object.hasOwn(cutting.parameters,key);
+    if(f.disabled)f.title="依所選材料計算，可切換成手動設定";
+    l.append(f);
+    grid.append(l);
+    updates.push(() => {
+      if (!f.reportValidity()) throw Error("請檢查" + title);
+      owner[key] = Number(f.value);
+    });
+  }
+  for (const key of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"])
+    numeric(
+      draft.job,
+      key,
+      CAM_METHODS.common[key].title || key,
+      CAM_METHODS.common[key],
+    );
+  for (const key of spec.fields) {
+    const def = CAM_METHODS.fields[key];
+    if (key === "dia") continue; // The assigned physical tool determines the cutting diameter.
+    if (def.enum) {
+      const l = el("label", def.title || key),
+        f = el("select");
+      choices(f, Object.fromEntries(def.enum.map((v) => [v, v])), p[key]);
+      l.append(f);
+      grid.append(l);
+      updates.push(() => {
+        p[key] = f.value;
+      });
+    } else if (["number", "integer"].includes(def.type))
+      numeric(p, key, def.title || key, def);
+  }
+  const width = { mm: p.width_path?.[0][2] };
+  if (op.edge && p.width_path) {
+    numeric(width, "mm", "刻字線寬 mm", { minimum: 0.001 });
+    updates.push(() => {
+      p.width_path[0][2] = width.mm;
+    });
+  }
+  for (const [hook, title] of [
+    ["before", "工序前"],
+    ["after", "工序後"],
+  ]) {
+    const row = el("div", undefined, "row actions"),
+      list = el("select"),
+      actions = el("select");
+    list.setAttribute("aria-label", title + "已排動作");
+    actions.setAttribute("aria-label", title + "可用動作");
+    const ids = [...(op[hook] || [])],
+      macros = part.machine.macros.filter((m) => !reserved.has(m.id));
+    choices(
+      actions,
+      Object.fromEntries(macros.map((m) => [m.id, m.id + " · M" + m.code])),
+      macros[0]?.id || "",
+    );
+    function redraw(i) {
+      choices(
+        list,
+        Object.fromEntries(ids.map((id, k) => [k, k + 1 + " · " + id])),
+        String(i),
+      );
+    }
+    redraw(0);
+    section.append(el("h3", title + "機台動作"), row);
+    row.append(list, actions);
+    button(row, "加入" + title + "動作", () => {
+      ids.push(actions.value);
+      redraw(ids.length - 1);
+      markDirty();
+    }).disabled = !macros.length;
+    button(row, "移除" + title + "動作", () => {
+      if (list.selectedIndex < 0) return;
+      ids.splice(list.selectedIndex, 1);
+      redraw(0);
+      markDirty();
+    });
+    updates.push(() => {
+      if (ids.length) draft[hook] = ids;
+      else delete draft[hook];
+    });
+  }
+  section.oninput = markDirty;
+  button(section, "套用工序設定", async () => {
+    for (const apply of updates) apply();
+    const project = structuredClone(part);
+    project.operations[partSelected] = draft;
+    await nativeCall("plan", project);
+    openPart(project, partSelected);
+  });
+  button(section, "取消工序修改", () => openPart(part, partSelected));
+}

@@ -1,0 +1,327 @@
+{
+  "version": "0.10.0",
+  "machine": [
+    "xyz"
+  ],
+  "operation": [
+    "mill"
+  ],
+  "strategies": [
+    "flat_end_polyline",
+    "ball_parallel"
+  ],
+  "entry": [
+    "ramp",
+    "plunge"
+  ],
+  "post": [
+    "siemens",
+    "fanuc",
+    "mitsubishi",
+    "grbl",
+    "linuxcnc"
+  ],
+  "simulation": "heightfield_final_stock",
+  "machine_calibration": "virtual",
+  "kinematics": {
+    "machine": [
+      "xyz",
+      "xyz_a",
+      "xyz_ac",
+      "sim_a",
+      "sim_ac"
+    ],
+    "operation": [
+      "mill",
+      "index4",
+      "index5",
+      "sim4",
+      "sim5"
+    ],
+    "status": "sampled_virtual_table",
+    "stock_simulation": "sampled_ball_sweep_3d",
+    "surface_motion": {
+      "command": "orient",
+      "machine": "sim_ac",
+      "operation": "sim5",
+      "axis_source": "upper_projected_facet",
+      "cutter": "ball",
+      "fixture_check": "conservative_swept_bounds",
+      "center_tolerance_mm": 0.0005,
+      "post": {
+        "dialect": "linuxcnc",
+        "machine": "sim_ac",
+        "axes": "XYZAC",
+        "feed_mode": "G93",
+        "verification": "joint_linear_virtual",
+        "stock_readback": "simulate_nc_stock"
+      }
+    }
+  },
+  "millturn": {
+    "machine": "xyzc",
+    "verification": "virtual_event_sequence"
+  },
+  "surface": {
+    "machine": "xyz",
+    "input": "triangle_mesh_mm",
+    "scan_axes": [
+      "X",
+      "Y"
+    ],
+    "stock_simulation": "sampled_upper_surface",
+    "fixture_check": "vertical_ball_shank_holder_vs_axis_aligned_boxes",
+    "nc_units": "mm"
+  },
+  "feature_methods": {
+    "catalog": "methods.json",
+    "families": [
+      "平面與 2.5D 銑削",
+      "孔與螺紋加工",
+      "三軸粗加工與半精加工",
+      "三軸曲面精加工",
+      "分度與連續多軸",
+      "車削與 XYZC 車銑"
+    ],
+    "methods": [
+      "face",
+      "rect_profile",
+      "pocket",
+      "open_pocket",
+      "slot",
+      "engrave",
+      "chamfer",
+      "deburr",
+      "t_slot",
+      "dovetail",
+      "spot",
+      "drill",
+      "ream",
+      "bore",
+      "counterbore",
+      "enlarge",
+      "peck",
+      "chip_break",
+      "countersink",
+      "helix_bore",
+      "thread_mill",
+      "tap",
+      "zrough",
+      "rest_rough",
+      "semi",
+      "rest_flat",
+      "adaptive_ring",
+      "trochoid",
+      "plunge_mill",
+      "waterline",
+      "scallop",
+      "radial",
+      "spiral",
+      "steep_shallow",
+      "flow",
+      "pencil",
+      "index4",
+      "index5",
+      "wrap_a",
+      "rotary_a",
+      "swarf",
+      "trim5",
+      "turn_face",
+      "turn_od",
+      "turn_id",
+      "groove_od",
+      "groove_id",
+      "groove_face",
+      "part",
+      "turn_thread",
+      "live_axial",
+      "live_radial",
+      "wrap_c",
+      "polar",
+      "undercut_ball",
+      "poly_profile",
+      "poly_pocket",
+      "pencil_rest",
+      "thread_external",
+      "index4_pocket",
+      "index5_pocket",
+      "index4_face",
+      "index5_face",
+      "live_face_pocket",
+      "live_face_slot",
+      "live_radial_slot",
+      "live_radial_flat",
+      "mesh_rough",
+      "surface_equidistant",
+      "mesh_scallop",
+      "adaptive_pocket",
+      "mesh_radial",
+      "mesh_spiral",
+      "mesh_steep_shallow",
+      "xy_arc"
+    ],
+    "workpiece": "feature-specific geometry",
+    "stock_simulation": [
+      "zrough",
+      "rest_rough",
+      "semi",
+      "rest_flat",
+      "mesh_rough"
+    ],
+    "live_tool_nc": false
+  },
+  "parts": {
+    "schema": "part.schema.json",
+    "models": [
+      "xyz",
+      "xyza",
+      "xyzac",
+      "xyzc"
+    ],
+    "xyz_posts": [
+      "siemens",
+      "fanuc",
+      "mitsubishi",
+      "grbl",
+      "linuxcnc"
+    ],
+    "rotary_and_synchronized_post": "linuxcnc",
+    "live_tool_nc": "virtual_oem_macro_profile",
+    "stock": [
+      "conservative_milling_grid",
+      "axisymmetric_turning",
+      "sampled_chuck_voxels_with_reclamp_and_v_threads"
+    ],
+    "calibration_schema": "calibration.schema.json",
+    "indexed_finishing": [
+      "surface_equidistant",
+      "mesh_scallop"
+    ],
+    "machine_collision": [
+      "swept_boxes",
+      "swept_convex_hulls"
+    ],
+    "continuous_mesh_axis_search": "upper_mesh_bounded_candidates",
+    "milling_rotary_posts": [
+      "linuxcnc",
+      "fanuc",
+      "siemens",
+      "mitsubishi"
+    ],
+    "arc_method": "xy_arc",
+    "tool_life": "immutable_cut_minutes_reservation",
+    "collision_coverage": "components_pairs_and_per_operation_workpiece_checks",
+    "step_import": {
+      "file_formats": [
+        "STEP Part 21"
+      ],
+      "reader": "FreeCAD / Open CASCADE",
+      "direct_entry": [
+        "workbench",
+        "import-step",
+        "import_step"
+      ],
+      "geometry": [
+        "faces",
+        "edge",
+        "boundary_edges",
+        "island_edges",
+        "hole_edges"
+      ],
+      "default_deflection_mm": 0.05
+    },
+    "time_estimate": {
+      "command": "estimate-time",
+      "mcp": "estimate_machining_time",
+      "units": "seconds",
+      "basis": "programmed motion plus configured per-event times"
+    },
+    "cutting_data": {
+      "catalog": "materials",
+      "report": "cutting-data",
+      "source": "material_id, physical tool, machine limits",
+      "manual_override": "operations[].manual_cutting",
+      "speed_levels": [
+        "low",
+        "normal",
+        "high"
+      ]
+    },
+    "machining_region": {
+      "supported_methods": "methods[].machining_region",
+      "sources": [
+        "sketch",
+        "faces",
+        "edges"
+      ],
+      "sides": [
+        "inside",
+        "outside",
+        "left",
+        "right"
+      ],
+      "reference": [
+        "center",
+        "envelope"
+      ]
+    },
+    "stroke_links": {
+      "lead_in_out": [
+        "none",
+        "line",
+        "arc"
+      ],
+      "plunge": [
+        "vertical",
+        "ramp",
+        "helix"
+      ],
+      "geometry": "fixed XYZ milling strokes"
+    },
+    "stock_history": {
+      "command": "stock-history",
+      "stock_model": "cell-centred single-setup XYZ upper surface",
+      "color_by": [
+        "pass",
+        "tool",
+        "deviation"
+      ],
+      "shapes": [
+        "flat",
+        "ball",
+        "axial drill cone"
+      ]
+    },
+    "iges_import": {
+      "extensions": [
+        "igs",
+        "iges"
+      ],
+      "entities": [
+        "faces",
+        "edges"
+      ],
+      "tessellation_chord_mm": 0.05,
+      "command": "import-iges"
+    },
+    "exact_stock": {
+      "command": "exact-stock",
+      "engine": "Open CASCADE B-rep",
+      "coordinate_system": "single fixed XYZ setup",
+      "stock": "rectangular blank",
+      "sweeps": [
+        "flat",
+        "ball",
+        "axial drill",
+        "flat XY arc"
+      ],
+      "target": "native closed STEP or IGES",
+      "inspection": [
+        "trace_step",
+        "residual_volume",
+        "gouge_volume",
+        "missing_volume"
+      ]
+    }
+  }
+}

@@ -1,0 +1,469 @@
+{
+  "profiles": {
+    "al": {
+      "carbide": 210.0,
+      "hss": 70.0,
+      "chip_ratio": 0.006,
+      "axial_ratio": 0.45,
+      "radial_ratio": 0.35,
+      "label": "鋁"
+    },
+    "pure_fe": {
+      "carbide": 85.0,
+      "hss": 18.0,
+      "chip_ratio": 0.004,
+      "axial_ratio": 0.28,
+      "radial_ratio": 0.3,
+      "label": "純鐵"
+    },
+    "grey": {
+      "carbide": 135.0,
+      "hss": 22.0,
+      "chip_ratio": 0.005,
+      "axial_ratio": 0.35,
+      "radial_ratio": 0.32,
+      "label": "灰鑄鐵"
+    },
+    "ductile": {
+      "carbide": 105.0,
+      "hss": 18.0,
+      "chip_ratio": 0.0045,
+      "axial_ratio": 0.32,
+      "radial_ratio": 0.3,
+      "label": "球墨鑄鐵"
+    },
+    "carbon": {
+      "carbide": 105.0,
+      "hss": 23.0,
+      "chip_ratio": 0.0045,
+      "axial_ratio": 0.3,
+      "radial_ratio": 0.3,
+      "label": "碳鋼與結構鋼"
+    },
+    "alloy": {
+      "carbide": 80.0,
+      "hss": 16.0,
+      "chip_ratio": 0.004,
+      "axial_ratio": 0.25,
+      "radial_ratio": 0.25,
+      "label": "合金鋼與工具鋼"
+    },
+    "inox": {
+      "carbide": 67.0,
+      "hss": 13.0,
+      "chip_ratio": 0.004,
+      "axial_ratio": 0.22,
+      "radial_ratio": 0.22,
+      "label": "不鏽鋼"
+    },
+    "ti": {
+      "carbide": 55.0,
+      "hss": 11.0,
+      "chip_ratio": 0.0035,
+      "axial_ratio": 0.22,
+      "radial_ratio": 0.22,
+      "label": "純鈦"
+    },
+    "ti_alloy": {
+      "carbide": 40.0,
+      "hss": 8.0,
+      "chip_ratio": 0.003,
+      "axial_ratio": 0.18,
+      "radial_ratio": 0.18,
+      "label": "鈦合金"
+    },
+    "pom": {
+      "carbide": 145.0,
+      "hss": 75.0,
+      "chip_ratio": 0.008,
+      "axial_ratio": 0.55,
+      "radial_ratio": 0.38,
+      "label": "POM工程塑膠"
+    },
+    "wood": {
+      "carbide": 360.0,
+      "hss": 180.0,
+      "chip_ratio": 0.013,
+      "axial_ratio": 0.48,
+      "radial_ratio": 0.4,
+      "label": "木材與人造板"
+    },
+    "cfrp": {
+      "carbide": 100,
+      "hss": 18,
+      "chip_ratio": 0.005,
+      "axial_ratio": 0.25,
+      "radial_ratio": 0.2,
+      "label": "碳纖維複合材料",
+      "max_chip_mm": 0.035
+    },
+    "gfrp": {
+      "carbide": 150,
+      "hss": 14,
+      "chip_ratio": 0.0055,
+      "axial_ratio": 0.2,
+      "radial_ratio": 0.18,
+      "label": "玻璃纖維複合材料",
+      "max_chip_mm": 0.04
+    }
+  },
+  "grades": {
+    "1050-O": {
+      "family": "al",
+      "speed_factor": 0.7
+    },
+    "1100-H14": {
+      "family": "al",
+      "speed_factor": 0.75
+    },
+    "2017-T4": {
+      "family": "al",
+      "speed_factor": 0.95
+    },
+    "2024-T351": {
+      "family": "al",
+      "speed_factor": 1.0
+    },
+    "5052-H32": {
+      "family": "al",
+      "speed_factor": 0.85
+    },
+    "5083-H116": {
+      "family": "al",
+      "speed_factor": 0.9
+    },
+    "6061-T6": {
+      "family": "al",
+      "speed_factor": 1.0
+    },
+    "6063-T5": {
+      "family": "al",
+      "speed_factor": 0.95
+    },
+    "6082-T6": {
+      "family": "al",
+      "speed_factor": 1.0
+    },
+    "7075-T6": {
+      "family": "al",
+      "speed_factor": 0.9
+    },
+    "7075-T651": {
+      "family": "al",
+      "speed_factor": 0.9
+    },
+    "7075-T7351": {
+      "family": "al",
+      "speed_factor": 0.95
+    },
+    "A356-T6": {
+      "family": "al",
+      "speed_factor": 0.72
+    },
+    "ADC12 鑄態": {
+      "family": "al",
+      "speed_factor": 0.55
+    },
+    "ARMCO 商業純鐵": {
+      "family": "pure_fe",
+      "speed_factor": 1.0
+    },
+    "JIS FC200": {
+      "family": "grey",
+      "speed_factor": 1.1
+    },
+    "JIS FC250": {
+      "family": "grey",
+      "speed_factor": 1.0
+    },
+    "JIS FC300": {
+      "family": "grey",
+      "speed_factor": 0.85
+    },
+    "JIS FCD400-18": {
+      "family": "ductile",
+      "speed_factor": 1.1
+    },
+    "JIS FCD450-10": {
+      "family": "ductile",
+      "speed_factor": 1.0
+    },
+    "JIS FCD500-7": {
+      "family": "ductile",
+      "speed_factor": 0.9
+    },
+    "JIS FCD600-3": {
+      "family": "ductile",
+      "speed_factor": 0.8
+    },
+    "ASTM A36 熱軋": {
+      "family": "carbon",
+      "speed_factor": 1.05
+    },
+    "SS400 熱軋": {
+      "family": "carbon",
+      "speed_factor": 1.05
+    },
+    "Q235B 熱軋": {
+      "family": "carbon",
+      "speed_factor": 1.05
+    },
+    "AISI 1018 冷拉": {
+      "family": "carbon",
+      "speed_factor": 1.1
+    },
+    "AISI 1020 正常化": {
+      "family": "carbon",
+      "speed_factor": 1.05
+    },
+    "JIS S45C 退火": {
+      "family": "carbon",
+      "speed_factor": 1.0
+    },
+    "JIS S45C 正常化": {
+      "family": "carbon",
+      "speed_factor": 0.9
+    },
+    "JIS S45C 調質 25–30 HRC": {
+      "family": "carbon",
+      "speed_factor": 0.7
+    },
+    "JIS S50C 正常化": {
+      "family": "carbon",
+      "speed_factor": 0.85
+    },
+    "AISI 1045 正常化": {
+      "family": "carbon",
+      "speed_factor": 0.9
+    },
+    "AISI 4130 退火": {
+      "family": "alloy",
+      "speed_factor": 1.1
+    },
+    "AISI 4140 退火": {
+      "family": "alloy",
+      "speed_factor": 1.05
+    },
+    "AISI 4140 調質 28–32 HRC": {
+      "family": "alloy",
+      "speed_factor": 0.78
+    },
+    "JIS SCM440 調質 28–32 HRC": {
+      "family": "alloy",
+      "speed_factor": 0.78
+    },
+    "AISI 4340 退火": {
+      "family": "alloy",
+      "speed_factor": 0.9
+    },
+    "P20 預硬 28–32 HRC": {
+      "family": "alloy",
+      "speed_factor": 0.76
+    },
+    "H13 退火": {
+      "family": "alloy",
+      "speed_factor": 0.75
+    },
+    "D2 退火": {
+      "family": "alloy",
+      "speed_factor": 0.6
+    },
+    "JIS SKD11 退火": {
+      "family": "alloy",
+      "speed_factor": 0.6
+    },
+    "AISI 303 退火": {
+      "family": "inox",
+      "speed_factor": 1.25
+    },
+    "AISI 304 退火": {
+      "family": "inox",
+      "speed_factor": 1.0
+    },
+    "AISI 304L 退火": {
+      "family": "inox",
+      "speed_factor": 1.0
+    },
+    "AISI 316 退火": {
+      "family": "inox",
+      "speed_factor": 0.82
+    },
+    "AISI 316L 退火": {
+      "family": "inox",
+      "speed_factor": 0.82
+    },
+    "AISI 410 退火": {
+      "family": "inox",
+      "speed_factor": 1.15
+    },
+    "AISI 420 退火": {
+      "family": "inox",
+      "speed_factor": 0.95
+    },
+    "AISI 430 退火": {
+      "family": "inox",
+      "speed_factor": 1.12
+    },
+    "17-4 PH H1150": {
+      "family": "inox",
+      "speed_factor": 0.78
+    },
+    "17-4 PH H900": {
+      "family": "inox",
+      "speed_factor": 0.55
+    },
+    "2205 雙相 固溶": {
+      "family": "inox",
+      "speed_factor": 0.7
+    },
+    "ASTM Grade 1 退火": {
+      "family": "ti",
+      "speed_factor": 1.12
+    },
+    "ASTM Grade 2 退火": {
+      "family": "ti",
+      "speed_factor": 1.0
+    },
+    "ASTM Grade 3 退火": {
+      "family": "ti",
+      "speed_factor": 0.9
+    },
+    "ASTM Grade 4 退火": {
+      "family": "ti",
+      "speed_factor": 0.82
+    },
+    "Grade 5 Ti-6Al-4V 退火": {
+      "family": "ti_alloy",
+      "speed_factor": 1.0
+    },
+    "Grade 23 Ti-6Al-4V ELI 退火": {
+      "family": "ti_alloy",
+      "speed_factor": 0.96
+    },
+    "Grade 9 Ti-3Al-2.5V 退火": {
+      "family": "ti_alloy",
+      "speed_factor": 1.1
+    },
+    "POM-C 未填充共聚": {
+      "family": "pom",
+      "speed_factor": 1.0
+    },
+    "POM-H 未填充均聚": {
+      "family": "pom",
+      "speed_factor": 0.95
+    },
+    "松木 乾燥軟木": {
+      "family": "wood",
+      "speed_factor": 1.15
+    },
+    "雲杉 乾燥軟木": {
+      "family": "wood",
+      "speed_factor": 1.15
+    },
+    "西部紅柏 乾燥軟木": {
+      "family": "wood",
+      "speed_factor": 1.15
+    },
+    "山毛櫸 乾燥硬木": {
+      "family": "wood",
+      "speed_factor": 0.85
+    },
+    "硬楓木 乾燥硬木": {
+      "family": "wood",
+      "speed_factor": 0.78
+    },
+    "白橡木 乾燥硬木": {
+      "family": "wood",
+      "speed_factor": 0.8
+    },
+    "黑胡桃木 乾燥硬木": {
+      "family": "wood",
+      "speed_factor": 0.92
+    },
+    "樺木 乾燥硬木": {
+      "family": "wood",
+      "speed_factor": 0.9
+    },
+    "樺木夾板": {
+      "family": "wood",
+      "speed_factor": 0.8
+    },
+    "MDF 中密度纖維板": {
+      "family": "wood",
+      "speed_factor": 0.9
+    },
+    "HDF 高密度纖維板": {
+      "family": "wood",
+      "speed_factor": 0.72
+    },
+    "GFRP 玻璃纖維／環氧層壓板": {
+      "family": "gfrp",
+      "speed_factor": 1
+    },
+    "G10 玻纖／環氧層壓板": {
+      "family": "gfrp",
+      "speed_factor": 1
+    },
+    "FR-4 玻纖／環氧層壓板（無銅箔）": {
+      "family": "gfrp",
+      "speed_factor": 1
+    },
+    "CFRP 單向碳纖維／環氧層壓板": {
+      "family": "cfrp",
+      "speed_factor": 1
+    },
+    "CFRP 編織碳纖維／環氧層壓板": {
+      "family": "cfrp",
+      "speed_factor": 0.8
+    }
+  },
+  "machine_presets": {
+    "compact": {
+      "label": "小機台（3,000 rpm）",
+      "max_cutting_feed_mm_min": 800,
+      "rated_rpm_range": [
+        3000,
+        3000
+      ],
+      "max_spindle_rpm": 3000
+    },
+    "standard": {
+      "label": "一般機台（6,000–7,000 rpm）",
+      "max_cutting_feed_mm_min": 2400,
+      "rated_rpm_range": [
+        6000,
+        7000
+      ],
+      "max_spindle_rpm": 6000
+    },
+    "high_speed": {
+      "label": "高速機台（8,000–12,000 rpm）",
+      "max_cutting_feed_mm_min": 4000,
+      "rated_rpm_range": [
+        8000,
+        12000
+      ],
+      "max_spindle_rpm": 12000
+    }
+  },
+  "speed_levels": {
+    "low": {
+      "label": "低速（保守）",
+      "speed_factor": 0.75,
+      "load_factor": 0.85,
+      "engagement_factor": 0.7
+    },
+    "normal": {
+      "label": "一般",
+      "speed_factor": 1,
+      "load_factor": 1,
+      "engagement_factor": 1
+    },
+    "high": {
+      "label": "高速（高剛性）",
+      "speed_factor": 1.15,
+      "load_factor": 1.08,
+      "engagement_factor": 1
+    }
+  }
+}

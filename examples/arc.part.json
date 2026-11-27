@@ -1,0 +1,173 @@
+{
+  "kind": "part",
+  "version": 1,
+  "name": "圓弧輪廓方言試件",
+  "setups": [
+    {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+        0,
+        0,
+        0
+      ],
+      "model_origin_mm": [
+        0,
+        0,
+        0
+      ],
+      "model_axes": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "escape": "Z"
+    }
+  ],
+  "tools": [
+    {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+    },
+    {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+    },
+    {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+    },
+    {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+    }
+  ],
+  "operations": [
+    {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+        "version": 1,
+        "method": "xy_arc",
+        "parameters": {
+          "arc_center": [
+            0,
+            0
+          ],
+          "radius": 12,
+          "sweep_deg": 270,
+          "depth": 4,
+          "down": 2,
+          "chord": 0.02,
+          "safe": 4,
+          "dia": 4,
+          "arc_start_deg": 0
+        },
+        "post": "linuxcnc",
+        "feed_mm_min": 240,
+        "entry_feed_mm_min": 80,
+        "spindle_rpm": 3000
+      }
+    }
+  ],
+  "machine": {
+    "model": "xyz",
+    "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+    ],
+    "pivot_mm": [
+      0,
+      0,
+      0
+    ],
+    "limits": [
+      [
+        -200,
+        200
+      ],
+      [
+        -200,
+        200
+      ],
+      [
+        -200,
+        200
+      ],
+      [
+        -720,
+        720
+      ],
+      [
+        -720,
+        720
+      ]
+    ],
+    "linear_rate": 2400,
+    "rotary_rate": 600,
+    "bodies": [
+      {
+        "id": "vise",
+        "frame": "table",
+        "min_mm": [
+          45,
+          0,
+          -15
+        ],
+        "max_mm": [
+          65,
+          25,
+          0
+        ]
+      }
+    ],
+    "collision_pairs": [
+      [
+        "holder",
+        "vise"
+      ]
+    ],
+    "macros": [],
+    "layout": "c_frame_table_xy"
+  }
+}

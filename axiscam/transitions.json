@@ -1,0 +1,184 @@
+{
+  "load_tool": {
+    "states": [
+      "idle"
+    ],
+    "next": "idle",
+    "clearance": true,
+    "role": null,
+    "arg": "ref"
+  },
+  "start_main": {
+    "states": [
+      "idle"
+    ],
+    "next": "turning",
+    "clearance": true,
+    "role": "turn_insert",
+    "arg": null
+  },
+  "cut_turn": {
+    "states": [
+      "turning"
+    ],
+    "next": "turning",
+    "clearance": false,
+    "role": "turn_insert",
+    "arg": null
+  },
+  "stop_main": {
+    "states": [
+      "turning"
+    ],
+    "next": "idle",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "engage_c": {
+    "states": [
+      "idle"
+    ],
+    "next": "c_servo",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "index_c": {
+    "states": [
+      "c_servo"
+    ],
+    "next": "c_index",
+    "clearance": true,
+    "role": null,
+    "arg": "angle_deg"
+  },
+  "clamp_c": {
+    "states": [
+      "c_index"
+    ],
+    "next": "c_clamped",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "unclamp_c": {
+    "states": [
+      "c_clamped"
+    ],
+    "next": "c_servo",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "start_live_index": {
+    "states": [
+      "c_clamped"
+    ],
+    "next": "live_index",
+    "clearance": true,
+    "role": "live",
+    "arg": null
+  },
+  "cut_index": {
+    "states": [
+      "live_index"
+    ],
+    "next": "live_index",
+    "clearance": false,
+    "role": "live",
+    "arg": null
+  },
+  "stop_live_index": {
+    "states": [
+      "live_index"
+    ],
+    "next": "c_clamped",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "start_live_interp": {
+    "states": [
+      "c_servo",
+      "c_index"
+    ],
+    "next": "live_interp",
+    "clearance": true,
+    "role": "live",
+    "arg": null
+  },
+  "cut_contour": {
+    "states": [
+      "live_interp"
+    ],
+    "next": "live_interp",
+    "clearance": false,
+    "role": "live",
+    "arg": "angle_deg"
+  },
+  "stop_live_interp": {
+    "states": [
+      "live_interp"
+    ],
+    "next": "c_servo",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "release_c": {
+    "states": [
+      "c_servo",
+      "c_index"
+    ],
+    "next": "idle",
+    "clearance": true,
+    "role": null,
+    "arg": null
+  },
+  "retract": {
+    "states": [
+      "idle",
+      "turning",
+      "c_servo",
+      "c_index",
+      "c_clamped",
+      "live_index",
+      "live_interp"
+    ],
+    "next": "same",
+    "clearance": false,
+    "role": null,
+    "arg": null
+  },
+  "begin_aux": {
+    "states": [
+      "idle",
+      "turning",
+      "c_servo",
+      "c_index",
+      "c_clamped",
+      "live_index",
+      "live_interp"
+    ],
+    "next": "same",
+    "clearance": false,
+    "role": null,
+    "arg": "ref"
+  },
+  "finish_aux": {
+    "states": [
+      "idle",
+      "turning",
+      "c_servo",
+      "c_index",
+      "c_clamped",
+      "live_index",
+      "live_interp"
+    ],
+    "next": "same",
+    "clearance": false,
+    "role": null,
+    "arg": "ref_ack"
+  }
+}

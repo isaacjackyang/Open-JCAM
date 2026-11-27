@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "setup": {
+    "version": 1,
+    "machine": "xyz",
+    "operation": "mill",
+    "post": "grbl",
+    "tools": [
+      {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+      }
+    ],
+    "options": {
+      "voxel": 0.1
+    },
+    "m_codes": []
+  },
+  "stock_mm": [
+    60,
+    30,
+    10
+  ],
+  "tool_id": "EM6",
+  "feed_mm_min": 300,
+  "entry_feed_mm_min": 100,
+  "spindle_rpm": 6000,
+  "paths": [
+    {
+      "points": [
+        [
+          10,
+          15
+        ],
+        [
+          50,
+          15
+        ]
+      ],
+      "depth_mm": 2
+    }
+  ]
+}

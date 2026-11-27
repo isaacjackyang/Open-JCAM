@@ -1,0 +1,1801 @@
+"""Portable part planning, kinematics and virtual controller recipes."""
+
+from math import atan2, acos, sin, cos, pi, radians, sqrt, hypot, ceil
+from .recipes import require
+
+
+from .cutting_data import cutting_feed_limit, cutting_values
+from .links import apply_links
+from .regions import clip_region,dot3,local_point,step_ring
+
+def resolve_cad(ctx, part, op, setup, p, method):
+    faces = ctx.getv(op, "faces", [])
+    eid = ctx.getv(op, "edge", "")
+    boundary = ctx.getv(op, "boundary_edges", [])
+    islands = ctx.getv(op, "island_edges", [])
+    require(len(islands) == 0 or len(boundary) > 0, "islands need a STEP outer loop")
+    holes = ctx.getv(op, "hole_edges", [])
+    groups = (
+        (1 if len(faces) > 0 else 0)
+        + (1 if eid != "" else 0)
+        + (1 if len(boundary) > 0 else 0)
+        + (1 if len(holes) > 0 else 0)
+    )
+    require(groups <= 1, "select one CAD geometry type per operation")
+    require(
+        groups > 0 or ctx.getv(op, "source_sha256", "") == "",
+        "select machining geometry",
+    )
+    if groups > 0:
+        cad = ctx.getv(part, "cad", {})
+        require(
+            ctx.getv(cad, "sha256", "missing") == ctx.getv(op, "source_sha256", ""),
+            "CAD reference belongs to another revision",
+        )
+        require(
+            ctx.getv(op, "source_deflection_mm", cad["deflection_mm"])
+            == cad["deflection_mm"],
+            "CAD reference belongs to another tessellation",
+        )
+        if len(holes) > 0:
+            require(
+                method == "drill" or method == "peck",
+                "selected hole edges require drilling",
+            )
+            centers = []
+            for i in ctx.steps(len(holes)):
+                rec = ctx.lookup(cad["edges"], holes[i])
+                circle = ctx.getv(rec, "circle", None)
+                require(circle != None, "select a full circular STEP edge")
+                q = local_point(circle["center_mm"], setup)
+                require(
+                    abs(q[2]) < 0.00001
+                    and abs(abs(dot3(circle["axis"], setup["model_axes"][2])) - 1)
+                    < 0.000001,
+                    "hole opening must lie in setup Z0",
+                )
+                for j in ctx.steps(len(centers)):
+                    require(
+                        hypot(q[0] - centers[j][0], q[1] - centers[j][1]) > 0.00001,
+                        "duplicate STEP hole center",
+                    )
+                centers.append([q[0], q[1]])
+            p = ctx.overlay(p, {"holes": centers})
+        if len(boundary) > 0:
+            require(
+                method == "poly_profile" or method == "poly_pocket",
+                "selected edge loop requires a polygon operation",
+            )
+            p = ctx.overlay(p, {"boundary": step_ring(ctx, cad, boundary, setup, True)})
+            if method == "poly_pocket":
+                rings = []
+                for i in ctx.steps(len(islands)):
+                    rings.append(step_ring(ctx, cad, islands[i], setup, True))
+                p = ctx.overlay(p, {"poly_islands": rings})
+            else:
+                require(len(islands) == 0, "profile accepts one contour")
+        if len(faces) > 0:
+            require(
+                method == "mesh_rough"
+                or method == "mesh_scallop"
+                or method == "mesh_radial"
+                or method == "mesh_spiral"
+                or method == "mesh_steep_shallow"
+                or method == "surface_equidistant",
+                "wrong operation for selected CAD faces",
+            )
+            mesh = []
+            for i in ctx.steps(len(faces)):
+                f = ctx.lookup(cad["faces"], faces[i])
+                tris = f["triangles_mm"]
+                for j in ctx.steps(len(tris)):
+                    tri = tris[j]
+                    mesh.append(
+                        [
+                            local_point(tri[0], setup),
+                            local_point(tri[1], setup),
+                            local_point(tri[2], setup),
+                        ]
+                    )
+            if method == "mesh_rough":
+                count = len(mesh)
+                if ctx.getv(op, "limit_to_faces", False):
+                    records = cad["faces"]
+                    for ri in ctx.steps(len(records)):
+                        record = records[ri]
+                        chosen = False
+                        for ix in ctx.steps(len(faces)):
+                            if faces[ix] == record["id"]:
+                                chosen = True
+                        if not chosen:
+                            tris = record["triangles_mm"]
+                            for ti in ctx.steps(len(tris)):
+                                f = tris[ti]
+                                mesh.append(
+                                    [
+                                        local_point(f[0], setup),
+                                        local_point(f[1], setup),
+                                        local_point(f[2], setup),
+                                    ]
+                                )
+                    p = ctx.overlay(p, {"cad_drive_count": count})
+                p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
+            else:
+                p = ctx.overlay(p, {"surface_mesh": mesh})
+        if eid != "":
+            require(method == "engrave", "selected CAD edge requires engraving")
+            record = ctx.lookup(cad["edges"], eid)
+            line = record["points_mm"]
+            width = p["width_path"][0][2]
+            curve = []
+            for i in ctx.steps(len(line)):
+                q = local_point(line[i], setup)
+                require(
+                    abs(q[2]) < 0.000001,
+                    "CAD engraving edge must lie in setup Z0 plane",
+                )
+                curve.append([q[0], q[1], width])
+            p = ctx.overlay(p, {"width_path": curve})
+    return p
+
+
+def rotate_about(q, pivot, a, c):
+    x = q[0] - pivot[0]
+    y = q[1] - pivot[1]
+    z = q[2] - pivot[2]
+    u = x * cos(c) - y * sin(c)
+    v = x * sin(c) + y * cos(c)
+    return [
+        pivot[0] + u,
+        pivot[1] + v * cos(a) - z * sin(a),
+        pivot[2] + v * sin(a) + z * cos(a),
+    ]
+
+
+def indexed_trial(ctx, part, op, setup, job, ac):
+    machine = part["machine"]
+    pivot = machine["pivot_mm"]
+    origin = setup["origin_mm"]
+    local = [pivot[0] - origin[0], pivot[1] - origin[1], pivot[2] - origin[2]]
+    a = radians(ac[0])
+    c = radians(ac[1])
+    p = job["parameters"]
+    faces = p["surface_mesh"]
+    target = []
+    for j in ctx.steps(len(faces)):
+        tri = faces[j]
+        target.append(
+            [
+                rotate_about(tri[0], local, a, c),
+                rotate_about(tri[1], local, a, c),
+                rotate_about(tri[2], local, a, c),
+            ]
+        )
+    candidate = ctx.overlay(
+        job, {"parameters": ctx.overlay(p, {"surface_mesh": target})}
+    )
+    planned = ctx.trial_finish(candidate)
+    if planned == None:
+        return None
+    full = []
+    radius = 0
+    records = part["cad"]["faces"]
+    for i in ctx.steps(len(records)):
+        tris = records[i]["triangles_mm"]
+        for j in ctx.steps(len(tris)):
+            tri = []
+            for k in ctx.steps(3):
+                pt = local_point(tris[j][k], setup)
+                radius = max(
+                    radius,
+                    hypot(hypot(pt[0] - local[0], pt[1] - local[1]), pt[2] - local[2]),
+                )
+                tri.append(rotate_about(pt, local, a, c))
+            full.append(tri)
+    # Every index move occurs at park. The complete rotating part lies inside this sphere.
+    if machine["park"][2] <= pivot[2] + radius + 0.001:
+        return None
+    mode = "XYZAC" if machine["model"] == "xyzac" else "XYZA"
+    planned = ctx.overlay(
+        planned,
+        {
+            "coordinates": mode,
+            "machine": machine["model"],
+            "indexed_ac": ac,
+            "indexed_workpiece": full,
+        },
+    )
+    rep = {
+        "id": op["id"],
+        "tool": op["tool"],
+        "setup": op["setup"],
+        "job": candidate,
+        "plan": planned,
+    }
+    trace = build_trace(ctx, [rep], [setup], machine)
+    for i in ctx.steps(len(trace)):
+        q = trace[i]["q"]
+        for k in ctx.steps(5):
+            if q[k] < machine["limits"][k][0] or q[k] > machine["limits"][k][1]:
+                return None
+    if not ctx.clear_access(part, [rep], trace):
+        return None
+    check = check_twin(ctx, part, [rep], trace)
+    if len(check["issues"]) > 0:
+        return None
+    return rep
+
+
+def choose_index(ctx, part, op, setup, job, options):
+    model = part["machine"]["model"]
+    require(
+        (model == "xyza" or model == "xyzac") and setup["escape"] == "Z",
+        "indexed meshes need a rotary table and axial escape",
+    )
+    require(
+        (job["method"] == "surface_equidistant" or job["method"] == "mesh_scallop")
+        and len(ctx.getv(op, "faces", [])) > 0,
+        "indexed mesh needs selected STEP finishing faces",
+    )
+    for i in ctx.steps(len(options)):
+        ac = options[i]
+        if model == "xyzac" or ac[1] == 0:
+            result = indexed_trial(ctx, part, op, setup, job, ac)
+            if result != None:
+                return result
+    require(
+        False,
+        "no candidate index clears the part, tool assembly, machine limits and enabled component pairs",
+    )
+
+
+def prepare_part(ctx, part):
+    tools = part["tools"]
+    setups = part["setups"]
+    ops = part["operations"]
+    machine = part["machine"]
+    require(
+        ctx.unique(tools, "id")
+        and ctx.unique(tools, "slot")
+        and ctx.unique(setups, "id")
+        and ctx.unique(setups, "wcs")
+        and ctx.unique(ops, "id"),
+        "duplicate setup, WCS, tool slot or operation",
+    )
+    for i in ctx.steps(len(setups)):
+        axes = setups[i]["model_axes"]
+        for j in ctx.steps(3):
+            for k in ctx.steps(3):
+                require(
+                    abs(dot3(axes[j], axes[k]) - (1 if j == k else 0)) < 0.000001,
+                    "setup axes must be orthonormal",
+                )
+        a = axes[0]
+        b = axes[1]
+        require(
+            dot3(
+                [
+                    a[1] * b[2] - a[2] * b[1],
+                    a[2] * b[0] - a[0] * b[2],
+                    a[0] * b[1] - a[1] * b[0],
+                ],
+                axes[2],
+            )
+            > 0.99999,
+            "left-handed setup",
+        )
+    cad = ctx.getv(part, "cad", {})
+    require(
+        ctx.unique(ctx.getv(cad, "faces", []), "id")
+        and ctx.unique(ctx.getv(cad, "edges", []), "id"),
+        "duplicate STEP topology identifier",
+    )
+    require(
+        ctx.unique(machine["macros"], "id") and ctx.unique(machine["macros"], "code"),
+        "duplicate machine macro action or code",
+    )
+    require(
+        machine["model"] == "xyzc" or ctx.getv(machine, "turn_blank", None) == None,
+        "turning blank needs an XYZC machine",
+    )
+    model = machine["model"]
+    park = machine["park"]
+    require(
+        (model == "xyzac" or model == "xyza" or park[3] == 0)
+        and (model == "xyzac" or model == "xyzc" or park[4] == 0),
+        "park commands an absent rotary axis",
+    )
+    reports = []
+    total = 0
+    for i in ctx.steps(len(ops)):
+        op = ops[i]
+        job = op["job"]
+        method = ctx.getv(job, "method", "")
+        tool = ctx.lookup(tools, op["tool"])
+        setup = ctx.lookup(setups, op["setup"])
+        user_blocks(ctx, machine["macros"], ctx.getv(op, "before", []))
+        user_blocks(ctx, machine["macros"], ctx.getv(op, "after", []))
+        role = ctx.tool_class(method)
+        require(tool["role"] == role, "incompatible tool role")
+        require(tool["flute_mm"] <= tool["stickout_mm"], "flute exceeds stickout")
+        raw = ctx.getv(job, "parameters", None)
+        require(raw != None, "missing method parameters")
+        p = resolve_cad(ctx, part, op, setup, raw, method)
+        dia = tool["diameter_mm"]
+        if ctx.getv(p, "dia", -1) != -1:
+            p = ctx.overlay(p, {"dia": dia})
+        if (
+            method == "ream"
+            or method == "bore"
+            or method == "counterbore"
+            or method == "enlarge"
+        ):
+            require(
+                abs(dia - p["hole_dia"]) < 0.000001,
+                "fixed-size cutter must match the programmed hole",
+            )
+        if method == "countersink":
+            require(dia >= p["hole_dia"], "countersink is smaller than the opening")
+        if ctx.getv(p, "flute", -1) != -1:
+            p = ctx.overlay(p, {"flute": tool["flute_mm"]})
+        if method == "adaptive_pocket":
+            require(
+                abs(p["prepared"]["diameter"] - dia) < 0.000001,
+                "regenerate adaptive paths for this cutter",
+            )
+        cutting = cutting_values(ctx,part,op,tool)
+        job = ctx.overlay(job,cutting["rates"])
+        p = ctx.overlay(p,cutting["parameters"])
+        require(job["spindle_rpm"] <= ctx.getv(machine,"max_spindle_rpm",100000), "spindle speed exceeds configured machine maximum")
+        previous = ctx.getv(op, "stock_from", "")
+        if previous != "":
+            require(
+                method == "rest_rough" or method == "rest_flat",
+                "stock reference requires a rest operation",
+            )
+            parent = ctx.lookup(reports, previous)
+            require(
+                parent["setup"] == op["setup"] and len(parent["stock_grid"]) > 0,
+                "incompatible previous stock setup or type",
+            )
+            prior = parent["job"]["parameters"]
+            require(
+                abs(prior["cell"] - p["cell"]) < 0.000001,
+                "incompatible stock grid spacing",
+            )
+            p = ctx.overlay(
+                p, {"top": parent["target_grid"], "stock_grid": parent["stock_grid"]}
+            )
+        final = ctx.overlay(job, {"parameters": p})
+        if ctx.getv(job, "pivot_mm", None) != None:
+            origin = setup["origin_mm"]
+            pivot = machine["pivot_mm"]
+            final = ctx.overlay(
+                final,
+                {
+                    "pivot_mm": [
+                        pivot[0] - origin[0],
+                        pivot[1] - origin[1],
+                        pivot[2] - origin[2],
+                    ]
+                },
+            )
+        options = ctx.getv(op, "indexed_ac_options", [])
+        if len(options) > 0:
+            selected = choose_index(ctx, part, op, setup, final, options)
+            plan = selected["plan"]
+            final = selected["job"]
+        else:
+            plan = ctx.child_plan(final)
+        if ctx.getv(op,"machining_region",None)!=None:
+            require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"machining region requires a supported fixed-axis milling operation")
+            plan=clip_region(ctx,part,op,setup,tool,plan)
+        if ctx.getv(op,"links",None)!=None:
+            require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"custom links require a supported fixed-axis milling operation")
+            plan=apply_links(ctx,part,ctx.overlay(op,{"job":final}),setup,tool,plan)
+        coordinates = plan["coordinates"]
+        model = machine["model"]
+        require(
+            (coordinates == "XYZ" and model != "xyzc")
+            or (
+                (
+                    coordinates == "XZ_radius"
+                    or coordinates == "XZ+phase"
+                    or coordinates == "XYZC"
+                )
+                and model == "xyzc"
+            )
+            or (coordinates == "XYZA" and (model == "xyza" or model == "xyzac"))
+            or (
+                (coordinates == "tool_pose" or coordinates == "XYZAC")
+                and model == "xyzac"
+            )
+            or (coordinates == "XYZ+phase" and model != "xyzc"),
+            "operation incompatible with machine",
+        )
+        if (
+            coordinates == "XYZ"
+            or coordinates == "XYZ+phase"
+            or coordinates == "XZ_radius"
+            or coordinates == "XZ+phase"
+        ):
+            require(
+                park[3] == 0 and park[4] == 0,
+                "fixed-axis operations require rotary park at zero",
+            )
+        if model == "xyzc":
+            require(
+                abs(setup["origin_mm"][0] - machine["pivot_mm"][0]) < 0.000001
+                and abs(setup["origin_mm"][1] - machine["pivot_mm"][1]) < 0.000001,
+                "turning setup must be centred on spindle axis",
+            )
+        stock = []
+        target = []
+        if (
+            method == "mesh_rough"
+            or method == "zrough"
+            or method == "semi"
+            or method == "rest_flat"
+            or method == "rest_rough"
+        ):
+            sim = ctx.child_stock(final,plan)
+            stock = sim["stock_grid"]
+            target = ctx.getv(plan, "target_grid", ctx.getv(p, "top", []))
+        total = total + len(plan["moves"])
+        require(total <= 60000, "part toolpath budget exceeded")
+        reports.append(
+            {
+                "id": op["id"],
+                "setup": op["setup"],
+                "tool": op["tool"],
+                "job": final,
+                "cutting_data": cutting,
+                "plan": plan,
+                "stock_grid": stock,
+                "target_grid": target,
+            }
+        )
+    return reserve_tools(ctx, part, reports)
+
+
+def at_station(a, b, coordinate, value, other):
+    delta = b[coordinate] - a[coordinate]
+    if abs(delta) < 0.0000000001:
+        return a[other]
+    t = max(0, min(1, (value - a[coordinate]) / delta))
+    return a[other] + t * (b[other] - a[other])
+
+
+def lathe_stock(ctx, blank, old, moves, method, p):
+    nz = blank["axial_bins"]
+    nr = blank["radial_bins"]
+    radius = blank["radius_mm"]
+    dz = blank["length_mm"] / nz
+    dr = radius / nr
+    require(blank["bore_mm"] < radius, "invalid turning blank")
+    # Each meridional cell represents an annulus. OD/ID profiles bound material
+    # on the stock side of the tip. Groove centres use the actual insert width.
+    limits = []
+    face = method == "turn_face" or method == "groove_face"
+    inner = method == "turn_id" or method == "groove_id"
+    width = ctx.getv(p, "tool_width", 0)
+    for i in ctx.steps(nr if face else nz):
+        station = (i + 0.5) * dr if face else -(i + 0.5) * dz
+        bound = 0 if face or inner else radius
+        for j in ctx.steps(len(moves) - 1):
+            m = moves[j + 1]
+            if m["kind"] == "cut" or m["kind"] == "entry":
+                a = moves[j]["xyz"]
+                b = m["xyz"]
+                axis = 0 if face else 2
+                other = 2 if face else 0
+                if (
+                    min(a[axis], b[axis]) - width / 2
+                    <= station
+                    <= max(a[axis], b[axis]) + width / 2
+                ):
+                    val = at_station(a, b, axis, station, other)
+                    if abs(a[axis] - b[axis]) < 0.0000000001:
+                        val = (
+                            max(a[other], b[other])
+                            if inner
+                            else min(a[other], b[other])
+                        )
+                    bound = max(bound, val) if inner else min(bound, val)
+        limits.append(bound)
+    grid = []
+    removed = 0
+    for z in ctx.steps(nz):
+        row = []
+        for r in ctx.steps(nr):
+            rr = (r + 0.5) * dr
+            occupied = old[z][r] if len(old) > 0 else rr >= blank["bore_mm"]
+            if face:
+                remains = -(z + 0.5) * dz <= limits[r]
+            else:
+                remains = rr >= limits[z] if inner else rr <= limits[z]
+            row.append(occupied and remains)
+            if occupied and not remains:
+                removed = removed + pi * (2 * r + 1) * dr * dr * dz
+        grid.append(row)
+    return {
+        "occupied": grid,
+        "removed_mm3": removed,
+        "axial_pitch_mm": dz,
+        "radial_pitch_mm": dr,
+    }
+
+
+def add_axis(q, axis, x):
+    return [
+        x if axis == 0 else q[0],
+        x if axis == 1 else q[1],
+        x if axis == 2 else q[2],
+        x if axis == 3 else q[3],
+        x if axis == 4 else q[4],
+    ]
+
+
+def build_trace(ctx, reports, setups, machine):
+    trace = []
+    park = machine["park"]
+    q = park
+    for i in ctx.steps(len(reports)):
+        rep = reports[i]
+        setup = ctx.lookup(setups, rep["setup"])
+        op = rep["id"]
+        tool = rep["tool"]
+        axis = 0 if setup["escape"] == "X" else 2
+        origin = setup["origin_mm"]
+        plan = rep["plan"]
+        trace.append({"op": op, "tool": tool, "kind": "begin", "q": q, "source": -1})
+        moves = plan["moves"]
+        orientation = ctx.getv(plan, "indexed_ac", [])
+        if len(orientation) == 0 and (
+            plan["coordinates"] == "XYZA" or plan["coordinates"] == "XYZAC"
+        ):
+            method = rep["job"]["method"]
+            if (
+                method == "index4"
+                or method == "index5"
+                or method == "index4_face"
+                or method == "index5_face"
+                or method == "index4_pocket"
+                or method == "index5_pocket"
+            ):
+                orientation = moves[0]["ac_deg"]
+        if len(orientation) > 0:
+            q = [park[0], park[1], park[2], orientation[0], orientation[1]]
+            trace.append(
+                {"op": op, "tool": tool, "kind": "index", "q": q, "source": -1}
+            )
+        pose = plan["coordinates"] == "tool_pose"
+        samples = ctx.getv(plan, "samples", [])
+        for j in ctx.steps(len(samples) if pose else len(moves)):
+            if pose:
+                sample = samples[j]
+                src = sample["pose"]
+                joint = sample["xyzac"]
+                pos = [
+                    joint[0] + origin[0],
+                    joint[1] + origin[1],
+                    joint[2] + origin[2],
+                    joint[3],
+                    joint[4],
+                ]
+            else:
+                src = j
+                m = moves[j]
+                xyz = m["xyz"]
+                if rep["job"]["method"] == "turn_thread" and (
+                    m["kind"] == "rapid" or m["kind"] == "entry"
+                ):
+                    p = rep["job"]["parameters"]
+                    lead = p["pitch"] * p["starts"]
+                    start = j // (4 * ceil(p["thread_depth"] / p["down"]))
+                    phase = (
+                        start
+                        if p["hand"] == "right"
+                        else (p["starts"] - start) % p["starts"]
+                    )
+                    xyz = [
+                        xyz[0],
+                        xyz[1],
+                        ceil(p["safe"] / lead) * lead + lead * phase / p["starts"],
+                    ]
+                ac = ctx.getv(m, "ac_deg", ctx.getv(plan, "indexed_ac", [0, 0]))
+                pos = [
+                    xyz[0] + origin[0],
+                    xyz[1] + origin[1],
+                    xyz[2] + origin[2],
+                    ac[0],
+                    ac[1],
+                ]
+            if j == 0:
+                q = add_axis(pos, axis, park[axis])
+                trace.append(
+                    {"op": op, "tool": tool, "kind": "approach", "q": q, "source": -1}
+                )
+            q = pos
+            segment_pad = ctx.getv(moves[src], "arc_tolerance_mm", 0)
+            trace.append(
+                {
+                    "op": op,
+                    "tool": tool,
+                    "kind": moves[src]["kind"],
+                    "q": q,
+                    "source": src,
+                    "feed_mm_min":ctx.getv(moves[src],"feed_mm_min",0),
+                    "arc_tolerance_mm": segment_pad,
+                }
+            )
+        q = add_axis(q, axis, park[axis])
+        trace.append({"op": op, "tool": tool, "kind": "escape", "q": q, "source": -1})
+        if len(orientation) > 0:
+            q = [park[0], park[1], park[2], orientation[0], orientation[1]]
+            trace.append(
+                {"op": op, "tool": tool, "kind": "return", "q": q, "source": -1}
+            )
+        q = park
+        trace.append({"op": op, "tool": tool, "kind": "park", "q": q, "source": -1})
+    return trace
+
+
+def linear_frame(frame, layout):
+    if layout == "c_frame_table_xy":
+        if frame == "spindle":
+            return [0, 0, 1]
+        if frame == "x_slide":
+            return [-1, 0, 0]
+        if (
+            frame == "xy_slide"
+            or frame == "table"
+            or frame == "table_a"
+            or frame == "table_ac"
+        ):
+            return [-1, -1, 0]
+    return [
+        1 if frame == "spindle" or frame == "x_slide" or frame == "xy_slide" else 0,
+        1 if frame == "spindle" or frame == "xy_slide" else 0,
+        1 if frame == "spindle" else 0,
+    ]
+
+
+def transformed_vertices(ctx, body, q, pivot, vertices):
+    f = body["frame"]
+    linear = ctx.getv(body, "axis_factors", linear_frame(f, "moving_spindle"))
+    lo = body["min_mm"]
+    hi = body["max_mm"]
+    a = radians(q[3]) if f == "table_a" or f == "table_ac" else 0
+    c = radians(q[4]) if f == "chuck_c" or f == "table_ac" else 0
+    sa = sin(a)
+    ca = cos(a)
+    sc = sin(c)
+    cc = cos(c)
+    result = []
+    for i in ctx.steps(len(vertices) if len(vertices) > 0 else 8):
+        x = hi[0] if i % 2 == 1 else lo[0]
+        y = hi[1] if (i // 2) % 2 == 1 else lo[1]
+        z = hi[2] if i >= 4 else lo[2]
+        if len(vertices) > 0:
+            x = vertices[i][0]
+            y = vertices[i][1]
+            z = vertices[i][2]
+        if f == "table_a" or f == "table_ac" or f == "chuck_c":
+            u = (x - pivot[0]) * cc - (y - pivot[1]) * sc
+            v = (x - pivot[0]) * sc + (y - pivot[1]) * cc
+            w = z - pivot[2]
+            x = pivot[0] + u
+            y = pivot[1] + v * ca - w * sa
+            z = pivot[2] + v * sa + w * ca
+        result.append(
+            [x + q[0] * linear[0], y + q[1] * linear[1], z + q[2] * linear[2]]
+        )
+    return result
+
+
+def rotated_box(ctx, body, q, pivot):
+    corners = transformed_vertices(ctx, body, q, pivot, [])
+    lower = corners[0]
+    upper = corners[0]
+    for i in ctx.steps(7):
+        v = corners[i + 1]
+        lower = [min(lower[0], v[0]), min(lower[1], v[1]), min(lower[2], v[2])]
+        upper = [max(upper[0], v[0]), max(upper[1], v[1]), max(upper[2], v[2])]
+    return [lower, upper]
+
+
+def minus3(a, b):
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+
+def support_min(ctx, points, d):
+    best = points[0]
+    value = dot3(best, d)
+    for i in ctx.steps(len(points) - 1):
+        p = points[i + 1]
+        x = dot3(p, d)
+        if x < value:
+            best = p
+            value = x
+    return best
+
+
+def hull_gap(ctx, x, y, required):
+    # A support-plane gap lower-bounds the hull distance. Gilbert iterations
+    # only choose probe directions: a capped search can never certify a false gap.
+    d = minus3(x[0], y[0])
+    if dot3(d, d) < 1e-18:
+        d = [1, 0, 0]
+    best = 0
+    for i in ctx.steps(24):
+        dd = dot3(d, d)
+        if dd < 1e-18:
+            return best
+        w = minus3(support_min(ctx, x, d), support_min(ctx, y, [-d[0], -d[1], -d[2]]))
+        best = max(best, dot3(w, d) / sqrt(dd))
+        if best > required:
+            return best
+        step = minus3(w, d)
+        ss = dot3(step, step)
+        if ss < 1e-18:
+            return best
+        t = max(0, min(1, -dot3(d, step) / ss))
+        if t < 1e-12:
+            return best
+        d = [d[0] + t * step[0], d[1] + t * step[1], d[2] + t * step[2]]
+    return best
+
+
+def swept_pad(body, a, b, pivot):
+    f = body["frame"]
+    da = abs(radians(b[3] - a[3])) if f == "table_a" or f == "table_ac" else 0
+    dc = abs(radians(b[4] - a[4])) if f == "table_ac" or f == "chuck_c" else 0
+    lo = body["min_mm"]
+    hi = body["max_mm"]
+    arm = hypot(
+        hypot(
+            max(abs(lo[0] - pivot[0]), abs(hi[0] - pivot[0])),
+            max(abs(lo[1] - pivot[1]), abs(hi[1] - pivot[1])),
+        ),
+        max(abs(lo[2] - pivot[2]), abs(hi[2] - pivot[2])),
+    )
+    return arm * (da + dc) / 2
+
+
+def collision(ctx, u, v, a, b, pivot, depth):
+    return swept_collision(ctx, u, v, a, b, pivot, depth, 0)
+
+
+def swept_collision(ctx, u, v, a, b, pivot, depth, pad):
+    m = [
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+        (a[2] + b[2]) / 2,
+        (a[3] + b[3]) / 2,
+        (a[4] + b[4]) / 2,
+    ]
+    x = rotated_box(ctx, u, m, pivot)
+    y = rotated_box(ctx, v, m, pivot)
+    margin = swept_pad(u, a, b, pivot) + swept_pad(v, a, b, pivot) + 0.000001 + pad
+    contact = True
+    fu = ctx.getv(u, "axis_factors", linear_frame(u["frame"], "moving_spindle"))
+    fv = ctx.getv(v, "axis_factors", linear_frame(v["frame"], "moving_spindle"))
+    translation2 = 0
+    for k in ctx.steps(3):
+        gap = max(y[0][k] - x[1][k], x[0][k] - y[1][k])
+        if gap > 0:
+            contact = False
+        linear = abs((b[k] - a[k]) * (fu[k] - fv[k])) / 2
+        translation2 = translation2 + linear * linear
+        if gap > margin + linear:
+            return False
+    hu = ctx.getv(u, "convex_vertices_mm", [])
+    hv = ctx.getv(v, "convex_vertices_mm", [])
+    if len(hu) > 0 or len(hv) > 0:
+        needed = margin + sqrt(translation2)
+        gap = hull_gap(
+            ctx,
+            transformed_vertices(ctx, u, m, pivot, hu),
+            transformed_vertices(ctx, v, m, pivot, hv),
+            needed,
+        )
+        if gap > needed:
+            return False
+        if gap > 0.000001:
+            contact = False
+    if contact or depth >= 10:
+        return True
+    return swept_collision(ctx, u, v, a, m, pivot, depth + 1, pad) or swept_collision(
+        ctx, u, v, m, b, pivot, depth + 1, pad
+    )
+
+
+def collision_coverage(ctx, part, reports):
+    machine = part["machine"]
+    bodies = machine["bodies"]
+    pairs = machine["collision_pairs"]
+    ids = []
+    unpaired = []
+    for i in ctx.steps(len(bodies)):
+        name = bodies[i]["id"]
+        ids.append(name)
+        used = False
+        for j in ctx.steps(len(pairs)):
+            if pairs[j][0] == name or pairs[j][1] == name:
+                used = True
+        if not used:
+            unpaired.append(name)
+    checks = []
+    for i in ctx.steps(len(reports)):
+        rep = reports[i]
+        plan = rep["plan"]
+        p = rep["job"]["parameters"]
+        indexed = ctx.getv(plan, "indexed_ac", None) != None
+        mesh = (
+            ctx.getv(part, "cad", None) != None
+            or ctx.getv(p, "surface_mesh", None) != None
+            or ctx.getv(p, "mesh", None) != None
+        )
+        checks.append(
+            {
+                "op": rep["id"],
+                "workpiece_envelopes": ["ball", "shank", "holder"]
+                if indexed
+                or (
+                    ctx.getv(part, "cad", None) != None
+                    and plan["coordinates"] == "XYZ"
+                    and ctx.tool_class(rep["job"]["method"]) == "ball"
+                )
+                else ["shank", "holder"]
+                if mesh and plan["coordinates"] == "XYZ"
+                else [],
+                "travel_checked": True,
+            }
+        )
+    return {
+        "machine_pairs_status": "configured_pairs_only"
+        if len(pairs) > 0
+        else "not_configured",
+        "components": ids,
+        "pairs": pairs,
+        "unpaired_components": unpaired,
+        "operations": checks,
+        "physical_calibration": "unverified",
+        "excluded": [
+            "unlisted_component_pairs",
+            "internal_toolchange_motion",
+            "servo_and_plc_dynamics",
+        ],
+    }
+
+
+def check_twin(ctx, part, reports, trace):
+    machine = part["machine"]
+    bodies = machine["bodies"]
+    layout = ctx.getv(machine, "layout", "moving_spindle")
+    require(
+        layout != "c_frame_table_xy" or machine["model"] != "xyzc",
+        "C-frame layout requires a mill",
+    )
+    resolved = []
+    pairs = machine["collision_pairs"]
+    require(ctx.unique(bodies, "id"), "duplicate machine component")
+    for j in ctx.steps(len(bodies)):
+        body = bodies[j]
+        require(
+            body["id"] != "holder" and body["id"] != "shank",
+            "reserved tool assembly id",
+        )
+        for k in ctx.steps(3):
+            require(body["min_mm"][k] < body["max_mm"][k], "invalid component bounds")
+        resolved.append(
+            ctx.overlay(body, {"axis_factors": linear_frame(body["frame"], layout)})
+        )
+        pts = ctx.getv(body, "convex_vertices_mm", [])
+        for i in ctx.steps(len(pts)):
+            for k in ctx.steps(3):
+                require(
+                    body["min_mm"][k] <= pts[i][k] <= body["max_mm"][k],
+                    "convex vertex outside declared component bounds",
+                )
+    coverage = collision_coverage(ctx, part, reports)
+    bodies = resolved
+    limits = machine["limits"]
+    issues = []
+    last = machine["park"]
+    for i in ctx.steps(len(trace)):
+        rec = trace[i]
+        q = rec["q"]
+        arc_pad = ctx.getv(rec, "arc_tolerance_mm", 0)
+        for k in ctx.steps(5):
+            pad = arc_pad if k < 2 else 0
+            require(
+                limits[k][0] + pad <= q[k] <= limits[k][1] - pad
+                and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad),
+                "machine travel exceeded",
+            )
+        if rec["kind"] == "begin":
+            t = ctx.lookup(part["tools"], rec["tool"])
+            stick = t["stickout_mm"]
+            flute = t["flute_mm"]
+            length = t["holder_length_mm"]
+            r = t["diameter_mm"] / 2
+            h = t["holder_diameter_mm"] / 2
+            radial = t["role"] == "live_radial"
+            holder = {
+                "id": "holder",
+                "frame": "spindle",
+                "min_mm": [stick, -h, -h] if radial else [-h, -h, stick],
+                "max_mm": [stick + length, h, h] if radial else [h, h, stick + length],
+            }
+            shank = {
+                "id": "shank",
+                "frame": "spindle",
+                "min_mm": [flute, -r, -r] if radial else [-r, -r, flute],
+                "max_mm": [stick, r, r] if radial else [r, r, stick],
+            }
+            holder = ctx.overlay(
+                holder, {"axis_factors": linear_frame("spindle", layout)}
+            )
+            shank = ctx.overlay(
+                shank, {"axis_factors": linear_frame("spindle", layout)}
+            )
+        for j in ctx.steps(len(pairs)):
+            pair = pairs[j]
+            require(pair[0] != pair[1], "self collision pair")
+            u = (
+                holder
+                if pair[0] == "holder"
+                else shank
+                if pair[0] == "shank"
+                else ctx.lookup(bodies, pair[0])
+            )
+            v = (
+                holder
+                if pair[1] == "holder"
+                else shank
+                if pair[1] == "shank"
+                else ctx.lookup(bodies, pair[1])
+            )
+            if swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, arc_pad):
+                issues.append(
+                    {
+                        "op": rec["op"],
+                        "source": rec["source"],
+                        "sample": i,
+                        "pair": pair,
+                    }
+                )
+                require(len(issues) <= 1000, "too many overlapping enclosures")
+        last = q
+    turning = []
+    blank = ctx.getv(machine, "turn_blank", {})
+    if ctx.getv(blank, "axial_bins", 0) > 0:
+        old = []
+        first_setup = reports[0]["setup"]
+        for i in ctx.steps(len(reports)):
+            rep = reports[i]
+            if rep["plan"]["coordinates"] != "XZ_radius" or rep["setup"] != first_setup:
+                turning.append(
+                    {"id": rep["id"], "state": "non_axisymmetric_or_reclamped"}
+                )
+                return {"issues": issues, "turning": turning, "coverage": coverage}
+            sim = lathe_stock(
+                ctx,
+                blank,
+                old,
+                rep["plan"]["moves"],
+                rep["job"]["method"],
+                rep["job"]["parameters"],
+            )
+            old = sim["occupied"]
+            turning.append(
+                ctx.overlay(sim, {"id": rep["id"], "state": "axisymmetric_stock"})
+            )
+    return {"issues": issues, "turning": turning, "coverage": coverage}
+
+
+def fit_pivot(ctx, measured, axis, tol):
+    require(len(measured) >= 3, "three noncollinear measurements required")
+    i = 1 if axis == "A" else 0
+    j = 2 if axis == "A" else 1
+    k = 0 if axis == "A" else 2
+    p = measured[0]
+    xx = 0
+    xy = 0
+    yy = 0
+    bx = 0
+    by = 0
+    for n in ctx.steps(len(measured) - 1):
+        q = measured[n + 1]
+        x = q[i] - p[i]
+        y = q[j] - p[j]
+        z = (x * x + y * y) / 2
+        xx = xx + x * x
+        xy = xy + x * y
+        yy = yy + y * y
+        bx = bx + x * z
+        by = by + y * z
+    det = xx * yy - xy * xy
+    require(det > 0.00000001 * (xx + yy) ** 2, "insufficient angular spread")
+    cx = p[i] + (bx * yy - by * xy) / det
+    cy = p[j] + (by * xx - bx * xy) / det
+    radius = hypot(cx - p[i], cy - p[j])
+    require(radius > tol, "probe radius too small")
+    error = 0
+    for n in ctx.steps(len(measured)):
+        q = measured[n]
+        error = max(error, abs(radius - hypot(q[i] - cx, q[j] - cy)), abs(q[k] - p[k]))
+    require(error <= tol, "rotary calibration residual exceeds tolerance")
+    return [cx, cy, error]
+
+
+def calibrate(ctx, data):
+    a = fit_pivot(ctx, data["a_points"], "A", data["tolerance_mm"])
+    c = fit_pivot(ctx, data["c_points"], "C", data["tolerance_mm"])
+    require(
+        abs(a[0] - c[1]) <= data["tolerance_mm"], "rotary axes do not share a pivot"
+    )
+    return {
+        "pivot_mm": [c[0], (a[0] + c[1]) / 2, a[1]],
+        "max_residual_mm": max(a[2], c[2], abs(a[0] - c[1])),
+        "verification": "nominal_X_Z_axes_circle_fit",
+    }
+
+
+def macro_blocks(ctx, macros, name, arg):
+    rec = ctx.lookup(macros, name)
+    code = rec["code"]
+    row = [["M", code]]
+    if arg > 0:
+        row.append(["P", arg])
+    result = [row]
+    if rec["input"] >= 0:
+        result.append(
+            [
+                ["M", 66],
+                ["P", rec["input"]],
+                ["L", 3 if rec["level"] == 1 else 4],
+                ["Q", rec["timeout_s"]],
+            ]
+        )
+        result.append([["guard", 1]])
+    return result
+
+
+def user_blocks(ctx, macros, names):
+    rows = []
+    for i in ctx.steps(len(names)):
+        name = names[i]
+        require(
+            name != "orient"
+            and name != "engage_c"
+            and name != "release_c"
+            and name != "clamp"
+            and name != "unclamp"
+            and name != "live_start"
+            and name != "live_stop",
+            "reserved spindle action in operation hooks",
+        )
+        batch = macro_blocks(ctx, macros, name, 0)
+        for j in ctx.steps(len(batch)):
+            rows.append(batch[j])
+    return rows
+
+
+def part_blocks(ctx, part, reports, trace):
+    machine = part["machine"]
+    macros = machine["macros"]
+    cut_limit = cutting_feed_limit(ctx, machine)
+    require(
+        ctx.unique(macros, "id") and ctx.unique(macros, "code"),
+        "duplicate machine macro action or code",
+    )
+    dialect = reports[0]["job"]["post"]
+    if dialect == "linuxcnc":
+        header = [
+            [
+                ["G", 21],
+                ["G", 90],
+                ["G", 40],
+                ["G", 49],
+                ["G", 80],
+                ["G", 94],
+                ["G", 97],
+                ["G", 61.1],
+            ]
+        ]
+    elif dialect == "siemens":
+        header = [[["G", 710], ["G", 90], ["G", 40], ["D", 0], ["G", 94], ["G", 60]]]
+    elif dialect == "grbl":
+        header = [[["G", 21], ["G", 90], ["G", 40], ["G", 49], ["G", 94]]]
+    else:
+        header = [
+            [["percent", 0]],
+            [["O", 300]],
+            [
+                ["G", 21],
+                ["G", 90],
+                ["G", 40],
+                ["G", 49],
+                ["G", 80],
+                ["G", 94],
+                ["G", 61],
+            ],
+        ]
+    header.append([["M", 5]])
+    blocks = [{"op": "", "source": -1, "rows": header}]
+    last = machine["park"]
+    last_slot = -1
+    old_wcs = -1
+    for i in ctx.steps(len(trace)):
+        rec = trace[i]
+        kind = rec["kind"]
+        q = rec["q"]
+        rows = []
+        seconds = 0
+        if kind == "begin":
+            rep = ctx.lookup(reports, rec["op"])
+            job = rep["job"]
+            require(
+                job["post"] == dialect, "all operations must use the same controller"
+            )
+            op = ctx.lookup(part["operations"], rec["op"])
+            setup = ctx.lookup(part["setups"], op["setup"])
+            tool = ctx.lookup(part["tools"], rep["tool"])
+            origin = setup["origin_mm"]
+            mode = rep["plan"]["coordinates"]
+            if job["method"] == "xy_arc" and dialect == "linuxcnc":
+                rows.append([["G", 91.1]])
+            live = mode == "XYZC"
+            indexed = live and job["method"] != "polar" and job["method"] != "wrap_c"
+            active = False
+            clamped = False
+            sync = mode == "XYZ+phase" or mode == "XZ+phase"
+            require(
+                dialect == "linuxcnc"
+                or mode == "XYZ"
+                or (
+                    dialect != "grbl"
+                    and (mode == "XYZA" or mode == "XYZAC" or mode == "tool_pose")
+                ),
+                "this multi-axis or synchronous program requires the virtual LinuxCNC profile",
+            )
+            require(
+                dialect == "linuxcnc"
+                or (
+                    len(ctx.getv(op, "before", [])) == 0
+                    and len(ctx.getv(op, "after", [])) == 0
+                ),
+                "OEM hooks need the configured LinuxCNC macro profile",
+            )
+            pitch = 0
+            if sync:
+                p = job["parameters"]
+                pitch = p["pitch"] * ctx.getv(p, "starts", 1)
+                require(
+                    job["spindle_rpm"] * pitch <= cut_limit,
+                    "synchronous feed exceeds the machine feed limit",
+                )
+            if old_wcs != -1 and old_wcs != setup["wcs"]:
+                rows.append([["M", 0]])
+            old_wcs = setup["wcs"]
+            rows.append(
+                [
+                    ["G", setup["wcs"]],
+                    ["G", 18 if mode == "XZ_radius" or mode == "XZ+phase" else 17],
+                    ["G", 94],
+                ]
+            )
+            if machine["model"] == "xyzc":
+                rows.append([["G", 8]])
+            if last_slot != tool["slot"]:
+                if dialect == "grbl":
+                    require(
+                        last_slot == -1,
+                        "stock GRBL requires one preset tool per program",
+                    )
+                elif dialect == "siemens":
+                    rows.append([["T", tool["slot"]]])
+                    rows.append([["M", 6]])
+                    rows.append([["D", ctx.getv(tool, "offset", 1)]])
+                else:
+                    rows.append([["T", tool["slot"]], ["M", 6]])
+                    rows.append(
+                        [["G", 43], ["H", ctx.getv(tool, "offset", tool["slot"])]]
+                    )
+                last_slot = tool["slot"]
+            aux = user_blocks(ctx, macros, ctx.getv(op, "before", []))
+            for h in ctx.steps(len(aux)):
+                rows.append(aux[h])
+            if live:
+                names = ["orient", "engage_c", "unclamp"]
+                for k in ctx.steps(len(names)):
+                    aux = macro_blocks(ctx, macros, names[k], 0)
+                    for h in ctx.steps(len(aux)):
+                        rows.append(aux[h])
+            else:
+                rows.append(
+                    [
+                        ["S", job["spindle_rpm"]],
+                        ["M", 4 if sync and p["hand"] == "left" else 3],
+                    ]
+                )
+        else:
+            dc = abs(q[4] - last[4])
+            da = abs(q[3] - last[3])
+            changing = indexed and dc > 0.00000001
+            if active and (kind == "escape" or changing):
+                aux = macro_blocks(ctx, macros, "live_stop", 0)
+                for h in ctx.steps(len(aux)):
+                    rows.append(aux[h])
+                active = False
+            if clamped and (kind == "escape" or changing):
+                aux = macro_blocks(ctx, macros, "unclamp", 0)
+                for h in ctx.steps(len(aux)):
+                    rows.append(aux[h])
+                clamped = False
+            cutting = kind == "entry" or kind == "cut"
+            if indexed and changing:
+                require(not cutting, "C rotation while indexed tool is cutting")
+            if live and cutting and not active:
+                if indexed:
+                    aux = macro_blocks(ctx, macros, "clamp", 0)
+                    for h in ctx.steps(len(aux)):
+                        rows.append(aux[h])
+                    clamped = True
+                aux = macro_blocks(ctx, macros, "live_start", job["spindle_rpm"])
+                for h in ctx.steps(len(aux)):
+                    rows.append(aux[h])
+                active = True
+            feed = (
+                job["entry_feed_mm_min"]
+                if kind == "entry"
+                else job["feed_mm_min"]
+                if cutting
+                else machine["linear_rate"]
+            )
+            override=ctx.getv(rec,"feed_mm_min",0)
+            feed = min(override if override>0 else feed, cut_limit if cutting else machine["linear_rate"])
+            travel = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
+            rotated = mode == "tool_pose" or mode == "XYZAC" or mode == "XYZA" or live
+            if job["method"] == "xy_arc" and kind == "entry":
+                arc_start = q
+            if job["method"] == "xy_arc" and kind == "cut":
+                move = rep["plan"]["moves"][rec["source"]]
+                if move["arc_end"]:
+                    sweep = abs(job["parameters"]["sweep_deg"])
+                    seconds = (
+                        60
+                        * job["parameters"]["radius"]
+                        * radians(sweep)
+                        / ceil(radians(sweep) / (pi / 2))
+                        / feed
+                    )
+                    center = job["parameters"]["arc_center"]
+                    rows.append(
+                        [
+                            ["G", 3 if job["parameters"]["sweep_deg"] > 0 else 2],
+                            ["X", q[0] - origin[0]],
+                            ["Y", q[1] - origin[1]],
+                            ["I", center[0] - (arc_start[0] - origin[0])],
+                            ["J", center[1] - (arc_start[1] - origin[1])],
+                            ["F", feed],
+                        ]
+                    )
+                    arc_start = q
+            elif sync and kind == "cut":
+                seconds = (
+                    60
+                    * travel
+                    * (2 if mode == "XYZ+phase" else 1)
+                    / (job["spindle_rpm"] * pitch)
+                )
+                rows.append(
+                    [
+                        ["G", 33.1 if mode == "XYZ+phase" else 33],
+                        ["Z", q[2] - origin[2]],
+                        ["K", pitch],
+                    ]
+                )
+            elif kind != "sync_reverse" and (
+                travel > 0.00000001 or da + dc > 0.00000001
+            ):
+                row = [["G", 1], ["X", q[0] - origin[0]]]
+                row.append(["Y", q[1] - origin[1]])
+                row.append(["Z", q[2] - origin[2]])
+                if mode == "tool_pose" or mode == "XYZA" or mode == "XYZAC":
+                    row.append(["A", q[3]])
+                if mode == "tool_pose" or mode == "XYZAC" or live:
+                    row.append(["C", q[4]])
+                if rotated:
+                    pivot = machine["pivot_mm"]
+                    arm = (
+                        max(
+                            hypot(
+                                hypot(q[0] - pivot[0], q[1] - pivot[1]), q[2] - pivot[2]
+                            ),
+                            hypot(
+                                hypot(last[0] - pivot[0], last[1] - pivot[1]),
+                                last[2] - pivot[2],
+                            ),
+                        )
+                        + tool["stickout_mm"]
+                    )
+                    duration = max(
+                        0.02 / 60,
+                        (travel + arm * radians(da + dc)) / feed,
+                        max(da, dc) / machine["rotary_rate"],
+                    )
+                    rows.append([["G", 93]])
+                    seconds = 60 * duration
+                    row.append(["F", 1 / duration])
+                else:
+                    seconds = 60 * travel / feed
+                    row.append(["F", feed])
+                rows.append(row)
+            if kind == "park":
+                rows.append([["G", 94]])
+                if live:
+                    aux = macro_blocks(ctx, macros, "release_c", 0)
+                    for h in ctx.steps(len(aux)):
+                        rows.append(aux[h])
+                rows.append([["M", 5]])
+                aux = user_blocks(ctx, macros, ctx.getv(op, "after", []))
+                for h in ctx.steps(len(aux)):
+                    rows.append(aux[h])
+        if len(rows) > 0:
+            blocks.append(
+                {
+                    "op": rec["op"],
+                    "source": rec["source"],
+                    "rows": rows,
+                    "motion_kind": kind,
+                    "programmed_s": seconds,
+                }
+            )
+        last = q
+    footer = [[["M", 2 if dialect == "linuxcnc" else 30]]]
+    if dialect == "fanuc" or dialect == "mitsubishi":
+        footer.append([["percent", 0]])
+    blocks.append({"op": "", "source": -1, "rows": footer})
+    return blocks
+
+
+def swept_axis_box(ctx, u, v, d, e, lo, hi, r, pad):
+    lower = []
+    upper = []
+    for k in ctx.steps(3):
+        a = u[k] + lo * d[k]
+        b = u[k] + hi * d[k]
+        c = v[k] + lo * e[k]
+        h = v[k] + hi * e[k]
+        lower.append(min(a, b, c, h) - r - pad)
+        upper.append(max(a, b, c, h) + r + pad)
+    return [lower, upper]
+
+
+def overlap_list(ctx, box, obstacles):
+    for i in ctx.steps(len(obstacles)):
+        f = obstacles[i]
+        if (
+            box[0][0] <= f[1][0]
+            and box[1][0] >= f[0][0]
+            and box[0][1] <= f[1][1]
+            and box[1][1] >= f[0][1]
+            and box[0][2] <= f[1][2]
+            and box[1][2] >= f[0][2]
+        ):
+            return True
+    return False
+
+
+def axis_transition(ctx, u, v, d, e, tool, r, flute, faces, fixtures, angle, margin):
+    stick = tool["stickout_mm"] - r
+    end = stick + tool["holder_length_mm"]
+    pad = angle * angle * max(abs(end), r) / 8 + margin + 0.001
+    holder = swept_axis_box(
+        ctx, u, v, d, e, stick, end, tool["holder_diameter_mm"] / 2, pad
+    )
+    if overlap_list(ctx, holder, faces) or overlap_list(ctx, holder, fixtures):
+        return False
+    shank = swept_axis_box(ctx, u, v, d, e, flute - r, stick, r, pad)
+    if overlap_list(ctx, shank, faces):
+        return False
+    # The cylindrical flute starts at the ball equator. Its radial projection
+    # on coordinate k is r*sqrt(1-axis[k]^2). Same-sign slerp endpoints
+    # bound |axis[k]| below throughout a shortest arc.
+    barrel = swept_axis_box(
+        ctx,
+        u,
+        v,
+        d,
+        e,
+        0,
+        flute - r,
+        0,
+        angle * angle * (flute - r) / 8 + margin + 0.001,
+    )
+    low = []
+    high = []
+    for k in ctx.steps(3):
+        axis_min = min(abs(d[k]), abs(e[k])) if d[k] * e[k] > 0 else 0
+        extent = r * sqrt(max(0, 1 - axis_min * axis_min))
+        low.append(barrel[0][k] - extent)
+        high.append(barrel[1][k] + extent)
+    if overlap_list(ctx, [low, high], faces):
+        return False
+    whole = swept_axis_box(ctx, u, v, d, e, 0, stick, r, pad)
+    return not overlap_list(ctx, whole, fixtures)
+
+
+def search_tool_axes(ctx, project, centers, nominal, margin):
+    config = project["axis_search"]
+    job = project["surface"]
+    tool = job["tool_assembly"]
+    r = job["ball_diameter_mm"] / 2
+    flute = config["flute_mm"]
+    require(r <= flute <= tool["stickout_mm"], "invalid cutting length in axis search")
+    fixtures = []
+    source = ctx.getv(job, "fixtures", [])
+    for i in ctx.steps(len(source)):
+        fixtures.append([source[i]["min_mm"], source[i]["max_mm"]])
+    faces = []
+    mesh = job["triangles_mm"]
+    for i in ctx.steps(len(mesh)):
+        tri = mesh[i]
+        low = []
+        high = []
+        for k in ctx.steps(3):
+            low.append(min(tri[0][k], tri[1][k], tri[2][k]))
+            high.append(max(tri[0][k], tri[1][k], tri[2][k]))
+        faces.append([low, high])
+    tilt = radians(config["search_tilt_deg"])
+    require(
+        tilt <= radians(ctx.getv(project, "max_tilt_deg", 60)),
+        "search tilt exceeds allowed tilt",
+    )
+    options = [[0, 0, 1]]
+    for i in ctx.steps(config["azimuths"]):
+        t = 2 * pi * i / config["azimuths"]
+        options.append([cos(t) * sin(tilt), sin(t) * sin(tilt), cos(tilt)])
+    dirs = []
+    parents = []
+    costs = []
+    for i in ctx.steps(len(centers)):
+        choices = [nominal[i]]
+        for k in ctx.steps(len(options)):
+            choices.append(options[k])
+        prev = dirs[i - 1] if i > 0 else choices
+        row = []
+        back = []
+        for j in ctx.steps(len(choices)):
+            opt = choices[j]
+            best = 1e20
+            parent = -1
+            for k in ctx.steps(len(prev) if i > 0 else 1):
+                d = prev[k] if i > 0 else opt
+                angle = acos(max(-1, min(1, dot3(d, opt))))
+                deviation = acos(max(-1, min(1, dot3(nominal[i], opt))))
+                score = (costs[k] if i > 0 else 0) + angle + deviation * 0.15
+                if (
+                    score < best - 1e-10
+                    and angle <= radians(config["max_change_deg"]) + 1e-10
+                ):
+                    u = centers[i - 1] if i > 0 else centers[i]
+                    if axis_transition(
+                        ctx,
+                        u,
+                        centers[i],
+                        d,
+                        opt,
+                        tool,
+                        r,
+                        flute,
+                        faces,
+                        fixtures,
+                        angle,
+                        margin,
+                    ):
+                        best = score
+                        parent = k
+            row.append(best)
+            back.append(parent)
+        costs = row
+        dirs.append(choices)
+        parents.append(back)
+    best = 1e20
+    winner = -1
+    for j in ctx.steps(len(costs)):
+        if costs[j] < best - 1e-10:
+            best = costs[j]
+            winner = j
+    require(winner >= 0, "no collision-free path through tool-axis candidates")
+    reverse = []
+    for j in ctx.steps(len(dirs)):
+        i = len(dirs) - 1 - j
+        reverse.append(dirs[i][winner])
+        winner = parents[i][winner]
+    result = []
+    for i in ctx.steps(len(reverse)):
+        result.append(reverse[len(reverse) - 1 - i])
+    return result
+
+
+def life_minutes(ctx, machine, rep, setup, tool):
+    trace = build_trace(ctx, [rep], [setup], machine)
+    last = machine["park"]
+    minutes = 0
+    cut_limit = cutting_feed_limit(ctx, machine)
+    job = rep["job"]
+    mode = rep["plan"]["coordinates"]
+    for i in ctx.steps(len(trace)):
+        m = trace[i]
+        q = m["q"]
+        kind = m["kind"]
+        if kind == "cut" or kind == "entry" or kind == "sync_reverse":
+            length = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
+            if kind == "cut" and job["method"] == "xy_arc":
+                r = job["parameters"]["radius"]
+                length = (
+                    2 * r * atan2(length, sqrt(max(0, 4 * r * r - length * length)))
+                )
+            feed = min(
+                job["entry_feed_mm_min"] if kind == "entry" else job["feed_mm_min"],
+                cut_limit,
+            )
+            override=ctx.getv(m,"feed_mm_min",0)
+            if override>0:
+                feed=min(override,cut_limit)
+            if (mode == "XZ+phase" or mode == "XYZ+phase") and kind != "entry":
+                feed = (
+                    job["spindle_rpm"]
+                    * job["parameters"]["pitch"]
+                    * ctx.getv(job["parameters"], "starts", 1)
+                )
+            da = abs(q[3] - last[3])
+            dc = abs(q[4] - last[4])
+            if (
+                mode == "tool_pose"
+                or mode == "XYZAC"
+                or mode == "XYZA"
+                or mode == "XYZC"
+            ):
+                origin = machine["pivot_mm"]
+                arm = (
+                    max(
+                        hypot(
+                            hypot(q[0] - origin[0], q[1] - origin[1]), q[2] - origin[2]
+                        ),
+                        hypot(
+                            hypot(last[0] - origin[0], last[1] - origin[1]),
+                            last[2] - origin[2],
+                        ),
+                    )
+                    + tool["stickout_mm"]
+                )
+                minutes = minutes + max(
+                    0.02 / 60,
+                    (length + arm * radians(da + dc)) / feed,
+                    max(da, dc) / machine["rotary_rate"],
+                )
+            else:
+                minutes = minutes + length / feed
+        last = q
+    return minutes
+
+
+def qualified_sister(ctx, t, base):
+    group = ctx.getv(base, "sister_group", "")
+    return (
+        group != ""
+        and ctx.getv(t, "sister_group", "") == group
+        and t["role"] == base["role"]
+        and t["diameter_mm"] == base["diameter_mm"]
+        and ctx.getv(t,"substrate","carbide") == ctx.getv(base,"substrate","carbide")
+        and ctx.getv(t,"flutes",2) == ctx.getv(base,"flutes",2)
+        and t["flute_mm"] == base["flute_mm"]
+        and t["stickout_mm"] == base["stickout_mm"]
+        and t["holder_diameter_mm"] == base["holder_diameter_mm"]
+        and t["holder_length_mm"] == base["holder_length_mm"]
+        and ctx.getv(t, "point_angle_deg", 180)
+        == ctx.getv(base, "point_angle_deg", 180)
+        and ctx.getv(t, "thread_angle_deg", 60)
+        == ctx.getv(base, "thread_angle_deg", 60)
+    )
+
+
+def reserve_tools(ctx, part, reports):
+    tools = part["tools"]
+    machine = part["machine"]
+    capacity = ctx.getv(machine, "magazine_capacity", 999)
+    tracked = False
+    for i in ctx.steps(len(tools)):
+        t = tools[i]
+        start = t["slot"]
+        end = start + ctx.getv(t, "occupied_slots", 1) - 1
+        require(end <= capacity, "tool exceeds magazine capacity")
+        for j in ctx.steps(i):
+            u = tools[j]
+            require(
+                end < u["slot"]
+                or start >= u["slot"] + ctx.getv(u, "occupied_slots", 1),
+                "overlapping physical magazine slots",
+            )
+        if ctx.getv(t, "remaining_min", -1) >= 0:
+            tracked = True
+    if not tracked:
+        return reports
+    result = []
+    for i in ctx.steps(len(reports)):
+        rep = reports[i]
+        t = ctx.lookup(tools, rep["tool"])
+        if ctx.getv(t, "remaining_min", -1) >= 0:
+            setup = ctx.lookup(part["setups"], rep["setup"])
+            need = life_minutes(ctx, machine, rep, setup, t)
+            found = False
+            for j in ctx.steps(len(tools) + 1):
+                candidate = t if j == 0 else tools[j - 1]
+                if not found and (j == 0 or qualified_sister(ctx, candidate, t)):
+                    left = ctx.getv(candidate, "remaining_min", -1)
+                    for k in ctx.steps(len(result)):
+                        if result[k]["tool"] == candidate["id"]:
+                            left = left - ctx.getv(result[k], "cut_minutes", 0)
+                    if left > 0 and left >= need:
+                        rep = ctx.overlay(
+                            rep,
+                            {
+                                "requested_tool": t["id"],
+                                "tool": candidate["id"],
+                                "cut_minutes": need,
+                                "remaining_after_min": left - need,
+                            },
+                        )
+                        found = True
+            require(found, "insufficient tool life and no qualified sister tool")
+        result.append(rep)
+    return result
+
+
+def time_event(ctx, profile, macros, row):
+    # Count the macro and its completion wait as one action. M66 Q is a timeout.
+    for j in ctx.steps(len(row)):
+        word = row[j]
+        k = word[0]
+        v = word[1]
+        key = ""
+        if k == "M":
+            if v == 6:
+                key = "tool_change_s"
+            elif v == 0:
+                key = "setup_change_s"
+            elif v == 3 or v == 4:
+                key = "spindle_start_s"
+            elif v == 5:
+                key = "spindle_stop_s"
+            elif v >= 100:
+                for n in ctx.steps(len(macros)):
+                    if macros[n]["code"] == v:
+                        return {
+                            "kind": "macro",
+                            "id": macros[n]["id"],
+                            "seconds": ctx.getv(macros[n], "expected_s", None),
+                        }
+        elif k == "G" and (v == 33 or v == 33.1):
+            key = "sync_engage_s"
+        if key != "":
+            return {
+                "kind": "machine",
+                "id": key,
+                "seconds": ctx.getv(profile, key, None),
+            }
+    return None
+
+
+def estimate_cycle(ctx, part, groups):
+    machine = part["machine"]
+    profile = ctx.getv(machine, "timing", {})
+    macros = machine["macros"]
+    index = 1
+    ops = part["operations"]
+    result = []
+    spindle_running = False
+    motion = 0
+    extras = 0
+    pending = 0
+    for i in ctx.steps(len(ops)):
+        op = ops[i]["id"]
+        cutting = 0
+        entry = 0
+        positioning = 0
+        change = 0
+        aux = 0
+        missing = 0
+        events = []
+        while index < len(groups) and groups[index]["op"] == op:
+            g = groups[index]
+            index = index + 1
+            seconds = g["programmed_s"]
+            kind = g["motion_kind"]
+            if kind == "entry":
+                entry = entry + seconds
+            elif kind == "cut":
+                cutting = cutting + seconds
+            else:
+                positioning = positioning + seconds
+            rows = g["rows"]
+            for j in ctx.steps(len(rows)):
+                event = time_event(ctx, profile, macros, rows[j])
+                if (
+                    event != None
+                    and event["kind"] == "machine"
+                    and event["id"] == "spindle_start_s"
+                ):
+                    spindle_running = True
+                if (
+                    event != None
+                    and event["kind"] == "machine"
+                    and event["id"] == "spindle_stop_s"
+                ):
+                    if not spindle_running:
+                        event = None
+                    spindle_running = False
+                if event != None:
+                    events.append(event)
+                    if (
+                        event["id"] == "sync_engage_s"
+                        and event["kind"] == "machine"
+                        and ops[i]["job"]["method"] == "tap"
+                    ):
+                        events.append(
+                            {
+                                "kind": "machine",
+                                "id": "tap_reverse_s",
+                                "seconds": ctx.getv(profile, "tap_reverse_s", None),
+                            }
+                        )
+        for e in ctx.steps(len(events)):
+            event = events[e]
+            secs = event["seconds"]
+            if secs == None:
+                missing = missing + 1
+            elif event["kind"] == "machine" and event["id"] == "tool_change_s":
+                change = change + secs
+            else:
+                aux = aux + secs
+        programmed = cutting + entry + positioning
+        known = programmed + change + aux
+        result.append(
+            {
+                "op": op,
+                "cutting_s": cutting,
+                "entry_s": entry,
+                "positioning_s": positioning,
+                "tool_change_s": change,
+                "auxiliary_s": aux,
+                "programmed_motion_s": programmed,
+                "known_total_s": known,
+                "estimated_cycle_s": known if missing == 0 else None,
+                "untimed_count": missing,
+                "events": events,
+            }
+        )
+        motion = motion + programmed
+        extras = extras + change + aux
+        pending = pending + missing
+    return {
+        "operations": result,
+        "programmed_motion_s": motion,
+        "known_total_s": motion + extras,
+        "estimated_cycle_s": motion + extras if pending == 0 else None,
+        "untimed_count": pending,
+        "basis": "programmed_feed_and_configured_machine_actions",
+        "excluded": [
+            "axis_acceleration_and_jerk",
+            "controller_lookahead",
+            "feed_override",
+            "unplanned_stops",
+        ],
+    }
+

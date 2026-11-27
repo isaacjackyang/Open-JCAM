@@ -1,0 +1,200 @@
+use crate::{feature_nc, methods, validate, Result};
+use serde_json::{json, Value};
+pub const SCHEMA: &str = include_str!("../../axiscam/part.schema.json");
+fn call(name: &str, args: &[Value]) -> Result<Value> {
+    methods::workflow(name, args)
+}
+fn validate_inputs(part: &Value) -> Result<()> {
+    validate(&serde_json::from_str(SCHEMA).unwrap(), part, "$")?;
+    for op in part["operations"].as_array().unwrap() {
+        let job = &op["job"];
+        let schema = methods::schema(job["method"].as_str().ok_or("invalid method")?)?;
+        validate(&schema, job, "$.operations.job")?;
+    }
+    Ok(())
+}
+pub fn cutting_report(part: &Value) -> Result<Value> {
+    validate_inputs(part)?;
+    call("part_cutting", std::slice::from_ref(part))
+}
+pub fn plan(part: &Value) -> Result<Value> {
+    validate_inputs(part)?;
+    let reports = call("prepare_part", std::slice::from_ref(part))?;
+    let trace = call(
+        "build_trace",
+        &[
+            reports.clone(),
+            part["setups"].clone(),
+            part["machine"].clone(),
+        ],
+    )?;
+    Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
+}
+pub fn estimate_time(part: &Value) -> Result<Value> {
+    let p = plan(part)?;
+    let groups = call(
+        "part_blocks",
+        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+    )?;
+    call("estimate_cycle", &[part.clone(), groups])
+}
+fn twin(part: &Value, p: &Value) -> Result<Value> {
+    let mut report = call(
+        "check_twin",
+        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+    )?;
+    if let Some(stock) =
+        crate::live_stock::simulate(part, &p["operations"], &mut report["turning"])?
+    {
+        report["chuck_stock"] = stock;
+    }
+    report["issues"]
+        .as_array_mut()
+        .unwrap()
+        .extend(crate::access::check(part, &p["operations"], &p["trace"])?);
+    Ok(report)
+}
+pub fn simulate(part: &Value) -> Result<Value> {
+    twin(part, &plan(part)?)
+}
+fn blocks(part: &Value) -> Result<Value> {
+    let p = plan(part)?;
+    let report = twin(part, &p)?;
+    if let Some(hit) = report["issues"].get(0) {
+        return Err(format!("machine enclosure collision: {hit}"));
+    }
+    call(
+        "part_blocks",
+        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+    )
+}
+struct Program {
+    lines: Vec<String>,
+    numeric: Vec<Value>,
+    is_word: Vec<bool>,
+    mapping: Vec<Value>,
+}
+fn program(groups: Value) -> Result<Program> {
+    let mut p = Program {
+        lines: vec![],
+        numeric: vec![],
+        is_word: vec![],
+        mapping: vec![],
+    };
+    let mut serial = 100;
+    for g in groups.as_array().unwrap() {
+        let first = p.lines.len() + 1;
+        for row in g["rows"].as_array().unwrap() {
+            if row[0][0] == "percent" {
+                p.lines.push("%".into());
+                p.is_word.push(false);
+            } else if row[0][0] == "O" {
+                p.lines.push(format!(
+                    "O{:04}",
+                    row[0][1].as_f64().ok_or("invalid program number")? as u32
+                ));
+                p.numeric.push(row.clone());
+                p.is_word.push(true);
+            } else if row[0][0] == "guard" {
+                p.lines.extend([
+                    format!("o{serial} if [#5399 LT 0]"),
+                    "(abort,Open-JCAM input timeout)".into(),
+                    format!("o{serial} endif"),
+                ]);
+                p.is_word.extend([false; 3]);
+                serial += 1;
+            } else {
+                let mut tokens = Vec::new();
+                for w in row.as_array().unwrap() {
+                    let key = w[0].as_str().unwrap();
+                    let v = w[1].as_f64().ok_or("invalid NC value")?;
+                    tokens.push(if "GMSHTPLD".contains(key) && v.fract() == 0. {
+                        format!("{key}{v:.0}")
+                    } else {
+                        format!("{key}{v:.7}")
+                    })
+                }
+                p.lines.push(tokens.join(" "));
+                p.numeric.push(row.clone());
+                p.is_word.push(true);
+            }
+        }
+        p.mapping.push(
+            json!({"op":g["op"],"source":g["source"],"first_line":first,"last_line":p.lines.len()}),
+        );
+    }
+    Ok(p)
+}
+fn readback(p: &Program, nc: &str) -> Result<Value> {
+    let lines: Vec<_> = nc
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.len() != p.lines.len() {
+        return Err("part NC length mismatch".into());
+    }
+    let positions: Vec<_> = nc
+        .lines()
+        .enumerate()
+        .filter(|(_, s)| !s.trim().is_empty())
+        .map(|(i, _)| i + 1)
+        .collect();
+    let mut mapping = p.mapping.clone();
+    for row in &mut mapping {
+        for key in ["first_line", "last_line"] {
+            row[key] = json!(positions[row[key].as_u64().unwrap() as usize - 1]);
+        }
+    }
+    let mut words = p.numeric.iter();
+    for (i, &line) in lines.iter().enumerate() {
+        let no = positions[i];
+        let result = if p.is_word[i] {
+            feature_nc::verify_row(words.next().unwrap(), line, no)
+        } else if line.eq_ignore_ascii_case(&p.lines[i])
+            || (p.lines[i] == "(abort,Open-JCAM input timeout)"
+                && line.eq_ignore_ascii_case("(abort,AxisCAM input timeout)"))
+        {
+            Ok(())
+        } else {
+            Err(format!("line {no}: invalid control block"))
+        };
+        if let Err(reason) = result {
+            let g = mapping
+                .iter()
+                .find(|g| g["last_line"].as_u64().unwrap() >= no as u64)
+                .unwrap();
+            let name = g["op"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("program");
+            return Err(format!(
+                "{reason} (operation {name}, source {})",
+                g["source"]
+            ));
+        }
+    }
+    Ok(
+        json!({"verification":"part_machine_word_readback","lines":nc.lines().count(),"source_map":mapping}),
+    )
+}
+pub fn post(part: &Value) -> Result<Value> {
+    let p = program(blocks(part)?)?;
+    let nc = p.lines.join("\n") + "\n";
+    let dialect = &part["operations"][0]["job"]["post"];
+    let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
+    Ok(
+        json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],"verification":"virtual_part_program","readback":readback(&p,&nc)?,"nc":nc}),
+    )
+}
+pub fn verify(part: &Value, nc: &str) -> Result<Value> {
+    readback(&program(blocks(part)?)?, nc)
+}
+pub fn calibrate(data: &Value) -> Result<Value> {
+    validate(
+        &serde_json::from_str(include_str!("../../axiscam/calibration.schema.json")).unwrap(),
+        data,
+        "$",
+    )?;
+    call("calibrate", std::slice::from_ref(data))
+}

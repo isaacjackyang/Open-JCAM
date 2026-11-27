@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "machine": "xyzc",
+  "post": "mitsubishi",
+  "operation": "live_index",
+  "options": {
+    "winding_c": "positive",
+    "live_head": "axial"
+  },
+  "tools": [
+    {
+      "id": "OD-01",
+      "type": "turn_insert",
+      "slot": 1,
+      "diameter_mm": 12,
+      "overhang_mm": 35,
+      "offset": 1,
+      "remaining_min": 80,
+      "sister": "OD"
+    },
+    {
+      "id": "LIVE-03",
+      "type": "live_axial",
+      "slot": 3,
+      "diameter_mm": 6,
+      "overhang_mm": 28,
+      "offset": 3,
+      "remaining_min": 40,
+      "sister": ""
+    }
+  ],
+  "m_codes": []
+}

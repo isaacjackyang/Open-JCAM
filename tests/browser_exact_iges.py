@@ -1,0 +1,120 @@
+"""Select IGES curved faces, refine the surface and seek native B-rep stock."""
+
+import json, os, subprocess, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+from test_exact_stock import slot_part, ROOT
+
+server = subprocess.Popen(
+    [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
+    stdout=subprocess.PIPE,
+    text=True,
+)
+try:
+    url = server.stdout.readline().strip()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=os.getenv("CHROMIUM"), args=["--no-sandbox"]
+        )
+        page = browser.new_page()
+        page.set_default_timeout(30000)
+        expect.set_options(timeout=30000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.get_by_label("曲面離散弦差 mm").fill(".1")
+        page.locator("#file").set_input_files(str(ROOT / "examples/open-cylinder.igs"))
+        expect(page.get_by_text("條邊 · 匯入弦差 0.1 mm", exact=False)).to_be_visible()
+        page.get_by_label("曲面離散弦差 mm").fill(".02")
+        page.get_by_role("button", name="依弦差重新讀取曲面").click()
+        expect(page.get_by_text("條邊 · 匯入弦差 0.02 mm", exact=False)).to_be_visible()
+        page.get_by_label("IGES 加工工法").select_option("mesh_radial")
+        page.get_by_label("IGES 原生面").select_option("Face1")
+        page.get_by_role("button", name="從選取幾何建立工序").click()
+        expect(page.get_by_label("零件名稱")).to_have_value("open-cylinder")
+        with page.expect_download() as out:
+            page.get_by_role("button", name="儲存零件專案").click()
+        part = json.loads(Path(out.value.path()).read_bytes())
+        assert part["cad"]["kind"] == "iges_topology" and part["operations"][0][
+            "faces"
+        ] == ["Face1"]
+        # A known flat-ended slot with round ends has cut volume 32 + 4*pi.
+        p = slot_part()
+        p["name"] = "實體槽測試"
+        page.locator("#file").set_input_files(
+            {
+                "name": "exact.part.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(p).encode(),
+            }
+        )
+        expect(page.get_by_label("零件名稱")).to_have_value(p["name"])
+        page.get_by_label("切削模擬模式", exact=True).select_option("exact")
+        page.get_by_role("button", name="逐刀去料與清角檢查").click()
+        expect(page.locator("#material-inspection")).to_contain_text("切除 0.0000 mm³")
+        page.get_by_role("button", name="完工", exact=True).click()
+        expect(page.locator("#material-inspection")).to_contain_text("切除 44.5664 mm³")
+        expect(page.get_by_label("實體模擬 面與邊預覽")).to_be_visible()
+        page.get_by_role("button", name="回到毛坯").click()
+        expect(page.locator("#material-inspection")).to_contain_text("切除 0.0000 mm³")
+        # Start a virtual workpiece from the UI, with no input file.
+        page.get_by_role("button", name="新建無模型零件").click()
+        expect(page.get_by_label("零件名稱")).to_have_value("虛擬毛坯零件")
+        page.get_by_label("毛坯長 X mm").fill("70")
+        page.get_by_label("毛坯最小 X mm").fill("-12")
+        page.get_by_role("button", name="套用虛擬毛坯").click()
+        inspection = page.locator("#material-inspection")
+        expect(inspection).to_contain_text("指定方料")
+        page.get_by_label("模擬播放速度").select_option("0.25")
+        page.get_by_role("button", name="下一條刀路").click()
+        expect(inspection).to_contain_text("切削中")
+        page.get_by_role("button", name="暫停切削").click()
+        expect(page.get_by_role("button", name="繼續這條刀路")).to_be_enabled()
+        page.get_by_label("模擬播放速度").select_option("4")
+        page.get_by_role("button", name="繼續這條刀路").click()
+        expect(inspection).to_contain_text("T1 · 已完成")
+        expect(page.get_by_label("查看刀路結果")).to_have_value("0")
+        page.get_by_label("刀路播放方式").select_option("fast")
+        page.get_by_role("button", name="下一條刀路").click()
+        expect(page.get_by_label("查看刀路結果")).to_have_value("1")
+        page.get_by_role("button", name="上一條刀路").click()
+        expect(page.get_by_label("查看刀路結果")).to_have_value("0")
+        page.get_by_role("button", name="完工", exact=True).click()
+        expect(inspection).not_to_contain_text("最近去料：尚未切削")
+        with page.expect_download() as saved:
+            page.get_by_role("button", name="儲存零件專案").click()
+        document = Path(saved.value.path()).read_bytes()
+        project = json.loads(document)
+        assert "cad" not in project
+        assert project["inspection_stock"]["min_mm"] == [-12, -15, -10]
+        assert project["inspection_stock"]["max_mm"] == [58, 15, 0]
+        page.locator("#file").set_input_files({
+            "name": "virtual.part.json", "mimeType": "application/json", "buffer": document,
+        })
+        expect(page.get_by_text("已開啟 virtual.part.json", exact=True)).to_be_visible()
+        expect(page.get_by_label("毛坯長 X mm")).to_have_value("70")
+        page.get_by_label("切削模擬模式", exact=True).select_option("exact")
+        page.get_by_role("button", name="逐刀去料與清角檢查").click()
+        expect(inspection).to_contain_text("剩餘毛坯 21000.0000 mm³")
+        page.get_by_label("實體模擬 視角").select_option("top")
+        page.get_by_label("模擬播放速度").select_option("2")
+        page.get_by_role("button", name="下一條刀路").click()
+        expect(inspection).to_contain_text("切削中")
+        expect(inspection).to_contain_text("T1 · 已完成")
+        first_pass = inspection.get_by_text("切除 ", exact=False).text_content()
+        expect(page.get_by_label("實體模擬 視角")).to_have_value("top")
+        page.get_by_label("刀路播放方式").select_option("fast")
+        page.get_by_role("button", name="下一條刀路").click()
+        expect(page.get_by_label("查看刀路結果")).to_have_value("1")
+        page.get_by_role("button", name="上一條刀路").click()
+        expect(inspection).to_contain_text(first_pass)
+        page.get_by_role("button", name="完工", exact=True).click()
+        expect(inspection).to_contain_text("切除 562.2655 mm³")
+        expect(inspection).to_contain_text("尚無 CAD 成品實體")
+        expect(page.get_by_role("button", name="下一條刀路")).to_be_disabled()
+        assert not errors, errors
+        browser.close()
+finally:
+    server.terminate()
+    server.wait(timeout=10)
+print("IGES surface selection, CAD re-tessellation and CAD-free stock in grid and exact modes passed.")

@@ -1,0 +1,1985 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "machine": {
+      "type": "string",
+      "enum": [
+        "xyz",
+        "xyz_a",
+        "xyz_ac",
+        "xyzc",
+        "sim_a",
+        "sim_ac"
+      ]
+    },
+    "post": {
+      "type": "string",
+      "enum": [
+        "siemens",
+        "fanuc",
+        "mitsubishi",
+        "grbl",
+        "linuxcnc"
+      ]
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "mill",
+        "index4",
+        "index5",
+        "sim4",
+        "sim5",
+        "turn",
+        "live_index",
+        "live_interp"
+      ]
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cut_direction": {
+          "title": "走刀方向",
+          "description": "依刀具旋向與加工側決定順、逆銑。雙向允許相鄰道次反向。",
+          "x-group": "切削方式",
+          "type": "string",
+          "enum": [
+            "climb",
+            "conventional",
+            "both"
+          ],
+          "default": "climb",
+          "x-labels": {
+            "climb": "順銑",
+            "conventional": "逆銑",
+            "both": "雙向"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "boundary": {
+          "title": "加工邊界依據",
+          "description": "限制刀刃外緣、刀具中心或刀具與曲面的接觸點，島嶼仍受保護。",
+          "x-group": "切削方式",
+          "type": "string",
+          "enum": [
+            "edge",
+            "center",
+            "contact"
+          ],
+          "default": "edge",
+          "x-labels": {
+            "edge": "刀刃外緣",
+            "center": "刀具中心",
+            "contact": "接觸點"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "order": {
+          "title": "多區域加工順序",
+          "description": "深度優先先完成一區，逐層優先先完成同一深度的各區。",
+          "x-group": "切削方式",
+          "type": "string",
+          "enum": [
+            "by_level",
+            "by_region"
+          ],
+          "default": "by_level",
+          "x-labels": {
+            "by_level": "逐層優先",
+            "by_region": "逐區完成"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "radial_stock": {
+          "title": "側壁留量",
+          "description": "相對名義側壁的正向預留。",
+          "x-group": "切削方式",
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "x-unit": "mm",
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "floor_stock": {
+          "title": "底面留量",
+          "description": "沿底面法向保留材料。",
+          "x-group": "切削方式",
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "x-unit": "mm",
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "corner": {
+          "title": "轉角過渡",
+          "description": "圓滑化須遵守工序幾何公差與留量。",
+          "x-group": "切削方式",
+          "type": "string",
+          "enum": [
+            "exact",
+            "blend"
+          ],
+          "default": "exact",
+          "x-labels": {
+            "exact": "精確到點",
+            "blend": "公差內圓滑"
+          }
+        },
+        "entry": {
+          "title": "入刀方式",
+          "description": "直下需要可中心切削的刀具，預鑽需要已驗證的先導孔。幾何不足時回報工序錯誤。",
+          "x-group": "進退刀與連接",
+          "type": "string",
+          "enum": [
+            "ramp",
+            "helix",
+            "predrill",
+            "plunge"
+          ],
+          "default": "ramp",
+          "x-labels": {
+            "ramp": "斜坡",
+            "helix": "螺旋",
+            "predrill": "預鑽孔",
+            "plunge": "直下"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "ramp_angle": {
+          "title": "斜坡／螺旋角",
+          "description": "沿進刀方向相對工件平面，規劃時核對刀具容許角。",
+          "x-group": "進退刀與連接",
+          "type": "number",
+          "default": 3,
+          "minimum": 0.01,
+          "x-unit": "°",
+          "maximum": 89,
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ],
+          "x-when": {
+            "entry": [
+              "ramp",
+              "helix"
+            ]
+          }
+        },
+        "link": {
+          "title": "跨區連接",
+          "description": "留低連接需驗證完整刀具組件的掃掠。無可行路徑時回報。",
+          "x-group": "進退刀與連接",
+          "type": "string",
+          "enum": [
+            "retract",
+            "stay_low"
+          ],
+          "default": "retract",
+          "x-labels": {
+            "retract": "每次退刀",
+            "stay_low": "已驗證區域內留低"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "retract_frame": {
+          "title": "退刀參考方向",
+          "description": "依裝夾定義的退刀平面、當下刀軸或機床已定義的退避姿態移動。",
+          "x-group": "進退刀與連接",
+          "type": "string",
+          "enum": [
+            "setup",
+            "tool",
+            "machine"
+          ],
+          "default": "setup",
+          "x-labels": {
+            "setup": "裝夾安全平面",
+            "tool": "沿刀軸",
+            "machine": "機床退避姿態"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "clearance": {
+          "title": "退刀淨距",
+          "description": "相對所選安全幾何的附加距離，完整連接段仍須做掃掠檢查。",
+          "x-group": "進退刀與連接",
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "x-unit": "mm",
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "index_position": {
+          "title": "分度姿態來源",
+          "description": "自動分區可選多個固定姿態，每個切削段維持同一旋轉角。",
+          "x-group": "進退刀與連接",
+          "type": "string",
+          "enum": [
+            "specified",
+            "partition"
+          ],
+          "default": "specified",
+          "x-labels": {
+            "specified": "指定姿態",
+            "partition": "自動分區定位"
+          },
+          "x-modes": [
+            "index4",
+            "index5"
+          ]
+        },
+        "winding_a": {
+          "title": "A 軸跨圈方向",
+          "description": "對等價終點選最短可行路徑、限定正／負轉向或保留輸入累積圈數。等長時選正向。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "shortest",
+            "positive",
+            "negative",
+            "unwrapped"
+          ],
+          "default": "shortest",
+          "x-labels": {
+            "shortest": "最短可行",
+            "positive": "固定正向",
+            "negative": "固定負向",
+            "unwrapped": "保留累積角"
+          },
+          "x-modes": [
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ],
+          "x-axis": "A"
+        },
+        "winding_c": {
+          "title": "C 軸跨圈方向",
+          "description": "對等價終點選最短可行路徑、限定正／負轉向或保留輸入累積圈數。等長時選正向。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "shortest",
+            "positive",
+            "negative",
+            "unwrapped"
+          ],
+          "default": "shortest",
+          "x-labels": {
+            "shortest": "最短可行",
+            "positive": "固定正向",
+            "negative": "固定負向",
+            "unwrapped": "保留累積角"
+          },
+          "x-modes": [
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ],
+          "x-axis": "C"
+        },
+        "rewind": {
+          "title": "無可行旋轉路徑時",
+          "description": "退刀重定位需有可驗證的退刀、回捲與再進刀位置。無解時保留失敗刀段。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "stop",
+            "reindex"
+          ],
+          "default": "stop",
+          "x-labels": {
+            "stop": "回報無解",
+            "reindex": "退刀後重定位"
+          },
+          "x-modes": [
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "branch": {
+          "title": "逆解選取",
+          "description": "先檢查行程、碰撞與姿態公差，再決定可行分支。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "current",
+            "min_travel"
+          ],
+          "default": "current",
+          "x-labels": {
+            "current": "優先延續現有分支",
+            "min_travel": "最小總關節行程"
+          },
+          "x-modes": [
+            "sim5",
+            "index5"
+          ]
+        },
+        "singularity": {
+          "title": "接近奇異點",
+          "description": "允許調姿時以方向偏差上限約束，超出後回報不可達。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "stop",
+            "tilt",
+            "retract"
+          ],
+          "default": "stop",
+          "x-labels": {
+            "stop": "停止該段",
+            "tilt": "在公差內調姿",
+            "retract": "退刀重定位"
+          },
+          "x-modes": [
+            "sim5"
+          ]
+        },
+        "tilt_bound": {
+          "title": "調姿容許偏差",
+          "description": "刀軸相對工序目標方向的夾角上限。",
+          "x-group": "旋轉與姿態",
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0,
+          "x-unit": "°",
+          "maximum": 90,
+          "x-modes": [
+            "sim5"
+          ],
+          "x-when": {
+            "singularity": [
+              "tilt"
+            ]
+          }
+        },
+        "axis_rate": {
+          "title": "軸速度或加速度超限",
+          "description": "選擇同步降進給或回報超限。兩者均保留原加工幾何。",
+          "x-group": "旋轉與姿態",
+          "type": "string",
+          "enum": [
+            "retime",
+            "stop"
+          ],
+          "default": "retime",
+          "x-labels": {
+            "retime": "同步降低進給",
+            "stop": "回報超限"
+          },
+          "x-modes": [
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "turn_strategy": {
+          "title": "車削工序",
+          "description": "使用車刀刀片、刀尖方向和可達輪廓產生對應路徑。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "face",
+            "od",
+            "id",
+            "groove",
+            "thread"
+          ],
+          "default": "face",
+          "x-labels": {
+            "face": "端面",
+            "od": "外徑",
+            "id": "內孔",
+            "groove": "切槽",
+            "thread": "螺紋"
+          },
+          "x-modes": [
+            "turn"
+          ]
+        },
+        "x_output": {
+          "title": "車削 X 輸出定義",
+          "description": "核心使用有號半徑，NC 依已校核的控制器設定轉換一次。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "diameter",
+            "radius"
+          ],
+          "default": "diameter",
+          "x-labels": {
+            "diameter": "直徑編程",
+            "radius": "半徑編程"
+          },
+          "x-modes": [
+            "turn"
+          ]
+        },
+        "turn_speed": {
+          "title": "主軸轉速模式",
+          "description": "定轉速取刀具工藝卡。恆線速需工藝卡的線速及主軸轉速上限。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "rpm",
+            "css"
+          ],
+          "default": "rpm",
+          "x-labels": {
+            "rpm": "定轉速",
+            "css": "恆線速"
+          },
+          "x-modes": [
+            "turn"
+          ]
+        },
+        "css_cap": {
+          "title": "恆線速上限",
+          "description": "有效上限取工序值、刀具、夾持及主軸限值中的最小值。",
+          "x-group": "車銑切換",
+          "type": "number",
+          "default": 1500,
+          "minimum": 1,
+          "x-unit": "rpm",
+          "x-modes": [
+            "turn"
+          ],
+          "x-when": {
+            "turn_speed": [
+              "css"
+            ]
+          }
+        },
+        "turn_feed": {
+          "title": "車削進給基準",
+          "description": "每轉進給依工件主軸轉速換算，每分進給依時間定義。螺紋另依導程與主軸相位同步。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "per_rev",
+            "per_min"
+          ],
+          "default": "per_rev",
+          "x-labels": {
+            "per_rev": "每轉",
+            "per_min": "每分鐘"
+          },
+          "x-modes": [
+            "turn"
+          ]
+        },
+        "live_head": {
+          "title": "動力刀方向",
+          "description": "依刀塔工位核對安裝方向和切削主軸身分。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "axial",
+            "radial"
+          ],
+          "default": "axial",
+          "x-labels": {
+            "axial": "軸向",
+            "radial": "徑向"
+          },
+          "x-modes": [
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "c_transition": {
+          "title": "車銑狀態交接",
+          "description": "自動插入已登錄的交接事件，或要求工序明列事件。兩種都驗證前置狀態及完成信號。",
+          "x-group": "車銑切換",
+          "type": "string",
+          "enum": [
+            "mapped",
+            "explicit"
+          ],
+          "default": "mapped",
+          "x-labels": {
+            "mapped": "套用機型交接表",
+            "explicit": "要求明列交接事件"
+          },
+          "x-modes": [
+            "turn",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "tool_pick": {
+          "title": "刀具替換",
+          "description": "姊妹刀需相同切削規格、可用壽命與合格補正，換入後重新驗證組件。",
+          "x-group": "刀庫管理",
+          "type": "string",
+          "enum": [
+            "exact",
+            "sister"
+          ],
+          "default": "exact",
+          "x-labels": {
+            "exact": "指定刀具",
+            "sister": "可用姊妹刀"
+          }
+        },
+        "missing_tool": {
+          "title": "缺刀或壽命不足",
+          "description": "建立備刀需求時仍標記缺少資源，待實例綁定後再產生可驗證的 NC。",
+          "x-group": "刀庫管理",
+          "type": "string",
+          "enum": [
+            "stop",
+            "request"
+          ],
+          "default": "stop",
+          "x-labels": {
+            "stop": "中止排程",
+            "request": "建立備刀需求"
+          }
+        },
+        "tool_order": {
+          "title": "跨工序換刀排序",
+          "description": "同刀合併僅能重排相依圖中可交換的工序，車銑剩料相依同樣受保護。",
+          "x-group": "刀庫管理",
+          "type": "string",
+          "enum": [
+            "program",
+            "group"
+          ],
+          "default": "program",
+          "x-labels": {
+            "program": "維持工序順序",
+            "group": "可交換工序按刀具合併"
+          }
+        },
+        "stock_source": {
+          "title": "起始毛坯來源",
+          "description": "後續工序繼承前序剩料。使用新毛坯須指向具裝夾座標的明確資產。",
+          "x-group": "模擬與剩料",
+          "type": "string",
+          "enum": [
+            "chain",
+            "explicit"
+          ],
+          "default": "chain",
+          "x-labels": {
+            "chain": "工序剩料鏈",
+            "explicit": "指定毛坯資產"
+          }
+        },
+        "voxel": {
+          "title": "材料移除解析度",
+          "description": "體積表示的目標單元邊長。驗證報告記錄實際解析度與誤差。",
+          "x-group": "模擬與剩料",
+          "type": "number",
+          "default": 0.25,
+          "minimum": 0.001,
+          "x-unit": "mm"
+        },
+        "near_gap": {
+          "title": "近接警示距離",
+          "description": "以刀柄、刀桿、夾具與機床實體的最短距離觸發。零值仍檢查實體碰撞。",
+          "x-group": "模擬與剩料",
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "x-unit": "mm"
+        },
+        "collision_action": {
+          "title": "發現干涉後",
+          "description": "停止或繼續收集事件。兩者均將該次驗證標記有干涉。",
+          "x-group": "模擬與剩料",
+          "type": "string",
+          "enum": [
+            "first",
+            "all"
+          ],
+          "default": "first",
+          "x-labels": {
+            "first": "停在首次干涉",
+            "all": "收集所有干涉"
+          }
+        },
+        "unresolved": {
+          "title": "無法判定的區段",
+          "description": "回報未判定，或加密驗算一次後保留仍未判定的區段。",
+          "x-group": "模擬與剩料",
+          "type": "string",
+          "enum": [
+            "report",
+            "refine"
+          ],
+          "default": "report",
+          "x-labels": {
+            "report": "直接回報",
+            "refine": "加密後回報"
+          }
+        },
+        "arc": {
+          "title": "圓弧輸出",
+          "description": "線性化須滿足弦差。原生圓弧依控制器支援的平面及圓心格式回讀。",
+          "x-group": "NC 輸出",
+          "type": "string",
+          "enum": [
+            "segments",
+            "native"
+          ],
+          "default": "segments",
+          "x-labels": {
+            "segments": "公差內線性化",
+            "native": "原生圓弧"
+          }
+        },
+        "chord": {
+          "title": "幾何弦差",
+          "description": "路徑相對目標曲線的最大允許偏差，輸出取位後仍須檢驗。",
+          "x-group": "NC 輸出",
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0.0001,
+          "x-unit": "mm"
+        },
+        "cycle": {
+          "title": "鑽孔循環輸出",
+          "description": "展開時輸出等價的進退刀動作。原生循環需由控制器方言宣告支援。",
+          "x-group": "NC 輸出",
+          "type": "string",
+          "enum": [
+            "expand",
+            "native"
+          ],
+          "default": "expand",
+          "x-labels": {
+            "expand": "展開動作",
+            "native": "控制器原生循環"
+          },
+          "x-modes": [
+            "mill",
+            "index4",
+            "index5",
+            "sim4",
+            "sim5",
+            "live_index",
+            "live_interp"
+          ]
+        },
+        "tcp": {
+          "title": "刀尖點補償責任",
+          "description": "由 CAM 解軸或由控制器 RTCP 執行補償。後處理與回讀必須採相同約定。",
+          "x-group": "NC 輸出",
+          "type": "string",
+          "enum": [
+            "cam",
+            "control"
+          ],
+          "default": "cam",
+          "x-labels": {
+            "cam": "CAM 解軸",
+            "control": "控制器 RTCP"
+          },
+          "x-modes": [
+            "sim4",
+            "sim5"
+          ]
+        },
+        "nc_units": {
+          "title": "NC 長度單位",
+          "description": "工序以 mm 保存，輸出與回讀在邊界轉換。",
+          "x-group": "NC 輸出",
+          "type": "string",
+          "enum": [
+            "mm",
+            "inch"
+          ],
+          "default": "mm",
+          "x-labels": {
+            "mm": "公制 mm",
+            "inch": "英制 inch"
+          }
+        },
+        "sequence": {
+          "title": "NC 行號",
+          "description": "選擇逐段行號或省略行號。兩種格式都另存輸出位移至工序的對照表。",
+          "x-group": "NC 輸出",
+          "type": "string",
+          "enum": [
+            "none",
+            "numbered"
+          ],
+          "default": "none",
+          "x-labels": {
+            "none": "省略",
+            "numbered": "逐段編號"
+          }
+        },
+        "speed_level": {
+          "type": "string",
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "default": "normal",
+          "title": "加工速度檔位",
+          "description": "低速降低轉速與負荷。高速適合剛性較高的裝夾。新零件及工法試算會採用此檔位。",
+          "x-group": "切削方式",
+          "x-labels": {
+            "low": "低速（保守）",
+            "normal": "一般",
+            "high": "高速（高剛性）"
+          }
+        },
+        "max_spindle_rpm": {
+          "type": "integer",
+          "title": "中心線加工主軸上限",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 6000,
+          "description": "中心線加工切換檔位時使用的機台上限。",
+          "x-unit": "rpm",
+          "x-group": "切削方式",
+          "x-modes": [
+            "mill"
+          ]
+        },
+        "max_cutting_feed_mm_min": {
+          "type": "number",
+          "title": "中心線加工進給上限",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 2400,
+          "description": "中心線加工切換檔位時使用的機台上限。",
+          "x-unit": "mm/min",
+          "x-group": "切削方式",
+          "x-modes": [
+            "mill"
+          ]
+        }
+      },
+      "required": []
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "endmill",
+              "ballmill",
+              "drill",
+              "turn_insert",
+              "live_axial",
+              "live_radial"
+            ]
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "overhang_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining_min": {
+            "type": "number",
+            "minimum": 0
+          },
+          "sister": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "slot",
+          "diameter_mm",
+          "overhang_mm",
+          "offset",
+          "remaining_min",
+          "sister"
+        ]
+      }
+    },
+    "m_codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^M(0|[1-9][0-9]{0,3})$"
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "turning",
+              "c_indexed",
+              "c_interp",
+              "milling"
+            ]
+          },
+          "completion": {
+            "type": "string",
+            "enum": [
+              "controller_ack",
+              "signal"
+            ]
+          },
+          "signal": {
+            "type": "string"
+          },
+          "mutex": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "code",
+          "purpose",
+          "phase",
+          "completion",
+          "signal",
+          "mutex"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "completion": {
+                  "const": "signal"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "signal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "machine",
+    "post",
+    "operation",
+    "options",
+    "tools",
+    "m_codes"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open-JCAM 工序設定與虛擬裝夾",
+  "x-machines": {
+    "xyz": {
+      "name": "C 型立式三軸",
+      "axes": "XYZ",
+      "work_chain": "床身 → X → Y → 工作台",
+      "tool_chain": "床身 → Z → 銑削主軸",
+      "modes": [
+        "mill"
+      ],
+      "magazine": "刀套"
+    },
+    "xyz_a": {
+      "name": "3+1 分度機",
+      "axes": "XYZA",
+      "work_chain": "床身 → X → Y → A → 工件",
+      "tool_chain": "床身 → Z → 銑削主軸",
+      "modes": [
+        "mill",
+        "index4"
+      ],
+      "magazine": "刀套"
+    },
+    "xyz_ac": {
+      "name": "3+2 雙轉台",
+      "axes": "XYZAC",
+      "work_chain": "床身 → X → Y → A → C → 工件",
+      "tool_chain": "床身 → Z → 銑削主軸",
+      "modes": [
+        "mill",
+        "index4",
+        "index5"
+      ],
+      "magazine": "刀套"
+    },
+    "xyzc": {
+      "name": "四軸車銑複合",
+      "axes": "XYZC",
+      "work_chain": "床身 → 主軸／C → 夾頭 → 工件",
+      "tool_chain": "床身 → Z → X → Y → 刀塔",
+      "modes": [
+        "turn",
+        "live_index",
+        "live_interp"
+      ],
+      "magazine": "刀塔工位"
+    },
+    "sim_a": {
+      "name": "四軸同動轉台",
+      "axes": "XYZA",
+      "work_chain": "床身 → X → Y → A → 工件",
+      "tool_chain": "床身 → Z → 銑削主軸",
+      "modes": [
+        "mill",
+        "index4",
+        "sim4"
+      ],
+      "magazine": "刀套"
+    },
+    "sim_ac": {
+      "name": "五軸同動雙轉台",
+      "axes": "XYZAC",
+      "work_chain": "床身 → X → Y → A → C → 工件",
+      "tool_chain": "床身 → Z → 銑削主軸",
+      "modes": [
+        "mill",
+        "index4",
+        "index5",
+        "sim4",
+        "sim5"
+      ],
+      "magazine": "刀套"
+    }
+  },
+  "x-operations": {
+    "mill": "三軸銑削",
+    "index4": "3+1 分度銑",
+    "index5": "3+2 定位銑",
+    "sim4": "四軸同動銑",
+    "sim5": "五軸同動銑",
+    "turn": "主軸車削",
+    "live_index": "C 軸定位動力刀",
+    "live_interp": "C 軸插補動力刀"
+  },
+  "x-posts": {
+    "siemens": "西門子 SINUMERIK ONE",
+    "fanuc": "FANUC 0i-F Plus（依車／銑系統）",
+    "mitsubishi": "三菱 M80（依 L／M 系統）",
+    "grbl": "GRBL 1.1（原版 XYZ）",
+    "linuxcnc": "LinuxCNC"
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "xyz"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mill"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "xyz_a"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mill",
+              "index4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "xyz_ac"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mill",
+              "index4",
+              "index5"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "xyzc"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "sim_a"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mill",
+              "index4",
+              "sim4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "const": "sim_ac"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "post": {
+            "const": "grbl"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "machine": {
+            "const": "xyz"
+          },
+          "options": {
+            "properties": {
+              "cycle": {
+                "const": "expand"
+              }
+            }
+          },
+          "m_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "cut_direction": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "boundary": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "order": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "radial_stock": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "floor_stock": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "entry": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "ramp_angle": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "options": {
+            "required": [
+              "entry"
+            ],
+            "properties": {
+              "entry": {
+                "not": {
+                  "enum": [
+                    "ramp",
+                    "helix"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "ramp_angle": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "link": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "retract_frame": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "clearance": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "sim4",
+              "sim5",
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "index_position": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "winding_a": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "enum": [
+              "xyz",
+              "xyzc"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "winding_a": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "winding_c": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "machine": {
+            "enum": [
+              "xyz",
+              "xyz_a",
+              "sim_a"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "winding_c": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "rewind": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "sim4",
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "branch": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "singularity": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "tilt_bound": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "options": {
+            "not": {
+              "required": [
+                "singularity"
+              ],
+              "properties": {
+                "singularity": {
+                  "enum": [
+                    "tilt"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "tilt_bound": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "axis_rate": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "turn_strategy": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "x_output": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "turn_speed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "css_cap": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "options": {
+            "not": {
+              "required": [
+                "turn_speed"
+              ],
+              "properties": {
+                "turn_speed": {
+                  "enum": [
+                    "css"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "css_cap": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "turn_feed": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5",
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "live_head": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "sim4",
+              "sim5"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "c_transition": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "turn"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "cycle": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "mill",
+              "index4",
+              "index5",
+              "turn",
+              "live_index",
+              "live_interp"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "options": {
+            "properties": {
+              "tcp": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

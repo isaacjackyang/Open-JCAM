@@ -1,0 +1,239 @@
+//! Ordered cell updates for reversible stock inspection.
+use crate::{methods, parts, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
+type P = [f64; 3];
+#[derive(Deserialize)]
+struct Shape {
+    shape: String,
+    radius_mm: f64,
+    angle_deg: f64,
+}
+#[derive(Deserialize)]
+struct Geometry {
+    setup: String,
+    bounds_mm: [P; 2],
+    bounds_source: String,
+    nx: f64,
+    ny: f64,
+    cell_mm: [f64; 2],
+    triangles: Vec<[P; 3]>,
+    grid: Vec<Vec<f64>>,
+    grid_cell: f64,
+    shapes: Vec<Shape>,
+    passes: Value,
+    segments: Vec<(f64, f64, f64, P, P, bool)>,
+    last_step: f64,
+}
+struct Grid {
+    origin: P,
+    nx: usize,
+    ny: usize,
+    dx: f64,
+    dy: f64,
+    visits: usize,
+}
+impl Grid {
+    fn visit(&mut self, b: [f64; 4], mut f: impl FnMut(usize, f64, f64)) -> Result<()> {
+        let [x0, y0, x1, y1] = b;
+        let lowx = ((x0 - self.origin[0]) / self.dx).floor() as usize;
+        let lowy = ((y0 - self.origin[1]) / self.dy).floor() as usize;
+        let highx = self
+            .nx
+            .min(((x1 - self.origin[0]) / self.dx).ceil() as usize);
+        let highy = self
+            .ny
+            .min(((y1 - self.origin[1]) / self.dy).ceil() as usize);
+        self.visits += highx.saturating_sub(lowx) * highy.saturating_sub(lowy);
+        if self.visits > 15_000_000 {
+            return Err("material replay workload exceeded; increase grid pitch".into());
+        }
+        for y in lowy..highy {
+            for x in lowx..highx {
+                f(
+                    y * self.nx + x,
+                    self.origin[0] + (x as f64 + 0.5) * self.dx,
+                    self.origin[1] + (y as f64 + 0.5) * self.dy,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+pub fn history(request: &Value) -> Result<Value> {
+    let part = request.get("project").unwrap_or(request);
+    let plan = parts::plan(part)?;
+    let mut descriptor = methods::workflow(
+        "stock_geometry",
+        &[
+            part.clone(),
+            plan["operations"].clone(),
+            plan["trace"].clone(),
+        ],
+    )?;
+    if request["playback"] == true {
+        descriptor["segments"] = methods::workflow(
+            "playback_segments",
+            &[descriptor["segments"].take(), descriptor["shapes"].clone()],
+        )?;
+    }
+    let d: Geometry = serde_json::from_value(descriptor).map_err(|e| e.to_string())?;
+    let [lo, hi] = d.bounds_mm;
+    let [dx, dy] = d.cell_mm;
+    let mut grid = Grid {
+        origin: lo,
+        nx: d.nx as usize,
+        ny: d.ny as usize,
+        dx,
+        dy,
+        visits: 0,
+    };
+    let mut actual = vec![hi[2]; grid.nx * grid.ny];
+    let mut nominal: Vec<Option<f64>> = vec![None; actual.len()];
+    let target = if !d.triangles.is_empty() {
+        for [a, b, c] in d.triangles {
+            let (ux, uy, uz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+            let (vx, vy, vz) = (c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+            let det = ux * vy - uy * vx;
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            grid.visit(
+                [
+                    a[0].min(b[0]).min(c[0]),
+                    a[1].min(b[1]).min(c[1]),
+                    a[0].max(b[0]).max(c[0]),
+                    a[1].max(b[1]).max(c[1]),
+                ],
+                |i, x, y| {
+                    let u = ((x - a[0]) * vy - (y - a[1]) * vx) / det;
+                    let v = (ux * (y - a[1]) - uy * (x - a[0])) / det;
+                    if u.min(v).min(1. - u - v) >= -1e-10 {
+                        let z = a[2] + u * uz + v * vz;
+                        nominal[i] = Some(nominal[i].unwrap_or(z).max(z));
+                    }
+                },
+            )?;
+        }
+        "step"
+    } else if !d.grid.is_empty() {
+        grid.visit(
+            [
+                0.,
+                0.,
+                d.grid[0].len() as f64 * d.grid_cell,
+                d.grid.len() as f64 * d.grid_cell,
+            ],
+            |i, x, y| {
+                if x >= 0. && y >= 0. {
+                    nominal[i] = d
+                        .grid
+                        .get((y / d.grid_cell).floor() as usize)
+                        .and_then(|row| row.get((x / d.grid_cell).floor() as usize))
+                        .copied();
+                }
+            },
+        )?;
+        "operation_grid"
+    } else {
+        "none"
+    };
+    let mut frames = Vec::new();
+    let mut contacts = Vec::new();
+    let mut updates = 0;
+    for (step, n, owner, a, b, cutting) in d.segments {
+        if a[2].min(b[2]) >= hi[2] {
+            continue;
+        }
+        let shape = &d.shapes[n as usize];
+        let r = shape.radius_mm;
+        let (vx, vy, vz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        let length = vx.hypot(vy);
+        if shape.shape == "drill" && length > 1e-9 && cutting {
+            return Err("drill replay requires axial feed".into());
+        }
+        let slope = if shape.shape == "drill" {
+            1. / (shape.angle_deg.to_radians() / 2.).tan()
+        } else {
+            0.
+        };
+        let mut change = Vec::new();
+        grid.visit(
+            [
+                a[0].min(b[0]) - r,
+                a[1].min(b[1]) - r,
+                a[0].max(b[0]) + r,
+                a[1].max(b[1]) + r,
+            ],
+            |i, x, y| {
+                let (px, py) = (x - a[0], y - a[1]);
+                let (along, off) = if length > 0. {
+                    ((px * vx + py * vy) / length, (px * vy - py * vx) / length)
+                } else {
+                    (0., px.hypot(py))
+                };
+                let h2 = r * r - off * off;
+                if h2 < 0. {
+                    return;
+                }
+                let half = h2.sqrt();
+                let start = 0_f64.max(along - half);
+                let end = length.min(along + half);
+                if start > end {
+                    return;
+                }
+                let s = match shape.shape.as_str() {
+                    "ball" if length > 0. => along - half * vz / length.hypot(vz),
+                    "drill" if length > 0. => {
+                        let grad = vz / length;
+                        if grad.abs() < slope {
+                            along - off.abs() * grad / (slope * slope - grad * grad).sqrt()
+                        } else if grad >= 0. {
+                            start
+                        } else {
+                            end
+                        }
+                    }
+                    _ if vz >= 0. => start,
+                    _ => end,
+                }
+                .clamp(start, end);
+                let mut z = if length > 0. {
+                    a[2] + s * vz / length
+                } else {
+                    a[2].min(b[2])
+                };
+                if shape.shape == "ball" {
+                    z += r - (h2 - (s - along).powi(2)).max(0.).sqrt();
+                }
+                if shape.shape == "drill" {
+                    z += slope * off.hypot(s - along);
+                }
+                z = z.max(lo[2]);
+                if z < actual[i] - 1e-9 {
+                    actual[i] = z;
+                    change.push(json!(i));
+                    change.push(json!(z));
+                }
+            },
+        )?;
+        if !change.is_empty() {
+            updates += change.len() / 2;
+            if updates > 800_000 {
+                return Err("material replay exceeds update budget; increase grid pitch".into());
+            }
+            let step = if step.fract() == 0.0 {
+                json!(step as usize)
+            } else {
+                json!(step)
+            };
+            frames.push(json!([step, owner, change]));
+            if !cutting {
+                contacts.push(step);
+            }
+        }
+    }
+    Ok(
+        json!({"setup":d.setup,"bounds_mm":d.bounds_mm,"bounds_source":d.bounds_source,"nx":d.nx,"ny":d.ny,"cell_mm":d.cell_mm,"passes":d.passes,"last_step":d.last_step,"target_z_mm":nominal,"target_source":target,"frames":frames,"positioning_contact_steps":contacts}),
+    )
+}

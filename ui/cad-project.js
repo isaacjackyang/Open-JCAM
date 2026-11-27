@@ -1,0 +1,410 @@
+// CAD geometry remains attached to a revision until a new selection is explicitly applied.
+const cadModes = {
+  mesh_radial: "faces",
+  mesh_spiral: "faces",
+  mesh_steep_shallow: "faces",
+  mesh_rough: "faces",
+  surface_equidistant: "faces",
+  mesh_scallop: "faces",
+  engrave: "edge",
+  poly_profile: "boundary_edges",
+  poly_pocket: "boundary_edges",
+  drill: "hole_edges",
+  peck: "hole_edges",
+};
+let cadDeflection = 0.05;
+let cadModel = null,
+  cadRevision = 0;
+function cadIds(op, mode) {
+  return mode === "edge" ? (op.edge ? [op.edge] : []) : op[mode] || [];
+}
+function staleCad(op, cad) {
+  return (
+    !!op.source_sha256 &&
+    (op.source_sha256 !== cad?.sha256 ||
+      (op.source_deflection_mm !== undefined &&
+        op.source_deflection_mm !== cad?.deflection_mm))
+  );
+}
+function bindCad(op, mode, ids, cad) {
+  if (mode === "edge") {
+    if (ids.length) op.edge = ids[0];
+    else delete op.edge;
+  } else if (ids.length) op[mode] = [...ids];
+  else delete op[mode];
+  op.source_sha256 = cad.sha256;
+  op.source_deflection_mm = cad.deflection_mm;
+}
+function modelBounds(cad) {
+  const lo = [Infinity, Infinity, Infinity],
+    hi = lo.map(() => -Infinity);
+  for (const f of cad.faces)
+    for (const tri of f.triangles_mm)
+      for (const q of tri)
+        for (let i = 0; i < 3; i++) {
+          lo[i] = Math.min(lo[i], q[i]);
+          hi[i] = Math.max(hi[i], q[i]);
+        }
+  return { lo, hi };
+}
+function availableTool(part, job) {
+  const spec = CAM_METHODS.methods[job.method],
+    dia =
+      job.parameters.dia ??
+      job.parameters.prepared?.diameter ??
+      job.parameters.hole_dia ??
+      4;
+  const match = part.tools.find(
+    (t) => t.role === spec.tool_role && t.diameter_mm === dia,
+  );
+  if (match) return match;
+  const slot =
+    1 +
+    Math.max(0, ...part.tools.map((t) => t.slot + (t.occupied_slots || 1) - 1));
+  let id = "T" + slot;
+  while (part.tools.some((t) => t.id === id)) id += "a";
+  const tool = {
+    id,
+    slot,
+    role: spec.tool_role,
+    diameter_mm: dia,
+    flute_mm: 8,
+    stickout_mm: 18,
+    holder_diameter_mm: 16,
+    holder_length_mm: 24,
+  };
+  part.tools.push(tool);
+  return tool;
+}
+function cadWorkspace(host) {
+  const choose = el("button", "開啟 STEP / IGES 檔"),
+    drop = el("div", undefined, "step-drop"),
+    file = el("input");
+  file.type = "file";
+  file.accept = ".step,.stp,.igs,.iges,.cad.json";
+  file.hidden = true;
+  file.setAttribute("aria-label", "STEP 模型檔");
+  choose.onclick = () => file.click();
+  file.onchange = () => {
+    if (file.files[0]) importWorkbenchFile(file.files[0]);
+    file.value = "";
+  };
+  drop.append(choose, el("span", "或拖入 .step、.stp、.igs、.iges"), file);
+  host.append(drop);
+  const tolerance = el("input"),
+    tolLabel = el("label", "曲面離散弦差 mm");
+  tolerance.type = "number";
+  tolerance.step = "any";
+  tolerance.min = 0.000001;
+  tolerance.max = 1000;
+  tolerance.required = true;
+  tolerance.value = cadDeflection;
+  tolerance.oninput = () => {
+    cadDeflection = tolerance.valueAsNumber;
+  };
+  tolLabel.append(tolerance);
+  host.append(
+    tolLabel,
+    el("p", "預設 0.05 mm。較小的弦差會增加曲面刀路使用的三角面數。"),
+  );
+  if (cadModel?.exchange_base64) {
+    const remesh = el("button", "依弦差重新讀取曲面");
+    host.append(remesh);
+    remesh.onclick = () => {
+      if (!tolerance.reportValidity()) return;
+      const cad = cadModel;
+      const bytes = Uint8Array.from(atob(cad.exchange_base64), (c) =>
+        c.charCodeAt(0),
+      );
+      importWorkbenchFile(new File([bytes], cad.source));
+    };
+  }
+  if (!document.querySelector('meta[name="axiscam-step"]'))
+    host.append(
+      el(
+        "p",
+        "直接讀取 STEP 與 IGES 需以 python scripts/open_workbench.py 啟動本機工作台。此頁也可開啟已準備的 .cad.json。",
+      ),
+    );
+  const cad = cadModel;
+  if (!cad) return;
+  host.append(
+    el("h2", cad.source),
+    el(
+      "p",
+      cad.faces.length +
+        " 個面 · " +
+        cad.edges.length +
+        " 條邊 · 匯入弦差 " +
+        cad.deflection_mm +
+        " mm",
+    ),
+  );
+  const revision = cadRevision,
+    matching =
+      cad.sha256 === partDraft.cad?.sha256 &&
+      cad.deflection_mm === partDraft.cad.deflection_mm;
+  const target = el("select"),
+    method = el("select"),
+    toolbar = el("div", undefined, "row actions");
+  function label(name, s) {
+    const l = el("label", name);
+    l.append(s);
+    toolbar.append(l);
+  }
+  choices(
+    target,
+    matching
+      ? { new: "新建三軸零件", append: "加入目前零件" }
+      : { new: "新建三軸零件" },
+    matching ? "append" : "new",
+  );
+  choices(
+    method,
+    Object.fromEntries(
+      Object.keys(cadModes).map((k) => [k, CAM_METHODS.methods[k].label]),
+    ),
+    "mesh_radial",
+  );
+  label("工序目的地", target);
+  label((cad.kind === "iges_topology" ? "IGES" : "STEP") + " 加工工法", method);
+  const setup = el("select");
+  choices(
+    setup,
+    Object.fromEntries(
+      partDraft.setups.map((s) => [s.id, s.id + " · G" + s.wcs]),
+    ),
+    partDraft.setups[0].id,
+  );
+  label("現有裝夾", setup);
+  const depth = el("input");
+  depth.type = "number";
+  depth.min = 0.001;
+  depth.step = "any";
+  depth.required = true;
+  label("自裝夾 Z0 量至刀尖的深度 mm", depth);
+  host.append(toolbar);
+  if (!matching) {
+    const replace = el("button", "以此版本更新目前零件模型");
+    replace.onclick = () => {
+      const draft = structuredClone(partDraft);
+      for (const op of draft.operations)
+        if (op.source_sha256 && draft.cad)
+          op.source_deflection_mm ??= draft.cad.deflection_mm;
+      draft.cad = cad;
+      openPart(draft, partSelected);
+      note("模型已更新，請重新綁定列有提示的工序。");
+    };
+    host.append(replace);
+  }
+  const pick = el("section"),
+    status = el("p"),
+    create = el("button", "從選取幾何建立工序", "primary");
+  host.append(pick, create, status);
+  status.setAttribute("role", "status");
+  let ids = [],
+    rings = [],
+    epoch = 0,
+    region = 0;
+  function ready() {
+    return (
+      ids.length > 0 &&
+      !rings.some((r) => !r.length) &&
+      (depth.disabled || (depth.value !== "" && depth.validity.valid))
+    );
+  }
+  depth.oninput = () => {
+    epoch++;
+    create.disabled = !ready();
+  };
+  function configure() {
+    depth.disabled =
+      !CAM_METHODS.methods[method.value].fields.includes("depth");
+    depth.parentElement.hidden = depth.disabled;
+    if (!depth.disabled) depth.value = newMethod(method.value).parameters.depth;
+    epoch++;
+    region = 0;
+    ids = [];
+    rings = [];
+    setup.disabled = target.value === "new";
+    status.textContent = "";
+    repaint();
+  }
+  function repaint() {
+    pick.replaceChildren();
+    const key = method.value,
+      mode = cadModes[key];
+    if (key === "poly_pocket") {
+      const groups = el("select"),
+        add = el("button", "新增島邊界"),
+        remove = el("button", "移除此島");
+      groups.setAttribute("aria-label", "口袋邊界組");
+      choices(
+        groups,
+        Object.fromEntries(
+          ["外框", ...rings.map((_, i) => "島 " + (i + 1))].map((v, i) => [
+            i,
+            v,
+          ]),
+        ),
+        String(region),
+      );
+      groups.onchange = () => {
+        region = +groups.value;
+        repaint();
+      };
+      add.onclick = () => {
+        rings.push([]);
+        region = rings.length;
+        epoch++;
+        repaint();
+      };
+      remove.disabled = !region;
+      remove.onclick = () => {
+        rings.splice(region - 1, 1);
+        region = 0;
+        epoch++;
+        repaint();
+      };
+      pick.append(groups, add, remove);
+    }
+    create.disabled = !ready();
+    cadPicker(pick, cad, mode, region ? rings[region - 1] : ids, (v) => {
+      epoch++;
+      if (region) rings[region - 1] = v;
+      else ids = v;
+      create.disabled = !ready();
+      status.textContent = "";
+    });
+    if (mode === "hole_edges")
+      pick.append(
+        el(
+          "p",
+          "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑與鑽深由工序指定。",
+        ),
+      );
+  }
+  method.onchange = target.onchange = configure;
+  setup.onchange = () => {
+    epoch++;
+  };
+  configure();
+  create.onclick = async () => {
+    const version = epoch;
+    try {
+      const key = method.value,
+        mode = cadModes[key],
+        job = newMethod(key),
+        p = job.parameters,
+        { lo, hi } = modelBounds(cad);
+      const fresh = target.value === "new",
+        part = fresh
+          ? newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, ""))
+          : structuredClone(partDraft);
+      part.cad = cad;
+      const s = part.setups.find(
+        (s) => s.id === (fresh ? part.setups[0].id : setup.value),
+      );
+      if (fresh) {
+        const first =
+          mode === "faces" ? null : cad.edges.find((e) => e.id === ids[0]);
+        s.model_origin_mm = [
+          lo[0],
+          lo[1],
+          first ? first.points_mm[0][2] : hi[2],
+        ];
+      } else job.post = part.operations[0].job.post;
+      const local = (q) =>
+        s.model_axes.map((axis) =>
+          axis.reduce(
+            (sum, n, i) => sum + n * (q[i] - s.model_origin_mm[i]),
+            0,
+          ),
+        );
+      const faceById = new Map(cad.faces.map((f) => [f.id, f]));
+      const patch =
+        mode === "faces"
+          ? ids.flatMap((id) => faceById.get(id).triangles_mm)
+          : [];
+      if (!depth.disabled) p.depth = Number(depth.value);
+      if (p.pattern_center) {
+        const a = [Infinity, Infinity],
+          b = [-Infinity, -Infinity];
+        for (const t of patch)
+          for (const v of t) {
+            const q = local(v);
+            for (let i = 0; i < 2; i++) {
+              a[i] = Math.min(a[i], q[i]);
+              b[i] = Math.max(b[i], q[i]);
+            }
+          }
+        p.pattern_center = a.map((n, i) => (n + b[i]) / 2);
+      }
+      if (key === "mesh_rough") {
+        const min = [Infinity, Infinity, Infinity],
+          max = min.map(() => -Infinity);
+        for (const f of cad.faces)
+          for (const t of f.triangles_mm)
+            for (const v of t) {
+              const q = local(v);
+              for (let k = 0; k < 3; k++) {
+                min[k] = Math.min(min[k], q[k]);
+                max[k] = Math.max(max[k], q[k]);
+              }
+            }
+        if (min[0] < -1e-6 || min[1] < -1e-6 || max[2] > 1e-6)
+          throw Error(
+            "網格開粗需要毛坯左下角為 XY 原點、頂面為 Z0。請調整裝夾。",
+          );
+        p.cell = Math.max(p.cell, max[0] / 48, max[1] / 48);
+        p.nx = Math.max(2, Math.ceil(max[0] / p.cell));
+        p.ny = Math.max(2, Math.ceil(max[1] / p.cell));
+        p.base = Math.min(-0.001, min[2]);
+      }
+      if (p.seed_edges) {
+        const seen = new Map();
+        for (const [i, t] of patch.entries())
+          for (let j = 0; j < 3; j++) {
+            const id = [t[j], t[(j + 1) % 3]]
+              .map((q) => q.map((n) => n.toFixed(7)).join(","))
+              .sort()
+              .join("|");
+            seen.set(id, seen.has(id) ? null : [i, j]);
+          }
+        const seed = [...seen.values()].find(Boolean);
+        if (!seed) throw Error("沿面加工需要具有開放邊界的選面。");
+        p.seed_edges = [seed];
+      }
+      if (p.poly_islands) p.poly_islands = [];
+      if (mode === "hole_edges") {
+        const circle = cad.edges.find((e) => e.id === ids[0]).circle;
+        if (circle) p.dia = 2 * circle.radius_mm;
+      }
+      const tool = availableTool(part, job);
+      let n = part.operations.length + 1;
+      while (part.operations.some((op) => op.id === "OP" + n)) n++;
+      const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };
+      bindCad(op, mode, ids, cad);
+      if (key === "mesh_rough") op.limit_to_faces = true;
+      if (rings.length) op.island_edges = structuredClone(rings);
+      part.operations.push(op);
+      status.textContent = "計算選取幾何的刀路…";
+      create.disabled = true;
+      await nativeCall("plan", part);
+      if (create.isConnected && revision === cadRevision && version === epoch) {
+        openPart(part, part.operations.length - 1);
+        note(
+          "已從 " +
+            cad.source +
+            " 建立 " +
+            op.id +
+            "。請核對裝夾、刀具與加工參數。",
+        );
+      }
+    } catch (e) {
+      if (version === epoch) status.textContent = e.message;
+    } finally {
+      create.disabled = !ready();
+    }
+  };
+}

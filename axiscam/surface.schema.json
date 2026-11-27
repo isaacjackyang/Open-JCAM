@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "strategy": {
+      "const": "ball_parallel"
+    },
+    "post": {
+      "enum": [
+        "linuxcnc",
+        "grbl",
+        "siemens",
+        "fanuc",
+        "mitsubishi"
+      ]
+    },
+    "triangles_mm": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 1,
+      "maxItems": 20000
+    },
+    "ball_diameter_mm": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 500
+    },
+    "stepover_mm": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 100
+    },
+    "step_mm": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 100
+    },
+    "allowance_mm": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "stock_top_mm": {
+      "type": "number",
+      "minimum": -10000,
+      "maximum": 10000
+    },
+    "clearance_mm": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 1000
+    },
+    "feed_mm_min": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 100000
+    },
+    "entry_feed_mm_min": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 100000
+    },
+    "spindle_rpm": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "stepdown_mm": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 1000
+    },
+    "scan_axis": {
+      "enum": [
+        "X",
+        "Y"
+      ]
+    },
+    "stock_bottom_mm": {
+      "type": "number",
+      "minimum": -10000,
+      "maximum": 10000
+    },
+    "audit_pitch_mm": {
+      "type": "number",
+      "minimum": 0.005,
+      "maximum": 100
+    },
+    "tool_assembly": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stickout_mm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        },
+        "holder_length_mm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        },
+        "holder_diameter_mm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "stickout_mm",
+        "holder_length_mm",
+        "holder_diameter_mm"
+      ]
+    },
+    "fixtures": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "min_mm": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "max_mm": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "id",
+          "min_mm",
+          "max_mm"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "strategy",
+    "post",
+    "triangles_mm",
+    "ball_diameter_mm",
+    "stepover_mm",
+    "step_mm",
+    "allowance_mm",
+    "stock_top_mm",
+    "clearance_mm",
+    "feed_mm_min",
+    "entry_feed_mm_min",
+    "spindle_rpm"
+  ]
+}

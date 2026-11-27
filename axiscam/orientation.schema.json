@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "surface",
+    "pivot_mm",
+    "limits"
+  ],
+  "properties": {
+    "surface": {
+      "$ref": "surface.schema.json"
+    },
+    "pivot_mm": {
+      "$ref": "table.schema.json#/properties/pivot_mm"
+    },
+    "limits": {
+      "$ref": "table.schema.json#/properties/limits"
+    },
+    "stock": {
+      "$ref": "table.schema.json#/properties/stock"
+    },
+    "lead_deg": {
+      "type": "number",
+      "minimum": -45,
+      "maximum": 45,
+      "default": 0
+    },
+    "side_deg": {
+      "type": "number",
+      "minimum": -45,
+      "maximum": 45,
+      "default": 0
+    },
+    "max_tilt_deg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 75,
+      "default": 60
+    },
+    "max_rotary_step_deg": {
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 180,
+      "default": 45
+    },
+    "retract_mode": {
+      "enum": [
+        "position",
+        "feed"
+      ],
+      "default": "position"
+    },
+    "ac_post": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "linear_mm_min": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 3000
+        },
+        "rotary_deg_min": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 900
+        },
+        "link_mm_min": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 1200
+        },
+        "min_block_s": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10,
+          "default": 0.02
+        },
+        "interpolation_mm": {
+          "type": "number",
+          "minimum": 1e-05,
+          "maximum": 0.00045,
+          "default": 0.00045
+        }
+      }
+    },
+    "axis_search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flute_mm",
+        "search_tilt_deg",
+        "azimuths",
+        "max_change_deg"
+      ],
+      "properties": {
+        "flute_mm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        },
+        "search_tilt_deg": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 75
+        },
+        "azimuths": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 12
+        },
+        "max_change_deg": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    }
+  }
+}

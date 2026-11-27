@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "a_points": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 3,
+      "maxItems": 256
+    },
+    "c_points": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 3,
+      "maxItems": 256
+    },
+    "tolerance_mm": {
+      "type": "number",
+      "minimum": 1e-06,
+      "maximum": 10
+    }
+  },
+  "required": [
+    "a_points",
+    "c_points",
+    "tolerance_mm"
+  ],
+  "additionalProperties": false
+}

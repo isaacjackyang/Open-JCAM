@@ -1,0 +1,200 @@
+const byId = id => document.getElementById(id);
+const S = CAM_SCHEMA, machines = S['x-machines'], posts = S['x-posts'], modes = S['x-operations'];
+const fields = S.properties.options.properties;
+const nodes = {machine:byId('machine'),post:byId('post'),operation:byId('op')};
+const titles = ['裝夾概覽','加工選項','刀庫與刀具','機台 M 碼','後處理與驗證','加工模擬','多軸運動','車銑交接','曲面精加工','曲面五軸','工法庫','零件專案','STEP / IGES 模型'];
+const fieldNames = {id:'刀具實例 ID',type:'刀具類型',slot:'實體刀位',diameter_mm:'刀徑／刀桿外徑 (mm)',overhang_mm:'伸出量 (mm)',offset:'補正號',remaining_min:'剩餘壽命 (min)',sister:'姊妹刀群組',action:'動作識別碼（英文小寫）',code:'機台 M 碼',purpose:'用途',phase:'允許的起始狀態',completion:'完成條件',signal:'完成信號名稱',mutex:'互斥資源群組'};
+const words = {endmill:'平刀',ballmill:'球刀',drill:'鑽頭',turn_insert:'車刀片組件',live_axial:'軸向動力刀',live_radial:'徑向動力刀',idle:'待機',turning:'主軸車削',c_indexed:'C 軸定位完成',c_interp:'C 軸伺服插補',milling:'銑削',controller_ack:'控制器確認',signal:'等待具名信號'};
+let page=8, group='', search='', editing=null;
+const initial=()=>({version:1,machine:'xyz',post:'linuxcnc',operation:'mill',options:{},tools:[],m_codes:[]});
+let config=structuredClone(CAM_EXAMPLE.setup);
+const optionCache=new Map(), toolCache=new Map(), codeCache=new Map();
+const key=c=>[c.machine,c.post,c.operation].join('/'), pair=c=>[c.machine,c.post].join('/');
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function note(message,error=false){const n=byId('status');n.textContent=message;n.classList.toggle('error',error);}
+function choices(control,values,current){control.replaceChildren();for(const [value,label] of Object.entries(values)){const o=el('option',label);o.value=value;control.append(o);}control.value=current;}
+function subset(obj,keys){return Object.fromEntries(keys.map(k=>[k,obj[k]]));}
+function remember(){optionCache.set(key(config),config.options);toolCache.set(config.machine,config.tools);codeCache.set(pair(config),config.m_codes);}
+function value(k){return config.options[k]??fields[k].default;}
+function active(p){return (!p['x-modes']||p['x-modes'].includes(config.operation))&&(!p['x-axis']||machines[config.machine].axes.includes(p['x-axis']))&&Object.entries(p['x-when']||{}).every(([k,vals])=>vals.includes(value(k)));}
+function activateContext(next){
+  remember();
+  config={...next,options:optionCache.get(key(next))||{},tools:toolCache.get(next.machine)||[],m_codes:codeCache.get(pair(next))||[]};
+}
+function changeContext(field,val){
+  if(page===10&&field==='post')methodDrafts.get(methodKey).post=val;
+  const next={...config,[field]:val};
+  if(next.machine!=='xyz'&&next.post==='grbl')next.post='linuxcnc';
+  const allowed=machines[next.machine].modes;
+  if(!allowed.includes(next.operation))next.operation=allowed[0];
+  activateContext(next);
+  note('已切換至此機台與工序的設定。');render();
+}
+function semantics(c){
+  const reserved=new Set([0,1,2,3,4,5,6,7,8,9,19,30,98,99]);
+  const ids=new Set(),slots=new Set(),actions=new Set(),codes=new Set();
+  for(const t of c.tools){
+    if(ids.has(t.id)||slots.has(t.slot))return '刀具 ID 與實體刀位各自必須唯一。';
+    if(c.machine!=='xyzc'&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
+    ids.add(t.id);slots.add(t.slot);
+  }
+  for(const m of c.m_codes){
+    if(actions.has(m.action)||codes.has(m.code))return '同一配對中的動作識別碼與 M 碼各自必須唯一。';
+    if(reserved.has(Number(m.code.slice(1))))return '此號碼已保留給控制器基本動作，請使用經機台文件確認的專用碼。';
+    if(c.machine!=='xyzc'&&['turning','c_indexed','c_interp'].includes(m.phase))return '此機台沒有指定的車銑狀態。';
+    if(c.machine==='xyzc'&&m.phase==='milling')return '請選車削、C 軸定位、插補或待機狀態。';
+    actions.add(m.action);codes.add(m.code);
+  }
+  return '';
+}
+function problem(c){if(!CAM_VALIDATE(c)){let e=CAM_VALIDATE.errors[0];return '設定格式或機型能力不符 '+(e.instancePath||'/')+' '+e.message;}return semantics(c);}
+function render(){
+  cancelView();
+  nodes.machine.closest('.context').style.display=page>=11?'none':'';
+  byId('save').hidden=page>=11;
+  choices(nodes.machine,Object.fromEntries(Object.entries(machines).map(([k,m])=>[k,m.name])),config.machine);
+  choices(nodes.post,Object.fromEntries(Object.entries(posts).filter(([k])=>k!=='grbl'||config.machine==='xyz')),config.post);
+  choices(nodes.operation,subset(modes,machines[config.machine].modes),config.operation);
+  const nav=byId('nav');nav.replaceChildren();
+  titles.forEach((title,i)=>{const b=el('button',title);b.setAttribute('aria-current',i===page?'true':'false');b.onclick=()=>{if(i===10){openMethod(methodKey);return;}if(i===9){openOrientation(orientationDraft,orientationName);return;}page=i;render();};nav.append(b);});
+  nav.append(el('p','虛擬機型 · v0.10','cap'));
+  const content=byId('content');content.replaceChildren(el('h1',titles[page]));
+  if(page===5)machining(content);
+  if(page===6)axisView(content);
+  if(page===7)turnView(content);
+  if(page===8)surfacePanel(content);
+  if(page===9)orientationPanel(content);
+  nodes.machine.disabled=nodes.operation.disabled=page===10;
+  nodes.post.disabled=page===10 && !CAM_METHODS.methods[methodKey].linear_nc && config.post==='linuxcnc';
+  if(page===10)methodPanel(content);
+  if(page===11){nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;partPanel(content);}
+  if(page===12)cadWorkspace(content);
+  if(page===0)overview(content);
+  if(page===1||page===4)options(content,page===4);
+  if(page===2||page===3)records(content,page===2?'tools':'m_codes');
+}
+function overview(content){
+  const m=machines[config.machine],grid=el('div',undefined,'grid');
+  content.append(el('p','先確認軸配置與工序，再設定走刀、備刀與機台動作。'),el('h2',m.name+' · '+m.axes.split('').join(' / ')),grid);
+  for(const [title,detail] of [['工件側',m.work_chain],['刀具側',m.tool_chain],['裝刀位置',m.magazine+' · 已登錄 '+config.tools.length+' 把']]){
+    const tile=el('div',undefined,'tile');tile.append(el('strong',title),el('span',detail));grid.append(tile);
+  }
+  content.append(el('h2','工序能力'),el('p',m.modes.map(k=>modes[k]).join('、')),el('h2','本次輸出'),el('p',posts[config.post]+' · '+modes[config.operation]+'。匯出的 JSON 可作為兩版引擎與 MCP 的共同輸入。加工模擬支援 C 型三軸平刀中心線路徑。其他機型能力與實機驗證目標收錄於 SDD。'));
+}
+function options(content,post){
+  const available=Object.entries(fields).filter(([,p])=>active(p)&&(post?p['x-group']==='NC 輸出':p['x-group']!=='NC 輸出'));
+  const groups=[...new Set(available.map(([,p])=>p['x-group']))];
+  if(!groups.includes(group))group=groups[0];
+  if(post)content.append(el('p',posts[config.post]+' · 已實作三軸直線 NC 草稿。'+'實機配對需校核控制器版本、啟用選件、OEM M 碼與回讀報告。'));
+  const bar=el('div',undefined,'choice'),list=el('div');content.append(bar,list);
+  const select=el('select');select.setAttribute('aria-label','選項分類');choices(select,Object.fromEntries(groups.map(v=>[v,v])),group);
+  const input=el('input');input.placeholder='搜尋行為或設定鍵';input.setAttribute('aria-label','搜尋加工行為');input.value=search;
+  if(!post)bar.append(select);
+  bar.append(input);
+  select.onchange=()=>{group=select.value;search='';input.value='';draw();};
+  input.oninput=()=>{search=input.value;draw();};
+  function draw(){
+    list.replaceChildren();
+    for(const [k,p] of available){
+      if(search?!(k+p.title+p.description).toLowerCase().includes(search.toLowerCase()):p['x-group']!==group)continue;
+      const row=el('div',undefined,'option'),desc=el('div'),label=el('label',p.title+(p['x-unit']?' ('+p['x-unit']+')':''));label.htmlFor=k;
+      desc.append(label,el('small',p.description));
+      const ctl=el(p.enum?'select':'input');ctl.id=k;
+      if(p.enum){
+        const labels={...p['x-labels']};if(k==='cycle'&&config.post==='grbl')delete labels.native;
+        choices(ctl,labels,value(k));
+      }else{ctl.type='number';ctl.step='any';ctl.required=true;ctl.min=p.minimum;if(p.maximum!==undefined)ctl.max=p.maximum;ctl.value=value(k);}
+      ctl.onchange=()=>{if(!ctl.reportValidity()){ctl.value=value(k);return;}const v=p.enum?ctl.value:Number(ctl.value);if(v===p.default)delete config.options[k];else config.options[k]=v;
+        for(const id of Object.keys(config.options))if(!active(fields[id]))delete config.options[id];
+        note('已更新「'+p.title+'」，可匯出設定。');render();document.getElementById(k)?.focus();};
+      row.append(desc,ctl);list.append(row);
+    }
+    if(!list.childElementCount)list.append(el('p','找不到符合的設定。'));
+  }
+  draw();
+}
+function records(content,kind){
+  const tools=kind==='tools', rows=config[kind];
+  content.append(el('p',tools?'登錄實際組件、刀位、補正號及剩餘壽命。相同刀具可用群組識別姊妹刀。':'每個動作綁定當前機台與控制器。請依機台廠文件登錄用途、允許狀態、完成信號及互斥群組。'));
+  if(!tools&&config.post==='grbl'){content.append(el('p','原版 GRBL 1.1 範本只使用內建命令集。'));return;}
+  const add=el('button',tools?'新增刀具':'新增 M 碼','primary');add.onclick=()=>edit(kind,-1);content.append(add);
+  if(!rows.length)content.append(el('p',tools?'此機台尚未登錄刀具。':'此配對尚未登錄機台專用 M 碼。'));
+  rows.forEach((r,i)=>{const line=el('div',undefined,'item'),info=el('div'),actions=el('div',undefined,'row');
+    info.append(el('strong',tools?'#'+r.slot+' · '+r.id:r.code+' · '+r.purpose),el('p',tools?words[r.type]+' · '+r.remaining_min+' min · 補正 '+r.offset:r.action+' · '+words[r.phase]+' · '+(r.signal||words[r.completion])));
+    const modify=el('button','編輯'),remove=el('button','移除');modify.onclick=()=>edit(kind,i);remove.onclick=()=>{if(confirm('移除此項設定？')){rows.splice(i,1);render();}};actions.append(modify,remove);line.append(info,actions);content.append(line);});
+}
+function edit(kind,index){
+  editing={kind,index};const spec=S.properties[kind].items.properties,old=config[kind][index]||{},form=byId('fields');form.replaceChildren();byId('formerror').textContent='';
+  byId('dialogtitle').textContent=(index<0?'新增':'編輯')+(kind==='tools'?'刀具':'機台 M 碼');
+  for(const [k,p] of Object.entries(spec)){
+    const l=el('label',fieldNames[k]),ctl=el(p.enum?'select':'input');ctl.name=k;
+    if(p.enum){
+      let values=p.enum;if(k==='phase')values=values.filter(v=>config.machine==='xyzc'?v!=='milling':!['turning','c_indexed','c_interp'].includes(v));
+      if(k==='type'&&config.machine!=='xyzc')values=values.filter(v=>!['turn_insert','live_axial','live_radial'].includes(v));
+      choices(ctl,subset(words,values),old[k]??values[0]);
+    }else{ctl.type=['integer','number'].includes(p.type)?'number':'text';if(ctl.type==='number'){ctl.step=p.type==='integer'?'1':'any';ctl.min=p.minimum??0;ctl.required=true;}if(p.minLength)ctl.required=true;if(p.pattern&&k!=='purpose'&&k!=='id')ctl.pattern=p.pattern;ctl.value=old[k]??'';}
+    l.append(ctl);form.append(l);
+  }
+  byId('dialog').showModal();
+}
+byId('edit').onsubmit=e=>{e.preventDefault();const {kind,index}=editing,row={};
+  for(const ctl of byId('fields').querySelectorAll('input,select'))row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();
+  const rows=[...config[kind]];rows[index<0?rows.length:index]=row;
+  const error=problem({...config,[kind]:rows});if(error){byId('formerror').textContent=error;return;}
+  config[kind]=rows;byId('dialog').close();note('項目已儲存在本次設定。');render();
+};
+byId('cancel').onclick=()=>byId('dialog').close();
+for(const [field,node] of Object.entries(nodes))node.onchange=()=>changeContext(field,node.value);
+byId('load').onclick=()=>byId('file').click();
+let importSequence=0;
+async function importWorkbenchFile(file){const seq=++importSequence;try{
+  let imported;
+  if(/\.(step|stp|igs|iges)$/i.test(file.name)){
+    const bridge=document.querySelector('meta[name="axiscam-step"]');
+    if(!bridge)throw Error('請以 python scripts/open_workbench.py 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
+    note('正在以 Open CASCADE 讀取 '+file.name+'…');
+    if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
+    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers:{'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection)},body:file});
+    imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=file.name;
+  }else imported=JSON.parse(await file.text());
+  if(seq!==importSequence)return;
+  const isProject=Object.hasOwn(imported,'stock_mm');
+  if(imported.kind==='part'){await nativeCall('plan',imported);openPart(imported);note('已開啟 '+file.name);return;}
+  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
+  if(Object.hasOwn(imported,'method')){await nativeCall('plan',imported);openMethod(imported.method,imported);return;}
+  if(Object.hasOwn(imported,'surface')){
+    await nativeCall('orient',imported);openOrientation(imported,file.name);return;
+  }
+  if(imported.strategy==='ball_parallel'){
+    await nativeCall('surface',imported);remember();
+    const next={...config,machine:'xyz',operation:'mill',post:imported.post};
+    config={...next,options:optionCache.get(key(next))||{},tools:toolCache.get('xyz')||[],m_codes:codeCache.get(pair(next))||[]};
+    surfaceDraft=imported;surfaceLabel=file.name;page=8;render();note('已開啟 '+file.name);return;
+  }
+  if(Object.hasOwn(imported,'events')){
+    await nativeCall('audit',imported);
+    const all=config.tools;
+    // The audit file carries inventory references only. Preserve full tool dimensions from a matching setup.
+    const setup=config.machine==='xyzc'?config:null;
+    if(!setup)throw Error('請先匯入對應的 XYZC 完整設定，以還原刀具尺寸及機台 M 碼。');
+    const same=(a,b,keys)=>keys.every(k=>a[k]===b[k]);
+    if(imported.tools.some(t=>!all.some(r=>same(r,t,['id','type','slot','remaining_min'])))||imported.m_codes.some(m=>!config.m_codes.some(r=>same(r,m,['action','code','phase','completion','signal','mutex']))))throw Error('交接專案與目前刀具或 M 碼設定不同。');
+    turnEvents=imported.events;page=7;render();note('已匯入 '+file.name);return;
+  }
+  if(Object.hasOwn(imported,'poses')){
+    await nativeCall('solve',imported);remember();
+    const next={...config,machine:imported.machine,operation:imported.operation,post:'linuxcnc'};
+    config={...next,options:optionCache.get(key(next))||{},tools:toolCache.get(next.machine)||[],m_codes:codeCache.get(pair(next))||[]};
+    motionDrafts.set(config.machine+'/'+config.operation,imported);page=6;render();note('已匯入 '+file.name);return;
+  }
+  const setup=isProject?imported.setup:imported,error=problem(setup);if(error)throw Error(error);
+  if(isProject){await nativeCall('plan',imported);geometryDraft=structuredClone(imported);page=5;}
+  remember();config=setup;if(!isProject&&page===10)page=0;remember();group='';search='';render();note('已匯入 '+file.name);
+}catch(err){if(seq===importSequence)note('匯入失敗。'+err.message,true);}}
+byId('file').onchange=e=>{if(e.target.files[0])importWorkbenchFile(e.target.files[0]);e.target.value='';};
+document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();document.body.classList.add('step-drag');}});
+document.addEventListener('drop',e=>{document.body.classList.remove('step-drag');if(!e.dataTransfer.files.length)return;e.preventDefault();const f=e.dataTransfer.files[0];if(e.dataTransfer.files.length!==1||!(/\.(step|stp|igs|iges|cad\.json)$/i.test(f.name))){note('請一次拖入一個 STEP 或 IGES 模型。',true);return;}importWorkbenchFile(f);});
+document.addEventListener('dragend',()=>document.body.classList.remove('step-drag'));
+byId('save').onclick=()=>{const error=problem(config);if(error){note(error,true);return;}
+  const url=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download=key(config).replaceAll('/','-')+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);note('已匯出當前工序、刀庫及 M 碼設定。');};
+if(document.querySelector('meta[name="axiscam-step"]')){page=12;render();}else openMethod(methodKey);

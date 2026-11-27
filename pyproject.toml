@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "Open-JCAM"
+version = "0.10.0"
+description = "Local CAM workbench and agent tools"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = ["jsonschema>=4.18,<5", "mcp>=1.20,<2"]
+[project.scripts]
+open-jcam = "axiscam.cli:main"
+open-jcam-mcp = "axiscam.agent:main"
+axiscam = "axiscam.cli:main"
+axiscam-mcp = "axiscam.agent:main"
+[tool.setuptools]
+packages = ["axiscam", "open_jcam"]
+[tool.setuptools.package-data]
+axiscam = ["*.json"]

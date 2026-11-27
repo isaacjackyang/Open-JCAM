@@ -1,0 +1,245 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "machine": {
+          "const": "xyz"
+        },
+        "operation": {
+          "const": "mill"
+        },
+        "post": {
+          "enum": [
+            "linuxcnc",
+            "grbl",
+            "siemens",
+            "fanuc",
+            "mitsubishi"
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "enum": [
+                  "endmill",
+                  "ballmill",
+                  "drill"
+                ]
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "diameter_mm": {
+                "type": "number",
+                "minimum": 0.0001,
+                "maximum": 10000
+              },
+              "overhang_mm": {
+                "type": "number",
+                "minimum": 0.0001,
+                "maximum": 10000
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "remaining_min": {
+                "type": "number",
+                "minimum": 0
+              },
+              "sister": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "slot",
+              "diameter_mm",
+              "overhang_mm",
+              "offset",
+              "remaining_min",
+              "sister"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "m_codes": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "options": {
+          "type": "object",
+          "properties": {
+            "entry": {
+              "enum": [
+                "ramp",
+                "plunge"
+              ]
+            },
+            "ramp_angle": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 89
+            },
+            "clearance": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 1000
+            },
+            "voxel": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 10
+            },
+            "floor_stock": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "sequence": {
+              "enum": [
+                "none",
+                "numbered"
+              ]
+            },
+            "nc_units": {
+              "enum": [
+                "mm",
+                "inch"
+              ]
+            },
+            "speed_level": {
+              "type": "string",
+              "enum": [
+                "low",
+                "normal",
+                "high"
+              ],
+              "default": "normal"
+            },
+            "max_spindle_rpm": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 6000
+            },
+            "max_cutting_feed_mm_min": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 2400
+            }
+          },
+          "additionalProperties": false,
+          "required": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "machine",
+        "operation",
+        "post",
+        "tools",
+        "m_codes",
+        "options"
+      ]
+    },
+    "stock_mm": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0.001,
+        "maximum": 10000
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "tool_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "feed_mm_min": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 100000
+    },
+    "entry_feed_mm_min": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 100000
+    },
+    "spindle_rpm": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 2,
+            "maxItems": 512
+          },
+          "depth_mm": {
+            "type": "number",
+            "minimum": 0.0001,
+            "maximum": 1000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "points",
+          "depth_mm"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 128
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "setup",
+    "stock_mm",
+    "tool_id",
+    "feed_mm_min",
+    "entry_feed_mm_min",
+    "spindle_rpm",
+    "paths"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open-JCAM XYZ flat end mill project"
+}

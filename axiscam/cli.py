@@ -1,0 +1,86 @@
+import argparse
+import json
+from pathlib import Path
+import sys
+from . import exact_stock,stock_history, core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="open-jcam", description="Open-JCAM machining workbench")
+    parser.add_argument(
+        "command",
+        choices=[
+            "materials","cutting-data","import-step","import-iges","exact-stock","estimate-time","stock-history",
+            "plan",
+            "simulate",
+            "post",
+            "verify",
+            "simulate-nc",
+            "mcp",
+            "solve",
+            "audit",
+            "volume",
+            "surface",
+            "orient",
+            "methods",
+            "method-schema","part-schema","calibrate",
+        ],
+    )
+    parser.add_argument("project", nargs="?", type=Path)
+    parser.add_argument("--nc", type=Path, help="NC text file for readback")
+    parser.add_argument("--deflection-mm",type=float,default=.05)
+    args = parser.parse_args()
+    if args.command == "mcp":
+        from .agent import main as serve
+
+        serve()
+        return
+    if args.command=="part-schema":
+        print(json.dumps(parts.SCHEMA));return
+    if args.command=="materials":
+        print(json.dumps(parts.MATERIALS,ensure_ascii=False));return
+    if args.command=="methods":
+        print(json.dumps(methods.CATALOG,ensure_ascii=False))
+        return
+    try:
+        if args.command in ("import-step","import-iges"):
+            from .step_import import import_file
+            if not args.project:parser.error("import-step requires a STEP file")
+            print(json.dumps(import_file(args.project,deflection_mm=args.deflection_mm),ensure_ascii=False));return
+        project = json.loads(
+            args.project.read_text(encoding="utf-8")
+            if args.project
+            else sys.stdin.read(),
+            parse_constant=lambda s: (_ for _ in ()).throw(ValueError(s)),
+        )
+        if not isinstance(project, dict):
+            raise ValueError("expected a project object")
+        if args.command in ("verify", "simulate-nc"):
+            if not args.nc:
+                parser.error(f"{args.command} requires --nc FILE")
+            reader = parts.verify if project.get("kind")=="part" and args.command=="verify" else nc.verify if args.command == "verify" else ac_nc.simulate
+            result = reader(project, args.nc.read_text(encoding="utf-8"))
+        else:
+            result = {
+                "method-schema": lambda j:methods.contract(j.get("method")),
+                "cutting-data":parts.cutting_report,
+                "exact-stock":exact_stock.simulate,
+                "stock-history":stock_history.history,
+                "estimate-time":parts.estimate_time,
+                "calibrate":parts.calibrate,
+                "plan": parts.plan if project.get("kind")=="part" else methods.plan if "method" in project else surface.plan
+                if project.get("strategy") == "ball_parallel"
+                else core.plan,
+                "simulate": parts.simulate if project.get("kind")=="part" else feature_stock.simulate if "method" in project else surface_stock.simulate
+                if project.get("strategy") == "ball_parallel"
+                else core.simulate,
+                "post": parts.post if project.get("kind")=="part" else nc.post,
+                "solve": table.solve,
+                "audit": turn.audit,
+                "volume": volume.simulate,
+                "surface": surface.plan,
+                "orient": orient.plan,
+            }[args.command](project)
+        print(json.dumps(result, separators=(",", ":"), allow_nan=False))
+    except (ValueError, OSError) as error:
+        parser.exit(2, f"{error}\n")

@@ -1,0 +1,526 @@
+"""Qualification of the part workflow across the two independent runtimes."""
+
+from copy import deepcopy
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from axiscam import parts, methods, flow_recipes
+from test_engine import ROOT, fixture, rust
+from test_methods import near_tree
+
+
+def sleeve():
+    return fixture("sleeve.part.json")
+
+
+def plate():
+    return fixture("sloped-plate.part.json")
+
+
+def single(project, method, tool):
+    op = project["operations"][0] | {
+        "id": method,
+        "tool": tool,
+        "job": methods.example(method),
+    }
+    for k in ("faces", "edge", "stock_from", "source_sha256"):
+        op.pop(k, None)
+    return project | {"operations": [op]}
+
+
+class PartProjects(unittest.TestCase):
+    def test_cad_revision_selection_and_causal_stock(self):
+        project = plate()
+        report = parts.plan(project)
+        near_tree(self, report, rust("plan", project))
+        ops = report["operations"]
+        self.assertEqual(
+            ops[1]["job"]["parameters"]["stock_grid"], ops[0]["stock_grid"]
+        )
+        self.assertEqual(ops[1]["job"]["parameters"]["top"], ops[0]["target_grid"])
+        self.assertEqual(
+            [r["q"] for r in report["trace"] if r["kind"] == "park"],
+            [project["machine"]["park"]] * 4,
+        )
+        for key, value in [("source_sha256", "stale"), ("faces", ["Face999"])]:
+            wrong = deepcopy(project)
+            wrong["operations"][0][key] = value
+            for plan in (parts.plan, lambda j: rust("plan", j)):
+                with self.assertRaises(ValueError):
+                    plan(wrong)
+        for origin in ("finish", "missing"):
+            wrong = deepcopy(project)
+            wrong["operations"][1]["stock_from"] = origin
+            with self.assertRaises(ValueError):
+                parts.plan(wrong)
+        wrong = deepcopy(project)
+        wrong["operations"][1]["job"]["parameters"]["cell"] = 2
+        with self.assertRaisesRegex(ValueError, "spacing"):
+            parts.plan(wrong)
+
+    def test_intermediate_rotation_and_assembly_reach(self):
+        moving = {
+            "id": "jaw",
+            "frame": "chuck_c",
+            "min_mm": [9, -1, -1],
+            "max_mm": [11, 1, 1],
+        }
+        fixed = {
+            "id": "vise",
+            "frame": "fixed",
+            "min_mm": [-1, 9, -1],
+            "max_mm": [1, 11, 1],
+        }
+        a = [0, 0, 0, 0, 0]
+        b = [0, 0, 0, 0, 180]
+        for left, right, expected in [(a, a, False), (b, b, False), (a, b, True)]:
+            self.assertEqual(
+                flow_recipes.collision(
+                    parts.Context(), moving, fixed, left, right, [0, 0, 0], 0
+                ),
+                expected,
+            )
+        j = single(sleeve(), "wrap_c", "T3")
+        j["machine"].update(bodies=[moving, fixed], collision_pairs=[["jaw", "vise"]])
+        p = j["operations"][0]["job"]["parameters"]
+        p["wrap"] = [[0, 0], [6, p["radius"] * math.pi]]
+        for run in [parts.simulate, lambda j: rust("simulate", j)]:
+            self.assertTrue(any(h["pair"] == ["jaw", "vise"] for h in run(j)["issues"]))
+        self.assertRaises(ValueError, parts.post, j)
+        j = plate()
+        j["tools"][3].update(flute_mm=1, stickout_mm=1)
+        for run in [parts.simulate, lambda j: rust("simulate", j)]:
+            self.assertTrue(
+                any(
+                    h["op"] == "holes" and h["pair"] == ["holder", "workpiece"]
+                    for h in run(j)["issues"]
+                )
+            )
+
+    def test_turning_analytic_volume_and_live_cut_continuity(self):
+        ctx = parts.Context()
+        blank = dict(
+            radius_mm=14, bore_mm=0, length_mm=20, radial_bins=70, axial_bins=20
+        )
+        moves = [dict(kind="entry", xyz=[12, 0, 0]), dict(kind="cut", xyz=[12, 0, -20])]
+        sim = flow_recipes.lathe_stock(ctx, blank, [], moves, "turn_od", {})
+        self.assertAlmostEqual(sim["removed_mm3"], math.pi * (14**2 - 12**2) * 20, 8)
+        self.assertEqual(
+            flow_recipes.lathe_stock(ctx, blank, sim["occupied"], moves, "turn_od", {})[
+                "removed_mm3"
+            ],
+            0,
+        )
+        j = sleeve()
+        j["operations"].insert(2, j["operations"][1] | {"id": "same_holes"})
+        sim = parts.simulate(j)
+        near_tree(self, sim, rust("simulate", j))
+        cuts = sim["turning"]
+        self.assertGreater(cuts[1]["removed_cells"], 0)
+        self.assertEqual(cuts[2]["removed_cells"], 0)
+        s = sim["chuck_stock"]
+        n = s["shape"][0]
+        pitch = s["xy_pitch_mm"]
+
+        def occupied(x, y, z):
+            row = s["rows"][
+                int(-z / s["z_pitch_mm"]) * n + int((y - s["xy_min_mm"]) / pitch)
+            ]
+            ix = int((x - s["xy_min_mm"]) / pitch)
+            return any(a <= ix < b for a, b in zip(row[::2], row[1::2]))
+
+        self.assertFalse(occupied(8, 0, -1))
+        self.assertTrue(occupied(4, 2, -1))
+
+    def test_live_tool_handoffs_and_timeout(self):
+        base = sleeve()
+        for name, spec in methods.CATALOG["methods"].items():
+            if spec["axes"] != "XYZC":
+                continue
+            with self.subTest(method=name):
+                tool = next(t for t in base["tools"] if t["role"] == spec["tool_role"])
+                j = single(deepcopy(base), name, tool["id"])
+                j["machine"].pop("turn_blank")
+                p = j["operations"][0]["job"]["parameters"]
+                if "dia" in p:
+                    j["tools"][tool["slot"] - 1]["diameter_mm"] = p["dia"]
+                out = parts.post(j)
+                nc = out["nc"]
+                self.assertEqual(out, rust("post", j))
+                self.assertLess(nc.index("M101"), nc.index("M102"))
+                self.assertLess(nc.index("M105"), nc.index("M106"))
+                self.assertLess(nc.index("M106"), nc.index("M107"))
+                self.assertIn("M66 P0 L3", nc)
+                self.assertIn("(abort,Open-JCAM input timeout)", nc)
+                self.assertEqual("M104" in nc, name not in ("polar", "wrap_c"))
+        j = base
+        nc = parts.post(j)["nc"]
+        for a, b in [
+            ("M101", "M102"),
+            ("T1 M6", "T3 M6"),
+            ("G54", "G55"),
+            ("LT 0", "GT 0"),
+            ("F2400.", "F2450."),
+        ]:
+            edited = nc.replace(a, b, 1)
+            self.assertNotEqual(edited, nc)
+            for verify in (
+                parts.verify,
+                lambda j, n: rust("verify", {"project": j, "nc": n}),
+            ):
+                with self.assertRaises(ValueError):
+                    verify(j, edited)
+
+    def test_multi_setup_and_controller_profiles(self):
+        j = single(plate(), "peck", "T4")
+        other = deepcopy(j["setups"][0])
+        other.update(id="back", wcs=55, origin_mm=[10, 0, 0])
+        j["setups"].append(other)
+        j["operations"].append(
+            j["operations"][0]
+            | {
+                "id": "second",
+                "setup": "back",
+                "job": deepcopy(j["operations"][0]["job"]),
+            }
+        )
+        for post in ("linuxcnc", "siemens", "mitsubishi", "fanuc", "grbl"):
+            with self.subTest(post=post):
+                for op in j["operations"]:
+                    op["job"]["post"] = post
+                out = parts.post(j)
+                self.assertEqual(out, rust("post", j))
+                self.assertIn("M0\nG55", out["nc"])
+                self.assertEqual(out["nc"].count("M6"), 0 if post == "grbl" else 1)
+                self.assertEqual(
+                    out["readback"]["lines"],
+                    out["readback"]["source_map"][-1]["last_line"],
+                )
+        j["tools"].append(j["tools"][-1] | {"id": "extra", "slot": 8})
+        j["operations"][1]["tool"] = "extra"
+        with self.assertRaisesRegex(ValueError, "preset tool"):
+            parts.post(j)
+
+    def test_synchronous_combined_and_machine_speed(self):
+        for job in [
+            single(plate(), "tap", "T4"),
+            single(sleeve(), "turn_thread", "T1"),
+        ]:
+            op = job["operations"][0]
+            op["job"]["spindle_rpm"] = 250
+            p = op["job"]["parameters"]
+            p["hand"] = "left"
+            tap = op["job"]["method"] == "tap"
+            if not tap:
+                p.update(starts=3, pitch=1.25)
+            out = parts.post(job)
+            self.assertEqual(out, rust("post", job))
+            nc = out["nc"]
+            self.assertIn("S250 M4", nc)
+            if tap:
+                self.assertEqual(nc.count("G33.1000000"), len(p["holes"]))
+            else:
+                self.assertIn("K3.7500000", nc)
+                trace = parts.plan(job)["trace"]
+                entries = {round(m["q"][2], 4) for m in trace if m["kind"] == "entry"}
+                self.assertEqual(entries, {7.5, 8.75, 10})
+            op["job"]["spindle_rpm"] = 10000
+            with self.assertRaisesRegex(ValueError, "synchronous feed"):
+                parts.post(job)
+
+    def test_measured_pivot_and_degenerate_data(self):
+        points = fixture("virtual-pivot.calibration.json")
+        result = parts.calibrate(points)
+        self.assertEqual(result, rust("calibrate", points))
+        self.assertEqual(result["pivot_mm"], [1, 2, 3])
+        points["a_points"][1][0] += 0.1
+        for run in (parts.calibrate, lambda j: rust("calibrate", j)):
+            with self.assertRaises(ValueError):
+                run(points)
+
+    @unittest.skipUnless(
+        os.environ.get("RS274"), "requires independent LinuxCNC interpreter"
+    )
+    def test_reference_interpreter_combined_with_tool_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tbl = root / "tool.tbl"
+            tbl.write_text("".join(f"T{i} P{i} D3 Z0\n" for i in range(1, 5)))
+            for project in [
+                plate(),
+                single(plate(), "tap", "T4"),
+                single(sleeve(), "turn_thread", "T1"),
+            ]:
+                if len(project["operations"]) == 1:
+                    project["operations"][0]["job"]["spindle_rpm"] = 200
+                src = root / "part.ngc"
+                src.write_text(parts.post(project)["nc"])
+                proc = subprocess.run(
+                    [
+                        os.environ["RS274"],
+                        "-g",
+                        "-t",
+                        str(tbl),
+                        "-v",
+                        str(root / "vars"),
+                        str(src),
+                    ],
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertIn("PROGRAM_END()", proc.stdout, proc.stderr)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_native_step_edge_loop_and_indexed_side(self):
+        j = plate()
+        j = single(j, "poly_pocket", "T1")
+        op = j["operations"][0]
+        j["setups"][0]["model_origin_mm"][2] = -9
+        op.update(
+            boundary_edges=["Edge4", "Edge2", "Edge3", "Edge1"],
+            source_sha256=j["cad"]["sha256"],
+        )
+        report = parts.plan(j)
+        near_tree(self, report, rust("plan", j))
+        p = report["operations"][0]["job"]["parameters"]
+        self.assertEqual(
+            {tuple(q) for q in p["boundary"]}, {(0, 0), (32, 0), (0, 24), (32, 24)}
+        )
+        self.assertEqual(p["poly_islands"], [])
+        op["boundary_edges"].pop()
+        with self.assertRaises(ValueError):
+            parts.plan(j)
+        j = fixture("indexed-side.part.json")
+        report = parts.plan(j)
+        near_tree(self, report, rust("plan", j))
+        ac = report["operations"][0]["plan"]["indexed_ac"]
+        self.assertEqual(ac, [90, 0])
+        for a, b in zip(report["trace"], report["trace"][1:]):
+            if a["q"][3:] != b["q"][3:]:
+                self.assertEqual(a["q"][:3], j["machine"]["park"][:3])
+                self.assertEqual(a["q"][:3], b["q"][:3])
+        self.assertEqual(parts.post(j), rust("post", j))
+        j["operations"][0]["indexed_ac_options"] = [[0, 0], [-90, 0]]
+        for run in (parts.plan, lambda j: rust("plan", j)):
+            with self.assertRaises(ValueError):
+                run(j)
+
+    def test_mesh_scallop_against_independent_points(self):
+        job = fixture("mesh-scallop.method.json")
+        res = methods.plan(job)
+        p = job["parameters"]
+        r = p["dia"] / 2
+        near_tree(self, res, rust("plan", job))
+        sweeps = []
+        for a, b in zip(res["moves"], res["moves"][1:]):
+            if b["kind"] == "cut":
+                a, b = a["xyz"], b["xyz"]
+                sweeps.append(([a[0], a[1], a[2] + r], [v - u for u, v in zip(a, b)]))
+        for f in p["surface_mesh"]:
+            a, b, c = f
+            u = [y - x for x, y in zip(a, b)]
+            v = [y - x for x, y in zip(a, c)]
+            n = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ]
+            scale = math.copysign(math.hypot(*n), n[2])
+            for i in range(6):
+                for j in range(6 - i):
+                    q = [
+                        a[k]
+                        + (u[k] * i + v[k] * j) / 5
+                        + n[k] / scale * (p["allow"] + p["scallop"])
+                        for k in range(3)
+                    ]
+
+                    def distance(seg):
+                        start, d = seg
+                        delta = [v - u for u, v in zip(start, q)]
+                        t = max(
+                            0,
+                            min(
+                                1,
+                                sum(x * y for x, y in zip(delta, d))
+                                / (sum(x * x for x in d) or 1),
+                            ),
+                        )
+                        return math.hypot(*(x - t * y for x, y in zip(delta, d)))
+
+                    self.assertLessEqual(min(map(distance, sweeps)), r - 0.00099)
+        p["scallop"] = r
+        self.assertRaises(ValueError, methods.plan, job)
+
+    @unittest.skipUnless(
+        Path("/usr/lib/freecad/lib").is_dir(),
+        "requires FreeCAD with its Python modules",
+    )
+    def test_native_preparers_and_island_allowance(self):
+        from test_methods import segment_distance
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            dest = tmp / "out.json"
+            src = ROOT / "examples"
+            subprocess.run(
+                [
+                    "/usr/bin/python3",
+                    str(ROOT / "scripts/import_topology.py"),
+                    str(src / "sloped-plate.step"),
+                    str(dest),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            cad = json.loads(dest.read_text())
+            expected = fixture("sloped-plate.cad.json")
+            self.assertEqual(cad["sha256"], expected["sha256"])
+            self.assertEqual(
+                [f["edges"] for f in cad["faces"]],
+                [f["edges"] for f in expected["faces"]],
+            )
+            subprocess.run(
+                [
+                    "/usr/bin/python3",
+                    str(ROOT / "scripts/prepare_adaptive.py"),
+                    str(src / "adaptive-source.json"),
+                    str(dest),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            j = json.loads(dest.read_text())
+            moves = methods.plan(j)["moves"]
+            near_tree(self, moves, rust("plan", j)["moves"])
+            source = fixture("adaptive-source.json")
+            edges = [
+                (a, b)
+                for ring in [source["boundary"], *source["islands"]]
+                for a, b in zip(ring, ring[1:] + ring[:1])
+            ]
+            clearance = (
+                source["diameter_mm"] / 2 + source["side_mm"] - source["tolerance_mm"]
+            )
+            for a, b in zip(moves, moves[1:]):
+                if (
+                    b["kind"] not in ("cut", "entry")
+                    or min(a["xyz"][2], b["xyz"][2]) >= 0
+                ):
+                    continue
+                u, v = a["xyz"][:2], b["xyz"][:2]
+                for x, y in edges:
+                    self.assertGreaterEqual(
+                        min(segment_distance(q, x, y) for q in (u, v)), clearance
+                    )
+                    if u != v:
+                        self.assertGreaterEqual(
+                            min(segment_distance(q, u, v) for q in (x, y)), clearance
+                        )
+
+    def test_convex_components_with_overlapping_bounding_boxes(self):
+        j = single(sleeve(), "live_axial", "T2")
+        j["machine"].pop("turn_blank")
+        a = dict(
+            id="body",
+            frame="fixed",
+            min_mm=[0, 0, 0],
+            max_mm=[2, 2, 2],
+            convex_vertices_mm=[[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2]],
+        )
+        b = dict(
+            id="jaw",
+            frame="chuck_c",
+            min_mm=[0, 0, 0],
+            max_mm=[2, 2, 2],
+            convex_vertices_mm=[[2, 2, 2], [0, 2, 2], [2, 0, 2], [2, 2, 0]],
+        )
+        j["machine"].update(bodies=[a, b], collision_pairs=[["body", "jaw"]])
+        # Keep C stationary; both boxes coincide, but x+y+z separates the two hulls.
+        j["operations"][0]["job"]["parameters"]["count"] = 1
+        for run in (parts.simulate, lambda j: rust("simulate", j)):
+            self.assertFalse(run(j)["issues"])
+        b["convex_vertices_mm"][0] = [0.5, 0.5, 0.5]
+        for run in (parts.simulate, lambda j: rust("simulate", j)):
+            self.assertTrue(run(j)["issues"])
+
+    def test_catalog_in_full_virtual_machine_programs(self):
+        for name, spec in methods.CATALOG["methods"].items():
+            with self.subTest(method=name):
+                axes = spec["axes"]
+                lathe = axes in ("XZ_radius", "XZ+phase", "XYZC")
+                j = single(sleeve() if lathe else plate(), name, "T1")
+                j.pop("cad", None)
+                machine = j["machine"]
+                machine.pop("turn_blank", None)
+                model = (
+                    "xyzc"
+                    if lathe
+                    else "xyza"
+                    if axes == "XYZA"
+                    else "xyzac"
+                    if axes in ("XYZAC", "tool_pose")
+                    else "xyz"
+                )
+                machine.update(model=model, bodies=[], collision_pairs=[])
+                job = j["operations"][0]["job"]
+                p = job["parameters"]
+                job["spindle_rpm"] = 200
+                diameter = p.get(
+                    "dia", p.get("hole_dia", p.get("prepared", {}).get("diameter", 4))
+                )
+                j["tools"][0].update(
+                    role=spec["tool_role"],
+                    diameter_mm=diameter,
+                    flute_mm=p.get("flute", 12),
+                    stickout_mm=28,
+                )
+                py = parts.post(j)["nc"]
+                native = rust("post", j)["nc"]
+                if py != native:
+                    parts.verify(j, native)
+                    rust("verify", {"project": j, "nc": py})
+                self.assertTrue(py.endswith("M2\n"))
+
+    def test_c_frame_sign_and_part_line_numbers(self):
+        part = fixture("fourth-axis.part.json")
+        self.assertEqual(parts.post(part), rust("post", part))
+        # Tool and XY table maintain the programmed relative position as XY axes move.
+        for frame, relative in [("table", [-10, 4, 0]), ("spindle", [0, 0, 8])]:
+            base = {
+                "frame": frame,
+                "min_mm": [0, 0, 0],
+                "max_mm": [1, 1, 1],
+                "axis_factors": flow_recipes.linear_frame(frame, "c_frame_table_xy"),
+            }
+            p = flow_recipes.transformed_vertices(
+                parts.Context(), base, [10, -4, 8, 0, 0], [0, 0, 0], [[0, 0, 0]]
+            )
+            self.assertEqual(p[0], relative)
+        nc = parts.post(part)["nc"]
+        edited = "\n" + nc.replace("\n", "\n\n", 1)
+        result = parts.verify(part, edited)
+        self.assertEqual(result, rust("verify", {"project": part, "nc": edited}))
+        self.assertEqual(result["source_map"][0]["first_line"], 2)
+        self.assertEqual(
+            result["source_map"][-1]["last_line"], len(edited.splitlines())
+        )
+
+        job = sleeve()
+        txt = "\n" + parts.post(job)["nc"]
+        lines = txt.splitlines()
+        i = next(i for i, v in enumerate(lines) if v.startswith("M105 P"))
+        lines[i] = lines[i].replace("M105", "M106")
+        tampered = "\n".join(lines)
+        for verify in (
+            parts.verify,
+            lambda j, n: rust("verify", {"project": j, "nc": n}),
+        ):
+            with self.assertRaisesRegex(ValueError, rf"line {i + 1}:.*operation bolt"):
+                verify(job, tampered)

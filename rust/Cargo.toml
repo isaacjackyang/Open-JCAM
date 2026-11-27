@@ -1,0 +1,14 @@
+[package]
+name = "open-jcam"
+version = "0.10.0"
+default-run = "open-jcam"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "axiscam"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde = {version = "1", features = ["derive"]}
+serde_json = {version="1", features=["float_roundtrip"]}

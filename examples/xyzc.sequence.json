@@ -1,0 +1,81 @@
+{
+  "machine": "xyzc",
+  "tools": [
+    {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+    },
+    {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+    }
+  ],
+  "m_codes": [],
+  "events": [
+    {
+      "action": "load_tool",
+      "ref": "OD-01"
+    },
+    {
+      "action": "start_main"
+    },
+    {
+      "action": "cut_turn"
+    },
+    {
+      "action": "retract"
+    },
+    {
+      "action": "stop_main"
+    },
+    {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+    },
+    {
+      "action": "engage_c"
+    },
+    {
+      "action": "index_c",
+      "angle_deg": 90
+    },
+    {
+      "action": "clamp_c"
+    },
+    {
+      "action": "start_live_index"
+    },
+    {
+      "action": "cut_index"
+    },
+    {
+      "action": "retract"
+    },
+    {
+      "action": "stop_live_index"
+    },
+    {
+      "action": "unclamp_c"
+    },
+    {
+      "action": "start_live_interp"
+    },
+    {
+      "action": "cut_contour",
+      "angle_deg": 180
+    },
+    {
+      "action": "retract"
+    },
+    {
+      "action": "stop_live_interp"
+    },
+    {
+      "action": "release_c"
+    }
+  ]
+}

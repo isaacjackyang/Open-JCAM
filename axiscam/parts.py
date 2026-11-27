@@ -1,0 +1,249 @@
+"""Part-level orchestration for the portable workflows."""
+
+import json
+from .nc import POSTS
+from importlib.resources import files
+from jsonschema import Draft202012Validator
+from . import (
+    live_stock,
+    access,
+    ac_nc,
+    feature_nc,
+    feature_stock,
+    flow_recipes as flow,
+    methods,
+)
+
+SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text())
+
+
+MATERIALS = json.loads(files("axiscam").joinpath("materials.json").read_text())
+
+
+def cutting_report(part):
+    from .cutting_data import part_cutting
+    validate(SCHEMA,part)
+    for op in part["operations"]:
+        validate(methods.contract(op["job"].get("method")),op["job"])
+    return part_cutting(Context(),part)
+
+
+class Context(methods.Context):
+    @staticmethod
+    def speed_profile(key):
+        return MATERIALS["speed_levels"][key]
+
+    @staticmethod
+    def material_profile(key):
+        grade=MATERIALS["grades"][key]
+        return MATERIALS["profiles"][grade["family"]] | grade
+
+    getv = staticmethod(
+        lambda obj, key, default: (
+            obj.get(key, default) if isinstance(obj, dict) else default
+        )
+    )
+    overlay = staticmethod(lambda obj, changes: obj | changes)
+    unique = staticmethod(lambda rows, key: len({r[key] for r in rows}) == len(rows))
+    clear_access = staticmethod(
+        lambda part, reports, trace: not access.check(part, reports, trace)
+    )
+
+    @staticmethod
+    def trial_finish(job):
+        try:
+            return methods.plan(job)
+        except ValueError:
+            return None
+
+    can_clip=staticmethod(lambda method:methods.CATALOG["methods"][method].get("machining_region",False))
+
+    @staticmethod
+    def projected_outline(tris):
+        # Opposite directed edges have material on both sides of a tessellation seam.
+        sides={}
+        for tri in tris:
+            for a,b in zip(tri,tri[1:]+tri[:1]):
+                a,b=tuple(a[:2]),tuple(b[:2])
+                key=tuple(sorted((a,b)))
+                sides[key]=sides.get(key,0)|(1 if a<b else 2)
+        return [[list(a),list(b)] for (a,b),mask in sides.items() if mask!=3]
+
+    child_stock = staticmethod(feature_stock.simulate)
+
+    @staticmethod
+    def child_plan(job):
+        result = methods.plan(job)
+        if result["coordinates"] == "tool_pose":
+            blocks, _, _ = ac_nc.prepare(job,part_kinematics=True)
+            result["samples"] = [
+                {"pose": sample["pose"], "xyzac": q} for sample, q, _ in blocks
+            ]
+        return result
+
+    @staticmethod
+    def lookup(rows, key):
+        for record in rows:
+            if record["id"] == key:
+                return record
+        raise ValueError("missing reference " + str(key))
+
+    @staticmethod
+    def tool_class(method):
+        if not isinstance(method, str) or method not in methods.CATALOG["methods"]:
+            raise ValueError("unknown method")
+        return methods.CATALOG["methods"][method]["tool_role"]
+
+
+def validate(schema, project):
+    json.dumps(project, allow_nan=False)
+    error = next(Draft202012Validator(schema).iter_errors(project), None)
+    if error:
+        raise ValueError(f"{error.json_path}: {error.message}")
+
+
+def plan(project):
+    validate(SCHEMA, project)
+    for op in project["operations"]:
+        job = op["job"]
+        if not isinstance(job, dict):
+            raise ValueError("invalid operation job")
+        validate(methods.contract(job.get("method")), job)
+    ctx = Context()
+    reports = flow.prepare_part(ctx, project)
+    trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
+    return dict(operations=reports, trace=trace, verification="part_operation_chain")
+
+
+def estimate_time(project):
+    report=plan(project)
+    ctx=Context()
+    groups=flow.part_blocks(ctx,project,report["operations"],report["trace"])
+    return flow.estimate_cycle(ctx,project,groups)
+
+
+def simulate(project):
+    report = plan(project)
+    return audit(project, report)
+
+
+def audit(project, report):
+    twin = flow.check_twin(Context(), project, report["operations"], report["trace"])
+    stock = live_stock.simulate(
+        project, report["operations"], twin["turning"], Context()
+    )
+    if stock:
+        twin["chuck_stock"] = stock
+    twin["issues"].extend(access.check(project, report["operations"], report["trace"]))
+    return twin
+
+
+def blocks(project):
+    report = plan(project)
+    twin = audit(project, report)
+    if twin["issues"]:
+        raise ValueError("machine enclosure collision: " + str(twin["issues"][0]))
+    return flow.part_blocks(Context(), project, report["operations"], report["trace"])
+
+
+def guard(n):
+    return [f"o{n} if [#5399 LT 0]", "(abort,Open-JCAM input timeout)", f"o{n} endif"]
+
+
+def program(groups):
+    lines = []
+    mapping = []
+    checks = []
+    serial = 100
+    for group in groups:
+        start = len(lines) + 1
+        for row in group["rows"]:
+            if row[0][0] == "percent":
+                lines.append("%")
+                checks.append(None)
+            elif row[0][0] == "O":
+                lines.append(f"O{int(row[0][1]):04d}")
+                checks.append(row)
+            elif row[0][0] == "guard":
+                lines.extend(guard(serial))
+                checks.extend([None] * 3)
+                serial += 1
+            else:
+                lines.append(
+                    " ".join(
+                        k
+                        + (
+                            str(int(v))
+                            if float(v).is_integer() and k in "GMSHTPLD"
+                            else f"{v:.7f}"
+                        )
+                        for k, v in row
+                    )
+                )
+                checks.append(row)
+        mapping.append(
+            dict(
+                op=group["op"],
+                source=group["source"],
+                first_line=start,
+                last_line=len(lines),
+            )
+        )
+    return lines, mapping, checks
+
+
+def readback(groups, text):
+    lines, mapping, checks = program(groups)
+    physical = text.splitlines()
+    positions = [i for i, line in enumerate(physical, 1) if line.strip()]
+    actual = [physical[n - 1].strip() for n in positions]
+    if len(actual) != len(lines):
+        raise ValueError("part NC length mismatch")
+    for i, (line, expected, row) in enumerate(zip(actual, lines, checks)):
+        try:
+            if row is not None:
+                feature_nc.verify_row(row, line, positions[i])
+            elif line.lower() != expected.lower() and not (
+                expected == "(abort,Open-JCAM input timeout)"
+                and line.lower() == "(abort,axiscam input timeout)"
+            ):
+                raise ValueError(f"line {positions[i]}: invalid control block")
+        except ValueError as exc:
+            group = next(g for g in mapping if g["last_line"] >= i + 1)
+            raise ValueError(
+                f"{exc} (operation {group['op'] or 'program'}, source {group['source']})"
+            ) from exc
+    for item in mapping:
+        item["first_line"] = positions[item["first_line"] - 1]
+        item["last_line"] = positions[item["last_line"] - 1]
+    return dict(
+        verification="part_machine_word_readback",
+        lines=len(physical),
+        source_map=mapping,
+    )
+
+
+def post(project):
+    groups = blocks(project)
+    lines, mapping, _ = program(groups)
+    text = "\n".join(lines) + "\n"
+    dialect = project["operations"][0]["job"]["post"]
+    return dict(
+        post=dialect,
+        extension=POSTS[dialect]["extension"],
+        nc=text,
+        readback=readback(groups, text),
+        verification="virtual_part_program",
+    )
+
+
+def verify(project, text):
+    return readback(blocks(project), text)
+
+
+def calibrate(data):
+    schema = json.loads(
+        files("axiscam").joinpath("calibration.schema.json").read_text()
+    )
+    validate(schema, data)
+    return flow.calibrate(Context(), data)

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "method": "poly_pocket",
+  "parameters": {
+    "boundary": [
+      [
+        0,
+        0
+      ],
+      [
+        30,
+        0
+      ],
+      [
+        34,
+        8
+      ],
+      [
+        26,
+        22
+      ],
+      [
+        0,
+        22
+      ]
+    ],
+    "poly_islands": [
+      [
+        [
+          10,
+          6
+        ],
+        [
+          18,
+          6
+        ],
+        [
+          15,
+          14
+        ]
+      ]
+    ],
+    "dia": 4,
+    "depth": 4,
+    "down": 2,
+    "step": 2,
+    "side": 0,
+    "floor": 0,
+    "safe": 4
+  },
+  "post": "linuxcnc",
+  "feed_mm_min": 240,
+  "entry_feed_mm_min": 80,
+  "spindle_rpm": 3000
+}

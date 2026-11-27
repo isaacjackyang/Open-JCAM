@@ -1,0 +1,18 @@
+"""Native B-rep removal, evaluated from the effective part plan in setup coordinates."""
+
+from pathlib import Path
+from . import parts
+from .replay_geometry import exact_geometry
+from .exact_runner import run
+
+
+def simulate(request, *, python=None, lib=None):
+    if not isinstance(request, dict):
+        raise ValueError("expected a part or an exact-stock request")
+    project = request.get("project", request)
+    report = parts.plan(project)
+    d = exact_geometry(parts.Context(), project, report["operations"], report["trace"])
+    d["cad"] = {k:v for k,v in project.get("cad",{}).items() if k in ("kind","exchange_base64","sha256")}
+    d["step"] = request.get("step", d["last_step"])
+    d["display_mm"] = request.get("display_mm", 0.05)
+    return run(d, Path(__file__).with_name("exact_worker.py").read_text(), python, lib)

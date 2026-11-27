@@ -1,0 +1,1154 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "const": "part"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "setups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wcs": {
+            "type": "integer",
+            "minimum": 54,
+            "maximum": 59
+          },
+          "origin_mm": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "model_origin_mm": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "model_axes": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -10000,
+                "maximum": 10000
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "escape": {
+            "enum": [
+              "X",
+              "Z"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "wcs",
+          "origin_mm",
+          "model_origin_mm",
+          "model_axes",
+          "escape"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 6
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          "role": {
+            "enum": [
+              "flat",
+              "ball",
+              "drill",
+              "form",
+              "turn",
+              "live_axial",
+              "live_radial"
+            ]
+          },
+          "diameter_mm": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1000
+          },
+          "flute_mm": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 2000
+          },
+          "stickout_mm": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 2000
+          },
+          "holder_diameter_mm": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1000
+          },
+          "holder_length_mm": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1000
+          },
+          "point_angle_deg": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 180
+          },
+          "remaining_min": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "sister_group": {
+            "type": "string",
+            "minLength": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          "occupied_slots": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "thread_angle_deg": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 150
+          },
+          "substrate": {
+            "enum": [
+              "carbide",
+              "hss"
+            ],
+            "default": "carbide"
+          },
+          "flutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32,
+            "default": 2
+          }
+        },
+        "required": [
+          "id",
+          "slot",
+          "role",
+          "diameter_mm",
+          "flute_mm",
+          "stickout_mm",
+          "holder_diameter_mm",
+          "holder_length_mm"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 256
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "setup": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1
+          },
+          "job": {},
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 256
+          },
+          "edge": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_sha256": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stock_from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "indexed_ac_options": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -720,
+                "maximum": 720
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 1,
+            "maxItems": 12
+          },
+          "boundary_edges": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 256
+          },
+          "island_edges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 256
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "hole_edges": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 256
+          },
+          "limit_to_faces": {
+            "type": "boolean"
+          },
+          "source_deflection_mm": {
+            "type": "number",
+            "minimum": 1e-06,
+            "maximum": 1000
+          },
+          "machining_region": {
+            "type": "object",
+            "required": [
+              "source",
+              "side"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "enum": [
+                  "sketch",
+                  "faces",
+                  "edges"
+                ]
+              },
+              "side": {
+                "enum": [
+                  "inside",
+                  "outside",
+                  "left",
+                  "right"
+                ]
+              },
+              "tool_reference": {
+                "enum": [
+                  "envelope",
+                  "center"
+                ],
+                "default": "envelope"
+              },
+              "clearance_mm": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "points_mm": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 512,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "maxItems": 256
+              },
+              "source_sha256": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source_deflection_mm": {
+                "type": "number",
+                "minimum": 1e-06,
+                "maximum": 1000
+              }
+            }
+          },
+          "links": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lead_in": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "direction": {
+                    "enum": [
+                      "tangent",
+                      "angle"
+                    ]
+                  },
+                  "angle_deg": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  },
+                  "rotation": {
+                    "enum": [
+                      "cw",
+                      "ccw"
+                    ]
+                  },
+                  "radius_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000
+                  },
+                  "feed_mm_min": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 100000
+                  },
+                  "mode": {
+                    "enum": [
+                      "none",
+                      "line",
+                      "arc"
+                    ]
+                  },
+                  "distance_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 2000
+                  },
+                  "sweep_deg": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 360
+                  }
+                }
+              },
+              "lead_out": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "direction": {
+                    "enum": [
+                      "tangent",
+                      "angle"
+                    ]
+                  },
+                  "angle_deg": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  },
+                  "rotation": {
+                    "enum": [
+                      "cw",
+                      "ccw"
+                    ]
+                  },
+                  "radius_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000
+                  },
+                  "feed_mm_min": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 100000
+                  },
+                  "mode": {
+                    "enum": [
+                      "none",
+                      "line",
+                      "arc"
+                    ]
+                  },
+                  "distance_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 2000
+                  },
+                  "sweep_deg": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 360
+                  }
+                }
+              },
+              "chord_mm": {
+                "type": "number",
+                "minimum": 1e-05,
+                "maximum": 0.5
+              },
+              "plunge": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "direction": {
+                    "enum": [
+                      "tangent",
+                      "angle"
+                    ]
+                  },
+                  "angle_deg": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  },
+                  "rotation": {
+                    "enum": [
+                      "cw",
+                      "ccw"
+                    ]
+                  },
+                  "radius_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000
+                  },
+                  "feed_mm_min": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 100000
+                  },
+                  "mode": {
+                    "enum": [
+                      "vertical",
+                      "ramp",
+                      "helix"
+                    ]
+                  },
+                  "stock_top_mm": {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  "approach_gap_mm": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "ramp_angle_deg": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 89
+                  },
+                  "pitch_mm": {
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000
+                  }
+                }
+              }
+            }
+          },
+          "manual_cutting": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "id",
+          "setup",
+          "tool",
+          "job"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "machine": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "enum": [
+            "xyz",
+            "xyza",
+            "xyzac",
+            "xyzc"
+          ]
+        },
+        "park": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -100000.0,
+            "maximum": 100000.0
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "pivot_mm": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -100000.0,
+              "maximum": 100000.0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "linear_rate": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000.0
+        },
+        "rotary_rate": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000.0
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "frame": {
+                "enum": [
+                  "fixed",
+                  "x_slide",
+                  "xy_slide",
+                  "spindle",
+                  "table_a",
+                  "table_ac",
+                  "chuck_c",
+                  "table"
+                ]
+              },
+              "min_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "max_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "convex_vertices_mm": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 4,
+                "maxItems": 128
+              }
+            },
+            "required": [
+              "id",
+              "frame",
+              "min_mm",
+              "max_mm"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "collision_pairs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 0,
+          "maxItems": 256
+        },
+        "macros": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "code": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 199
+              },
+              "input": {
+                "type": "integer",
+                "minimum": -1,
+                "maximum": 63
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "timeout_s": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 999
+              },
+              "expected_s": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 86400
+              }
+            },
+            "required": [
+              "id",
+              "code",
+              "input",
+              "level",
+              "timeout_s"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 99
+        },
+        "turn_blank": {
+          "type": "object",
+          "properties": {
+            "radius_mm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1000
+            },
+            "bore_mm": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "length_mm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1000
+            },
+            "axial_bins": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "radial_bins": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            }
+          },
+          "required": [
+            "radius_mm",
+            "bore_mm",
+            "length_mm",
+            "axial_bins",
+            "radial_bins"
+          ],
+          "additionalProperties": false
+        },
+        "layout": {
+          "enum": [
+            "moving_spindle",
+            "c_frame_table_xy"
+          ]
+        },
+        "magazine_capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tool_change_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            "setup_change_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            "spindle_start_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            "spindle_stop_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            "sync_engage_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            "tap_reverse_s": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 86400
+            }
+          }
+        },
+        "max_spindle_rpm": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 6000
+        },
+        "max_cutting_feed_mm_min": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "model",
+        "park",
+        "pivot_mm",
+        "limits",
+        "linear_rate",
+        "rotary_rate",
+        "bodies",
+        "collision_pairs",
+        "macros"
+      ],
+      "additionalProperties": false
+    },
+    "cad": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "step_topology",
+            "iges_topology"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deflection_mm": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000
+        },
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "surface": {
+                "type": "string",
+                "minLength": 1
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 0,
+                "maxItems": 10000
+              },
+              "triangles_mm": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 1,
+                "maxItems": 20000
+              }
+            },
+            "required": [
+              "id",
+              "surface",
+              "edges",
+              "triangles_mm"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 20000
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "curve": {
+                "type": "string",
+                "minLength": 1
+              },
+              "points_mm": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -10000,
+                    "maximum": 10000
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "minItems": 1,
+                "maxItems": 20000
+              },
+              "circle": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "center_mm",
+                  "axis",
+                  "radius_mm"
+                ],
+                "properties": {
+                  "center_mm": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "axis": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "radius_mm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "curve",
+              "points_mm"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 100000
+        },
+        "exchange_base64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 44739244
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "sha256",
+        "deflection_mm",
+        "faces",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    "inspection_stock": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          }
+        },
+        "max_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          }
+        },
+        "pitch_mm": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 100
+        }
+      }
+    },
+    "material_id": {
+      "enum": [
+        "1050-O",
+        "1100-H14",
+        "2017-T4",
+        "2024-T351",
+        "5052-H32",
+        "5083-H116",
+        "6061-T6",
+        "6063-T5",
+        "6082-T6",
+        "7075-T6",
+        "7075-T651",
+        "7075-T7351",
+        "A356-T6",
+        "ADC12 鑄態",
+        "ARMCO 商業純鐵",
+        "JIS FC200",
+        "JIS FC250",
+        "JIS FC300",
+        "JIS FCD400-18",
+        "JIS FCD450-10",
+        "JIS FCD500-7",
+        "JIS FCD600-3",
+        "ASTM A36 熱軋",
+        "SS400 熱軋",
+        "Q235B 熱軋",
+        "AISI 1018 冷拉",
+        "AISI 1020 正常化",
+        "JIS S45C 退火",
+        "JIS S45C 正常化",
+        "JIS S45C 調質 25–30 HRC",
+        "JIS S50C 正常化",
+        "AISI 1045 正常化",
+        "AISI 4130 退火",
+        "AISI 4140 退火",
+        "AISI 4140 調質 28–32 HRC",
+        "JIS SCM440 調質 28–32 HRC",
+        "AISI 4340 退火",
+        "P20 預硬 28–32 HRC",
+        "H13 退火",
+        "D2 退火",
+        "JIS SKD11 退火",
+        "AISI 303 退火",
+        "AISI 304 退火",
+        "AISI 304L 退火",
+        "AISI 316 退火",
+        "AISI 316L 退火",
+        "AISI 410 退火",
+        "AISI 420 退火",
+        "AISI 430 退火",
+        "17-4 PH H1150",
+        "17-4 PH H900",
+        "2205 雙相 固溶",
+        "ASTM Grade 1 退火",
+        "ASTM Grade 2 退火",
+        "ASTM Grade 3 退火",
+        "ASTM Grade 4 退火",
+        "Grade 5 Ti-6Al-4V 退火",
+        "Grade 23 Ti-6Al-4V ELI 退火",
+        "Grade 9 Ti-3Al-2.5V 退火",
+        "POM-C 未填充共聚",
+        "POM-H 未填充均聚",
+        "松木 乾燥軟木",
+        "雲杉 乾燥軟木",
+        "西部紅柏 乾燥軟木",
+        "山毛櫸 乾燥硬木",
+        "硬楓木 乾燥硬木",
+        "白橡木 乾燥硬木",
+        "黑胡桃木 乾燥硬木",
+        "樺木 乾燥硬木",
+        "樺木夾板",
+        "MDF 中密度纖維板",
+        "HDF 高密度纖維板",
+        "GFRP 玻璃纖維／環氧層壓板",
+        "G10 玻纖／環氧層壓板",
+        "FR-4 玻纖／環氧層壓板（無銅箔）",
+        "CFRP 單向碳纖維／環氧層壓板",
+        "CFRP 編織碳纖維／環氧層壓板"
+      ]
+    },
+    "speed_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "normal",
+        "high"
+      ],
+      "default": "normal"
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "name",
+    "setups",
+    "tools",
+    "operations",
+    "machine"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,148 @@
+{
+  "type": "object",
+  "properties": {
+    "machine": {
+      "const": "xyzc"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "enum": [
+              "turn_insert",
+              "live_axial",
+              "live_radial"
+            ]
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "remaining_min": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000.0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "slot",
+          "remaining_min"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "m_codes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 2
+          },
+          "phase": {
+            "enum": [
+              "idle",
+              "turning",
+              "c_indexed",
+              "c_interp"
+            ]
+          },
+          "completion": {
+            "enum": [
+              "controller_ack",
+              "signal"
+            ]
+          },
+          "signal": {
+            "type": "string"
+          },
+          "mutex": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "action",
+          "code",
+          "phase",
+          "completion",
+          "signal",
+          "mutex"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 256
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "load_tool",
+              "start_main",
+              "cut_turn",
+              "stop_main",
+              "engage_c",
+              "index_c",
+              "clamp_c",
+              "unclamp_c",
+              "start_live_index",
+              "cut_index",
+              "stop_live_index",
+              "start_live_interp",
+              "cut_contour",
+              "stop_live_interp",
+              "release_c",
+              "retract",
+              "begin_aux",
+              "finish_aux"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "angle_deg": {
+            "type": "number",
+            "minimum": -1440,
+            "maximum": 1440
+          },
+          "ack": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 4000
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "machine",
+    "tools",
+    "m_codes",
+    "events"
+  ]
+}

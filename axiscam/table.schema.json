@@ -1,0 +1,189 @@
+{
+  "type": "object",
+  "properties": {
+    "machine": {
+      "enum": [
+        "xyz",
+        "xyz_a",
+        "xyz_ac",
+        "sim_a",
+        "sim_ac"
+      ]
+    },
+    "operation": {
+      "enum": [
+        "mill",
+        "index4",
+        "index5",
+        "sim4",
+        "sim5"
+      ]
+    },
+    "pivot_mm": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -10000,
+        "maximum": 10000
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "Y": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "Z": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "A": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "C": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "X",
+        "Y",
+        "Z",
+        "A",
+        "C"
+      ]
+    },
+    "poses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "cut",
+              "position"
+            ]
+          },
+          "tip_mm": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "axis": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "tip_mm",
+          "axis"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 1024
+    },
+    "stock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin_mm",
+        "size_mm",
+        "pitch_mm",
+        "ball_diameter_mm"
+      ],
+      "properties": {
+        "origin_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          }
+        },
+        "size_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.001,
+            "maximum": 10000
+          }
+        },
+        "pitch_mm": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 100
+        },
+        "ball_diameter_mm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "machine",
+    "operation",
+    "pivot_mm",
+    "limits",
+    "poses"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,282 @@
+// Orthographic depth buffer shared by drawing and hit testing, including on machines without WebGL.
+function cadPicker(host, cad, mode, initial, onChange, camera) {
+  const format =
+    cad.kind === "iges_topology"
+      ? "IGES"
+      : cad.kind === "exact_stock"
+        ? "實體模擬"
+        : "STEP";
+  const faces = mode === "faces",
+    multi = mode !== "edge",
+    records = faces
+      ? cad.faces
+      : mode === "hole_edges"
+        ? cad.edges.filter((e) => e.circle)
+        : cad.edges;
+  const toolbar = el("div", undefined, "row actions"),
+    preset = el("select"),
+    list = el("select");
+  preset.setAttribute("aria-label", format + " 視角");
+  choices(
+    preset,
+    { iso: "等角", top: "俯視", bottom: "仰視", front: "前視", right: "右視" },
+    camera?.preset ?? "iso",
+  );
+  const canvas = el("canvas", undefined, "axis-canvas");
+  canvas.width = 800;
+  canvas.height = 340;
+  canvas.style.cssText =
+    "aspect-ratio:800/340;touch-action:none;cursor:crosshair;display:block";
+  canvas.setAttribute("aria-label", format + " 面與邊預覽");
+  list.multiple = multi;
+  list.size = 4;
+  list.setAttribute(
+    "aria-label",
+    faces ? format + " 原生面" : format + " 原生邊",
+  );
+  let selected = new Set(initial);
+  for (const r of records) {
+    const o = el(
+      "option",
+      r.id + " · " + (r.surface || r.curve).replace("Part::Geom", ""),
+    );
+    o.value = r.id;
+    list.append(o);
+  }
+  const read = el("output"),
+    hint = el(
+      "p",
+      multi
+        ? "點選幾何可加入或移除選取。拖曳旋轉，滾輪縮放。"
+        : "點選一條邊。拖曳旋轉，滾輪縮放。",
+    );
+  toolbar.append(preset, read);
+  host.append(toolbar, canvas, hint, list);
+  const ctx = canvas.getContext("2d"),
+    w = canvas.width,
+    h = canvas.height;
+  const lo = [Infinity, Infinity, Infinity],
+    hi = lo.map(() => -Infinity);
+  for (const f of cad.faces)
+    for (const tri of f.triangles_mm)
+      for (const p of tri)
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.min(lo[k], p[k]);
+          hi[k] = Math.max(hi[k], p[k]);
+        }
+  const center = lo.map((n, k) => (n + hi[k]) / 2),
+    span = Math.max(0.001, Math.hypot(...hi.map((n, k) => n - lo[k])));
+  const depth = new Float64Array(w * h),
+    faceAt = new Int32Array(w * h),
+    edgeAt = new Int32Array(w * h);
+  let yaw = camera?.yaw ?? -Math.PI / 3,
+    alt = camera?.alt ?? 0.65,
+    zoom = camera?.zoom ?? 1,
+    drag;
+  function draw() {
+    const image = ctx.createImageData(w, h),
+      rgb = new Uint32Array(image.data.buffer);
+    const color = (r, g, b) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+    rgb.fill(color(30, 43, 44));
+    depth.fill(-Infinity);
+    faceAt.fill(-1);
+    edgeAt.fill(-1);
+    const ca = Math.cos(alt),
+      sa = Math.sin(alt),
+      cy = Math.cos(yaw),
+      sy = Math.sin(yaw),
+      scale = (zoom * (h - 32)) / span;
+    function project(pt) {
+      const x = pt[0] - center[0],
+        y = pt[1] - center[1],
+        z = pt[2] - center[2],
+        along = cy * x + sy * y;
+      return [
+        w / 2 + (-sy * x + cy * y) * scale,
+        h / 2 + (sa * along - ca * z) * scale,
+        ca * along + sa * z,
+      ];
+    }
+    for (const [i, f] of cad.faces.entries())
+      for (const tri of f.triangles_mm) {
+        const [a, b, c] = tri.map(project),
+          bx = b[0] - a[0],
+          by = b[1] - a[1],
+          cx = c[0] - a[0],
+          cy2 = c[1] - a[1],
+          det = bx * cy2 - by * cx;
+        if (Math.abs(det) < 1e-8) continue;
+        const dzdx = ((b[2] - a[2]) * cy2 - (c[2] - a[2]) * by) / det,
+          dzdy = (bx * (c[2] - a[2]) - cx * (b[2] - a[2])) / det;
+        const light = 0.52 + 0.48 / Math.hypot(1, dzdx * scale, dzdy * scale);
+        const tone =
+            faces && selected.has(f.id)
+              ? [130, 223, 156]
+              : f.rgb || [140, 166, 161],
+          fill = color(...tone.map((n) => Math.round(n * light)));
+        const xmax = Math.min(w - 1, Math.ceil(Math.max(a[0], b[0], c[0]))),
+          ymax = Math.min(h - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
+        for (
+          let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
+          y <= ymax;
+          y++
+        ) {
+          for (
+            let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
+            x <= xmax;
+            x++
+          ) {
+            const dx = x + 0.5 - a[0],
+              dy = y + 0.5 - a[1],
+              u = (dx * cy2 - dy * cx) / det,
+              v = (bx * dy - by * dx) / det;
+            if (u < 0 || v < 0 || u + v > 1) continue;
+            const z = a[2] + dx * dzdx + dy * dzdy,
+              k = y * w + x;
+            if (z >= depth[k]) {
+              depth[k] = z;
+              faceAt[k] = i;
+              rgb[k] = fill;
+            }
+          }
+        }
+      }
+    const edgeDepth = new Float64Array(w * h);
+    edgeDepth.fill(-Infinity);
+    const neighbors = new Map();
+    for (const [i, f] of cad.faces.entries())
+      for (const id of f.edges || []) {
+        if (!neighbors.has(id)) neighbors.set(id, new Set());
+        neighbors.get(id).add(i);
+      }
+    for (const [i, e] of cad.edges.entries()) {
+      const eligible = mode !== "hole_edges" || !!e.circle;
+      const active = !faces && selected.has(e.id),
+        stroke = active
+          ? color(255, 191, 103)
+          : eligible
+            ? color(199, 218, 207)
+            : color(129, 147, 140);
+      const pts = e.points_mm.map(project);
+      for (let j = 1; j < pts.length; j++) {
+        const a = pts[j - 1],
+          b = pts[j],
+          dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+        for (let t = 0; t <= steps; t++) {
+          const s = t / steps,
+            x = Math.floor(a[0] + s * dx),
+            y = Math.floor(a[1] + s * dy);
+          if (x < 0 || y < 0 || x >= w || y >= h) continue;
+          const k = y * w + x,
+            z = a[2] + s * (b[2] - a[2]);
+          // Polygon and curve tessellations can disagree within the import tolerance.
+          if (
+            depth[k] - z > cad.deflection_mm * 2 + 1 / scale &&
+            !(neighbors.get(e.id)?.has(faceAt[k]) && depth[k] - z < 3 / scale)
+          )
+            continue;
+          if (z < edgeDepth[k]) continue;
+          edgeDepth[k] = z;
+          edgeAt[k] = eligible ? i : -1;
+          rgb[k] = stroke;
+          if (active && x + 1 < w) rgb[k + 1] = stroke;
+        }
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    read.textContent =
+      (faces ? "已選面：" : "已選邊：") +
+      ([...selected].join("、") || "尚未選取");
+    for (const o of list.options) o.selected = selected.has(o.value);
+  }
+  function update(ids) {
+    selected = new Set(ids);
+    draw();
+    onChange([...selected]);
+  }
+  list.onchange = () => update([...list.selectedOptions].map((o) => o.value));
+  preset.onchange = () => {
+    [yaw, alt] = {
+      iso: [-Math.PI / 3, 0.65],
+      top: [-Math.PI / 2, Math.PI / 2],
+      bottom: [-Math.PI / 2, -Math.PI / 2],
+      front: [-Math.PI / 2, 0],
+      right: [0, 0],
+    }[preset.value];
+    zoom = 1;
+    draw();
+  };
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    zoom = Math.max(
+      0.35,
+      Math.min(6, zoom * Math.exp(-Math.sign(e.deltaY) * 0.14)),
+    );
+    draw();
+  };
+  canvas.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, yaw, alt, moved: false };
+  };
+  canvas.onpointermove = (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x,
+      dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 3) drag.moved = true;
+    if (drag.moved) {
+      yaw = drag.yaw - dx * 0.01;
+      alt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, drag.alt + dy * 0.01));
+      preset.selectedIndex = -1;
+      draw();
+    }
+  };
+  canvas.onpointercancel = () => {
+    drag = null;
+  };
+  canvas.onpointerup = (e) => {
+    if (!drag) return;
+    const click = !drag.moved;
+    drag = null;
+    if (!click) return;
+    const b = canvas.getBoundingClientRect(),
+      x = Math.floor(((e.clientX - b.left) * w) / b.width),
+      y = Math.floor(((e.clientY - b.top) * h) / b.height);
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    let id;
+    if (faces) id = cad.faces[faceAt[y * w + x]]?.id;
+    else {
+      const radius = Math.ceil((7 * w) / b.width);
+      let best = radius * radius + 1,
+        z = -Infinity;
+      for (
+        let j = Math.max(0, y - radius);
+        j <= Math.min(h - 1, y + radius);
+        j++
+      )
+        for (
+          let i = Math.max(0, x - radius);
+          i <= Math.min(w - 1, x + radius);
+          i++
+        ) {
+          const k = j * w + i,
+            d = (x - i) ** 2 + (y - j) ** 2;
+          if (edgeAt[k] >= 0 && (d < best || (d === best && depth[k] > z))) {
+            best = d;
+            z = depth[k];
+            id = cad.edges[edgeAt[k]].id;
+          }
+        }
+    }
+    if (id) {
+      const next = new Set(multi ? selected : []);
+      if (multi && next.has(id)) next.delete(id);
+      else next.add(id);
+      update(next);
+    }
+  };
+  draw();
+  return () => ({yaw, alt, zoom, preset: preset.value});
+}
