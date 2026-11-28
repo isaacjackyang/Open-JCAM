@@ -29,7 +29,9 @@ rem Parse the entire pull and exit block before Git can replace this script.
     exit /b 1
   )
   "%UPDATE_GIT%" log -1 --oneline
-  echo Update complete. Restart START_UI.cmd to load the updated workbench.
+  rem Build the Chinese text from Unicode so it works with any cmd.exe code page.
+  powershell.exe -NoProfile -NonInteractive -Command "Write-Host ('Update complete. ' + (-join [char[]](0x66F4, 0x65B0, 0x6210, 0x529F))) -ForegroundColor Green" || echo Update complete.
+  echo Restart START_UI.cmd to load the updated workbench.
   popd
   pause
   exit /b 0
