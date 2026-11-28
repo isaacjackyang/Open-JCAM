@@ -38,7 +38,24 @@ const wasm = fs
   )
   .toString("base64");
 const example = JSON.parse(read("examples/slot.project.json"));
+const localeIndex = JSON.parse(read("ui/locales/languages.json"));
+const requiredMessages = require("./ui-messages.cjs").inventory();
+const languagePacks = {};
+for (const [code, entry] of Object.entries(localeIndex.languages)) {
+  if (code === localeIndex.default && !entry.file) continue;
+  if (!entry.file) throw new Error("Missing locale file for "+code);
+  const pack = JSON.parse(read(path.join("ui/locales", entry.file)));
+  for (const key of requiredMessages) {
+    if (typeof pack[key] !== "string" || !pack[key].trim())
+      throw new Error(code+" is missing a UI message: "+key);
+    const slots = text => (text.match(/\{\w+\}/g) || []).sort().join(",");
+    if (slots(key) !== slots(pack[key])) throw new Error(code+" has mismatched placeholders: "+key);
+  }
+  languagePacks[code] = pack;
+}
 const script = [
+  "const UI_LANGUAGES="+JSON.stringify(localeIndex)+";const UI_MESSAGES="+JSON.stringify(languagePacks)+";",
+  read("ui/i18n.js"),
   "/*! Open-JCAM 0.10 · Apache-2.0\n"+read("LICENSE")+"\n"+read("THIRD-PARTY/Rust-crates.txt").replaceAll("*/","* /")+"\n*/",
   "/*! Three.js " +
     read("node_modules/three/LICENSE").replaceAll("*/", "* /") +
@@ -65,7 +82,7 @@ const script = [
   read("ui/millturn.js"),
   "const CAM_SURFACE=" + read("examples/crown.surface.json") + ";",
   "const CAM_ORIENTATION=" + read("examples/freeform.orientation.json") + ";",
-  "const CAM_CAVITY="+read("examples/cavity.orientation.json")+";",read("ui/ac-post.js"),read("ui/orientation.js"), read("ui/stl.js"), read("ui/surface.js"), "const CAM_METHODS="+read("axiscam/methods.json")+";",read("ui/equidistant.js"),read("ui/methods.js"),"const CAM_PART="+read("examples/sloped-plate.part.json")+";const CAM_SLEEVE="+read("examples/sleeve.part.json")+";const CAM_INDEXED="+read("examples/indexed-side.part.json")+";const CAM_FOURTH="+read("examples/fourth-axis.part.json")+";const CAM_COLLISION="+read("examples/sleeve-collision.part.json")+";",read("ui/setting-guides.js"),read("ui/holder-step.js"),read("ui/view-cube.js"),read("ui/cad-view.js"),read("ui/cad-project.js"),read("ui/cycle-time.js"),"const CAM_MATERIALS="+read("axiscam/materials.json")+";",read("ui/cutting-data.js"),read("ui/part-forms.js"),read("ui/pass-playback.js"),read("ui/stock-replay.js"),read("ui/exact-stock.js"),read("ui/link-settings.js"),read("ui/machining-region.js"),read("ui/parts.js"),read("ui/machine-profiles.js"),read("ui/workpiece-project.js"),read("ui/fixture-scene.js"),read("ui/editor.js"),
+  "const CAM_CAVITY="+read("examples/cavity.orientation.json")+";",read("ui/ac-post.js"),read("ui/orientation.js"), read("ui/stl.js"), read("ui/surface.js"), "const CAM_METHODS="+read("axiscam/methods.json")+";",read("ui/equidistant.js"),read("ui/methods.js"),"const CAM_PART="+read("examples/sloped-plate.part.json")+";const CAM_SLEEVE="+read("examples/sleeve.part.json")+";const CAM_INDEXED="+read("examples/indexed-side.part.json")+";const CAM_FOURTH="+read("examples/fourth-axis.part.json")+";const CAM_COLLISION="+read("examples/sleeve-collision.part.json")+";",read("ui/setting-guides.js"),read("ui/holder-step.js"),read("ui/view-cube.js"),read("ui/cad-view.js"),read("ui/cad-project.js"),read("ui/cycle-time.js"),"const CAM_MATERIALS="+read("axiscam/materials.json")+";",read("ui/cutting-data.js"),read("ui/part-forms.js"),read("ui/pass-playback.js"),read("ui/stock-replay.js"),read("ui/exact-stock.js"),read("ui/link-settings.js"),read("ui/machining-region.js"),read("ui/parts.js"),read("ui/machine-profiles.js"),read("ui/workpiece-project.js"),read("ui/scene-placement.js"),read("ui/fixture-scene.js"),read("ui/editor.js"),
 ].join("\n");
 const html = read("ui/index.html").replace(
   "<!-- BUNDLE -->",

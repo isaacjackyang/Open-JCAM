@@ -12,7 +12,7 @@ def simulate(request, *, python=None, lib=None):
     project = request.get("project", request)
     report = parts.plan(project)
     d = exact_geometry(parts.Context(), project, report["operations"], report["trace"])
-    d["cad"] = {k:v for k,v in project.get("cad",{}).items() if k in ("kind","exchange_base64","sha256")}
+    d["cad"] = {k:v for k,v in project.get("cad",{}).items() if k in ("kind","exchange_base64","sha256","exchange_placement")}
     d["step"] = request.get("step", d["last_step"])
     d["display_mm"] = request.get("display_mm", 0.05)
     return run(d, Path(__file__).with_name("exact_worker.py").read_text(), python, lib)

@@ -75,7 +75,7 @@ function methodPreview(host,moves,axes,project) {
 }
 function methodPanel(host) {
   const key=methodKey,spec=CAM_METHODS.methods[key],job=methodDrafts.get(key);
-  if(partDraft.tool_library_name)host.append(el('p','加入目的地 · '+partDraft.name+' · '+partDraft.tool_library_name));
+  if(partDraft.tool_library_name)host.append(uiBind(el('p'),'加入目的地 · {part} · {library}',()=>({part:partDraft.name,library:partDraft.tool_library_name})));
   const family=el('select'),method=el('select'),bar=el('div',undefined,'choice');
   family.setAttribute('aria-label','工法分類');method.setAttribute('aria-label','加工工法');
   choices(family,Object.fromEntries(CAM_METHODS.families.map((name,i)=>[i+1,name])),spec.family);
@@ -142,7 +142,7 @@ function methodPanel(host) {
         if(!complex&&!def.enum&&(!control.value||!control.validity.valid))throw Error('請檢查數值範圍');
         const val=complex?JSON.parse(control.value):def.enum?control.value:Number(control.value);
         owner[name]=val;pendingErrors.delete(name);
-      }catch(e){pendingErrors.set(name,label.firstChild.textContent+' · '+e.message);}
+      }catch(e){pendingErrors.set(name,(def.title||name)+' · '+e.message);}
       control.setAttribute('aria-invalid',String(pendingErrors.has(name)));clear();
     };
     label.append(control);(cutSettings&&["surface_step","scallop","dia","allow"].includes(name)?cutSettings:grid).append(label);if(['mesh_scallop','surface_equidistant'].includes(key)&&name==="seed_edges")seedEditor=control;
@@ -190,7 +190,7 @@ function methodPanel(host) {
   });
   const toolSelect=el("select");
   if(partDraft.tool_library_name){
-    const label=el("label","加入「"+partDraft.name+"」使用的刀具");
+    const label=el("label");label.append(uiBind(el("span"),"加入「{part}」使用的刀具",()=>({part:partDraft.name})));
     const tools=partDraft.tools.filter(t=>t.role===spec.tool_role);
     choices(toolSelect,{"":"依工法刀徑配對",...Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"]))},"");
     label.append(toolSelect);actions.append(label);toolSelect.onchange=()=>ticket++;

@@ -235,7 +235,8 @@ function axisView(content) {
     line([tip, [tip[0], tip[1], tip[2] + size * 0.35]], "#eed78b", 7);
     ctx.fillStyle = "#e9f2dc";
     ctx.font = "16px sans-serif";
-    ctx.fillText("工件旋轉中心視圖", 16, 27);
+    uiRedraw.set(canvas,draw);
+    ctx.fillText(uiText("工件旋轉中心視圖"), 16, 27);
     output.replaceChildren();
     s.xyzac.forEach((v, i) => {
       const tile = el("div", undefined, "tile");

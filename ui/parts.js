@@ -54,13 +54,14 @@ function machinePreview(canvas,part,trace) {
   }}
   const scale=Math.min(650/Math.max(1,xmax-xmin),195/Math.max(1,ymax-ymin));
   return function paint(m,hits){
+    uiRedraw.set(canvas,()=>paint(m,hits));
     const g=canvas.getContext('2d');g.clearRect(0,0,canvas.width,canvas.height);
     for(const b of objects(m)){
       const pts=outline(b.points.map(p=>{const [x,y]=uv(place(p,b.frame,m.q));return [420+(x-(xmax+xmin)/2)*scale,125-(y-(ymax+ymin)/2)*scale];}));
       if(!pts.length)continue;
       const color=hits.has(b.id)?'#ff7567':b.id==='holder'?'#a8afcb':b.id==='tool'?'#ecc783':'#73c4a4';
       g.fillStyle=color+'55';g.strokeStyle=color;g.beginPath();g.moveTo(...pts[0]);for(const p of pts.slice(1))g.lineTo(...p);g.closePath();g.fill();g.stroke();
-      const text=b.id==='holder'?'刀柄':b.id==='tool'?'刀具':b.id;
+      const text=b.id==='holder'?uiText('刀柄'):b.id==='tool'?uiText('刀具'):b.id;
       g.fillStyle=color;g.font='13px sans-serif';g.fillText(text,pts[0][0]+4,pts[0][1]-3);
     }
   };
@@ -131,7 +132,7 @@ function partPanel(host){
   function rename(){
     part.name=title.value;
     document.querySelector(".project-head h2").textContent=part.name;
-    const summary=document.querySelector(".workpiece-tree summary");if(summary)summary.textContent="工序樹 · "+part.name;
+    const summary=document.querySelector(".workpiece-tree summary");if(summary)uiBindings.get(summary)?.();
   }
   if(!op){
     title.oninput=()=>{rename();partTicket++;};
@@ -251,7 +252,7 @@ function partPanel(host){
     button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;page=12;render();});
     if(mode){
       const stale=staleCad(op,cad);
-      const heading=el('h2',cad.source+' · 加工幾何');host.insertBefore(heading,bar);
+      const heading=uiBind(el('h2'),'{name} · 加工幾何',()=>({name:cad.source}));host.insertBefore(heading,bar);
       const warning=el('p','模型版本已變更，請重新選取這道工序的加工幾何。');if(op.source_sha256&&stale)host.append(warning);
       const picker=el('div');host.insertBefore(picker,bar);
       const groups=[stale?[]:cadIds(op,mode),...(op.island_edges||[]).map(g=>stale?[]:[...g])];
@@ -268,7 +269,7 @@ function partPanel(host){
         if(groups.every(g=>g.length)&&op.source_sha256===cad.sha256){warning.remove();table.rows[partSelected+1]?.querySelector('.cad-stale')?.remove();}
       });}paint();
     }else{
-      const stage=el("section");host.insertBefore(stage,bar);stage.append(el("h2",cad.source));
+      const stage=el("section");host.insertBefore(stage,bar);stage.append(uiVerbatim(el("h2",cad.source)));
       cadPicker(stage,cad,"view",[],()=>{});
     }
   }

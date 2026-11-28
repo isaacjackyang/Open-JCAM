@@ -55,7 +55,10 @@ function switchProjectStage(stage){
 }
 function projectToolbar(host){
   const p=partDraft,head=el("section",undefined,"project-head"),row=el("div",undefined,"project-head-row"),actions=el("div",undefined,"row");
-  const info=el("div");info.append(el("h2",p.name),el("p",[p.machine_profile_name||p.machine.model.toUpperCase(),posts[projectPost(p)],p.tool_library_name||"專案內刀庫",p.tools.length+" 把刀",p.operations.length+" 道工序"].join(" · ")));
+  const info=el("div");info.append(uiVerbatim(el("h2",p.name)),uiBind(el("p"),"{machine} · {post} · {library} · {tools} 把刀 · {operations} 道工序",()=>({
+    machine:p.machine_profile_name||p.machine.model.toUpperCase(),post:uiText(posts[projectPost(p)]),
+    library:p.tool_library_name||uiText("專案內刀庫"),tools:p.tools.length,operations:p.operations.length
+  })));
   row.append(info,actions);head.append(row);host.append(head);
   projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
@@ -74,7 +77,7 @@ function projectToolbar(host){
 }
 let savedProjectText="";
 function canReplaceProject(){
-  return !savedProjectText || JSON.stringify(partDraft)===savedProjectText || confirm("目前工件有尚未儲存的修改。繼續切換工件？");
+  return !savedProjectText || JSON.stringify(partDraft)===savedProjectText || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));
 }
 function saveWorkpieceFile(part){
   savedProjectText=JSON.stringify(part);
@@ -92,6 +95,7 @@ function newProjectDialog(host){
     const profile=newProfile(arch);profile.name=machines[arch].name+"（虛擬）";profile.post="linuxcnc";profiles.set("virtual-"+arch,profile);
   }
   choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
+  for(const opt of machine.options)if(opt.value.startsWith("saved-"))uiVerbatim(opt);
   const libraries=new Map([
     ["mill",{name:"標準銑削刀庫",tools:CAM_PART.tools}],
     ["turn",{name:"XYZC 車銑刀塔",tools:CAM_SLEEVE.tools}],
@@ -99,6 +103,12 @@ function newProjectDialog(host){
   ]);
   function listSets(prefer){
     choices(sets,Object.fromEntries([...libraries].map(([k,l])=>[k,(k==="current"?"目前零件 · ":"")+l.name+"（"+l.tools.length+" 把）"])),prefer);
+    for(const opt of sets.options){
+      const k=opt.value, lib=libraries.get(k);
+      uiBind(opt,k==="current"?"目前零件 · {name}（{count} 把）":"{name}（{count} 把）",()=>({
+        name:["mill","turn"].includes(k)?uiText(lib.name):lib.name,count:lib.tools.length
+      }));
+    }
   }
   const defaultSet=()=>profiles.get(machine.value).machine.model==="xyzc"?"turn":"mill";
   listSets(defaultSet());machine.onchange=()=>listSets(defaultSet());

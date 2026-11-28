@@ -300,6 +300,11 @@ function machineManager(host) {
     ),
     profileDraft?.id || machineLibrary.defaultId,
   );
+  for(const opt of choose.options) {
+    const profile=machineLibrary.profiles.find(entry=>entry.id===opt.value);
+    if(profile.id===machineLibrary.defaultId)uiBind(opt,"{name} · 預設",()=>({name:profile.name}));
+    else uiVerbatim(opt);
+  }
   choose.onchange = () => {
     profileDraft = structuredClone(
       machineLibrary.profiles.find((p) => p.id === choose.value),
@@ -627,7 +632,7 @@ function machineManager(host) {
   action(actions, "刪除機台設定檔", async () => {
     if (
       !confirm(
-        "從機台庫刪除「" + saved.name + "」？已儲存零件保有自己的機台設定。",
+        uiText("從機台庫刪除「{name}」？已儲存零件保有自己的機台設定。",{name:saved.name}),
       )
     )
       return;

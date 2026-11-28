@@ -1,7 +1,7 @@
 // Projection is a display preference for this workbench session.
 let cadProjectionMode = "orthographic";
 const cadIsometricAngles = [-Math.PI / 4, Math.atan(1 / Math.sqrt(2))];
-function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
+function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null) {
   const format =
     cad.kind === "iges_topology"
       ? "IGES"
@@ -37,6 +37,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
   canvas.setAttribute("aria-label", format + " 面與邊預覽");
   list.multiple = multi;
   list.size = 4;
+  list.classList.add("cad-records");
   list.setAttribute(
     "aria-label",
     objectPick ? "場景零件選取" : faces ? format + " 原生面" : format + " 原生邊",
@@ -47,7 +48,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
       "option",
       objectPick ? r.surface : r.id + " · " + (r.surface || r.curve).replace("Part::Geom", ""),
     );
-    o.value = r.id;
+    uiVerbatim(o);o.value = r.id;
     list.append(o);
   }
   const read = el("output"),
@@ -62,6 +63,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
   toolbar.append(projectionLabel, directionLabel, read);
   const viewport=el("div",undefined,"cad-viewport");viewport.append(canvas);
   host.append(toolbar, viewport, hint, list);
+  const marker=el("span",undefined,"cad-snap-marker");
+  const snapBins=new Map();
+  let snapRadius=0;
+  if(snap){
+    marker.hidden=true;viewport.append(marker);list.disabled=true;
+  }
   if(objectPick){hint.textContent="點選零件可編輯用途和位置。橙色為治具，藍色為參考零件。";canvas.setAttribute("aria-label","場景零件預覽");}
   if (inspect) {
     list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
@@ -221,6 +228,21 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
       }
     }
     ctx.putImageData(image, 0, 0);
+    if(snap){
+      marker.hidden=true;snapBins.clear();
+      snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
+      ctx.fillStyle="#ffda66";
+      for(const point of snap.points){
+        const [x,y,z]=project(point);
+        if(x<0||x>=w||y<0||y>=h)continue;
+        if(!snap.construction && depth[Math.floor(y)*w+Math.floor(x)]-z >
+           ((cad.deflection_mm??0.05)*2+2/scale)*(perspective?(1+z/distance)**2:1))continue;
+        const key=Math.floor(x/snapRadius)+","+Math.floor(y/snapRadius);
+        if(!snapBins.has(key))snapBins.set(key,[]);
+        snapBins.get(key).push({x,y,z,point});
+        if(snap.points.length<=200)ctx.fillRect(x-2,y-2,4,4);
+      }
+    }
     read.textContent =
       (objectPick ? "已選零件：" : faces ? "已選面：" : "已選邊：") +
       ([...selected].map(id=>objectPick?records.find(r=>r.id===id)?.surface:id).join("、") || "尚未選取");
@@ -260,8 +282,23 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, yaw, alt, moved: false };
   };
+  function nearestSnap(event){
+    const box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*w/box.width,y=(event.clientY-box.top)*h/box.height;
+    let best=null,dist=snapRadius*snapRadius;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const key=(Math.floor(x/snapRadius)+i)+","+(Math.floor(y/snapRadius)+j);
+      for(const p of snapBins.get(key)??[]){
+        const d=(p.x-x)**2+(p.y-y)**2;
+        if(d<dist || (d===dist && best && p.z>best.z)){best=p;dist=d;}
+      }
+    }
+    marker.hidden=!best;
+    if(best){marker.style.left=100*best.x/w+"%";marker.style.top=100*best.y/h+"%";}
+    return best;
+  }
+  canvas.onpointerleave=()=>{marker.hidden=true;};
   canvas.onpointermove = (e) => {
-    if (!drag) return;
+    if (!drag) {if(snap)nearestSnap(e);return;}
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
@@ -280,10 +317,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     const click = !drag.moved;
     drag = null;
     if (!click || inspect) return;
+    if(snap){const hit=nearestSnap(e);if(hit)snap.pick(hit.point);return;}
     const b = canvas.getBoundingClientRect(),
       x = Math.floor(((e.clientX - b.left) * w) / b.width),
       y = Math.floor(((e.clientY - b.top) * h) / b.height);
     if (x < 0 || x >= w || y < 0 || y >= h) return;
+    if(list.disabled)return;
     let id;
     if (faces) id = cad.faces[faceAt[y * w + x]]?.id;
     else {

@@ -90,9 +90,9 @@ function workspaceNav(nav) {
     }
   }
   if ((page===11 || page===12) && (page===11 || !partDraft.cad || partDraft.cad.sha256===cadModel?.sha256)) {
-    const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(el("summary","工序樹 · "+partDraft.name));nav.children[0].after(tree);
+    const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(uiBind(el("summary"),"工序樹 · {name}",()=>({name:partDraft.name})));nav.children[0].after(tree);
     for(const [i,op] of partDraft.operations.entries()) {
-      const b=el("button",op.id+" · "+(CAM_METHODS.methods[op.job.method]?.label||op.job.method));
+      const b=uiBind(el("button"),"{id} · {method}",()=>({id:op.id,method:uiText(CAM_METHODS.methods[op.job.method]?.label||op.job.method)}));
       if(page===11 && partSelected===i)b.setAttribute("aria-current","step");
       b.onclick=()=>openPart(partDraft,i);tree.append(b);
     }
@@ -157,7 +157,7 @@ function options(content,post){
     list.replaceChildren();
     if(!post)list.append(settingGuide(({切削方式:"allowance",進退刀與連接:"link",旋轉與姿態:"rotary",車銑切換:"turn",刀庫管理:"holder",模擬與剩料:"stock"})[group]||"allowance"));
     for(const [k,p] of available){
-      if(search?!(k+p.title+p.description).toLowerCase().includes(search.toLowerCase()):p['x-group']!==group)continue;
+      if(search?!(k+p.title+p.description+uiText(p.title)+uiText(p.description)).toLowerCase().includes(search.toLowerCase()):p['x-group']!==group)continue;
       const row=el('div',undefined,'option'),desc=el('div'),label=el('label',p.title+(p['x-unit']?' ('+p['x-unit']+')':''));label.htmlFor=k;
       desc.append(label,el('small',p.description));
       const ctl=el(p.enum?'select':'input');ctl.id=k;
@@ -183,7 +183,7 @@ function records(content,kind){
   if(!rows.length)content.append(el('p',tools?'此機台尚未登錄刀具。':'此配對尚未登錄機台專用 M 碼。'));
   rows.forEach((r,i)=>{const line=el('div',undefined,'item'),info=el('div'),actions=el('div',undefined,'row');
     info.append(el('strong',tools?'#'+r.slot+' · '+r.id:r.code+' · '+r.purpose),el('p',tools?words[r.type]+' · '+r.remaining_min+' min · 補正 '+r.offset:r.action+' · '+words[r.phase]+' · '+(r.signal||words[r.completion])));
-    const modify=el('button','編輯'),remove=el('button','移除');modify.onclick=()=>edit(kind,i);remove.onclick=()=>{if(confirm('移除此項設定？')){rows.splice(i,1);render();}};actions.append(modify,remove);line.append(info,actions);content.append(line);});
+    const modify=el('button','編輯'),remove=el('button','移除');modify.onclick=()=>edit(kind,i);remove.onclick=()=>{if(confirm(uiText('移除此項設定？'))){rows.splice(i,1);render();}};actions.append(modify,remove);line.append(info,actions);content.append(line);});
 }
 function edit(kind,index){
   editing={kind,index};const spec=S.properties[kind].items.properties,old=config[kind][index]||{},form=byId('fields');form.replaceChildren();byId('formerror').textContent='';
@@ -228,9 +228,10 @@ async function readWorkbenchCad(file,solid=0){
   }else imported=JSON.parse(await file.text());
   return imported;
 }
-async function importWorkbenchFile(file,projectOnly=false){const seq=++importSequence;try{
+async function importWorkbenchFile(file,projectOnly=false,placement){const seq=++importSequence;try{
   if(projectOnly && !/\.json$/i.test(file.name))throw Error("請選擇 .part.json 工件專案檔。");
-  const imported=await readWorkbenchCad(file);
+  const source=await readWorkbenchCad(file);
+  const imported=placement?placedCad(source,placement):source;
   if(seq!==importSequence)return;
   if(projectOnly && imported?.kind!=="part")throw Error("請選擇 .part.json 工件專案檔。");
   const isProject=Object.hasOwn(imported,'stock_mm');
@@ -287,4 +288,5 @@ async function startWorkbench() {
   catch(e){libraryError=e.message;note("機台庫讀取失敗："+e.message,true);}
   savedProjectText=JSON.stringify(partDraft);cadModel=partDraft.cad;page=12;render();
 }
+initializeUiLanguage();
 startWorkbench();

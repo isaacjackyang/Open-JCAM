@@ -93,6 +93,16 @@ function cadWorkspace(host) {
   const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
   switcher.setAttribute("aria-pressed",String(sceneMode));
   if(sceneMode){fixtureScene(stage,inspector);return;}
+  if(cadModel){
+    for(const [label,command] of [["移動工件","move"],["旋轉工件","rotate"]]){
+      projectButton(toolbarMain,label,()=>{
+        const camera=cadCameras.get(cadModel)?.();
+        if(camera)sceneCameraByPart.set(partDraft,camera);
+        sceneMode=true;sceneSelection=cadModel.components?.length>1?"primary-"+cadModel.components[0].id:"__workpiece";
+        sceneCommand=command;render();
+      });
+    }
+  }
   const choose = el("button", "開啟 STEP / IGES 檔"),
     drop = el("div", undefined, "step-drop"),
     file = el("input");
@@ -132,7 +142,7 @@ function cadWorkspace(host) {
       const bytes = Uint8Array.from(atob(cad.exchange_base64), (c) =>
         c.charCodeAt(0),
       );
-      importWorkbenchFile(new File([bytes], cad.source));
+      importWorkbenchFile(new File([bytes], cad.source),false,cad.exchange_placement);
     };
   }
   if (!document.querySelector('meta[name="axiscam-step"]'))
@@ -164,6 +174,7 @@ function cadWorkspace(host) {
   const revision = cadRevision,
     matching =
       cad.sha256 === partDraft.cad?.sha256 &&
+      JSON.stringify(cad.exchange_placement)===JSON.stringify(partDraft.cad?.exchange_placement) &&
       cad.deflection_mm === partDraft.cad.deflection_mm;
   const target = el("select"),
     method = el("select"),
@@ -231,7 +242,7 @@ function cadWorkspace(host) {
   const pick = el("section"),
     status = el("p"),
     create = el("button", "從選取幾何建立工序", "primary");
-  stage.append(el("h2",cad.source),pick);host.append(create,status);
+  stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,status);
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],

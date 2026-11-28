@@ -134,6 +134,18 @@ def target_shape(cad, setup, tmp):
         for j, v in enumerate(row, 1):
             setattr(m, f"A{i}{j}", v)
         setattr(m, f"A{i}4", -sum(v * w for v, w in zip(row, setup["model_origin_mm"])))
+    if "exchange_placement" in cad:
+        pose = cad["exchange_placement"]
+        placement = FC.Matrix()
+        for i,row in enumerate(pose["rotation"],1):
+            for j,value in enumerate(row,1):
+                setattr(placement,f"A{i}{j}",value)
+            setattr(placement,f"A{i}4",pose["offset_mm"][i-1])
+        rows = pose["rotation"]
+        if any(abs(sum(a*b for a,b in zip(u,v)) - (i==j)) > 1e-6
+               for i,u in enumerate(rows) for j,v in enumerate(rows)) or placement.determinant() < 0:
+            raise ValueError("invalid CAD rotation")
+        m = m.multiply(placement)
     target = solids[0].multiFuse(solids[1:]) if len(solids) > 1 else solids[0]
     if target.Volume < 0:
         target.reverse()

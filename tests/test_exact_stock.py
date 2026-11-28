@@ -123,6 +123,30 @@ class ExactStock(unittest.TestCase):
         area = 4 * (12 * 1.5 * math.pi) + math.pi * 2**2
         self.assertAlmostEqual(report["removed_mm3"], 4 * area, places=6)
 
+    def test_native_target_follows_workpiece_placement(self):
+        p=slot_part()
+        p["inspection_stock"].update(min_mm=[0,0,-5],max_mm=[24,16,0])
+        p["cad"]=import_file(ROOT / "examples/drill-plate.step")
+        p["setups"][0]["model_origin_mm"]=[10,20,0]
+        expected=exact_stock.simulate({"project":p,"step":0})
+        # Rotate and translate both the solid and its setup. The stock comparison
+        # must agree in setup coordinates, although the original STEP stays byte-identical.
+        def point(q):
+            return [50-q[1], q[0]+2, q[2]+3]
+        cad=p["cad"]
+        cad["exchange_placement"]={"rotation":[[0,-1,0],[1,0,0],[0,0,1]],"offset_mm":[50,2,3]}
+        for face in cad["faces"]:
+            face["triangles_mm"]=[[point(v) for v in tri] for tri in face["triangles_mm"]]
+        for edge in cad["edges"]:
+            edge["points_mm"]=[point(v) for v in edge["points_mm"]]
+            if "circle" in edge:
+                edge["circle"]["center_mm"]=point(edge["circle"]["center_mm"])
+        p["setups"][0].update(model_origin_mm=point([10,20,0]), model_axes=[[0,1,0],[-1,0,0],[0,0,1]])
+        for calculate in (exact_stock.simulate, lambda req:rust("exact-stock",req)):
+            result=calculate({"project":p,"step":0})
+            self.assertAlmostEqual(result["missing_mm3"],expected["missing_mm3"],places=6)
+            self.assertAlmostEqual(result["residual_mm3"],expected["residual_mm3"],places=6)
+
     def test_native_target_and_iges_surface(self):
         p = slot_part()
         p["inspection_stock"].update(min_mm=[0, 0, -5], max_mm=[24, 16, 0])

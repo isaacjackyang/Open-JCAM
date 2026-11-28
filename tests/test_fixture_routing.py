@@ -66,6 +66,19 @@ class FixtureRouting(unittest.TestCase):
                 stats=plan(part)["operations"][0]["plan"]["fixture_routing"]
                 self.assertEqual(stats["skipped_cut_spans"]>0,blocked)
 
+    def test_rotated_fixture_routes_at_the_displayed_position(self):
+        part=plate_with_clamp()
+        jaw=clamp("jaw", [0,20,0], [2,24,12])
+        part["scene_objects"]=[jaw]
+        for plan in (parts.plan, lambda p: rust("plan",p)):
+            self.assertEqual(plan(part)["operations"][0]["plan"]["fixture_routing"]["skipped_cut_spans"],0)
+        jaw.update(rotation=[[0,-1,0],[1,0,0],[0,0,1]], offset_mm=[40,0,0])
+        equivalent=deepcopy(part)
+        equivalent["scene_objects"]=[clamp("jaw",[16,0,0],[20,2,12])]
+        self.assertGreater(parts.plan(part)["operations"][0]["plan"]["fixture_routing"]["skipped_cut_spans"],0)
+        self.assertEqual(parts.post(equivalent)["nc"],rust("post",part)["nc"])
+        self.assertEqual(parts.post(equivalent)["nc"],parts.post(part)["nc"])
+
     def test_overlap_offsets_reference_and_travel(self):
         p = plate_with_clamp()
         moved = deepcopy(p["scene_objects"][0])

@@ -347,7 +347,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
             ],
         )?;
         let mut cad = json!({});
-        for key in ["kind", "sha256", "exchange_base64"] {
+        for key in ["kind", "sha256", "exchange_base64", "exchange_placement"] {
             if let Some(v) = part["cad"].get(key) {
                 cad[key] = v.clone();
             }

@@ -127,7 +127,7 @@ function partForms(host, part, button, markDirty, machineBox) {
     const select = el("select");
     select.setAttribute("aria-label", spec.title + "項目");
     for (const [i, item] of records(part).entries()) {
-      const o = el("option", item.id);
+      const o = uiVerbatim(el("option", item.id));
       o.value = i;
       select.append(o);
     }

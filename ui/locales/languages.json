@@ -1,0 +1,23 @@
+{
+  "default": "zh-TW",
+  "languages": {
+    "zh-TW": {
+      "name": "繁體中文"
+    },
+    "en": {
+      "name": "English",
+      "file": "en.json",
+      "phraseSeparator": " ",
+      "punctuation": {
+        "。": ".",
+        "、": ", ",
+        "：": ": ",
+        "（": " (",
+        "）": ")",
+        "「": "“",
+        "」": "”",
+        "，": ", "
+      }
+    }
+  }
+}
