@@ -95,6 +95,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
     drag;
+  const updateAxes = mountCoordinateAxes(viewport);
   const updateCube=mountViewCube(viewport,([x,y,z])=>{
     yaw=x||y?Math.atan2(y,x):-Math.PI/2;
     alt=Math.atan2(z,Math.hypot(x,y));roll=0;
@@ -112,6 +113,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     edgeAt.fill(-1);
     const projectVector=cameraProjection(yaw,alt,roll);
     updateCube(projectVector);
+    updateAxes(projectVector);
     const scale = (zoom * (h - 32)) / span;
     const perspective = projection.value === "perspective";
     // A 40° vertical field of view at unit zoom. All geometry lies inside

@@ -16,14 +16,29 @@ with sync_playwright() as pw:
     cube = page.get_by_role("group", name="視角方塊")
     face = lambda label: cube.get_by_role("button", name=label, exact=True).first
     board = page.get_by_label("STEP 面與邊預覽")
+    axes = page.get_by_role("img", name="座標軸方向：X、Y、Z")
+    expect(axes).to_be_visible()
+    assert axes.locator("text").all_text_contents() == ["X", "Y", "Z"]
+    assert axes.evaluate("e => getComputedStyle(e).pointerEvents") == "none"
+    def axis_labels():
+        return axes.locator("text").evaluate_all("items => items.map(e => ['x','y'].map(k => Number(e.getAttribute(k))))")
     projection = page.get_by_role("combobox", name="投影", exact=True)
     expect(projection).to_have_value("orthographic")
     expect(page.get_by_label("STEP 視角")).to_have_value("iso")
     page.get_by_label("STEP 原生面").select_option("Face3")
     face("上面視角").click()
     expect(page.get_by_label("STEP 視角")).to_have_value("top")
+    top_axes = axis_labels()
+    assert top_axes[0][0] > 30 and abs(top_axes[0][1]) < 1e-6
+    assert top_axes[1][1] < -30 and abs(top_axes[1][0]) < 1e-6
+    top_z = axes.locator("path").nth(2).get_attribute("d")
+    page.get_by_label("STEP 視角").select_option("bottom")
+    assert axes.locator("path").nth(2).get_attribute("d") != top_z
+    assert axis_labels()[1][1] > 30
+    page.get_by_label("STEP 視角").select_option("top")
     top_image = board.evaluate("c=>c.toDataURL()")
     projection.select_option("perspective")
+    assert axis_labels() == top_axes
     assert board.evaluate("c=>c.toDataURL()") != top_image
     expect(page.get_by_label("STEP 視角")).to_have_value("top")
     face("右上邊視角").click()
@@ -41,9 +56,12 @@ with sync_playwright() as pw:
     assert abs(area("右面視角")-area("上面視角")) < .001
     edge_image = board.evaluate("c=>c.toDataURL()")
     assert edge_image != top_image
+    edge_axes = axis_labels()
     face("視角向右旋轉 90°").click()
+    assert axis_labels() != edge_axes
     assert board.evaluate("c=>c.toDataURL()") != edge_image
     face("視角向左旋轉 90°").click()
+    assert axis_labels() == edge_axes
     assert board.evaluate("c=>c.toDataURL()") == edge_image
     expect(page.get_by_label("STEP 原生面")).to_have_values(["Face3"])
     face("上面視角").press("Enter")
