@@ -1,0 +1,140 @@
+// Scene geometry shares the workpiece model coordinate system. Normalized vertices
+// and physical bounds define one shape for both drawing and conservative routing.
+let sceneMode=false, sceneSelection=null;
+function sceneFace(object){
+  const lo=object.min_mm,hi=object.max_mm,delta=object.offset_mm;
+  return {id:object.id,surface:object.name,rgb:object.role==="fixture"?[230,153,77]:[133,149,178],
+    triangles_mm:object.mesh.map(tri=>tri.map(p=>p.map((v,k)=>lo[k]+v*(hi[k]-lo[k])+delta[k])))};
+}
+function packSceneObject(name,triangles,tolerance,bounds){
+  const min=bounds?[...bounds[0]]:[Infinity,Infinity,Infinity],max=bounds?[...bounds[1]]:[-Infinity,-Infinity,-Infinity];
+  for(const tri of triangles)for(const p of tri)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[k]);max[k]=Math.max(max[k],p[k]);}
+  if(!triangles.length||triangles.length>60000)throw Error("場景物件需要 1 至 60,000 個三角面。");
+  return {id:"obj-"+crypto.getRandomValues(new Uint32Array(2)).join("-"),name:name.slice(0,128),role:"fixture",
+    min_mm:min,max_mm:max,offset_mm:[0,0,0],tolerance_mm:tolerance,
+    mesh:triangles.map(tri=>tri.map(p=>p.map((v,k)=>max[k]===min[k]?0:(v-min[k])/(max[k]-min[k]))))};
+}
+async function sceneFile(file,unit){
+  if(/\.stl$/i.test(file.name))return [packSceneObject(file.name,readStl(await file.arrayBuffer(),unit),0)];
+  const cad=await readWorkbenchCad(file);
+  if(!CAM_VALIDATE_CAD(cad))throw Error("場景 CAD 格式無效。");
+  const pending=new Set(cad.faces.map(f=>f.id)),byId=new Map(cad.faces.map(f=>[f.id,f])),result=[];
+  for(const component of cad.components??[]){
+    const mesh=[];
+    for(const id of component.faces){
+      if(!byId.has(id))throw Error("組立件缺少面 "+id);
+      pending.delete(id);
+      for(const tri of byId.get(id).triangles_mm)mesh.push(tri);
+    }
+    result.push(packSceneObject(file.name+" · "+component.id,mesh,cad.deflection_mm,component.bounds_mm));
+  }
+  if(pending.size)result.push(packSceneObject(file.name,[...pending].flatMap(id=>byId.get(id).triangles_mm),cad.deflection_mm,result.length?undefined:cad.bounds_mm));
+  return result;
+}
+function fixtureScene(stage,inspector){
+  const part=partDraft,objects=part.scene_objects??[],cad=part.cad;
+  function ownScene(){
+    part.tool_library_name??=(part.name+"刀庫").slice(0,100);
+    part.project_post??=projectPost(part);
+  }
+  const add=el("input");add.type="file";add.multiple=true;add.accept=".stp,.step,.igs,.iges,.stl,.cad.json";add.hidden=true;add.setAttribute("aria-label","場景物件檔");
+  const upload=projectButton(inspector,"加入治具或參考零件",()=>add.click());
+  const unit=el("select"),unitLabel=el("label","STL 物件單位");
+  choices(unit,{mm:"毫米",inch:"英吋"},"mm");unitLabel.append(unit);inspector.append(add,unitLabel);
+  add.onchange=()=>loadFiles([...add.files]);
+  stage.ondragover=e=>e.preventDefault();
+  stage.ondrop=e=>{if(e.dataTransfer.files.length){e.preventDefault();e.stopPropagation();document.body.classList.remove("step-drag");loadFiles([...e.dataTransfer.files]);}};
+  async function loadFiles(selected){
+    if(!selected.length||upload.disabled)return;
+    upload.disabled=true;
+    try{
+      const additions=[];
+      for(const file of selected)additions.push(...await sceneFile(file,unit.value));
+      if(!upload.isConnected || part!==partDraft)return;
+      if(objects.length+additions.length>64)throw Error("每個工件最多 64 個場景物件。");
+      ownScene();part.scene_objects=[...objects,...additions];sceneSelection=additions[0].id;
+      partTicket++;render();note("已加入 "+additions.length+" 個物件，預設為治具。");
+    }catch(e){if(upload.isConnected)note(e.message,true);}
+    finally{upload.disabled=false;add.value="";}
+  };
+  const cfg=part.fixture_avoidance??{strategy:"lift",clearance_mm:2,safe_z_mm:5};
+  const settings=el("form"),fields=el("div",undefined,"grid");
+  function field(parent,title,input){const l=el("label",title);l.append(input);parent.append(l);return input;}
+  function number(parent,title,v,lo,hi){const n=el("input");n.type="number";n.step="any";n.required=true;n.min=lo;n.max=hi;n.value=v;return field(parent,title,n);}
+  settings.append(el("h3","自動避讓"),fields);
+  const strategy=field(fields,"遇到治具時",el("select"));choices(strategy,{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},cfg.strategy);
+  const margin=number(fields,"治具安全間距 mm",cfg.clearance_mm,0.01,1000),plane=number(fields,"避讓安全平面 Z（裝夾座標 mm）",cfg.safe_z_mm,-100000,100000);
+  const apply=el("button","套用避讓設定");settings.append(apply);
+  settings.onsubmit=e=>{e.preventDefault();part.fixture_avoidance={strategy:strategy.value,clearance_mm:+margin.value,safe_z_mm:+plane.value};partTicket++;note("已套用工件的避讓設定。");};
+  inspector.append(settings,settingGuide("fixture"),el("p","固定 XYZ 直線刀路會依刀具、刀柄與治具包圍盒避讓。指定方料後可沿安全平面側繞。受治具遮住的切削段會保留材料。"));
+  const sceneFaces=objects.map(sceneFace);
+  const solids=cad?.components??[],assembly=solids.length>1,facesById=new Map((cad?.faces??[]).map(f=>[f.id,f]));
+  const solidMesh=s=>s.faces.flatMap(id=>facesById.get(id).triangles_mm);
+  if(assembly){
+    for(const solid of solids)sceneFaces.push({id:"primary-"+solid.id,surface:solid.id,triangles_mm:solidMesh(solid),rgb:[141,179,164]});
+  }else if(cad)sceneFaces.unshift({id:"__workpiece",surface:cad.source,triangles_mm:cad.faces.flatMap(f=>f.triangles_mm),rgb:[141,179,164]});
+  if(!sceneFaces.length){stage.append(el("p","加入 STEP、IGES、STL 或 .cad.json 物件，可一次選取多個檔案。"));return;}
+  const combined={faces:sceneFaces,edges:[],deflection_mm:cad?.deflection_mm??0.05};
+  if(!sceneFaces.some(f=>f.id===sceneSelection))sceneSelection=objects[0]?.id??sceneFaces[0].id;
+  const viewer=el("section"),editor=el("section");stage.append(viewer);inspector.append(editor);
+  function properties(){
+    editor.replaceChildren();const o=objects.find(x=>x.id===sceneSelection);
+    const index=solids.findIndex(s=>"primary-"+s.id===sceneSelection);
+    if(assembly && index>=0){
+      editor.append(el("h3",cad.source+" · "+solids[index].id));
+      const split=projectButton(editor,"設為加工工件，其餘實體轉為治具",async()=>{
+        if(!cad.exchange_base64)throw Error("請用本機工作台重新匯入原始組立檔。");
+        if(objects.length+solids.length-1>64)throw Error("選取的組立超過 64 個治具上限。");
+        const known=new Set(solids.flatMap(s=>s.faces));
+        if(cad.faces.some(face=>!known.has(face.id)))throw Error("組立含獨立開放曲面，請分開匯入以保留其用途。");
+        split.disabled=true;
+        try{
+          const bytes=Uint8Array.from(atob(cad.exchange_base64),c=>c.charCodeAt(0));
+          const target=await readWorkbenchCad(new File([bytes],cad.source),index+1);
+          if(!split.isConnected||partDraft!==part)return;
+          const additions=solids.filter((_,i)=>i!==index).map(s=>packSceneObject(cad.source+" · "+s.id,solidMesh(s),cad.deflection_mm,s.bounds_mm));
+          ownScene();part.cad=target;cadModel=target;cadRevision++;part.scene_objects=[...objects,...additions];
+          partTicket++;sceneSelection=additions[0].id;render();note("已獨立保存加工工件。其餘實體可逐一選取、調整治具或參考用途。");
+        }finally{split.disabled=false;}
+      });
+      return;
+    }
+    if(!o){if(sceneSelection==="__workpiece")editor.append(el("h3","加工工件"),el("p",cad.source));return;}
+    const form=el("form"),grid=el("div",undefined,"grid");
+    form.append(el("h3",o.name),grid);editor.append(form);
+    const name=field(grid,"物件名稱",el("input"));name.value=o.name;name.required=true;name.maxLength=128;
+    const role=field(grid,"零件用途",el("select"));choices(role,{fixture:"治具 · 刀路自動避讓",reference:"參考零件 · 僅顯示"},o.role);
+    const offset=o.offset_mm.map((v,k)=>number(grid,"模型 "+"XYZ"[k]+" 偏移 mm",v,-100000,100000));
+    const apply=el("button","套用物件設定");form.append(apply);
+    form.onsubmit=e=>{e.preventDefault();if(!name.value.trim())return;o.name=name.value.trim();o.role=role.value;o.offset_mm=offset.map(n=>+n.value);partTicket++;render();};
+    projectButton(editor,"移除場景物件",()=>{part.scene_objects=objects.filter(x=>x!==o);partTicket++;render();});
+  }
+  let camera;
+  function draw(){
+    const orientation=camera?.();viewer.replaceChildren();
+    camera=cadPicker(viewer,combined,"objects",[sceneSelection],ids=>{sceneSelection=ids[0];properties();},orientation);
+  }
+  draw();properties();
+  if(part.operations.length){
+    const controls=el("section"),op=field(controls,"預覽工序",el("select")),message=el("output");
+    choices(op,Object.fromEntries(part.operations.map(o=>[o.id,o.id+" · "+CAM_METHODS.methods[o.job.method].label])),part.operations[0].id);
+    const preview=projectButton(controls,"預覽治具避讓刀路",async()=>{
+      const ticket=partTicket,id=op.value;preview.disabled=true;
+      try{
+        const report=await nativeCall("plan",part);
+        if(ticket!==partTicket||!preview.isConnected||id!==op.value)return;
+        const r=report.operations.find(o=>o.id===id),setup=part.setups.find(s=>s.id===r.setup);
+        if(r.plan.coordinates!=="XYZ")throw Error("此預覽適用於固定 XYZ 刀路。");
+        const modelPoint=q=>setup.model_origin_mm.map((v,k)=>v+q.reduce((sum,n,i)=>sum+n*setup.model_axes[i][k],0));
+        const moves=r.plan.moves;
+        combined.edges=moves.slice(1).map((m,i)=>({id:"path-"+i,curve:"line",rgb:m.link_role==="fixture_avoidance"?[255,198,72]:[86,205,217],points_mm:[modelPoint(moves[i].xyz),modelPoint(m.xyz)]}));
+        draw();
+        const stats=r.plan.fixture_routing;
+        message.textContent=stats?"黃色為避讓段。提刀 "+stats.lift_spans+" 段，側繞 "+stats.detours+" 段，遮蔽切削 "+stats.skipped_cut_spans+" 段。":"目前工序未使用治具避讓。";
+      }finally{preview.disabled=false;}
+    });
+    op.onchange=()=>{combined.edges=[];message.textContent="";draw();};
+    controls.append(message);stage.insertBefore(controls,viewer);
+    settings.addEventListener("submit",()=>{combined.edges=[];message.textContent="";draw();});
+  }
+}

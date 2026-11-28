@@ -90,6 +90,9 @@ function cadWorkspace(host) {
   manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
   host.append(layout);layout.append(stage,inspector);host=inspector;
+  const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
+  switcher.setAttribute("aria-pressed",String(sceneMode));
+  if(sceneMode){fixtureScene(stage,inspector);return;}
   const choose = el("button", "開啟 STEP / IGES 檔"),
     drop = el("div", undefined, "step-drop"),
     file = el("input");
@@ -320,7 +323,7 @@ function cadWorkspace(host) {
       rememberPicks();
       create.disabled = !ready();
       status.textContent = "";
-    }, camera);
+    }, camera, matching?(partDraft.scene_objects??[]).map(sceneFace):[]);
     cadCameras.set(cad,readCamera);
     if (mode === "hole_edges")
       pick.append(

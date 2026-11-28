@@ -112,6 +112,11 @@ function methodPanel(host) {
   const run=el('button','計算工法刀路','primary'),save=el('button','儲存工法專案'),loc=el('button','下載刀位'),post=el('button','回讀並匯出工法 NC');
   const gridStock=['mesh_rough','zrough','semi','rest_rough','rest_flat'].includes(key),stock=el('button','計算工序剩料'),rest=el('button','用較小刀清除剩料');
   const actions=el('div',undefined,'row actions');actions.append(run,save,loc,post);if(gridStock)actions.append(stock,rest);
+  if(partDraft.scene_objects?.some(o=>o.role==="fixture")){
+    post.hidden=true;
+    const output=projectButton(actions,"整件輸出含治具 NC",()=>switchProjectStage("nc"));
+    output.disabled=!partDraft.operations.length;
+  }
   const preview=el('div'),feedback=el('p');feedback.setAttribute('role','status');
   host.append(actions,feedback,preview);
   const details=el('details'),summary=el('summary','編輯加工參數與幾何'),grid=el('div',undefined,'grid');

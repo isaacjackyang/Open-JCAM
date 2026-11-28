@@ -82,6 +82,7 @@ def handler(html, python, lib, token):
                         "model.igs" if self.path == "/iges" else "model.step",
                         python=python,
                         lib=lib,
+                        solid=int(self.headers.get("X-AxisCAM-Solid", "0")),
                         deflection_mm=float(
                             self.headers.get("X-AxisCAM-Deflection", "0.05")
                         ),

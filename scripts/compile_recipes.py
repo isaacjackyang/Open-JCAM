@@ -109,6 +109,7 @@ def compile_library():
     sources = [
         "recipes",
         "flow_recipes",
+        "fixtures",
         "regions",
         "links",
         "replay_geometry",

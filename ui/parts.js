@@ -94,7 +94,7 @@ function newStockPart() {
   openPart(part);
 }
 function openPart(project,index=0,stage="operations"){
-  projectStage=stage;
+  sceneMode=false;sceneSelection=null;projectStage=stage;
   partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
 }
 async function appendMethodToPart(job,toolId,active){
@@ -145,6 +145,8 @@ function partPanel(host){
     if(rev!==partTicket||!run.isConnected)return;
     report=planned;twin=checked;post.disabled=checked.issues.length!==0;
     msg.textContent=part.operations.length+' 道工序 · '+planned.trace.length+' 個機台位置 · '+checked.issues.length+' 個包絡干涉 · '+(checked.coverage.pairs.length?'已檢查 '+checked.coverage.pairs.length+' 組機件配對':'機件碰撞配對未配置');
+    const blocked=planned.operations.reduce((n,r)=>n+(r.plan.fixture_routing?.skipped_cut_spans??0),0);
+    if(blocked)msg.textContent+=" · 治具遮蔽 "+blocked+" 段切削，該處保留材料";
     showTrace();
   },true);
   const post=button(bar,'回讀並匯出整件 NC',async()=>{
@@ -156,7 +158,7 @@ function partPanel(host){
   });
   const save=button(bar,'儲存零件專案',async()=>{
     stockForm.applyEdits();
-    const rev=partTicket;await nativeCall('plan',part);
+    const rev=partTicket;await validateWorkpieceFile(part);
     if(rev===partTicket&&save.isConnected)saveWorkpieceFile(part);
   });
   let lineMap=null;

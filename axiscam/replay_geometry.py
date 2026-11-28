@@ -200,7 +200,7 @@ def exact_geometry(ctx, part, reports, trace):
         shape = ctx.overlay(
             data["shapes"][i], {"flute_mm": t["flute_mm"], "operation": rep["id"]}
         )
-        if rep["job"]["method"] == "xy_arc":
+        if rep["job"]["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False):
             shape = ctx.overlay(
                 shape, {"arc_center": rep["job"]["parameters"]["arc_center"]}
             )

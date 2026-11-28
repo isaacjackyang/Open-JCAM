@@ -1,5 +1,5 @@
 // Orthographic depth buffer shared by drawing and hit testing, including on machines without WebGL.
-function cadPicker(host, cad, mode, initial, onChange, camera) {
+function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
   const format =
     cad.kind === "iges_topology"
       ? "IGES"
@@ -7,8 +7,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
         ? "實體模擬"
         : "STEP";
   const inspect = mode === "view";
-  const faces = inspect || mode === "faces",
-    multi = mode !== "edge",
+  const objectPick=mode==="objects", drawFaces=cad.faces.concat(overlays);
+  const faces = inspect || objectPick || mode === "faces",
+    multi = !objectPick && mode !== "edge",
     records = faces
       ? cad.faces
       : mode === "hole_edges"
@@ -33,13 +34,13 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
   list.size = 4;
   list.setAttribute(
     "aria-label",
-    faces ? format + " 原生面" : format + " 原生邊",
+    objectPick ? "場景零件選取" : faces ? format + " 原生面" : format + " 原生邊",
   );
   let selected = new Set(initial);
   for (const r of records) {
     const o = el(
       "option",
-      r.id + " · " + (r.surface || r.curve).replace("Part::Geom", ""),
+      objectPick ? r.surface : r.id + " · " + (r.surface || r.curve).replace("Part::Geom", ""),
     );
     o.value = r.id;
     list.append(o);
@@ -54,6 +55,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
   toolbar.append(preset, read);
   const viewport=el("div",undefined,"cad-viewport");viewport.append(canvas);
   host.append(toolbar, viewport, hint, list);
+  if(objectPick){hint.textContent="點選零件可編輯用途和位置。橙色為治具，藍色為參考零件。";canvas.setAttribute("aria-label","場景零件預覽");}
   if (inspect) {
     list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
     canvas.style.cursor="grab";
@@ -63,7 +65,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     h = canvas.height;
   const lo = [Infinity, Infinity, Infinity],
     hi = lo.map(() => -Infinity);
-  for (const f of cad.faces)
+  for (const f of drawFaces)
     for (const tri of f.triangles_mm)
       for (const p of tri)
         for (let k = 0; k < 3; k++) {
@@ -102,7 +104,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
       const [u,v,depth]=projectVector([pt[0]-center[0],pt[1]-center[1],pt[2]-center[2]]);
       return [w/2+u*scale,h/2+v*scale,depth];
     }
-    for (const [i, f] of cad.faces.entries())
+    for (const [i, f] of drawFaces.entries())
       for (const tri of f.triangles_mm) {
         const [a, b, c] = tri.map(project),
           bx = b[0] - a[0],
@@ -115,8 +117,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
           dzdy = (bx * (c[2] - a[2]) - cx * (b[2] - a[2])) / det;
         const light = 0.52 + 0.48 / Math.hypot(1, dzdx * scale, dzdy * scale);
         const tone =
-            faces && selected.has(f.id)
-              ? [130, 223, 156]
+            i<cad.faces.length && faces && selected.has(f.id)
+              ? (objectPick ? f.rgb.map(n=>Math.min(255,n+42)) : [130, 223, 156])
               : f.rgb || [140, 166, 161],
           fill = color(...tone.map((n) => Math.round(n * light)));
         const xmax = Math.min(w - 1, Math.ceil(Math.max(a[0], b[0], c[0]))),
@@ -160,7 +162,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
         stroke = active
           ? color(255, 191, 103)
           : eligible
-            ? color(199, 218, 207)
+            ? (e.rgb ? color(...e.rgb) : color(199, 218, 207))
             : color(129, 147, 140);
       const pts = e.points_mm.map(project);
       for (let j = 1; j < pts.length; j++) {
@@ -192,8 +194,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     }
     ctx.putImageData(image, 0, 0);
     read.textContent =
-      (faces ? "已選面：" : "已選邊：") +
-      ([...selected].join("、") || "尚未選取");
+      (objectPick ? "已選零件：" : faces ? "已選面：" : "已選邊：") +
+      ([...selected].map(id=>objectPick?records.find(r=>r.id===id)?.surface:id).join("、") || "尚未選取");
     for (const o of list.options) o.selected = selected.has(o.value);
   }
   function update(ids) {

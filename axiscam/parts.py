@@ -116,6 +116,7 @@ def plan(project):
     ctx = Context()
     reports = flow.prepare_part(ctx, project)
     trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
+    flow.verify_fixture_trace(ctx,project,reports,trace)
     return dict(operations=reports, trace=trace, verification="part_operation_chain")
 
 

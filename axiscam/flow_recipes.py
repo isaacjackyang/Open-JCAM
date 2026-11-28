@@ -5,6 +5,7 @@ from .recipes import require
 
 
 from .cutting_data import cutting_feed_limit, cutting_values
+from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
 from .links import apply_links
 from .regions import clip_region,dot3,local_point,step_ring
 
@@ -353,6 +354,7 @@ def prepare_part(ctx, part):
         and (model == "xyzac" or model == "xyzc" or park[4] == 0),
         "park commands an absent rotary axis",
     )
+    require(ctx.unique(ctx.getv(part,"scene_objects",[]),"id"), "duplicate scene object identifier")
     reports = []
     total = 0
     for i in ctx.steps(len(ops)):
@@ -445,6 +447,9 @@ def prepare_part(ctx, part):
         if ctx.getv(op,"links",None)!=None:
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"custom links require a supported fixed-axis milling operation")
             plan=apply_links(ctx,part,ctx.overlay(op,{"job":final}),setup,tool,plan)
+        boxes = fixture_boxes(ctx,part,setup,tool)
+        if len(boxes) > 0:
+            plan = fixture_route(ctx,part,setup,final,plan,boxes)
         coordinates = plan["coordinates"]
         model = machine["model"]
         require(
@@ -1200,7 +1205,8 @@ def part_blocks(ctx, part, reports, trace):
             tool = ctx.lookup(part["tools"], rep["tool"])
             origin = setup["origin_mm"]
             mode = rep["plan"]["coordinates"]
-            if job["method"] == "xy_arc" and dialect == "linuxcnc":
+            native_arc = job["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False)
+            if native_arc and dialect == "linuxcnc":
                 rows.append([["G", 91.1]])
             live = mode == "XYZC"
             indexed = live and job["method"] != "polar" and job["method"] != "wrap_c"
@@ -1314,9 +1320,9 @@ def part_blocks(ctx, part, reports, trace):
             feed = min(override if override>0 else feed, cut_limit if cutting else machine["linear_rate"])
             travel = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
             rotated = mode == "tool_pose" or mode == "XYZAC" or mode == "XYZA" or live
-            if job["method"] == "xy_arc" and kind == "entry":
+            if native_arc and kind == "entry":
                 arc_start = q
-            if job["method"] == "xy_arc" and kind == "cut":
+            if native_arc and kind == "cut":
                 move = rep["plan"]["moves"][rec["source"]]
                 if move["arc_end"]:
                     sweep = abs(job["parameters"]["sweep_deg"])
@@ -1592,7 +1598,7 @@ def life_minutes(ctx, machine, rep, setup, tool):
         kind = m["kind"]
         if kind == "cut" or kind == "entry" or kind == "sync_reverse":
             length = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
-            if kind == "cut" and job["method"] == "xy_arc":
+            if kind == "cut" and job["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False):
                 r = job["parameters"]["radius"]
                 length = (
                     2 * r * atan2(length, sqrt(max(0, 4 * r * r - length * length)))

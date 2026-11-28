@@ -16,6 +16,14 @@ function checkToolLibrary(tools){
       throw Error("請檢查刀具 "+t.id+" 的刃長、伸出量與刀柄導角。");
   }
 }
+function checkWorkpieceFile(part){
+  if(!CAM_VALIDATE_PART(part))throw Error("工件專案格式錯誤 "+CAM_VALIDATE_PART.errors[0].instancePath);
+  checkToolLibrary(part.tools);
+}
+async function validateWorkpieceFile(part){
+  if(part.scene_objects?.length)checkWorkpieceFile(part);
+  else await validateWorkpiece(part);
+}
 async function validateWorkpiece(part){
   if(part.operations?.length){await nativeCall("plan",part);return;}
   if(!CAM_VALIDATE_PART(part))throw Error("工件專案格式錯誤 "+CAM_VALIDATE_PART.errors[0].instancePath);
@@ -55,7 +63,7 @@ function projectToolbar(host){
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
   if(page===12)projectButton(actions,"儲存工件專案",async()=>{
-    const rev=partTicket;await validateWorkpiece(p);if(rev===partTicket)saveWorkpieceFile(p);
+    const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
   });
   const flow=el("div",undefined,"project-flow");flow.setAttribute("role","group");flow.setAttribute("aria-label","工件流程");
   for(const [stage,title] of [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]){

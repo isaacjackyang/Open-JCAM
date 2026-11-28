@@ -28,6 +28,9 @@ pub fn plan(part: &Value) -> Result<Value> {
             part["machine"].clone(),
         ],
     )?;
+    if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
+        call("verify_fixture_trace", &[part.clone(), reports.clone(), trace.clone()])?;
+    }
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
 }
 pub fn estimate_time(part: &Value) -> Result<Value> {

@@ -213,17 +213,21 @@ byId('cancel').onclick=()=>byId('dialog').close();
 for(const [field,node] of Object.entries(nodes))node.onchange=()=>changeContext(field,node.value);
 byId('load').onclick=()=>byId('file').click();
 let importSequence=0;
-async function importWorkbenchFile(file,projectOnly=false){const seq=++importSequence;try{
-  if(projectOnly && !/\.json$/i.test(file.name))throw Error("請選擇 .part.json 工件專案檔。");
+async function readWorkbenchCad(file,solid=0){
   let imported;
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
     const bridge=document.querySelector('meta[name="axiscam-step"]');
     if(!bridge)throw Error('請以 python scripts/open_workbench.py 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
     note('正在以 Open CASCADE 讀取 '+file.name+'…');
     if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
-    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers:{'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection)},body:file});
-    imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=file.name;
+    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers:{'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)},body:file});
+    imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=solid?file.name.replace(/\.[^.]+$/,"")+"-Solid"+solid+".step":file.name;
   }else imported=JSON.parse(await file.text());
+  return imported;
+}
+async function importWorkbenchFile(file,projectOnly=false){const seq=++importSequence;try{
+  if(projectOnly && !/\.json$/i.test(file.name))throw Error("請選擇 .part.json 工件專案檔。");
+  const imported=await readWorkbenchCad(file);
   if(seq!==importSequence)return;
   if(projectOnly && imported?.kind!=="part")throw Error("請選擇 .part.json 工件專案檔。");
   const isProject=Object.hasOwn(imported,'stock_mm');
@@ -233,7 +237,7 @@ async function importWorkbenchFile(file,projectOnly=false){const seq=++importSeq
       imported.tool_library_name??=(imported.name+"刀庫").slice(0,100);
       imported.project_post??=imported.operations?.[0]?.job?.post??"linuxcnc";
     }
-    await validateWorkpiece(imported);
+    await validateWorkpieceFile(imported);
     if(seq!==importSequence || (projectOnly && !canReplaceProject()))return;
     openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
     savedProjectText=JSON.stringify(imported);note('已開啟 '+file.name);return;

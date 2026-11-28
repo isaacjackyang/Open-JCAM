@@ -12,7 +12,7 @@ import tempfile
 MAX_BYTES = 32 * 1024 * 1024
 
 
-def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05):
+def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0):
     if (
         not isinstance(deflection_mm, (float, int))
         or not math.isfinite(deflection_mm)
@@ -58,6 +58,7 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                     lib,
                     "--deflection-mm",
                     str(deflection_mm),
+                    *(["--solid", str(solid)] if solid else []),
                 ],
                 capture_output=True,
                 timeout=100,
@@ -80,7 +81,10 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                 "Open CASCADE could not read and tessellate this STEP within the model limits"
             )
         report = json.loads(dest.read_bytes())
-    report["exchange_base64"] = base64.b64encode(data).decode("ascii")
+    if solid:
+        name = f"{Path(name).stem}-Solid{solid}.step"
+    else:
+        report["exchange_base64"] = base64.b64encode(data).decode("ascii")
     report["source"] = name
     return report
 
