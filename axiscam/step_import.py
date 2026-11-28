@@ -3,11 +3,16 @@
 import base64
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+
+if __package__:
+    from .freecad_runtime import kernel_command, resolve_runtime
+elif "__file__" in globals():
+    from freecad_runtime import kernel_command, resolve_runtime
+# The standalone Rust bridge prefixes this module with freecad_runtime.py.
 
 MAX_BYTES = 32 * 1024 * 1024
 
@@ -32,26 +37,15 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
         raise ValueError("invalid STEP display name")
     if reader is None:
         reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")
-    lib = lib or os.environ.get("AXISCAM_FREECAD_LIB", "/usr/lib/freecad/lib")
-    python = (
-        python
-        or os.environ.get("AXISCAM_FREECAD_PYTHON")
-        or (
-            "/usr/bin/python3"
-            if Path("/usr/lib/freecad/lib").exists()
-            else sys.executable
-        )
-    )
+    python, lib = resolve_runtime(python, lib)
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / ("model.igs" if iges else "model.step")
         dest = Path(tmp) / "model.json"
         source.write_bytes(data)
         try:
             result = subprocess.run(
-                [
-                    python,
-                    "-c",
-                    reader,
+                kernel_command(
+                    python, lib, reader,
                     str(source),
                     str(dest),
                     "--freecad-lib",
@@ -59,7 +53,7 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                     "--deflection-mm",
                     str(deflection_mm),
                     *(["--solid", str(solid)] if solid else []),
-                ],
+                ),
                 capture_output=True,
                 timeout=100,
             )
@@ -74,9 +68,8 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                 b"ModuleNotFoundError" in result.stderr
                 or b"ImportError" in result.stderr
             ):
-                raise ValueError(
-                    "FreeCAD modules unavailable; configure AXISCAM_FREECAD_PYTHON and AXISCAM_FREECAD_LIB"
-                )
+                detail = result.stderr.decode(errors="replace").strip().splitlines()[-1]
+                raise ValueError(f"FreeCAD reader import failed ({python}, {lib}): {detail}")
             raise ValueError(
                 "Open CASCADE could not read and tessellate this STEP within the model limits"
             )

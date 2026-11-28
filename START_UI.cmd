@@ -21,6 +21,10 @@ set "PY_ARGS="
 python -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
 if not errorlevel 1 goto :server
 
+if /i "%~1"=="--check-freecad" (
+    echo FreeCAD check requires a Python 3.10 or later workbench interpreter.
+    goto :failed
+)
 echo Opening the offline workbench. Native CAD features require Python and FreeCAD.
 start "" "%UI_PAGE%"
 if errorlevel 1 goto :failed

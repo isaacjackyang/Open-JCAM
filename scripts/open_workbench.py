@@ -108,9 +108,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--python", default=None)
     ap.add_argument("--freecad-lib", default=None)
+    ap.add_argument("--check-freecad", action="store_true", help="check the native CAD runtime and exit")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+    if args.check_freecad:
+        from axiscam.freecad_runtime import resolve_runtime
+        try:
+            python, lib = resolve_runtime(args.python, args.freecad_lib)
+        except ValueError as error:
+            ap.exit(1, f"{error}\n")
+        print(f"FreeCAD and Part OK\nPython: {python}\nModules: {lib}")
+        return
     page = ROOT / "Open-JCAM-Workbench.html"
     if not page.exists():
         page = ROOT / "dist/Open-JCAM-Setup.html"

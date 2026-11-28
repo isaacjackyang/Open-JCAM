@@ -1,28 +1,24 @@
 """Run the OCCT solid kernel in the FreeCAD Python runtime, outside the UI process."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .freecad_runtime import kernel_command, resolve_runtime
+elif "__file__" in globals():
+    from freecad_runtime import kernel_command, resolve_runtime
+# The standalone Rust bridge prefixes this module with freecad_runtime.py.
+
 
 def run(descriptor, worker, python=None, lib=None):
-    python = (
-        python
-        or os.getenv("AXISCAM_FREECAD_PYTHON")
-        or (
-            "/usr/bin/python3"
-            if Path("/usr/lib/freecad/lib").exists()
-            else sys.executable
-        )
-    )
-    lib = lib or os.getenv("AXISCAM_FREECAD_LIB", "/usr/lib/freecad/lib")
+    python, lib = resolve_runtime(python, lib)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             result = subprocess.run(
-                [python, "-c", worker, tmp, lib],
+                kernel_command(python, lib, worker, tmp, lib),
                 input=json.dumps(descriptor).encode(),
                 capture_output=True,
                 timeout=180,

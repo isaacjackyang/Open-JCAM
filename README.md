@@ -12,6 +12,18 @@
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
+### Windows 檢查 FreeCAD 匯入環境
+
+在專案資料夾的命令提示字元執行 `START_UI.cmd --check-freecad`。看到 `FreeCAD and Part OK` 及 Python、模組路徑後，執行 `START_UI.cmd` 並匯入 `examples/drill-plate.step`。如曾啟動舊版，請先關閉舊工作台的命令視窗。
+
+工作台會找標準安裝位置及 PATH 上的 FreeCAD，配對同一次安裝的 Python 與原生模組，實際載入 FreeCAD 和 Part 後才用來匯入 STEP／IGES 或計算精確去料。尚未安裝時可從 [FreeCAD 官網](https://www.freecad.org/downloads.php) 安裝 Windows 版。可攜版或自訂安裝位置可在同一個命令提示字元指定路徑。以下以 `D:\CAD\FreeCAD` 為例，第二個變數請填實際含 `FreeCAD.pyd` 的資料夾（常見為 bin 或 lib）。
+
+```bat
+set "AXISCAM_FREECAD_PYTHON=D:\CAD\FreeCAD\bin\python.exe"
+set "AXISCAM_FREECAD_LIB=D:\CAD\FreeCAD\bin"
+START_UI.cmd --check-freecad
+```
+
 ## CAD 工作區的工件專案
 
 在「CAD 加工工作區」按 **新增工件專案**。一個專案對應一個工件，建立時指定機台與刀庫。機台的軸配置、行程及後處理，以及刀庫的刀位、刀具和刀柄尺寸，都隨工件保存。可從虛擬機台、已儲存的機台設定檔、內建刀庫或具名的 `.tools.json` 刀庫檔開始。

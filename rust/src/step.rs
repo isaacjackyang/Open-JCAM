@@ -4,11 +4,16 @@ use std::process::{Command, Stdio};
 
 /// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
-    let python = std::env::var("AXISCAM_FREECAD_PYTHON").unwrap_or_else(|_| "python3".into());
+    let python = std::env::var("AXISCAM_FREECAD_PYTHON")
+        .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
     let mut command = Command::new(python);
     command.args([
         "-c",
-        include_str!("../../axiscam/step_import.py"),
+        concat!(
+            include_str!("../../axiscam/freecad_runtime.py"),
+            "\n",
+            include_str!("../../axiscam/step_import.py")
+        ),
         include_str!("../../axiscam/step_reader.py"),
     ]);
     if let Some(file) = path {
@@ -40,11 +45,16 @@ pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
 
 pub fn exact_stock(request: &Value) -> Result<Value, String> {
     let descriptor = axiscam::run("exact-stock-descriptor", request)?;
-    let python = std::env::var("AXISCAM_FREECAD_PYTHON").unwrap_or_else(|_| "python3".into());
+    let python = std::env::var("AXISCAM_FREECAD_PYTHON")
+        .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
     let mut child = Command::new(python)
         .args([
             "-c",
-            include_str!("../../axiscam/exact_runner.py"),
+            concat!(
+                include_str!("../../axiscam/freecad_runtime.py"),
+                "\n",
+                include_str!("../../axiscam/exact_runner.py")
+            ),
             include_str!("../../axiscam/exact_worker.py"),
         ])
         .stdin(Stdio::piped())
