@@ -1,6 +1,22 @@
 # Open-JCAM 0.10
 
-開源多軸 CAM 開發版。目前可執行的流程包含 STL 球刀曲面加工、從三角網格產生 A/C 同動刀路、三軸平刀加工、虛擬旋轉台運動學、球頭三維材料移除、XYZC 車銑工序互鎖，五種控制器的三軸直線 NC 草稿，以及虛擬 A/C 雙轉台的 LinuxCNC 五軸後處理與 NC 切削模擬。Python 與 Rust 核心可獨立執行。離線 HTML 使用同一個 Rust 核心編譯成的 WebAssembly。
+Open-JCAM 是開源多軸 CAD/CAM 工作台，內建 **Model Context Protocol（MCP）**。你可以在 CAD 畫面上選面、選刀、編排工序，也可以把同一份工件專案交給 Hermes 等支援 MCP 的 AI Agent，請它呼叫本機 CAM 核心計算刀路、執行模擬、估算工時，並產生與回讀 G-code。
+
+## 用 AI Agent 做 CAM
+
+Python 與 Rust 版各提供相同的 25 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+
+**試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
+
+> 請用 open-jcam 處理附件中的工件。先規劃刀路並執行模擬，再列出切削時間、程式運動總時間，以及還缺哪些機台節拍。最後產生 G-code，把產生的 NC 送回 Open-JCAM 驗證，並告訴我圓弧用了哪個指令。
+
+Agent 可依序呼叫 `plan_toolpath`、`simulate`、`estimate_machining_time`、`postprocess` 與 `verify_nc`。用範例原始設定，切削約 **28.27 秒**，含進退刀與定位的程式運動共 **41.95 秒**，圓弧輸出為 `G3`。換刀、主軸啟動及停止時間尚未設定，因此整件節拍仍待補齊。
+
+Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援 stdio 的 MCP 用戶端可選用 Python 或 Rust 服務。[Hermes 安裝方式](#windows-安裝-hermes-agent-的-mcp) · [通用連線設定與工具清單](#pythonrust-與-mcp)
+
+## 加工能力
+
+目前可執行的流程包含 STL 球刀曲面加工、從三角網格產生 A/C 同動刀路、三軸平刀加工、虛擬旋轉台運動學、球頭三維材料移除、XYZC 車銑工序互鎖，五種控制器的三軸直線 NC 草稿，以及虛擬 A/C 雙轉台的 LinuxCNC 五軸後處理與 NC 切削模擬。Python 與 Rust 核心可獨立執行。離線 HTML 使用同一個 Rust 核心編譯成的 WebAssembly。
 
 產品目標、使用者的加工意圖與每項可查核的試件，見[需求追溯表](docs/requirements.zh-TW.md)與[軟體設計說明書](docs/SDD.zh-TW.md)。
 
@@ -312,7 +328,16 @@ rust/target/release/open-jcam mcp
 {"mcpServers":{"open-jcam":{"command":"open-jcam-mcp","args":[]}}}
 ```
 
-25 個工具分別為 exact_stock、import_iges、 machining_materials、recommend_cutting_data、stock_history、estimate_machining_time、import_step、part_schema、calibrate_pivot、machining_methods、 list_capabilities、project_schema、plan_toolpath、simulate、postprocess、verify_nc、table_motion_schema、solve_table_motion、simulate_ball_stock、millturn_schema、audit_millturn、surface_schema、surface_motion_schema、plan_surface_motion、simulate_nc_stock。以 surface_schema 探索曲面文件格式，再呼叫共用的 plan_toolpath、simulate、postprocess 或 verify_nc。以完整專案或運動／事件輸入呼叫。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。兩個 Server 都能使用標準 MCP ClientSession 連線。
+| 加工任務 | MCP 工具 |
+| --- | --- |
+| 查詢能力、工法與專案格式 | `list_capabilities`、`machining_methods`、`project_schema`、`part_schema` |
+| 匯入幾何、選擇材料與切削條件 | `import_step`、`import_iges`、`machining_materials`、`recommend_cutting_data` |
+| 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion` |
+| 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
+| 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
+| 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock` |
+
+規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
 
 ## 模型與限制
 
