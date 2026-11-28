@@ -156,7 +156,7 @@ function surfacePanel(content) {
     addFixture = el("button", "新增矩形夾具"),
     toggle = el("button");
   fixtureDetails.append(
-    fixtureTitle,
+    fixtureTitle,settingGuide("holder"),
     toggle,
     assemblyForm,
     fixtureList,
@@ -174,12 +174,14 @@ function surfacePanel(content) {
       ["stickout_mm", "刀尖至刀柄底 (mm)"],
       ["holder_diameter_mm", "刀柄直徑 (mm)"],
       ["holder_length_mm", "刀柄長度 (mm)"],
+      ["holder_chamfer_mm","刀柄前端導角軸向長度 mm"],
+      ["holder_chamfer_angle_deg","導角與刀軸夾角 °"],
     ]) {
       const l = el("label", text),
         c = el("input");
       c.type = "number";
       c.step = "any";
-      c.value = job.tool_assembly[k];
+      c.value = job.tool_assembly[k] ?? (k==="holder_chamfer_angle_deg"?45:0);
       l.append(c);
       assemblyForm.append(l);
       c.oninput = () => {

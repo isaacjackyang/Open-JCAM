@@ -74,7 +74,7 @@ function cuttingPanel(host, part, op, button, pending, machineBox) {
     output = el("output");
   panel.append(
     el("summary", "工件材料與切削條件 · " + (part.material_id || "工序自訂")),
-    grid,
+    settingGuide("speed"),grid,
     output,
   );
   host.append(panel);
@@ -228,7 +228,7 @@ function cuttingPanel(host, part, op, button, pending, machineBox) {
 function methodCuttingPanel(host, job, spec, onApply) {
   const section = el("details"),
     grid = el("div", undefined, "grid");
-  section.append(el("summary", "依材料帶入工法起始值"), grid);
+  section.append(el("summary", "依材料帶入工法起始值"),settingGuide("speed"), grid);
   host.append(section);
   function add(s, c) {
     const l = el("label", s);

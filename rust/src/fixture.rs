@@ -60,6 +60,24 @@ fn timed_z(a: f64, b: f64, lo: f64, hi: f64) -> Option<(f64, f64)> {
     let (l, h) = (u.min(v).max(0.0), u.max(v).min(1.0));
     (l <= h).then_some((l, h))
 }
+pub(crate) fn holder_bands(tool: &Value) -> Result<Vec<[f64; 3]>> {
+    let stick = tool["stickout_mm"].as_f64().ok_or("missing stickout")?;
+    if tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) == 0. {
+        return Ok(vec![[
+            stick,
+            stick
+                + tool["holder_length_mm"]
+                    .as_f64()
+                    .ok_or("missing holder length")?,
+            tool["holder_diameter_mm"]
+                .as_f64()
+                .ok_or("missing holder diameter")?
+                / 2.,
+        ]]);
+    }
+    let bands = crate::methods::workflow("holder_sections", std::slice::from_ref(tool))?;
+    serde_json::from_value(bands).map_err(|e| e.to_string())
+}
 pub fn inspect(job: &Value, moves: &[Move]) -> Result<Vec<Value>> {
     let radius = job["ball_diameter_mm"].as_f64().unwrap() / 2.0;
     let holder = &job["tool_assembly"];
@@ -67,6 +85,11 @@ pub fn inspect(job: &Value, moves: &[Move]) -> Result<Vec<Value>> {
     if !holder.is_null() && stick < radius {
         return Err("stickout shorter than ball radius".into());
     }
+    let bands = if holder.is_null() {
+        Vec::new()
+    } else {
+        holder_bands(holder)?
+    };
     let Some(input) = job["fixtures"].as_array() else {
         return Ok(vec![]);
     };
@@ -94,23 +117,18 @@ pub fn inspect(job: &Value, moves: &[Move]) -> Result<Vec<Value>> {
             f.max_mm[k] += 0.0005;
         }
     }
-    let parts = [
+    let mut parts = vec![
         ("ball", radius, radius, radius),
         ("shank", radius, radius, stick),
-        (
-            "holder",
-            holder["holder_diameter_mm"].as_f64().unwrap() / 2.0,
-            stick,
-            stick + holder["holder_length_mm"].as_f64().unwrap(),
-        ),
     ];
+    parts.extend(bands.iter().map(|&[lo, hi, r]| ("holder", r, lo, hi)));
     let mut hits = Vec::new();
     let mut reported = HashSet::new();
     for (i, m) in moves.iter().enumerate() {
         let a = moves[i.saturating_sub(1)].xyz;
         let b = m.xyz;
         for f in &fixtures {
-            for (part, r, z0, z1) in parts {
+            for &(part, r, z0, z1) in &parts {
                 let key = (&f.id, part);
                 if reported.contains(&key) {
                     continue;

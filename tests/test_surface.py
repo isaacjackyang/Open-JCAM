@@ -182,6 +182,25 @@ class SurfaceFinish(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "assembly"):
                 f(j)
 
+    def test_holder_chamfer_clears_nose_but_preserves_body_collision(self):
+        assembly = dict(stickout_mm=5, holder_diameter_mm=8, holder_length_mm=6)
+        job = self.job | dict(
+            triangles_mm=panel(0, 4, 0, 4, lambda x, y: 0),
+            ball_diameter_mm=2, stepover_mm=1, stock_top_mm=4, tool_assembly=assembly,
+            fixtures=[
+                dict(id="front", min_mm=[1,-3.7,5.05], max_mm=[3,-3.55,5.25]),
+                dict(id="body", min_mm=[1,-3.7,7.25], max_mm=[3,-3.55,7.5]),
+            ],
+        )
+        for size, expected in [(0, {"front","body"}), (2, {"body"})]:
+            assembly.update(holder_chamfer_mm=size, holder_chamfer_angle_deg=45)
+            for calculate in (surface.plan, lambda j: rust("surface",j)):
+                self.assertEqual({r["fixture"] for r in calculate(job)["fixture_hits"]}, expected)
+        assembly["holder_chamfer_angle_deg"] = 80
+        for calculate in (surface.plan, lambda j: rust("surface",j)):
+            with self.assertRaisesRegex(ValueError, "chamfer exceeds"):
+                calculate(job)
+
     def test_invalid_input_limits(self):
         for patch in (
             {"stock_top_mm": 0},

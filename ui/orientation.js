@@ -78,7 +78,7 @@ function orientationPanel(content) {
     1,
   );
   label.append(machine);
-  details.append(el("summary", "轉台與毛坯設定"), label);
+  details.append(el("summary", "轉台與毛坯設定"),settingGuide("setup"), label);
   const cavity=el("button","載入深腔避碰試件");
   cavity.onclick=()=>openOrientation(structuredClone(CAM_CAVITY),"雙壁深腔");
   bar.append(run, send, save, demo,cavity);
@@ -165,7 +165,7 @@ function orientationPanel(content) {
     const l=el('label',label),field=el('input');field.type='number';field.step='any';field.value=project.axis_search?.[key]??val;l.append(field);grid.append(l);field.disabled=!enable.checked;options[key]=field;field.oninput=invalidate;
   }
   const assembly={};
-  for(const [key,label,val] of [['stickout_mm','刀具伸出量 mm',18],['holder_diameter_mm','刀柄直徑 mm',12],['holder_length_mm','刀柄長度 mm',25]]){
+  for(const [key,label,val] of [['stickout_mm','刀具伸出量 mm',18],['holder_diameter_mm','刀柄直徑 mm',12],['holder_length_mm','刀柄長度 mm',25],['holder_chamfer_mm','刀柄前端導角軸向長度 mm',0],['holder_chamfer_angle_deg','導角與刀軸夾角 °',45]]){
     const l=el('label',label),f=el('input');f.type='number';f.step='any';f.value=project.surface.tool_assembly?.[key]??val;f.disabled=!enable.checked;f.oninput=invalidate;l.append(f);grid.append(l);assembly[key]=f;
   }
   enable.onchange=()=>{for(const f of [...Object.values(options),...Object.values(assembly)])f.disabled=!enable.checked;invalidate();};

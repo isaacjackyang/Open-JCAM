@@ -12,8 +12,8 @@ MAX_MOVES = 30000
 MAX_PAIRS = 2_000_000
 
 
-def contact(x, y, tri, r):
-    """Highest ball centre in contact with a triangle at a prescribed XY."""
+def contact(x, y, tri, r, flat=False):
+    """Highest touching ball centre or flat disk plane at a prescribed XY."""
     a, b, c = tri
     best = -math.inf
     # The extrema on each clipped 3D edge include its two endpoints.
@@ -23,7 +23,8 @@ def contact(x, y, tri, r):
         if not length:
             d2 = (x - u[0]) ** 2 + (y - u[1]) ** 2
             if d2 <= r * r + EPS:
-                best = max(best, max(u[2], v[2]) + math.sqrt(max(0, r * r - d2)))
+                lift = 0 if flat else math.sqrt(max(0, r * r - d2))
+                best = max(best, max(u[2], v[2]) + lift)
             continue
         ux, uy = dx / length, dy / length
         along = (x - u[0]) * ux + (y - u[1]) * uy
@@ -34,6 +35,9 @@ def contact(x, y, tri, r):
         half = math.sqrt(max(0, h2))
         lo, hi = max(0, along - half), min(length, along + half)
         if lo > hi + EPS:
+            continue
+        if flat:
+            best = max(best, u[2] + (hi if dz >= 0 else lo) * dz / length)
             continue
         s = min(hi, max(lo, along + half * dz / math.hypot(length, dz)))
         best = max(
@@ -47,12 +51,12 @@ def contact(x, y, tri, r):
         u[0] * v[1] - u[1] * v[0],
     )
     if nz:
-        norm = math.copysign(math.hypot(nx, ny, nz), nz)
+        norm = math.copysign((math.hypot(nx, ny) or 1) if flat else math.hypot(nx, ny, nz), nz)
         qx, qy = x - r * nx / norm - a[0], y - r * ny / norm - a[1]
         t = (qx * v[1] - qy * v[0]) / nz
         s = (u[0] * qy - u[1] * qx) / nz
         if min(t, s, 1 - t - s) >= -1e-12:
-            best = max(best, a[2] + t * u[2] + s * v[2] + r * nz / norm)
+            best = max(best, a[2] + t * u[2] + s * v[2] + (0 if flat else r * nz / norm))
     return best
 
 

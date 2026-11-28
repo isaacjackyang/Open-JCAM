@@ -26,7 +26,14 @@ function machinePreview(canvas,part,trace) {
   function objects(m){
     const tool=tools.get(m.tool),radial=tool.role==='live_radial';
     const box=(id,lo,hi,r)=>({id,frame:'spindle',points:shape({min_mm:radial?[lo,-r,-r]:[-r,-r,lo],max_mm:radial?[hi,r,r]:[r,r,hi]})});
-    return [...fixtures,box('holder',tool.stickout_mm,tool.stickout_mm+tool.holder_length_mm,tool.holder_diameter_mm/2),box('tool',0,tool.stickout_mm,tool.diameter_mm/2)];
+    const base=tool.stickout_mm,r=tool.holder_diameter_mm/2,c=tool.holder_chamfer_mm??0;
+    const holder=box('holder',base,base+tool.holder_length_mm,r);
+    if(c>0){
+      const nose=r-c*Math.tan((tool.holder_chamfer_angle_deg??45)*Math.PI/180);
+      holder.points=[[base,nose],[base+c,r],[base+tool.holder_length_mm,r]].flatMap(([z,radius])=>
+        Array.from({length:24},(_,i)=>{const t=i*Math.PI/12,x=radius*Math.cos(t),y=radius*Math.sin(t);return radial?[z,x,y]:[x,y,z];}));
+    }
+    return [...fixtures,holder,box('tool',0,base,tool.diameter_mm/2)];
   }
   function outline(points){
     const sorted=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
@@ -138,7 +145,7 @@ function partPanel(host){
     try{const result=await nativeCall('estimate-time',part);if(rev===partTicket&&timing.isConnected)cycleTimeView(timing,result);}
     catch(e){if(rev===partTicket)timing.textContent='';throw e;}
   });
-  const machineBox=el('details');machineBox.append(el('summary','零件機台與後處理'));host.append(machineBox);
+  const machineBox=el('details');machineBox.append(el('summary','零件機台與後處理'),settingGuide('machine'));host.append(machineBox);
   button(machineBox,'管理機台設定檔',()=>gotoPage(13));
   timingSettings(machineBox,part,button);
   const stockForm=boxStockForm(host,part,invalidate,inspect);
@@ -300,7 +307,7 @@ function partPanel(host){
   ],"套用專案參數");
   jsonEditor(machineBox,"進階零件機台參數",[["機型與 M 碼 JSON",part.machine,(p,v)=>p.machine=v]],"套用零件機台參數");
   if(part.machine.model==='xyzac'){
-    const cal=el('details');cal.append(el('summary','用量測點校正 A/C 旋轉中心'));machineBox.append(cal);
+    const cal=el('details');cal.append(el('summary','用量測點校正 A/C 旋轉中心'),settingGuide('rotary'));machineBox.append(cal);
     const label=el('label','A、C 旋轉量測點 JSON'),file=el('input');file.type='file';file.accept='.json';label.append(file);cal.append(label);
     const out=el('output');cal.append(out);let fit=null;
     const apply=button(cal,'採用量測中心',()=>{if(fit){part.machine.pivot_mm=fit.pivot_mm;openPart(part,partSelected);}});apply.disabled=true;

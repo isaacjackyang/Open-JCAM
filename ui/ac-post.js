@@ -1,7 +1,7 @@
 function acPostPanel(host, project, isCurrent) {
   const section = el("details"),
     body = el("div");
-  section.append(el("summary", "五軸 NC 與回讀"), body);
+  section.append(el("summary", "五軸 NC 與回讀"),settingGuide("post"), body);
   host.append(section);
   if (config.post !== "linuxcnc") {
     body.append(

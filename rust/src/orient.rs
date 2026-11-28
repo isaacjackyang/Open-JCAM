@@ -116,20 +116,19 @@ fn check_fixture_enclosures(job: &Value, poses: &[Pose], radius: f64, margin: f6
         serde_json::from_value(Value::Array(fixtures.clone())).map_err(|e| e.to_string())?;
     let tool = &job["tool_assembly"];
     let stick = tool["stickout_mm"].as_f64().unwrap();
-    let parts = [
+    let mut parts = vec![
         ("ball", radius, radius, radius),
         ("shank", radius, stick, radius),
-        (
-            "holder",
-            stick,
-            stick + tool["holder_length_mm"].as_f64().unwrap(),
-            tool["holder_diameter_mm"].as_f64().unwrap() / 2.,
-        ),
     ];
+    parts.extend(
+        crate::fixture::holder_bands(tool)?
+            .into_iter()
+            .map(|[lo, hi, r]| ("holder", lo, hi, r)),
+    );
     for (i, b) in poses.iter().enumerate() {
         let a = &poses[i.saturating_sub(1)];
         let theta = angle(a.axis, b.axis);
-        for (name, low, high, r) in parts {
+        for &(name, low, high, r) in &parts {
             // Bound the slerped axis line around the chords of its endpoints.
             let pad = r + high * theta.powi(2) / 8. + 1e-9 + margin;
             let bounds: [(f64, f64); 3] = std::array::from_fn(|k| {

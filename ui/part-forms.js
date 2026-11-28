@@ -24,6 +24,8 @@ function partForms(host, part, button, markDirty, machineBox) {
         ["stickout_mm", "伸出量 mm", "number"],
         ["holder_diameter_mm", "刀柄外徑 mm", "number"],
         ["holder_length_mm", "刀柄長度 mm", "number"],
+        ["holder_chamfer_mm", "刀柄前端導角軸向長度 mm", "number"],
+        ["holder_chamfer_angle_deg", "導角與刀軸夾角 °", "number"],
         ["point_angle_deg", "刀尖角 °", "optionalNumber"],
         ["remaining_min", "可用壽命 min", "optionalNumber"],
         ["sister_group", "姊妹刀群組", "optionalText"],
@@ -97,7 +99,7 @@ function partForms(host, part, button, markDirty, machineBox) {
   ];
   for (const spec of specs) {
     const section = el("details");
-    section.append(el("summary", spec.title));
+    section.append(el("summary", spec.title),settingGuide(({tools:"holder",setups:"setup",macros:"mcode"})[spec.key]));
     (spec.key === "macros" ? machineBox : host).append(section);
     if (spec.key === "tools") {
       const l = el("label", "刀庫容量（刀位數）"),
@@ -142,7 +144,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         read = [];
       for (const [key, label, type] of spec.fields) {
         const item = el("label", label),
-          value = template[key] ?? ({flutes:2,substrate:"carbide"})[key];
+          value = template[key] ?? ({flutes:2,substrate:"carbide",holder_chamfer_mm:0,holder_chamfer_angle_deg:45})[key];
         panel.append(item);
         if (type === "vector" || type === "matrix") {
           const vectors = type === "matrix" ? value : [value],
@@ -177,7 +179,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         }
         const list = type && typeof type === "object";
         const field = el(list ? "select" : "input");
-        field.setAttribute("aria-label", label);
+        field.name=key;field.setAttribute("aria-label", label);
         item.append(field);
         if (list) choices(field, type, String(value));
         else {
@@ -201,6 +203,20 @@ function partForms(host, part, button, markDirty, machineBox) {
                 ? Number(field.value)
                 : field.value.trim();
         });
+      }
+      if(spec.key==="tools"){
+        const sources=config.tools.filter(t=>t.holder_diameter_mm && t.holder_length_mm);
+        if(sources.length){
+          const choice=el("select");choice.setAttribute("aria-label","裝夾刀庫刀柄來源");
+          choices(choice,Object.fromEntries(sources.map(t=>[t.id,t.id+" · #"+t.slot])),sources[0].id);panel.append(choice);
+          button(panel,"帶入裝夾刀庫的刀柄尺寸",()=>{
+            const t=sources.find(t=>t.id===choice.value);
+            for(const [key,v] of Object.entries({stickout_mm:t.overhang_mm,holder_diameter_mm:t.holder_diameter_mm,
+              holder_length_mm:t.holder_length_mm,holder_chamfer_mm:t.holder_chamfer_mm??0,holder_chamfer_angle_deg:t.holder_chamfer_angle_deg??45}))
+              panel.querySelector('[name="'+key+'"]').value=v;
+            panel.oninput();
+          });
+        }
       }
       function number(field) {
         if (field.value.trim() === "" || !Number.isFinite(Number(field.value)))
@@ -276,7 +292,7 @@ function partForms(host, part, button, markDirty, machineBox) {
 function operationSettings(host, part, op, button, markDirty, cutting) {
   const section = el("details"),
     grid = el("div", undefined, "grid");
-  section.append(el("summary", "工序切削參數與機台動作"), grid);
+  section.append(el("summary", "工序切削參數與機台動作"), settingGuide("speed"),grid);
   host.append(section);
   const draft = structuredClone(op),
     p = draft.job.parameters,

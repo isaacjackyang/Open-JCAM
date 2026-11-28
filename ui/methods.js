@@ -114,7 +114,7 @@ function methodPanel(host) {
   const preview=el('div'),feedback=el('p');feedback.setAttribute('role','status');
   host.append(actions,feedback,preview);
   const details=el('details'),summary=el('summary','編輯加工參數與幾何'),grid=el('div',undefined,'grid');
-  details.append(summary,grid);host.append(details);
+  details.append(summary,settingGuide((["","region","drilling","rough","surface","rotary","turn"])[spec.family] || "workflow"),grid);host.append(details);
   let latest=null,report=null,ticket=0;
   const pendingErrors=new Map();
   function clear(){

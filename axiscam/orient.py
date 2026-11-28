@@ -76,13 +76,8 @@ def check_fixture_enclosures(job, poses, radius, margin):
     parts = [
         ("ball", radius, radius, radius),
         ("shank", radius, stick, radius),
-        (
-            "holder",
-            stick,
-            stick + tool["holder_length_mm"],
-            tool["holder_diameter_mm"] / 2,
-        ),
     ]
+    parts.extend(("holder",lo,hi,r) for lo,hi,r in surface.fixture.holder_bands(tool))
     for i, b in enumerate(poses):
         a = poses[max(0, i - 1)]
         angle = arc_angle(a["axis"], b["axis"])

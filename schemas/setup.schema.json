@@ -902,6 +902,10 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "holder_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+          "holder_length_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+          "holder_chamfer_mm": {"type": "number", "minimum": 0, "maximum": 1000, "default": 0},
+          "holder_chamfer_angle_deg": {"type": "number", "minimum": 0.1, "maximum": 89.9, "default": 45},
           "overhang_mm": {
             "type": "number",
             "exclusiveMinimum": 0

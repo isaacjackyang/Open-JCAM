@@ -75,6 +75,14 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
         let index = crate::geodesic::FacetIndex::new(&bounds, (0..facets.len()).collect());
         let mut candidates = Vec::new();
         let mut prev = None;
+        let r = tool["diameter_mm"].as_f64().unwrap() / 2.;
+        let mut envelopes = vec![(0, "shank", tool["flute_mm"].as_f64().unwrap(), r)];
+        envelopes.extend(
+            crate::fixture::holder_bands(tool)?
+                .into_iter()
+                .map(|[lo, _, r]| (1, "holder", lo, r)),
+        );
+        envelopes.push((2, "ball", r, r));
         let mut seen = [false; 3];
         let mut budget = 2000000;
         for (i, m) in trace.as_array().unwrap().iter().enumerate() {
@@ -86,26 +94,7 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
             });
             let a: P = prev.unwrap_or(q);
             prev = Some(q);
-            for (j, (name, z, r)) in [
-                (
-                    "shank",
-                    tool["flute_mm"].as_f64().unwrap(),
-                    tool["diameter_mm"].as_f64().unwrap() / 2.,
-                ),
-                (
-                    "holder",
-                    tool["stickout_mm"].as_f64().unwrap(),
-                    tool["holder_diameter_mm"].as_f64().unwrap() / 2.,
-                ),
-                (
-                    "ball",
-                    tool["diameter_mm"].as_f64().unwrap() / 2.,
-                    tool["diameter_mm"].as_f64().unwrap() / 2.,
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for &(j, name, z, r) in &envelopes {
                 let r = r + m["arc_tolerance_mm"].as_f64().unwrap_or(0.);
                 if seen[j]
                     || (name == "ball"
@@ -139,7 +128,9 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
                     if budget < 0 {
                         return Err("assembly sweep exceeds budget".into());
                     }
-                    if facet.swept_contact(a, q, r)
+                    let flat =
+                        name == "holder" && tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) > 0.;
+                    if facet.swept_cap_contact(a, q, r, flat)
                         >= a[2] + z + if name == "ball" { 1e-6 } else { -1e-6 }
                     {
                         hits.push(json!({"op":op["id"],"source":m["source"],"sample":i,"pair":[name,"workpiece"],"facet":fi}));

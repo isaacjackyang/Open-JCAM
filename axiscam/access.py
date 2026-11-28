@@ -48,10 +48,8 @@ def check(part, reports, trace):
         ]
         index = geodesic.FacetIndex(bounds, list(range(len(mesh))))
         top = [max(q[2] for q in f) for f in mesh]
-        envelopes = [
-            ("shank", tool["flute_mm"], tool["diameter_mm"] / 2),
-            ("holder", tool["stickout_mm"], tool["holder_diameter_mm"] / 2),
-        ]
+        envelopes = [("shank", tool["flute_mm"], tool["diameter_mm"] / 2)]
+        envelopes.extend(("holder", lo, r) for lo, _, r in surface.fixture.holder_bands(tool))
         if "indexed_ac" in plan or ("cad" in part and tool["role"] == "ball"):
             envelopes.append(("ball", tool["diameter_mm"] / 2, tool["diameter_mm"] / 2))
         recorded = set()
@@ -64,11 +62,12 @@ def check(part, reports, trace):
             prev = q
             delta = [v - u for u, v in zip(a, q)]
             for name, z, radius in envelopes:
+                flat = name == "holder" and tool.get("holder_chamfer_mm", 0) > 0
                 r = radius + m.get("arc_tolerance_mm", 0)
                 if name in recorded:
                     continue
-                # A spherical lower cap encloses the cylinder's flat bottom.
-                # If its centreline clears the upper surface, the cylinder clears too.
+                # Each chamfer band uses its flat bottom and outer radius.
+                # Legacy envelopes retain their spherical clearance allowance.
                 box = (
                     min(a[0], q[0]) - r,
                     max(a[0], q[0]) + r,
@@ -82,7 +81,7 @@ def check(part, reports, trace):
                     if limit < 0:
                         raise ValueError("assembly sweep exceeds budget")
                     height = max(
-                        surface.contact(a[0], a[1], face, r)
+                        surface.contact(a[0], a[1], face, r, flat)
                         for face in surface.prism_faces(mesh[fi], delta)
                     )
                     if height >= a[2] + z + (0.000001 if name == "ball" else -0.000001):

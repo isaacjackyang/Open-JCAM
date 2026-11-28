@@ -3,7 +3,7 @@ const S = CAM_SCHEMA, machines = S['x-machines'], posts = S['x-posts'], modes = 
 const fields = S.properties.options.properties;
 const nodes = {machine:byId('machine'),post:byId('post'),operation:byId('op')};
 const titles = ['裝夾概覽','加工選項','刀庫與刀具','機台 M 碼','後處理與驗證','加工模擬','多軸運動','車銑交接','曲面精加工','曲面五軸','工法庫','零件專案','STEP / IGES 模型','機台設定檔'];
-const fieldNames = {id:'刀具實例 ID',type:'刀具類型',slot:'實體刀位',diameter_mm:'刀徑／刀桿外徑 (mm)',overhang_mm:'伸出量 (mm)',offset:'補正號',remaining_min:'剩餘壽命 (min)',sister:'姊妹刀群組',action:'動作識別碼（英文小寫）',code:'機台 M 碼',purpose:'用途',phase:'允許的起始狀態',completion:'完成條件',signal:'完成信號名稱',mutex:'互斥資源群組'};
+const fieldNames = {holder_diameter_mm:'刀柄外徑 mm',holder_length_mm:'刀柄長度 mm',holder_chamfer_mm:'刀柄前端導角軸向長度 mm',holder_chamfer_angle_deg:'導角與刀軸夾角 °',id:'刀具實例 ID',type:'刀具類型',slot:'實體刀位',diameter_mm:'刀徑／刀桿外徑 (mm)',overhang_mm:'伸出量 (mm)',offset:'補正號',remaining_min:'剩餘壽命 (min)',sister:'姊妹刀群組',action:'動作識別碼（英文小寫）',code:'機台 M 碼',purpose:'用途',phase:'允許的起始狀態',completion:'完成條件',signal:'完成信號名稱',mutex:'互斥資源群組'};
 const words = {endmill:'平刀',ballmill:'球刀',drill:'鑽頭',turn_insert:'車刀片組件',live_axial:'軸向動力刀',live_radial:'徑向動力刀',idle:'待機',turning:'主軸車削',c_indexed:'C 軸定位完成',c_interp:'C 軸伺服插補',milling:'銑削',controller_ack:'控制器確認',signal:'等待具名信號'};
 let page=8, group='', search='', editing=null;
 const initial=()=>({version:1,machine:'xyz',post:'linuxcnc',operation:'mill',options:{},tools:[],m_codes:[]});
@@ -47,6 +47,9 @@ function semantics(c){
   const reserved=new Set([0,1,2,3,4,5,6,7,8,9,19,30,98,99]);
   const ids=new Set(),slots=new Set(),actions=new Set(),codes=new Set();
   for(const t of c.tools){
+    if(t.holder_chamfer_mm>0 && (!t.holder_length_mm || !t.holder_diameter_mm || t.holder_chamfer_mm>t.holder_length_mm
+      || t.holder_chamfer_mm*Math.tan((t.holder_chamfer_angle_deg??45)*Math.PI/180)>t.holder_diameter_mm/2+1e-9))
+      return '請確認刀柄外徑與長度，導角超出刀柄尺寸。';
     if(ids.has(t.id)||slots.has(t.slot))return '刀具 ID 與實體刀位各自必須唯一。';
     if(c.machine!=='xyzc'&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
     ids.add(t.id);slots.add(t.slot);
@@ -108,6 +111,7 @@ function render(){
   const content=byId('content');
   const parent=navigation.find(([,pages])=>pages.includes(page))[0];
   content.replaceChildren(el("p",parent,"crumb"),el("h1",page===12?"CAD 加工工作區":titles[page]));
+  if(page!==1)content.append(settingGuide(pageGuideKeys[page]));
   if(page===13)machineManager(content);
   if(page===5)machining(content);
   if(page===6)axisView(content);
@@ -148,6 +152,7 @@ function options(content,post){
   input.oninput=()=>{search=input.value;draw();};
   function draw(){
     list.replaceChildren();
+    if(!post)list.append(settingGuide(({切削方式:"allowance",進退刀與連接:"link",旋轉與姿態:"rotary",車銑切換:"turn",刀庫管理:"holder",模擬與剩料:"stock"})[group]||"allowance"));
     for(const [k,p] of available){
       if(search?!(k+p.title+p.description).toLowerCase().includes(search.toLowerCase()):p['x-group']!==group)continue;
       const row=el('div',undefined,'option'),desc=el('div'),label=el('label',p.title+(p['x-unit']?' ('+p['x-unit']+')':''));label.htmlFor=k;
@@ -162,7 +167,7 @@ function options(content,post){
         note('已更新「'+p.title+'」，可匯出設定。');render();document.getElementById(k)?.focus();};
       row.append(desc,ctl);list.append(row);
     }
-    if(!list.childElementCount)list.append(el('p','找不到符合的設定。'));
+    if(!list.querySelector(".option"))list.append(el('p','找不到符合的設定。'));
   }
   draw();
 }
@@ -186,13 +191,15 @@ function edit(kind,index){
       let values=p.enum;if(k==='phase')values=values.filter(v=>config.machine==='xyzc'?v!=='milling':!['turning','c_indexed','c_interp'].includes(v));
       if(k==='type'&&config.machine!=='xyzc')values=values.filter(v=>!['turn_insert','live_axial','live_radial'].includes(v));
       choices(ctl,subset(words,values),old[k]??values[0]);
-    }else{ctl.type=['integer','number'].includes(p.type)?'number':'text';if(ctl.type==='number'){ctl.step=p.type==='integer'?'1':'any';ctl.min=p.minimum??0;ctl.required=true;}if(p.minLength)ctl.required=true;if(p.pattern&&k!=='purpose'&&k!=='id')ctl.pattern=p.pattern;ctl.value=old[k]??'';}
+    }else{ctl.type=['integer','number'].includes(p.type)?'number':'text';if(ctl.type==='number'){ctl.step=p.type==='integer'?'1':'any';ctl.min=p.minimum??0;ctl.required=S.properties[kind].items.required.includes(k);if(p.maximum!==undefined)ctl.max=p.maximum;}if(p.minLength)ctl.required=true;if(p.pattern&&k!=='purpose'&&k!=='id')ctl.pattern=p.pattern;ctl.value=old[k]??p.default??'';}
     l.append(ctl);form.append(l);
   }
+  byId('dialog').querySelector('.setting-guide')?.remove();
+  form.before(settingGuide(kind==='tools'?'holder':'mcode'));
   byId('dialog').showModal();
 }
 byId('edit').onsubmit=e=>{e.preventDefault();const {kind,index}=editing,row={};
-  for(const ctl of byId('fields').querySelectorAll('input,select'))row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();
+  for(const ctl of byId('fields').querySelectorAll('input,select')){if(ctl.type==='number' && ctl.value==='')continue;row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();}
   const rows=[...config[kind]];rows[index<0?rows.length:index]=row;
   const error=problem({...config,[kind]:rows});if(error){byId('formerror').textContent=error;return;}
   config[kind]=rows;byId('dialog').close();note('項目已儲存在本次設定。');render();

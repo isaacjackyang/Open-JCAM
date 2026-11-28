@@ -1,6 +1,6 @@
 """Portable part planning, kinematics and virtual controller recipes."""
 
-from math import atan2, acos, sin, cos, pi, radians, sqrt, hypot, ceil
+from math import atan2, acos, tan, sin, cos, pi, radians, sqrt, hypot, ceil
 from .recipes import require
 
 
@@ -249,6 +249,47 @@ def choose_index(ctx, part, op, setup, job, options):
     )
 
 
+def holder_nose(ctx, tool):
+    depth = ctx.getv(tool, "holder_chamfer_mm", 0)
+    angle = ctx.getv(tool, "holder_chamfer_angle_deg", 45)
+    radius = tool["holder_diameter_mm"] / 2
+    nose = radius - depth * tan(radians(angle))
+    require(depth <= tool["holder_length_mm"] and nose >= -1e-9, "holder chamfer exceeds holder dimensions")
+    return max(0, nose)
+
+
+def holder_sections(ctx, tool):
+    # Upper-end radius encloses every cross section in each axial band.
+    radius = tool["holder_diameter_mm"] / 2
+    stick = tool["stickout_mm"]
+    end = stick + tool["holder_length_mm"]
+    depth = ctx.getv(tool, "holder_chamfer_mm", 0)
+    nose = holder_nose(ctx, tool)
+    sections = []
+    if depth > 0:
+        for i in ctx.steps(8):
+            sections.append([stick + depth*i/8, stick + depth*(i+1)/8, nose + (radius-nose)*(i+1)/8])
+    if stick + depth < end:
+        sections.append([stick + depth, end, radius])
+    return sections
+
+
+def holder_hull(ctx, tool, radial):
+    # Circumscribed rings keep the spindle envelope conservative between vertices.
+    points = []
+    stick = tool["stickout_mm"]
+    radius = tool["holder_diameter_mm"] / 2
+    rings = [[stick, holder_nose(ctx, tool)], [stick + tool["holder_chamfer_mm"], radius], [stick + tool["holder_length_mm"], radius]]
+    for k in ctx.steps(3):
+        for i in ctx.steps(16):
+            theta = (2*i+1)*pi/16
+            x = rings[k][1] * cos(theta) / cos(pi/16)
+            y = rings[k][1] * sin(theta) / cos(pi/16)
+            z = rings[k][0]
+            points.append([z,x,y] if radial else [x,y,z])
+    return points
+
+
 def prepare_part(ctx, part):
     tools = part["tools"]
     setups = part["setups"]
@@ -262,6 +303,8 @@ def prepare_part(ctx, part):
         and ctx.unique(ops, "id"),
         "duplicate setup, WCS, tool slot or operation",
     )
+    for i in ctx.steps(len(tools)):
+        holder_nose(ctx, tools[i])
     for i in ctx.steps(len(setups)):
         axes = setups[i]["model_axes"]
         for j in ctx.steps(3):
@@ -937,6 +980,8 @@ def check_twin(ctx, part, reports, trace):
                 "min_mm": [stick, -h, -h] if radial else [-h, -h, stick],
                 "max_mm": [stick + length, h, h] if radial else [h, h, stick + length],
             }
+            if ctx.getv(t, "holder_chamfer_mm", 0) > 0:
+                holder = ctx.overlay(holder, {"convex_vertices_mm": holder_hull(ctx, t, radial)})
             shank = {
                 "id": "shank",
                 "frame": "spindle",
@@ -1399,15 +1444,15 @@ def overlap_list(ctx, box, obstacles):
     return False
 
 
-def axis_transition(ctx, u, v, d, e, tool, r, flute, faces, fixtures, angle, margin):
+def axis_transition(ctx, u, v, d, e, tool, sections, r, flute, faces, fixtures, angle, margin):
     stick = tool["stickout_mm"] - r
     end = stick + tool["holder_length_mm"]
     pad = angle * angle * max(abs(end), r) / 8 + margin + 0.001
-    holder = swept_axis_box(
-        ctx, u, v, d, e, stick, end, tool["holder_diameter_mm"] / 2, pad
-    )
-    if overlap_list(ctx, holder, faces) or overlap_list(ctx, holder, fixtures):
-        return False
+    for i in ctx.steps(len(sections)):
+        band = sections[i]
+        holder = swept_axis_box(ctx, u, v, d, e, band[0]-r, band[1]-r, band[2], pad)
+        if overlap_list(ctx, holder, faces) or overlap_list(ctx, holder, fixtures):
+            return False
     shank = swept_axis_box(ctx, u, v, d, e, flute - r, stick, r, pad)
     if overlap_list(ctx, shank, faces):
         return False
@@ -1443,6 +1488,7 @@ def search_tool_axes(ctx, project, centers, nominal, margin):
     job = project["surface"]
     tool = job["tool_assembly"]
     r = job["ball_diameter_mm"] / 2
+    sections = holder_sections(ctx, tool)
     flute = config["flute_mm"]
     require(r <= flute <= tool["stickout_mm"], "invalid cutting length in axis search")
     fixtures = []
@@ -1499,6 +1545,7 @@ def search_tool_axes(ctx, project, centers, nominal, margin):
                         d,
                         opt,
                         tool,
+                        sections,
                         r,
                         flute,
                         faces,
@@ -1607,6 +1654,8 @@ def qualified_sister(ctx, t, base):
         and t["stickout_mm"] == base["stickout_mm"]
         and t["holder_diameter_mm"] == base["holder_diameter_mm"]
         and t["holder_length_mm"] == base["holder_length_mm"]
+        and ctx.getv(t,"holder_chamfer_mm",0) == ctx.getv(base,"holder_chamfer_mm",0)
+        and (ctx.getv(t,"holder_chamfer_mm",0) == 0 or ctx.getv(t,"holder_chamfer_angle_deg",45) == ctx.getv(base,"holder_chamfer_angle_deg",45))
         and ctx.getv(t, "point_angle_deg", 180)
         == ctx.getv(base, "point_angle_deg", 180)
         and ctx.getv(t, "thread_angle_deg", 60)

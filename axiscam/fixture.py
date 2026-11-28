@@ -39,12 +39,19 @@ def distance2(a, b, lo, hi, t0, t1):
     return best
 
 
+def holder_bands(tool):
+    from .flow_recipes import holder_sections
+    from .methods import Context
+    return holder_sections(Context(), tool)
+
+
 def inspect(job, moves):
     fixtures = job.get("fixtures", [])
     tool = job.get("tool_assembly")
     radius = job["ball_diameter_mm"] / 2
     if tool and tool["stickout_mm"] < radius:
         raise ValueError("stickout shorter than ball radius")
+    bands = holder_bands(tool) if tool else []
     if not fixtures:
         return []
     if not tool:
@@ -57,22 +64,15 @@ def inspect(job, moves):
         raise ValueError("fixture sweep workload exceeds limit")
     # Enclose coordinate rounding in the metric NC post.
     fixtures=[{**f,"min_mm":[v-.0005 for v in f["min_mm"]],"max_mm":[v+.0005 for v in f["max_mm"]]} for f in fixtures]
+    envelopes = [("ball",radius,radius,radius), ("shank",radius,radius,tool["stickout_mm"])]
+    envelopes.extend(("holder",r,lo,hi) for lo,hi,r in bands)
     hits = []
     reported = set()
     for i, m in enumerate(moves):
         a, b = moves[max(0, i - 1)]["xyz"], m["xyz"]
         for f in fixtures:
             lo, hi = f["min_mm"], f["max_mm"]
-            for part, r, z0, z1 in [
-                ("ball", radius, radius, radius),
-                ("shank", radius, radius, tool["stickout_mm"]),
-                (
-                    "holder",
-                    tool["holder_diameter_mm"] / 2,
-                    tool["stickout_mm"],
-                    tool["stickout_mm"] + tool["holder_length_mm"],
-                ),
-            ]:
+            for part, r, z0, z1 in envelopes:
                 key = (f["id"], part)
                 if key in reported:
                     continue

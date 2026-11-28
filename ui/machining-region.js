@@ -8,7 +8,7 @@ function machiningRegionPanel(host, part, op, button, pending) {
   const details = el("details");
   details.id = "machining-region";
   details.append(el("summary", "限制加工範圍" + (saved ? " · 已套用" : "")));
-  host.append(details);
+  details.append(settingGuide("region"));host.append(details);
   let mounted = false;
   details.ontoggle = () => {
     if (details.open && !mounted) {

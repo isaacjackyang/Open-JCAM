@@ -72,7 +72,7 @@ function axisView(content) {
   );
   const details = el("details"),
     title = el("summary", "編輯刀尖位置、方向與軸行程");
-  details.append(title);
+  details.append(title,settingGuide("rotary"));
   content.append(details);
   const table = el("table"),
     head = el("tr");

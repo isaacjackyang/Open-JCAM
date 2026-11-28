@@ -20,7 +20,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
   preset.setAttribute("aria-label", format + " 視角");
   choices(
     preset,
-    { iso: "等角", top: "俯視", bottom: "仰視", front: "前視", right: "右視" },
+    { iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back:"後視", left:"左視", right: "右視" },
     camera?.preset ?? "iso",
   );
   const canvas = el("canvas", undefined, "axis-canvas");
@@ -52,7 +52,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
         : "點選一條邊。拖曳旋轉，滾輪縮放。",
     );
   toolbar.append(preset, read);
-  host.append(toolbar, canvas, hint, list);
+  const viewport=el("div",undefined,"cad-viewport");viewport.append(canvas);
+  host.append(toolbar, viewport, hint, list);
   if (inspect) {
     list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
     canvas.style.cursor="grab";
@@ -76,8 +77,16 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     edgeAt = new Int32Array(w * h);
   let yaw = camera?.yaw ?? -Math.PI / 3,
     alt = camera?.alt ?? 0.65,
+    roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
     drag;
+  const updateCube=mountViewCube(viewport,([x,y,z])=>{
+    yaw=x||y?Math.atan2(y,x):-Math.PI/2;
+    alt=Math.atan2(z,Math.hypot(x,y));roll=0;
+    const aligned=[x,y,z].filter(Boolean).length===1;
+    preset.value=aligned?(z?(z>0?"top":"bottom"):x?(x>0?"right":"left"):(y>0?"back":"front")):"";
+    draw();
+  },step=>{roll=(roll+step*Math.PI/2)%(2*Math.PI);preset.value="";draw();});
   function draw() {
     const image = ctx.createImageData(w, h),
       rgb = new Uint32Array(image.data.buffer);
@@ -86,21 +95,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     depth.fill(-Infinity);
     faceAt.fill(-1);
     edgeAt.fill(-1);
-    const ca = Math.cos(alt),
-      sa = Math.sin(alt),
-      cy = Math.cos(yaw),
-      sy = Math.sin(yaw),
-      scale = (zoom * (h - 32)) / span;
+    const projectVector=cameraProjection(yaw,alt,roll);
+    updateCube(projectVector);
+    const scale = (zoom * (h - 32)) / span;
     function project(pt) {
-      const x = pt[0] - center[0],
-        y = pt[1] - center[1],
-        z = pt[2] - center[2],
-        along = cy * x + sy * y;
-      return [
-        w / 2 + (-sy * x + cy * y) * scale,
-        h / 2 + (sa * along - ca * z) * scale,
-        ca * along + sa * z,
-      ];
+      const [u,v,depth]=projectVector([pt[0]-center[0],pt[1]-center[1],pt[2]-center[2]]);
+      return [w/2+u*scale,h/2+v*scale,depth];
     }
     for (const [i, f] of cad.faces.entries())
       for (const tri of f.triangles_mm) {
@@ -208,9 +208,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
       top: [-Math.PI / 2, Math.PI / 2],
       bottom: [-Math.PI / 2, -Math.PI / 2],
       front: [-Math.PI / 2, 0],
-      right: [0, 0],
+      right: [0, 0], left:[Math.PI,0], back:[Math.PI/2,0],
     }[preset.value];
-    zoom = 1;
+    roll = 0;zoom = 1;
     draw();
   };
   canvas.onwheel = (e) => {
@@ -232,8 +232,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
       dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
     if (drag.moved) {
-      yaw = drag.yaw - dx * 0.01;
-      alt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, drag.alt + dy * 0.01));
+      yaw = drag.yaw - (dx*Math.cos(roll)+dy*Math.sin(roll)) * 0.01;
+      alt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, drag.alt + (dy*Math.cos(roll)-dx*Math.sin(roll)) * 0.01));
       preset.selectedIndex = -1;
       draw();
     }
@@ -283,5 +283,5 @@ function cadPicker(host, cad, mode, initial, onChange, camera) {
     }
   };
   draw();
-  return () => ({yaw, alt, zoom, preset: preset.value});
+  return () => ({yaw, alt, roll, zoom, preset: preset.value});
 }

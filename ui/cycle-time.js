@@ -74,7 +74,7 @@ function timingSettings(host, part, button) {
     grid = el("div", undefined, "grid"),
     fields = [];
   s.append(
-    el("summary", "機台動作時間（秒）"),
+    el("summary", "機台動作時間（秒）"),settingGuide("timing"),
     el(
       "p",
       "填入量測或預估值，留白表示時間未知。機台 M 動作的時間含信號等待。",

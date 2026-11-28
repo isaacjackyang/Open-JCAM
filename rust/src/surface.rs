@@ -30,6 +30,9 @@ fn cross(a: P, b: P) -> P {
 
 // Return the highest centre of a ball touching this facet at a fixed XY.
 pub(crate) fn contact(x: f64, y: f64, tri: &Tri, r: f64) -> f64 {
+    cap_contact(x, y, tri, r, false)
+}
+fn cap_contact(x: f64, y: f64, tri: &Tri, r: f64, flat: bool) -> f64 {
     let mut best = f64::NEG_INFINITY;
     for i in 0..3 {
         let a = tri[i];
@@ -40,7 +43,7 @@ pub(crate) fn contact(x: f64, y: f64, tri: &Tri, r: f64) -> f64 {
         if length == 0.0 {
             let h2 = r * r - px * px - py * py;
             if h2 >= -EPS {
-                best = best.max(a[2].max(b[2]) + h2.max(0.0).sqrt());
+                best = best.max(a[2].max(b[2]) + if flat { 0. } else { h2.max(0.0).sqrt() });
             }
             continue;
         }
@@ -57,6 +60,11 @@ pub(crate) fn contact(x: f64, y: f64, tri: &Tri, r: f64) -> f64 {
         if lo > hi + EPS {
             continue;
         }
+        if flat {
+            let extreme = if dz >= 0. { hi } else { lo };
+            best = best.max(a[2] + extreme * dz / length);
+            continue;
+        }
         let s = (along + half * dz / length.hypot(dz)).max(lo).min(hi);
         best = best.max(a[2] + s * dz / length + (h2 - (s - along).powi(2)).max(0.0).sqrt());
     }
@@ -65,12 +73,22 @@ pub(crate) fn contact(x: f64, y: f64, tri: &Tri, r: f64) -> f64 {
     let v = difference(c, a);
     let [nx, ny, nz] = cross(u, v);
     if nz != 0.0 {
-        let norm = nx.hypot(ny).hypot(nz).copysign(nz);
+        let slope = nx.hypot(ny);
+        let norm = (if flat {
+            if slope == 0. {
+                1.
+            } else {
+                slope
+            }
+        } else {
+            slope.hypot(nz)
+        })
+        .copysign(nz);
         let (qx, qy) = (x - r * nx / norm - a[0], y - r * ny / norm - a[1]);
         let t = (qx * v[1] - qy * v[0]) / nz;
         let s = (u[0] * qy - u[1] * qx) / nz;
         if t.min(s).min(1.0 - t - s) >= -1e-12 {
-            best = best.max(a[2] + t * u[2] + s * v[2] + r * nz / norm);
+            best = best.max(a[2] + t * u[2] + s * v[2] + if flat { 0. } else { r * nz / norm });
         }
     }
     best
@@ -116,9 +134,12 @@ impl Facet {
         (hi > lo + EPS).then_some((lo, hi))
     }
     pub(crate) fn swept_contact(&self, p: P, q: P, r: f64) -> f64 {
+        self.swept_cap_contact(p, q, r, false)
+    }
+    pub(crate) fn swept_cap_contact(&self, p: P, q: P, r: f64, flat: bool) -> f64 {
         let delta = difference(q, p);
         let far = self.tri.map(|v| difference(v, delta));
-        let test = |tri: &Tri| contact(p[0], p[1], tri, r);
+        let test = |tri: &Tri| cap_contact(p[0], p[1], tri, r, flat);
         let mut h = test(&self.tri).max(test(&far));
         // Upper hull of the facet swept opposite to the cutter translation.
         for i in 0..3 {

@@ -187,6 +187,32 @@ class PartProjects(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify(j, edited)
 
+    def test_holder_nose_against_machine_components(self):
+        part = fixture("arc.part.json")
+        part["operations"][0]["job"]["parameters"]["sweep_deg"] = 10
+        part["machine"]["bodies"] = [
+            dict(id=name,frame="spindle",min_mm=[7.4,-.1,z],max_mm=[7.6,.1,z+.15])
+            for name,z in [("front",18.05),("body",21.05)]
+        ]
+        part["machine"]["collision_pairs"] = [["holder","front"],["holder","body"]]
+        for size,expected in [(0,{"front","body"}),(2,{"body"})]:
+            part["tools"][0]["holder_chamfer_mm"] = size
+            for calculate in (parts.simulate, lambda p: rust("simulate",p)):
+                self.assertEqual({r["pair"][1] for r in calculate(part)["issues"]},expected)
+
+    def test_chamfer_sweeps_workpiece_facet(self):
+        part = fixture("arc.part.json")
+        part["operations"][0]["job"]["parameters"]["sweep_deg"] = 10
+        part["cad"] = plate()["cad"]
+        part["cad"]["faces"] = part["cad"]["faces"][:1]
+        facet = part["cad"]["faces"][0]
+        for z, size, expected in [(14.2,0,True),(14.2,2,False),(17,2,True)]:
+            facet["triangles_mm"] = [[[19.4,0,z],[19.6,0,z],[19.4,.2,z]]]
+            part["tools"][0]["holder_chamfer_mm"] = size
+            for calculate in (parts.simulate, lambda p: rust("simulate",p)):
+                hits = [r["pair"] for r in calculate(part)["issues"]]
+                self.assertEqual(["holder","workpiece"] in hits, expected)
+
     def test_multi_setup_and_controller_profiles(self):
         j = single(plate(), "peck", "T4")
         other = deepcopy(j["setups"][0])

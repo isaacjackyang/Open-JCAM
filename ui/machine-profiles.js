@@ -399,7 +399,7 @@ function machineManager(host) {
     p.machine,
   );
   const hardware = el("details");
-  hardware.append(el("summary", "軸行程、停機點與機台組件"));
+  hardware.append(el("summary", "軸行程、停機點與機台組件"),settingGuide("rotary"));
   editor.append(hardware);
   const axes = el("div", undefined, "grid");
   hardware.append(axes);
@@ -470,7 +470,7 @@ function machineManager(host) {
     timeGrid = el("div", undefined, "grid"),
     delays = [];
   time.append(
-    el("summary", "機台動作時間（秒）"),
+    el("summary", "機台動作時間（秒）"),settingGuide("timing"),
     el("p", "留白表示時間未知。"),
     timeGrid,
   );
@@ -498,7 +498,7 @@ function machineManager(host) {
   codes.value = JSON.stringify(p.m_codes, null, 2);
   field(hardware, "裝夾 M 碼動作 JSON", codes);
   const opts = el("details");
-  opts.append(el("summary", "後處理輸出與機台行為"));
+  opts.append(el("summary", "後處理輸出與機台行為"),settingGuide("post"));
   editor.append(opts);
   const values = [];
   for (const [k, s] of Object.entries(fields)) {

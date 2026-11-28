@@ -8,7 +8,7 @@ function linkSettings(host, part, op, button, pending) {
     cfg = structuredClone(op.links || {}),
     form = el("div");
   details.append(
-    el("summary", "下刀、進刀與退刀" + (op.links ? " · 已自訂" : "")),
+    el("summary", "下刀、進刀與退刀" + (op.links ? " · 已自訂" : "")),settingGuide("link"),
     form,
   );
   host.append(details);

@@ -5,7 +5,7 @@ function boxStockForm(host, part, invalidate, refreshView) {
   const status = el("output"), apply = el("button", "套用虛擬毛坯");
   apply.type = "submit";
   form.append(el("p", "位置以裝夾座標表示，方料由頂面沿負 Z 延伸。"), grid, apply, status);
-  section.append(summary, form);
+  section.append(summary,settingGuide("stock"), form);
   host.append(section);
   let edited = false;
   function number(label, min, max) {

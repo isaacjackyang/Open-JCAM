@@ -151,13 +151,16 @@ export function surfaceView(host, project, result) {
     );
   if (project.tool_assembly) {
     const a = project.tool_assembly;
-    for (const [r, h, base, color] of [
-      [radius, a.stickout_mm - radius, radius, 0xb7944f],
-      [a.holder_diameter_mm / 2, a.holder_length_mm, a.stickout_mm, 0x727f83],
+    const depth=a.holder_chamfer_mm??0,body=a.holder_diameter_mm/2;
+    const nose=body-depth*Math.tan((a.holder_chamfer_angle_deg??45)*Math.PI/180);
+    for (const [r, bottom, h, base, color] of [
+      [radius,radius, a.stickout_mm - radius, radius, 0xb7944f],
+      [body,nose,depth,a.stickout_mm,0x727f83],
+      [body,body,a.holder_length_mm-depth,a.stickout_mm+depth,0x727f83],
     ]) {
       if (h <= 0) continue;
       const cylinder = new T.Mesh(
-        new T.CylinderGeometry(r, r, h, 24),
+        new T.CylinderGeometry(r, bottom, h, 24),
         new T.MeshStandardMaterial({ color }),
       );
       cylinder.rotation.x = Math.PI / 2;

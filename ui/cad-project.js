@@ -115,7 +115,7 @@ function cadWorkspace(host) {
   };
   tolLabel.append(tolerance);
   host.append(
-    tolLabel,
+    tolLabel,settingGuide("tolerance"),
     el("p", "預設 0.05 mm。較小的弦差會增加曲面刀路使用的三角面數。"),
   );
   if (cadModel?.exchange_base64) {
