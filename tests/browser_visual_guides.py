@@ -16,10 +16,22 @@ with sync_playwright() as pw:
     cube = page.get_by_role("group", name="視角方塊")
     face = lambda label: cube.get_by_role("button", name=label, exact=True).first
     board = page.get_by_label("STEP 面與邊預覽")
+    projection = page.get_by_role("combobox", name="投影", exact=True)
+    expect(projection).to_have_value("orthographic")
+    expect(page.get_by_label("STEP 視角")).to_have_value("iso")
     page.get_by_label("STEP 原生面").select_option("Face3")
     face("上面視角").click()
     expect(page.get_by_label("STEP 視角")).to_have_value("top")
     top_image = board.evaluate("c=>c.toDataURL()")
+    projection.select_option("perspective")
+    assert board.evaluate("c=>c.toDataURL()") != top_image
+    expect(page.get_by_label("STEP 視角")).to_have_value("top")
+    face("右上邊視角").click()
+    expect(projection).to_have_value("perspective")
+    face("上面視角").click()
+    projection.select_option("orthographic")
+    assert board.evaluate("c=>c.toDataURL()") == top_image
+    expect(page.get_by_label("STEP 原生面")).to_have_values(["Face3"])
     face("右上邊視角").click()
     # The two adjacent face centres have equal projected areas at 45 degrees.
     def area(face_name):

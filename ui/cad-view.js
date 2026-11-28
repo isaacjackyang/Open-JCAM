@@ -1,4 +1,6 @@
-// Orthographic depth buffer shared by drawing and hit testing, including on machines without WebGL.
+// Projection is a display preference for this workbench session.
+let cadProjectionMode = "orthographic";
+const cadIsometricAngles = [-Math.PI / 4, Math.atan(1 / Math.sqrt(2))];
 function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
   const format =
     cad.kind === "iges_topology"
@@ -24,6 +26,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     { iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back:"後視", left:"左視", right: "右視" },
     camera?.preset ?? "iso",
   );
+  const projectionLabel = el("label", "投影"), projection = el("select");
+  choices(projection, {orthographic: "等角（平行投影）", perspective: "透視"}, cadProjectionMode);
+  projectionLabel.append(projection);
   const canvas = el("canvas", undefined, "axis-canvas");
   canvas.width = 800;
   canvas.height = host.closest(".cad-stage") ? 510 : 340;
@@ -52,7 +57,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
         ? "點選幾何可加入或移除選取。拖曳旋轉，滾輪縮放。"
         : "點選一條邊。拖曳旋轉，滾輪縮放。",
     );
-  toolbar.append(preset, read);
+  const directionLabel = el("label", "方向");
+  directionLabel.append(preset);
+  toolbar.append(projectionLabel, directionLabel, read);
   const viewport=el("div",undefined,"cad-viewport");viewport.append(canvas);
   host.append(toolbar, viewport, hint, list);
   if(objectPick){hint.textContent="點選零件可編輯用途和位置。橙色為治具，藍色為參考零件。";canvas.setAttribute("aria-label","場景零件預覽");}
@@ -65,20 +72,26 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     h = canvas.height;
   const lo = [Infinity, Infinity, Infinity],
     hi = lo.map(() => -Infinity);
+  function includePoint(p) {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], p[k]);
+      hi[k] = Math.max(hi[k], p[k]);
+    }
+  }
   for (const f of drawFaces)
     for (const tri of f.triangles_mm)
-      for (const p of tri)
-        for (let k = 0; k < 3; k++) {
-          lo[k] = Math.min(lo[k], p[k]);
-          hi[k] = Math.max(hi[k], p[k]);
-        }
+      for (const p of tri) includePoint(p);
+  // Scene toolpaths can extend beyond both the workpiece and the fixtures.
+  for (const edge of cad.edges)
+    for (const p of edge.points_mm) includePoint(p);
+  if (!Number.isFinite(lo[0])) includePoint([0, 0, 0]);
   const center = lo.map((n, k) => (n + hi[k]) / 2),
     span = Math.max(0.001, Math.hypot(...hi.map((n, k) => n - lo[k])));
   const depth = new Float64Array(w * h),
     faceAt = new Int32Array(w * h),
     edgeAt = new Int32Array(w * h);
-  let yaw = camera?.yaw ?? -Math.PI / 3,
-    alt = camera?.alt ?? 0.65,
+  let yaw = camera?.yaw ?? cadIsometricAngles[0],
+    alt = camera?.alt ?? cadIsometricAngles[1],
     roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
     drag;
@@ -100,9 +113,15 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     const projectVector=cameraProjection(yaw,alt,roll);
     updateCube(projectVector);
     const scale = (zoom * (h - 32)) / span;
+    const perspective = projection.value === "perspective";
+    // A 40° vertical field of view at unit zoom. All geometry lies inside
+    // a sphere of radius span/2, comfortably in front of this camera.
+    const distance = span / (2 * Math.tan(Math.PI / 9));
     function project(pt) {
       const [u,v,depth]=projectVector([pt[0]-center[0],pt[1]-center[1],pt[2]-center[2]]);
-      return [w/2+u*scale,h/2+v*scale,depth];
+      const factor = perspective ? distance / (distance - depth) : 1;
+      // depth * factor is affine in screen coordinates on faces and edges.
+      return [w/2+u*scale*factor, h/2+v*scale*factor, depth*factor];
     }
     for (const [i, f] of drawFaces.entries())
       for (const tri of f.triangles_mm) {
@@ -178,10 +197,17 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
           if (x < 0 || y < 0 || x >= w || y >= h) continue;
           const k = y * w + x,
             z = a[2] + s * (b[2] - a[2]);
+          // Convert the interpolated depth difference back to model units
+          // for the edge visibility tolerance, including the local pixel size.
+          const factor = perspective ? 1 + z / distance : 1;
+          const gap = perspective && Number.isFinite(depth[k])
+            ? (depth[k] - z) / (factor * (1 + depth[k] / distance))
+            : depth[k] - z;
+          const pixel = 1 / (scale * factor);
           // Polygon and curve tessellations can disagree within the import tolerance.
           if (
-            depth[k] - z > cad.deflection_mm * 2 + 1 / scale &&
-            !(neighbors.get(e.id)?.has(faceAt[k]) && depth[k] - z < 3 / scale)
+            gap > cad.deflection_mm * 2 + pixel &&
+            !(neighbors.get(e.id)?.has(faceAt[k]) && gap < 3 * pixel)
           )
             continue;
           if (z < edgeDepth[k]) continue;
@@ -204,9 +230,13 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[]) {
     onChange([...selected]);
   }
   list.onchange = () => update([...list.selectedOptions].map((o) => o.value));
+  projection.onchange = () => {
+    cadProjectionMode = projection.value;
+    draw();
+  };
   preset.onchange = () => {
     [yaw, alt] = {
-      iso: [-Math.PI / 3, 0.65],
+      iso: cadIsometricAngles,
       top: [-Math.PI / 2, Math.PI / 2],
       bottom: [-Math.PI / 2, -Math.PI / 2],
       front: [-Math.PI / 2, 0],

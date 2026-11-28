@@ -1,5 +1,5 @@
-// Rotate the screen basis around the line of sight. Both the CAD mesh and cube
-// use the same orthographic projection, including after a quarter turn.
+// Rotate the screen basis around the line of sight. The CAD mesh and cube share
+// this orientation in both projection modes, including after a quarter turn.
 function cameraProjection(yaw, alt, roll) {
   const cy = Math.cos(yaw),
     sy = Math.sin(yaw),

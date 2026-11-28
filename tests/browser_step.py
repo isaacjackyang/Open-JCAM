@@ -61,8 +61,15 @@ try:
         page.get_by_label("STEP 加工工法").select_option("drill")
         page.get_by_label("自裝夾 Z0 量至刀尖的深度 mm").fill("2.5")
         top()
+        projection = page.get_by_role("combobox", name="投影", exact=True)
+        projection.select_option("perspective")
+        span = math.sqrt(24**2 + 16**2 + 5**2)
+        distance = span / (2 * math.tan(math.radians(20)))
         for x in (18, 30):
-            pick_top(x, 28, (22, 28), math.sqrt(24**2 + 16**2 + 5**2))
+            # The hole rims are 2.5 mm nearer than the plate centre.
+            projected_x = 22 + (x - 22) * distance / (distance - 2.5)
+            pick_top(projected_x, 28, (22, 28), span)
+        projection.select_option("orthographic")
         edges = page.get_by_label("STEP 原生邊")
         assert edges.evaluate("s=>[...s.selectedOptions].map(x=>x.value)") == [
             "Edge10",
@@ -117,6 +124,7 @@ try:
         page.locator("#file").set_input_files(str(model))
         expect(page.get_by_role("heading", name=model.name)).to_be_visible()
         top()
+        projection.select_option("perspective")
         pick_top(16, 12, (16, 12), math.sqrt(32**2 + 24**2 + 8**2))
         assert page.get_by_label("STEP 原生面").input_value() == "Face3"
         # Access the underside after changing camera direction; no rear-face click-through.
