@@ -12,6 +12,12 @@
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
+### Windows 安裝 Hermes Agent 的 MCP
+
+先在平常啟動 Hermes 的終端機確認 `hermes --version` 能執行，再從專案根目錄雙擊 `INSTALL_HERMES_MCP.cmd`。程式優先使用 Windows 版 Hermes，將 Open-JCAM 安裝到專案的 `.venv`，呼叫 `hermes mcp add open-jcam` 登錄 stdio 服務，再以 `hermes mcp test open-jcam` 測試連線。依 Hermes 畫面選擇工具；重新安裝時，Hermes 可能會詢問是否更新同名登錄。完成後開啟新的 Hermes 對話，輸入「請用 open-jcam 的 list_capabilities 列出加工能力」。
+
+只有 Hermes 裝在 WSL2 裡才需要 WSL。找不到 Windows 版時，安裝程式會嘗試預設的 WSL 發行版。也可在 Windows 命令提示字元執行 `INSTALL_HERMES_MCP.cmd --wsl Ubuntu` 指定已安裝的發行版。這時由 Linux 端的 Hermes 登錄 Linux 執行檔，虛擬環境位於該使用者資料目錄下的 `open-jcam/mcp-venv`。兩種環境都需要 Python 3.10 以上；Ubuntu 建立虛擬環境時需要 python3-venv。STEP／IGES 與精確去料需要在執行 MCP 的那個環境配置 FreeCAD。[Hermes MCP 說明](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
+
 ### Windows 檢查 FreeCAD 匯入環境
 
 在專案資料夾的命令提示字元執行 `START_UI.cmd --check-freecad`。看到 `FreeCAD and Part OK` 及 Python、模組路徑後，執行 `START_UI.cmd` 並匯入 `examples/drill-plate.step`。如曾啟動舊版，請先關閉舊工作台的命令視窗。
