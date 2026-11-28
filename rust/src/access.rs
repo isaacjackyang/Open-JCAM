@@ -129,7 +129,7 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
                         return Err("assembly sweep exceeds budget".into());
                     }
                     let flat =
-                        name == "holder" && tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) > 0.;
+                        name == "holder" && (!tool["holder_front_step"].is_null() || tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) > 0.);
                     if facet.swept_cap_contact(a, q, r, flat)
                         >= a[2] + z + if name == "ball" { 1e-6 } else { -1e-6 }
                     {

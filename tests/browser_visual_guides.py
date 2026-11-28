@@ -53,18 +53,34 @@ with sync_playwright() as pw:
     dialog.get_by_label("刀柄長度 mm").fill("24")
     dialog.get_by_label("刀柄前端導角軸向長度 mm").fill("2")
     dialog.get_by_label("導角與刀軸夾角 °").fill("45")
+    dialog.get_by_label("兩段直徑刀柄").check()
+    dialog.get_by_label("前段小徑 mm").fill("8")
+    dialog.get_by_label("前段長度（含導角）mm").fill("10")
+    if os.getenv("HOLDER_STEP_SCREENSHOT"):
+        dialog.locator("summary").click()
+        dialog.screenshot(path=os.environ["HOLDER_STEP_SCREENSHOT"])
     button("儲存項目").click()
     expect(dialog).to_be_hidden()
     button("零件專案").click()
     page.get_by_text("整件刀庫", exact=True).click()
     button("帶入裝夾刀庫的刀柄尺寸").click()
     expect(page.locator("article").get_by_label("刀柄前端導角軸向長度 mm")).to_have_value("2")
+    expect(page.locator("article").get_by_label("兩段直徑刀柄")).to_be_checked()
+    expect(page.locator("article").get_by_label("前段小徑 mm")).to_have_value("8")
     button("儲存整件刀庫").click()
     expect(page.locator("article").get_by_label("刀柄前端導角軸向長度 mm")).to_be_hidden(timeout=30000)
     with page.expect_download(timeout=60000) as download:
         button("儲存零件專案").click()
     tool=json.loads(Path(download.value.path()).read_text())["tools"][0]
     assert tool["holder_chamfer_mm"] == 2 and tool["holder_chamfer_angle_deg"] == 45
+    assert tool["holder_front_step"] == {"diameter_mm":8,"length_mm":10}
+    page.get_by_text("整件刀庫",exact=True).click()
+    page.locator("article").get_by_label("兩段直徑刀柄").uncheck()
+    expect(page.locator("article").get_by_label("前段小徑 mm")).to_be_hidden()
+    button("儲存整件刀庫").click()
+    with page.expect_download(timeout=60000) as download:
+        button("儲存零件專案").click()
+    assert "holder_front_step" not in json.loads(Path(download.value.path()).read_text())["tools"][0]
     assert not errors, errors
     browser.close()
 print("Cube faces, 45-degree edges, roll, geometry selection, 14 illustrated pages and tool transfer passed.")

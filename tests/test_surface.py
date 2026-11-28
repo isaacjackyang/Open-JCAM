@@ -201,6 +201,17 @@ class SurfaceFinish(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "chamfer exceeds"):
                 calculate(job)
 
+    def test_two_diameter_surface_assembly(self):
+        assembly = dict(stickout_mm=5, holder_diameter_mm=8, holder_length_mm=8,
+                        holder_front_step={"diameter_mm": 4, "length_mm": 4}, holder_chamfer_mm=1)
+        probes = [("nose", -1.8, 5.05), ("front", -1.8, 6.5),
+                  ("below", -3.6, 8.6), ("rear", -3.6, 9.1)]
+        job = self.job | dict(triangles_mm=panel(0,4,0,4,lambda x,y:0), ball_diameter_mm=2,
+                              stepover_mm=1, stock_top_mm=4, tool_assembly=assembly,
+                              fixtures=[dict(id=id,min_mm=[1,y,z],max_mm=[3,y+.05,z+.05]) for id,y,z in probes])
+        for plan in (surface.plan,lambda p:rust("surface",p)):
+            self.assertEqual({h["fixture"] for h in plan(job)["fixture_hits"]},{"front","rear"})
+
     def test_invalid_input_limits(self):
         for patch in (
             {"stock_top_mm": 0},

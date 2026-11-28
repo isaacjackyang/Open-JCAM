@@ -200,6 +200,26 @@ class PartProjects(unittest.TestCase):
             for calculate in (parts.simulate, lambda p: rust("simulate",p)):
                 self.assertEqual({r["pair"][1] for r in calculate(part)["issues"]},expected)
 
+    def test_two_diameter_holder_has_a_square_shoulder_and_only_one_chamfer(self):
+        part = fixture("arc.part.json")
+        part["operations"][0]["job"]["parameters"]["sweep_deg"] = 10
+        tool = part["tools"][0]
+        tool.update(holder_front_step={"diameter_mm": 8, "length_mm": 6}, holder_chamfer_mm=1)
+        probes = [("nose", 3.7, 18.02), ("front", 3.7, 20),
+                  ("below_shoulder", 7.4, 23.7), ("above_shoulder", 7.4, 24.02)]
+        part["machine"]["bodies"] = [
+            dict(id=name, frame="spindle", min_mm=[r,-.05,z], max_mm=[r+.05,.05,z+.05])
+            for name,r,z in probes]
+        part["machine"]["collision_pairs"] = [["holder",name] for name,_,_ in probes]
+        for simulate in (parts.simulate, lambda p: rust("simulate",p)):
+            self.assertEqual({row["pair"][1] for row in simulate(part)["issues"]}, {"front","above_shoulder"})
+        for change in ({"diameter_mm":16}, {"length_mm":tool["holder_length_mm"]}, {"length_mm":.5}):
+            invalid=deepcopy(part)
+            invalid["tools"][0]["holder_front_step"].update(change)
+            for plan in (parts.plan, lambda p: rust("plan",p)):
+                with self.assertRaisesRegex(ValueError, "holder|chamfer"):
+                    plan(invalid)
+
     def test_chamfer_sweeps_workpiece_facet(self):
         part = fixture("arc.part.json")
         part["operations"][0]["job"]["parameters"]["sweep_deg"] = 10

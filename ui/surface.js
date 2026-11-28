@@ -189,6 +189,7 @@ function surfacePanel(content) {
         invalidate();
       };
     }
+    const step=holderStepEditor(assemblyForm,job.tool_assembly,()=>{step.apply(job.tool_assembly);invalidate();});
   }
   function ensureAssembly() {
     job.tool_assembly ??= {

@@ -206,12 +206,15 @@ function partForms(host, part, button, markDirty, machineBox) {
         });
       }
       if(spec.key==="tools"){
+        const step=holderStepEditor(panel,template,()=>panel.oninput());
+        read.push(obj=>step.apply(obj));
         const sources=config.tools.filter(t=>t.holder_diameter_mm && t.holder_length_mm);
         if(sources.length){
           const choice=el("select");choice.setAttribute("aria-label","裝夾刀庫刀柄來源");
           choices(choice,Object.fromEntries(sources.map(t=>[t.id,t.id+" · #"+t.slot])),sources[0].id);panel.append(choice);
           button(panel,"帶入裝夾刀庫的刀柄尺寸",()=>{
             const t=sources.find(t=>t.id===choice.value);
+            step.set(t.holder_front_step);
             for(const [key,v] of Object.entries({stickout_mm:t.overhang_mm,holder_diameter_mm:t.holder_diameter_mm,
               holder_length_mm:t.holder_length_mm,holder_chamfer_mm:t.holder_chamfer_mm??0,holder_chamfer_angle_deg:t.holder_chamfer_angle_deg??45}))
               panel.querySelector('[name="'+key+'"]').value=v;

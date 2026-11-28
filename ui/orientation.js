@@ -168,7 +168,9 @@ function orientationPanel(content) {
   for(const [key,label,val] of [['stickout_mm','刀具伸出量 mm',18],['holder_diameter_mm','刀柄直徑 mm',12],['holder_length_mm','刀柄長度 mm',25],['holder_chamfer_mm','刀柄前端導角軸向長度 mm',0],['holder_chamfer_angle_deg','導角與刀軸夾角 °',45]]){
     const l=el('label',label),f=el('input');f.type='number';f.step='any';f.value=project.surface.tool_assembly?.[key]??val;f.disabled=!enable.checked;f.oninput=invalidate;l.append(f);grid.append(l);assembly[key]=f;
   }
-  enable.onchange=()=>{for(const f of [...Object.values(options),...Object.values(assembly)])f.disabled=!enable.checked;invalidate();};
+  const step=holderStepEditor(grid,project.surface.tool_assembly??{},invalidate);
+  step.enable(enable.checked);
+  enable.onchange=()=>{step.enable(enable.checked);for(const f of [...Object.values(options),...Object.values(assembly)])f.disabled=!enable.checked;invalidate();};
   machine.oninput = invalidate;
   form.onsubmit = (e) => e.preventDefault();
   demo.onclick = () =>
@@ -212,7 +214,10 @@ function orientationPanel(content) {
       };
       if (spec.stock === undefined) delete candidate.stock;
       else candidate.stock = spec.stock;
-      if(enable.checked)candidate.surface={...project.surface,tool_assembly:Object.fromEntries(Object.entries(assembly).map(([k,f])=>[k,Number(f.value)]))};
+      if(enable.checked){
+        const tool=Object.fromEntries(Object.entries(assembly).map(([k,f])=>[k,Number(f.value)]));
+        step.apply(tool);candidate.surface={...project.surface,tool_assembly:tool};
+      }
       if(enable.checked)candidate.axis_search=Object.fromEntries(Object.entries(options).map(([k,f])=>[k,Number(f.value)]));else delete candidate.axis_search;
       const ans = await nativeCall("orient", candidate);
       if (active !== computeToken || revision !== rev) return;

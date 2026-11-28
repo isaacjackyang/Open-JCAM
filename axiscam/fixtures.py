@@ -1,6 +1,7 @@
 """Fixed-axis fixture avoidance. Scene envelopes are in model coordinates."""
 
 from math import hypot
+from .holder import holder_sections
 from .recipes import require, unique_sorted
 from .regions import local_point, lerp_xyz
 
@@ -10,7 +11,12 @@ def fixture_boxes(ctx, part, setup, tool):
     scene = ctx.getv(part, "scene_objects", [])
     cfg = ctx.getv(part, "fixture_avoidance", {})
     clearance = ctx.getv(cfg, "clearance_mm", 2)
-    radius = max(tool["diameter_mm"], tool["holder_diameter_mm"]) / 2
+    bands = [[0, max(tool["diameter_mm"], tool["holder_diameter_mm"]) / 2]]
+    if ctx.getv(tool,"holder_front_step",None) != None:
+        bands = [[0,tool["diameter_mm"]/2]]
+        sections = holder_sections(ctx,tool)
+        for j in ctx.steps(len(sections)):
+            bands.append([sections[j][0], sections[j][2]])
     for i in ctx.steps(len(scene)):
         obj = scene[i]
         if obj["role"] == "fixture":
@@ -35,7 +41,9 @@ def fixture_boxes(ctx, part, setup, tool):
                 ymax = max(ymax, p[1])
                 top = max(top, p[2])
             margin = clearance + ctx.getv(obj, "tolerance_mm", 0)
-            boxes.append([xmin-radius-margin, xmax+radius+margin, ymin-radius-margin, ymax+radius+margin, top+margin])
+            for j in ctx.steps(len(bands)):
+                radius = bands[j][1]
+                boxes.append([xmin-radius-margin, xmax+radius+margin, ymin-radius-margin, ymax+radius+margin, top+margin-bands[j][0]])
     return boxes
 
 

@@ -2,21 +2,17 @@
 // are illustrative; dimensions and labels explain the associated form fields.
 const settingGuides = {
   holder: [
-    "刀具伸出量與刀柄前端導角",
-    "伸出量從刀尖量到刀柄端面。導角長度沿刀軸量，角度以刀軸為基準。",
+    "刀具伸出量、兩段直徑與前端導角",
+    "兩段刀柄的前段較細。前段長度含導角，從伸出量終點量到直角肩部；導角角度以刀軸為基準。",
     (g) => {
-      g.body("M24 61H160V77H24Z");
-      g.body("M160 53L178 35H315V103H178L160 85Z");
-      for (const x of [33, 45, 57, 69]) g.line("M" + x + " 76l8-15");
-      g.line("M160 35V53M160 35H178", true);
-      g.cut("M160 53L178 35M160 85L178 103");
-      g.line("M24 85V110M160 93V110M24 105H160");
-      g.label(66, 125, "伸出量");
-      g.leader("M168 42L130 18H98");
-      g.label(41, 22, "環狀導角");
-      g.label(207, 73, "夾持刀柄");
-      g.line("M160 90V106M178 104V115M160 110H178");
-      g.label(176, 127, "軸向導角長度");
+      g.body("M24 61H111V75H24Z");
+      g.body("M111 60L120 51H211V33H310V103H211V85H120L111 76Z");
+      for (const x of [33,45,57]) g.line("M"+x+" 74l8-13");
+      g.cut("M111 60L120 51M111 76L120 85");
+      g.leader("M116 55L91 28H56"); g.label(19,22,"前端導角");
+      g.label(134,73,"前段小徑"); g.label(224,73,"後段大徑");
+      g.line("M24 84V108M111 82V108M24 103H111M111 103H211M211 92V108");
+      g.label(40,124,"伸出量"); g.label(131,124,"前段長度");
     },
   ],
   fixture: [

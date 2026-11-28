@@ -113,6 +113,14 @@
           "minimum": 0.01,
           "maximum": 1000
         },
+        "holder_front_step": {
+          "type": "object",
+          "properties": {
+            "diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+            "length_mm": {"type": "number", "minimum": 0.01, "maximum": 1000}
+          },
+          "required": ["diameter_mm", "length_mm"], "additionalProperties": false
+        },
         "holder_chamfer_mm": {"type": "number", "minimum": 0, "maximum": 1000, "default": 0},
         "holder_chamfer_angle_deg": {"type": "number", "minimum": 0.1, "maximum": 89.9, "default": 45},
         "holder_length_mm": {

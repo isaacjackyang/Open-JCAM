@@ -56,6 +56,16 @@ class FixtureRouting(unittest.TestCase):
         self.assertIn("Z10.1000000", nc)
         parts.verify(p, nc)
 
+    def test_stepped_holder_routes_only_when_the_clamp_reaches_its_diameter(self):
+        part=plate_with_clamp()
+        part["scene_objects"]=[clamp("vise", [15,6,0], [17,8,18])]
+        part["tools"][0]["holder_front_step"]={"diameter_mm":6,"length_mm":10}
+        for height,blocked in [(18,False),(36,True)]:
+            part["scene_objects"][0]["max_mm"][2]=height
+            for plan in (parts.plan,lambda p:rust("plan",p)):
+                stats=plan(part)["operations"][0]["plan"]["fixture_routing"]
+                self.assertEqual(stats["skipped_cut_spans"]>0,blocked)
+
     def test_overlap_offsets_reference_and_travel(self):
         p = plate_with_clamp()
         moved = deepcopy(p["scene_objects"][0])

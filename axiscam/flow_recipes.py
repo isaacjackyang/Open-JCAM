@@ -5,6 +5,7 @@ from .recipes import require
 
 
 from .cutting_data import cutting_feed_limit, cutting_values
+from .holder import holder_nose, holder_sections
 from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
 from .links import apply_links
 from .regions import clip_region,dot3,local_point,step_ring
@@ -250,45 +251,22 @@ def choose_index(ctx, part, op, setup, job, options):
     )
 
 
-def holder_nose(ctx, tool):
-    depth = ctx.getv(tool, "holder_chamfer_mm", 0)
-    angle = ctx.getv(tool, "holder_chamfer_angle_deg", 45)
-    radius = tool["holder_diameter_mm"] / 2
-    nose = radius - depth * tan(radians(angle))
-    require(depth <= tool["holder_length_mm"] and nose >= -1e-9, "holder chamfer exceeds holder dimensions")
-    return max(0, nose)
-
-
-def holder_sections(ctx, tool):
-    # Upper-end radius encloses every cross section in each axial band.
-    radius = tool["holder_diameter_mm"] / 2
-    stick = tool["stickout_mm"]
-    end = stick + tool["holder_length_mm"]
-    depth = ctx.getv(tool, "holder_chamfer_mm", 0)
-    nose = holder_nose(ctx, tool)
-    sections = []
-    if depth > 0:
-        for i in ctx.steps(8):
-            sections.append([stick + depth*i/8, stick + depth*(i+1)/8, nose + (radius-nose)*(i+1)/8])
-    if stick + depth < end:
-        sections.append([stick + depth, end, radius])
-    return sections
-
-
-def holder_hull(ctx, tool, radial):
-    # Circumscribed rings keep the spindle envelope conservative between vertices.
+def holder_body(ctx, start, end, radius, radial, rings):
+    body = {"id": "holder", "frame": "spindle",
+            "min_mm": [start,-radius,-radius] if radial else [-radius,-radius,start],
+            "max_mm": [end,radius,radius] if radial else [radius,radius,end]}
+    if len(rings) == 0:
+        return body
+    # The two cylinders must remain separate convex bodies at the square shoulder.
     points = []
-    stick = tool["stickout_mm"]
-    radius = tool["holder_diameter_mm"] / 2
-    rings = [[stick, holder_nose(ctx, tool)], [stick + tool["holder_chamfer_mm"], radius], [stick + tool["holder_length_mm"], radius]]
-    for k in ctx.steps(3):
+    for k in ctx.steps(len(rings)):
         for i in ctx.steps(16):
             theta = (2*i+1)*pi/16
             x = rings[k][1] * cos(theta) / cos(pi/16)
             y = rings[k][1] * sin(theta) / cos(pi/16)
             z = rings[k][0]
             points.append([z,x,y] if radial else [x,y,z])
-    return points
+    return ctx.overlay(body, {"convex_vertices_mm": points})
 
 
 def prepare_part(ctx, part):
@@ -980,14 +958,18 @@ def check_twin(ctx, part, reports, trace):
             r = t["diameter_mm"] / 2
             h = t["holder_diameter_mm"] / 2
             radial = t["role"] == "live_radial"
-            holder = {
-                "id": "holder",
-                "frame": "spindle",
-                "min_mm": [stick, -h, -h] if radial else [-h, -h, stick],
-                "max_mm": [stick + length, h, h] if radial else [h, h, stick + length],
-            }
-            if ctx.getv(t, "holder_chamfer_mm", 0) > 0:
-                holder = ctx.overlay(holder, {"convex_vertices_mm": holder_hull(ctx, t, radial)})
+            step = ctx.getv(t, "holder_front_step", {})
+            shoulder = stick + ctx.getv(step, "length_mm", length)
+            front = ctx.getv(step, "diameter_mm", 2*h)/2
+            depth = ctx.getv(t, "holder_chamfer_mm", 0)
+            rings = []
+            if depth > 0 or shoulder < stick+length:
+                rings = [[stick, holder_nose(ctx,t)], [stick+depth,front], [shoulder,front]]
+            holder = holder_body(ctx,stick,shoulder,front,radial,rings)
+            rear = None
+            if shoulder < stick+length:
+                rear = holder_body(ctx,shoulder,stick+length,h,radial,[[shoulder,h],[stick+length,h]])
+                rear = ctx.overlay(rear, {"axis_factors": linear_frame("spindle", layout)})
             shank = {
                 "id": "shank",
                 "frame": "spindle",
@@ -1017,7 +999,10 @@ def check_twin(ctx, part, reports, trace):
                 if pair[1] == "shank"
                 else ctx.lookup(bodies, pair[1])
             )
-            if swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, arc_pad):
+            hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, arc_pad)
+            if not hit and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
+                hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, arc_pad)
+            if hit:
                 issues.append(
                     {
                         "op": rec["op"],
@@ -1650,6 +1635,8 @@ def life_minutes(ctx, machine, rep, setup, tool):
 
 def qualified_sister(ctx, t, base):
     group = ctx.getv(base, "sister_group", "")
+    step = ctx.getv(t, "holder_front_step", {})
+    base_step = ctx.getv(base, "holder_front_step", {})
     return (
         group != ""
         and ctx.getv(t, "sister_group", "") == group
@@ -1661,6 +1648,8 @@ def qualified_sister(ctx, t, base):
         and t["stickout_mm"] == base["stickout_mm"]
         and t["holder_diameter_mm"] == base["holder_diameter_mm"]
         and t["holder_length_mm"] == base["holder_length_mm"]
+        and ctx.getv(step, "diameter_mm", 0) == ctx.getv(base_step, "diameter_mm", 0)
+        and ctx.getv(step, "length_mm", 0) == ctx.getv(base_step, "length_mm", 0)
         and ctx.getv(t,"holder_chamfer_mm",0) == ctx.getv(base,"holder_chamfer_mm",0)
         and (ctx.getv(t,"holder_chamfer_mm",0) == 0 or ctx.getv(t,"holder_chamfer_angle_deg",45) == ctx.getv(base,"holder_chamfer_angle_deg",45))
         and ctx.getv(t, "point_angle_deg", 180)

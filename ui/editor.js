@@ -47,9 +47,7 @@ function semantics(c){
   const reserved=new Set([0,1,2,3,4,5,6,7,8,9,19,30,98,99]);
   const ids=new Set(),slots=new Set(),actions=new Set(),codes=new Set();
   for(const t of c.tools){
-    if(t.holder_chamfer_mm>0 && (!t.holder_length_mm || !t.holder_diameter_mm || t.holder_chamfer_mm>t.holder_length_mm
-      || t.holder_chamfer_mm*Math.tan((t.holder_chamfer_angle_deg??45)*Math.PI/180)>t.holder_diameter_mm/2+1e-9))
-      return '請確認刀柄外徑與長度，導角超出刀柄尺寸。';
+    const error=holderStepError(t);if(error)return error;
     if(ids.has(t.id)||slots.has(t.slot))return '刀具 ID 與實體刀位各自必須唯一。';
     if(c.machine!=='xyzc'&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
     ids.add(t.id);slots.add(t.slot);
@@ -191,6 +189,10 @@ function edit(kind,index){
   editing={kind,index};const spec=S.properties[kind].items.properties,old=config[kind][index]||{},form=byId('fields');form.replaceChildren();byId('formerror').textContent='';
   byId('dialogtitle').textContent=(index<0?'新增':'編輯')+(kind==='tools'?'刀具':'機台 M 碼');
   for(const [k,p] of Object.entries(spec)){
+    if(k==="holder_front_step"){
+      editing.holderStep=holderStepEditor(form,old);
+      continue;
+    }
     const l=el('label',fieldNames[k]),ctl=el(p.enum?'select':'input');ctl.name=k;
     if(p.enum){
       let values=p.enum;if(k==='phase')values=values.filter(v=>config.machine==='xyzc'?v!=='milling':!['turning','c_indexed','c_interp'].includes(v));
@@ -204,7 +206,8 @@ function edit(kind,index){
   byId('dialog').showModal();
 }
 byId('edit').onsubmit=e=>{e.preventDefault();const {kind,index}=editing,row={};
-  for(const ctl of byId('fields').querySelectorAll('input,select')){if(ctl.type==='number' && ctl.value==='')continue;row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();}
+  for(const ctl of byId('fields').querySelectorAll('input[name],select[name]')){if(ctl.type==='number' && ctl.value==='')continue;row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();}
+  editing.holderStep?.apply(row);
   const rows=[...config[kind]];rows[index<0?rows.length:index]=row;
   const error=problem({...config,[kind]:rows});if(error){byId('formerror').textContent=error;return;}
   config[kind]=rows;byId('dialog').close();note('項目已儲存在本次設定。');render();

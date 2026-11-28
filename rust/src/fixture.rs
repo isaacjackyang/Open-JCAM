@@ -62,7 +62,7 @@ fn timed_z(a: f64, b: f64, lo: f64, hi: f64) -> Option<(f64, f64)> {
 }
 pub(crate) fn holder_bands(tool: &Value) -> Result<Vec<[f64; 3]>> {
     let stick = tool["stickout_mm"].as_f64().ok_or("missing stickout")?;
-    if tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) == 0. {
+    if tool["holder_front_step"].is_null() && tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) == 0. {
         return Ok(vec![[
             stick,
             stick

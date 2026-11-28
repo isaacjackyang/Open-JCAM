@@ -27,13 +27,20 @@ function machinePreview(canvas,part,trace) {
     const tool=tools.get(m.tool),radial=tool.role==='live_radial';
     const box=(id,lo,hi,r)=>({id,frame:'spindle',points:shape({min_mm:radial?[lo,-r,-r]:[-r,-r,lo],max_mm:radial?[hi,r,r]:[r,r,hi]})});
     const base=tool.stickout_mm,r=tool.holder_diameter_mm/2,c=tool.holder_chamfer_mm??0;
-    const holder=box('holder',base,base+tool.holder_length_mm,r);
-    if(c>0){
-      const nose=r-c*Math.tan((tool.holder_chamfer_angle_deg??45)*Math.PI/180);
-      holder.points=[[base,nose],[base+c,r],[base+tool.holder_length_mm,r]].flatMap(([z,radius])=>
-        Array.from({length:24},(_,i)=>{const t=i*Math.PI/12,x=radius*Math.cos(t),y=radius*Math.sin(t);return radial?[z,x,y]:[x,y,z];}));
+    const holders=[];
+    const front=(tool.holder_front_step?.diameter_mm??tool.holder_diameter_mm)/2;
+    const shoulder=base+(tool.holder_front_step?.length_mm??tool.holder_length_mm);
+    function section(start,end,lower,upper,depth){
+      const b=box('holder',start,end,upper);
+      if(tool.holder_front_step||depth>0){
+        b.points=[[start,lower],[start+depth,upper],[end,upper]].flatMap(([z,radius])=>
+          Array.from({length:24},(_,i)=>{const t=i*Math.PI/12,x=radius*Math.cos(t),y=radius*Math.sin(t);return radial?[z,x,y]:[x,y,z];}));
+      }
+      holders.push(b);
     }
-    return [...fixtures,holder,box('tool',0,base,tool.diameter_mm/2)];
+    section(base,shoulder,front-c*Math.tan((tool.holder_chamfer_angle_deg??45)*Math.PI/180),front,c);
+    if(tool.holder_front_step)section(shoulder,base+tool.holder_length_mm,r,r,0);
+    return [...fixtures,...holders,box('tool',0,base,tool.diameter_mm/2)];
   }
   function outline(points){
     const sorted=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);

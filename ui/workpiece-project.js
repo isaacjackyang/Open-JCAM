@@ -11,9 +11,8 @@ function checkToolLibrary(tools){
       if(slots.has(t.slot+i))throw Error("刀庫內有重疊的刀位。");
       slots.add(t.slot+i);
     }
-    if(t.flute_mm>t.stickout_mm || (t.holder_chamfer_mm??0)>t.holder_length_mm ||
-      (t.holder_chamfer_mm??0)*Math.tan((t.holder_chamfer_angle_deg??45)*Math.PI/180)>t.holder_diameter_mm/2+1e-9)
-      throw Error("請檢查刀具 "+t.id+" 的刃長、伸出量與刀柄導角。");
+    const error=holderStepError(t);if(error)throw Error(t.id+" · "+error);
+    if(t.flute_mm>t.stickout_mm)throw Error("請檢查刀具 "+t.id+" 的刃長及伸出量。");
   }
 }
 function checkWorkpieceFile(part){

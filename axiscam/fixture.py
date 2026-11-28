@@ -40,7 +40,7 @@ def distance2(a, b, lo, hi, t0, t1):
 
 
 def holder_bands(tool):
-    from .flow_recipes import holder_sections
+    from .holder import holder_sections
     from .methods import Context
     return holder_sections(Context(), tool)
 

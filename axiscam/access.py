@@ -62,7 +62,7 @@ def check(part, reports, trace):
             prev = q
             delta = [v - u for u, v in zip(a, q)]
             for name, z, radius in envelopes:
-                flat = name == "holder" and tool.get("holder_chamfer_mm", 0) > 0
+                flat = name == "holder" and ("holder_front_step" in tool or tool.get("holder_chamfer_mm", 0) > 0)
                 r = radius + m.get("arc_tolerance_mm", 0)
                 if name in recorded:
                     continue
