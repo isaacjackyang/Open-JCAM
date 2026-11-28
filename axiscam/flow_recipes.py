@@ -294,6 +294,7 @@ def prepare_part(ctx, part):
     tools = part["tools"]
     setups = part["setups"]
     ops = part["operations"]
+    require(len(ops)>0,"add an operation before planning the workpiece")
     machine = part["machine"]
     require(
         ctx.unique(tools, "id")

@@ -75,6 +75,7 @@ function methodPreview(host,moves,axes,project) {
 }
 function methodPanel(host) {
   const key=methodKey,spec=CAM_METHODS.methods[key],job=methodDrafts.get(key);
+  if(partDraft.tool_library_name)host.append(el('p','加入目的地 · '+partDraft.name+' · '+partDraft.tool_library_name));
   const family=el('select'),method=el('select'),bar=el('div',undefined,'choice');
   family.setAttribute('aria-label','工法分類');method.setAttribute('aria-label','加工工法');
   choices(family,Object.fromEntries(CAM_METHODS.families.map((name,i)=>[i+1,name])),spec.family);
@@ -120,7 +121,7 @@ function methodPanel(host) {
   function clear(){
     ticket++;latest=null;report=null;preview.replaceChildren();if(drawPatch)drawPatch();
     loc.disabled=post.disabled=stock.disabled=rest.disabled=true;
-    save.disabled=run.disabled=pendingErrors.size>0;
+    add.disabled=save.disabled=run.disabled=pendingErrors.size>0;
     feedback.textContent=pendingErrors.size?[...pendingErrors.values()][0]:'參數已變更，請重新計算刀路。';
   }
   const inputs=new Map();
@@ -182,6 +183,15 @@ function methodPanel(host) {
     next.parameters.step=Math.min(next.parameters.dia/2,job.parameters.step);
     openMethod('rest_rough',next);
   });
-  const add=el("button","加入零件工序");actions.append(add);action(add,async active=>{await nativeCall("plan",job);if(active())appendMethodToPart(job);});
+  const toolSelect=el("select");
+  if(partDraft.tool_library_name){
+    const label=el("label","加入「"+partDraft.name+"」使用的刀具");
+    const tools=partDraft.tools.filter(t=>t.role===spec.tool_role);
+    choices(toolSelect,{"":"依工法刀徑配對",...Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"]))},"");
+    label.append(toolSelect);actions.append(label);toolSelect.onchange=()=>ticket++;
+    projectButton(actions,"返回目前工件",()=>switchProjectStage("operations"));
+  }
+  const add=el("button","加入零件工序");actions.append(add);
+  action(add,active=>appendMethodToPart(job,toolSelect.value,active));
   clear();run.click();
 }

@@ -93,15 +93,22 @@ function newStockPart() {
   part.operations.push({id: 'OP1', tool: tool.id, setup: part.setups[0].id, job});
   openPart(part);
 }
-function openPart(project,index=0){
-  partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=11;render();
+function openPart(project,index=0,stage="operations"){
+  projectStage=stage;
+  partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
 }
-function appendMethodToPart(job){
-  job=structuredClone(job);job.post=partDraft.operations[0].job.post;
-  const tool=availableTool(partDraft,job);
-  let n=partDraft.operations.length+1;while(partDraft.operations.some(o=>o.id==='OP'+n))n++;
-  partDraft.operations.push({id:'OP'+n,tool:tool.id,setup:partDraft.setups[0].id,job:structuredClone(job)});
-  openPart(partDraft,partDraft.operations.length-1);
+async function appendMethodToPart(job,toolId,active){
+  const ticket=partTicket,draft=structuredClone(partDraft),partPage=page;
+  job=structuredClone(job);job.post=projectPost(draft);
+  const tool=toolId?draft.tools.find(t=>t.id===toolId):availableTool(draft,job);
+  if(toolId){
+    if(!tool || tool.role!==CAM_METHODS.methods[job.method].tool_role)throw Error("請選擇適用這道工序的刀具。");
+    if(job.parameters.dia!==undefined)job.parameters.dia=tool.diameter_mm;
+  }
+  let n=draft.operations.length+1;while(draft.operations.some(o=>o.id==='OP'+n))n++;
+  draft.operations.push({id:'OP'+n,tool:tool.id,setup:draft.setups[0].id,job});
+  await nativeCall("plan",draft);
+  if(active() && ticket===partTicket && partPage===page)openPart(draft,draft.operations.length-1);
 }
 function partPanel(host){
   const part=partDraft;let op=part.operations[partSelected],report=null,twin=null;
@@ -114,7 +121,23 @@ function partPanel(host){
     const b=el('button',label,primary?'primary':undefined);parent.append(b);
     b.onclick=async()=>{try{await fn()}catch(e){if(b.isConnected){msg.textContent=e.message;note(e.message,true);}}};return b;
   }
-  button(bar,'新建無模型零件',newStockPart);
+  function rename(){
+    part.name=title.value;
+    document.querySelector(".project-head h2").textContent=part.name;
+    const summary=document.querySelector(".workpiece-tree summary");if(summary)summary.textContent="工序樹 · "+part.name;
+  }
+  if(!op){
+    title.oninput=()=>{rename();partTicket++;};
+    const machineBox=el("details");machineBox.append(el("summary","零件機台與後處理"));host.append(machineBox);
+    button(machineBox,"管理機台設定檔",()=>gotoPage(13));
+    const stock=boxStockForm(host,part,()=>partTicket++,()=>{});
+    button(bar,"儲存零件專案",async()=>{stock.applyEdits();await validateWorkpiece(part);saveWorkpieceFile(part);});
+    button(bar,"從模型建立工序",()=>switchProjectStage("cad"));
+    button(bar,"從工法庫加入工序",()=>openMethod(part.machine.model==="xyzc"?"turn_face":"slot"));
+    partForms(host,part,button,()=>{msg.textContent="請先套用表單修改。";},machineBox);
+    return;
+  }
+  if(!part.tool_library_name)button(bar,'新建無模型零件',newStockPart);
   const run=button(bar,'驗證整件',async()=>{
     const rev=++partTicket;report=null;twin=null;plot.replaceChildren();post.disabled=true;
     msg.textContent='計算工序與構件掃掠中…';
@@ -134,7 +157,7 @@ function partPanel(host){
   const save=button(bar,'儲存零件專案',async()=>{
     stockForm.applyEdits();
     const rev=partTicket;await nativeCall('plan',part);
-    if(rev===partTicket&&save.isConnected)downloadText(part.name+'.part.json',JSON.stringify(part,null,2),'application/json');
+    if(rev===partTicket&&save.isConnected)saveWorkpieceFile(part);
   });
   let lineMap=null;
   const mapButton=button(bar,'下載 NC 行號對照',()=>downloadText(part.name+'.lines.json',JSON.stringify(lineMap,null,2),'application/json'));
@@ -176,10 +199,24 @@ function partPanel(host){
   }
   simMode.onchange=()=>{materialRequest++;materialView?.dispose();materialView=null;material.replaceChildren();};
   const materialButton=button(bar,'逐刀去料與清角檢查',inspect);materialButton.id='inspect-stock';
+  const plot=el('section');
+  if(projectStage==="simulation" || projectStage==="nc"){
+    const isSim=projectStage==="simulation";
+    const stockSection=stockForm.section;
+    host.replaceChildren(el("h2",isSim?"工件切削模擬":"整件 G code"),bar,msg);
+    if(isSim){
+      bar.replaceChildren(simLabel,materialButton,run,save);
+      host.append(stockSection,material,plot);
+      if(part.machine.model==="xyzc")run.click();else materialButton.click();
+    }else{
+      bar.replaceChildren(run,post,mapButton);host.append(plot);run.click();
+    }
+    return;
+  }
   const table=el('table',undefined,'turn-log');host.append(table);
   const header=el('tr');for(const t of ['順序','工序','工法','裝夾','刀具'])header.append(el('th',t));table.append(header);
   function invalidate(){partTicket++;materialRequest++;materialView?.dispose();materialView=null;material.replaceChildren();timing.replaceChildren();report=twin=null;post.disabled=mapButton.disabled=true;plot.replaceChildren();msg.textContent='專案已變更，請重新驗證。';}
-  title.oninput=()=>{part.name=title.value;invalidate();};
+  title.oninput=()=>{rename();invalidate();};
   part.operations.forEach((o,i)=>{
     const row=el('tr');row.append(el('td',String(i+1)));const cell=el('td');
     const b=button(cell,o.id,()=>openPart(part,i));b.setAttribute('aria-pressed',String(i===partSelected));if(i===partSelected)b.className='primary';
@@ -187,16 +224,16 @@ function partPanel(host){
     row.append(cell,el('td',CAM_METHODS.methods[o.job.method]?.label||o.job.method),el('td',o.setup),el('td',o.tool));table.append(row);
   });
   const edits=el('div',undefined,'row actions');host.append(edits);
-  button(edits,'加入工序',()=>openMethod(methodKey));
+  button(edits,'加入工序',()=>openMethod(part.tool_library_name?(part.machine.model==='xyzc'?'turn_face':'slot'):methodKey));
   function move(by){const i=partSelected,j=i+by;if(j<0||j>=part.operations.length)return;[part.operations[i],part.operations[j]]=[part.operations[j],part.operations[i]];openPart(part,j);}
   button(edits,'工序上移',()=>move(-1)).disabled=partSelected===0;
   button(edits,'工序下移',()=>move(1)).disabled=partSelected===part.operations.length-1;
-  button(edits,'移除選取工序',()=>{part.operations.splice(partSelected,1);openPart(part,partSelected);}).disabled=part.operations.length<2;
+  button(edits,'移除選取工序',()=>{part.operations.splice(partSelected,1);openPart(part,partSelected);}).disabled=part.operations.length<2 && !part.tool_library_name;
   const assigned=el('div',undefined,'row');host.append(assigned);
   function selector(name,options,val,fn,parent=assigned){
     const l=el('label',name),s=el('select');choices(s,options,val);l.append(s);parent.append(l);s.onchange=()=>{fn(s.value);openPart(part,partSelected)};return s;
   }
-  selector('整件後處理',{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{for(const o of part.operations)o.job.post=v;},machineBox);
+  selector('整件後處理',{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{part.project_post=v;for(const o of part.operations)o.job.post=v;},machineBox);
   selector('使用裝夾',Object.fromEntries(part.setups.map(s=>[s.id,s.id+' · G'+s.wcs])),op.setup,v=>op.setup=v);
   selector('使用刀具',Object.fromEntries(part.tools.map(t=>[t.id,t.id+' · Ø'+t.diameter_mm])),op.tool,v=>op.tool=v);
   if(['rest_flat','rest_rough'].includes(op.job.method))selector('前刀剩料',{'':'專案參數',...Object.fromEntries(part.operations.slice(0,partSelected).map(o=>[o.id,o.id]))},op.stock_from||'',v=>{if(v)op.stock_from=v;else delete op.stock_from;});
@@ -240,7 +277,7 @@ function partPanel(host){
   }).catch(e=>{settings.textContent=e.message;});
   else showSettings({rates:{},parameters:{}});
 
-  const plot=el('section');host.append(plot);
+  host.append(plot);
   function showTrace(){
     plot.replaceChildren(el('h2','機台軌跡與檢查結果'));
     for(const r of report.operations){if(r.plan.indexed_ac)plot.append(el('p',r.id+' · 選用 A '+r.plan.indexed_ac[0]+'° / C '+r.plan.indexed_ac[1]+'°'));}

@@ -53,7 +53,7 @@ function downloadText(name, raw, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function machining(content) {
-  const inspect=el('button','檢查目前零件的逐刀剩料');inspect.onclick=()=>{openPart(partDraft,partSelected);byId('inspect-stock').click();};content.append(inspect);
+  const inspect=el('button','檢查目前零件的逐刀剩料');inspect.disabled=!partDraft.operations.length;inspect.onclick=()=>switchProjectStage('simulation');content.append(inspect);
   const job = geometryDraft;
   const toolbar = el("div", undefined, "row actions"),
     run = el("button", "計算刀路與剩料", "primary"),

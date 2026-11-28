@@ -58,6 +58,7 @@ function availableTool(part, job) {
     (t) => t.role === spec.tool_role && t.diameter_mm === dia,
   );
   if (match) return match;
+  if(part.tool_library_name)throw Error("「"+part.tool_library_name+"」沒有相符刀具（"+spec.tool_role+"，Ø"+dia+" mm）。請修改工序刀徑，或到加工工序的整件刀庫新增刀具。");
   const slot =
     1 +
     Math.max(0, ...part.tools.map((t) => t.slot + (t.occupied_slots || 1) - 1));
@@ -81,10 +82,11 @@ const cadCameras = new WeakMap();
 function cadWorkspace(host) {
   const toolbarMain=el("div",undefined,"row cad-actions");
   host.append(toolbarMain);
-  const noModel=el("button","從虛擬毛坯開始");
-  noModel.onclick=()=>{try{newStockPart();}catch(e){note(e.message,true);}};
-  const stl=el("button","STL 曲面加工");stl.onclick=()=>gotoPage(8);
-  const manage=el("button",preferredMachine()?.name || "選擇加工機台");
+  const managed=!!partDraft.tool_library_name;
+  const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
+  noModel.onclick=()=>{try{if(managed){switchProjectStage("operations");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
+  const stl=el("button",managed?"從 STL 建立工序":"STL 曲面加工");stl.onclick=()=>managed?openMethod("mesh_rough"):gotoPage(8);
+  const manage=el("button",managed?"管理機台設定檔":preferredMachine()?.name || "選擇加工機台");
   manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
   host.append(layout);layout.append(stage,inspector);host=inspector;
@@ -139,8 +141,10 @@ function cadWorkspace(host) {
     );
   const cad = cadModel;
   if (!cad) {
-    const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);cadRevision++;render();};
-    stage.append(el("p","開啟模型以選取加工面或邊。"),sample);return;
+    const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);if(managed){partDraft.cad=cadModel;partTicket++;}cadRevision++;render();};
+    stage.append(el("p","開啟模型以選取加工面或邊。"),sample);
+    if(managed)projectButton(stage,"從工法庫建立工序",()=>openMethod(partDraft.machine.model==="xyzc"?"turn_face":"slot"));
+    return;
   }
   host.append(
     el("h2", "加工幾何"),
@@ -168,10 +172,10 @@ function cadWorkspace(host) {
   }
   choices(
     target,
-    matching
+    managed ? {append:"加入目前工件專案"} : matching
       ? { new: "新建銑削零件", append: "加入目前零件" }
       : { new: "新建銑削零件" },
-    matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
+    managed?"append":matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
   );
   choices(
     method,
@@ -181,7 +185,7 @@ function cadWorkspace(host) {
     cadSelections.get(cad)?.method ?? "mesh_radial",
   );
   const machineSummary=el("p");
-  label("工序目的地", target);
+  if(!managed)label("工序目的地", target);
   toolbar.append(machineSummary);
   label((cad.kind === "iges_topology" ? "IGES" : "STEP") + " 加工工法", method);
   const setup = el("select");
@@ -193,6 +197,14 @@ function cadWorkspace(host) {
     partDraft.setups.find(s=>s.id===cadSelections.get(cad)?.setup)?.id ?? partDraft.setups[0].id,
   );
   label("現有裝夾", setup);
+  const locate=el("select");
+  if(managed && !partDraft.operations.length){
+    label("首道工序模型原點",locate);
+    choices(locate,{setup:"沿用所選裝夾原點",geometry:"依選取幾何定位"},partDraft.setups.some(s=>s.model_origin_mm.some(v=>v!==0))?"setup":"geometry");
+    locate.onchange=()=>epoch++;
+  }
+  const assigned=el("select");
+  if(managed)label("專案刀庫刀具",assigned);
   const depth = el("input");
   depth.type = "number";
   depth.min = 0.001;
@@ -223,18 +235,18 @@ function cadWorkspace(host) {
     epoch = 0,
     region = 0;
   function rememberPicks() {
-    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,depth:depth.value,ids,rings,region});
+    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,tool:assigned.value,depth:depth.value,ids,rings,region});
   }
   function showMachine() {
     const p=preferredMachine();
-    const post=target.value==="new" ? p?.post ?? "linuxcnc" : partDraft.operations[0].job.post;
+    const post=target.value==="new" ? p?.post ?? "linuxcnc" : projectPost(partDraft);
     const model=target.value==="new" ? p?.name ?? machines.xyz.name : partDraft.machine_profile_name ?? partDraft.machine.model.toUpperCase();
     machineSummary.textContent="工序機台 · "+model+" · "+posts[post];
   }
   showMachine();
   function ready() {
     return (
-      ids.length > 0 &&
+      (!managed || (matching && assigned.value && partDraft.machine.model!=="xyzc")) && ids.length > 0 &&
       !rings.some((r) => !r.length) &&
       (depth.disabled || (depth.value !== "" && depth.validity.valid))
     );
@@ -244,6 +256,10 @@ function cadWorkspace(host) {
     create.disabled = !ready();
   };
   function configure(previous) {
+    if(managed){
+      const spec=CAM_METHODS.methods[method.value],tools=partDraft.tools.filter(t=>t.role===spec.tool_role);
+      choices(assigned,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"])),tools.find(t=>t.id===previous?.tool)?.id??tools[0]?.id);
+    }
     depth.disabled =
       !CAM_METHODS.methods[method.value].fields.includes("depth");
     depth.parentElement.hidden = depth.disabled;
@@ -253,7 +269,7 @@ function cadWorkspace(host) {
     ids = previous?.ids ?? [];
     rings = previous?.rings ?? [];
     setup.disabled = target.value === "new";
-    status.textContent = "";
+    status.textContent = managed && !assigned.value ? "專案刀庫缺少這種工法使用的刀具，可在加工工序內編輯整件刀庫。" : managed && !matching ? "請先將此模型套用至目前專案。" : "";
     repaint();
   }
   function repaint() {
@@ -314,6 +330,7 @@ function cadWorkspace(host) {
         ),
       );
   }
+  assigned.onchange=()=>{epoch++;rememberPicks();create.disabled=!ready();};
   method.onchange = () => configure();
   target.onchange = () => {showMachine();setup.disabled=target.value==="new";epoch++;rememberPicks();};
   setup.onchange = () => {
@@ -336,8 +353,8 @@ function cadWorkspace(host) {
       const s = part.setups.find(
         (s) => s.id === (fresh ? part.setups[0].id : setup.value),
       );
-      if (fresh) {
-        job.post=preferredMachine()?.post ?? job.post;
+      job.post=fresh?(preferredMachine()?.post??job.post):projectPost(part);
+      if (fresh || (!part.operations.length && (!managed || locate.value==="geometry"))) {
         const first =
           mode === "faces" ? null : cad.edges.find((e) => e.id === ids[0]);
         s.model_origin_mm = [
@@ -345,7 +362,7 @@ function cadWorkspace(host) {
           lo[1],
           first ? first.points_mm[0][2] : hi[2],
         ];
-      } else job.post = part.operations[0].job.post;
+      }
       const local = (q) =>
         s.model_axes.map((axis) =>
           axis.reduce(
@@ -412,7 +429,11 @@ function cadWorkspace(host) {
         const circle = cad.edges.find((e) => e.id === ids[0]).circle;
         if (circle) p.dia = 2 * circle.radius_mm;
       }
-      const tool = availableTool(part, job);
+      const tool = managed ? part.tools.find(t=>t.id===assigned.value) : availableTool(part,job);
+      if(managed && p.dia!==undefined){
+        if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
+        p.dia=tool.diameter_mm;
+      }
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };

@@ -75,6 +75,7 @@ function gotoPage(i) {
   search="";group="";
   if(i===10){openMethod(methodKey);return;}
   if(i===9){openOrientation(orientationDraft,orientationName);return;}
+  if(i===11)projectStage="operations";
   page=i;render();
 }
 function workspaceNav(nav) {
@@ -90,8 +91,8 @@ function workspaceNav(nav) {
       b.onclick=()=>gotoPage(i);section.append(b);
     }
   }
-  if ((page===11 || page===12) && (page===11 || (partDraft.cad && partDraft.cad.sha256===cadModel?.sha256))) {
-    const tree=el("details");tree.open=true;tree.append(el("summary","工序樹 · "+partDraft.name));nav.children[0].after(tree);
+  if ((page===11 || page===12) && (page===11 || !partDraft.cad || partDraft.cad.sha256===cadModel?.sha256)) {
+    const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(el("summary","工序樹 · "+partDraft.name));nav.children[0].after(tree);
     for(const [i,op] of partDraft.operations.entries()) {
       const b=el("button",op.id+" · "+(CAM_METHODS.methods[op.job.method]?.label||op.job.method));
       if(page===11 && partSelected===i)b.setAttribute("aria-current","step");
@@ -111,7 +112,11 @@ function render(){
   const content=byId('content');
   const parent=navigation.find(([,pages])=>pages.includes(page))[0];
   content.replaceChildren(el("p",parent,"crumb"),el("h1",page===12?"CAD 加工工作區":titles[page]));
-  if(page!==1)content.append(settingGuide(pageGuideKeys[page]));
+  if(page===11||page===12)projectToolbar(content);
+  if(page!==1){
+    const guide=page===11?({nc:"post",simulation:"stock"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
+    content.append(settingGuide(guide));
+  }
   if(page===13)machineManager(content);
   if(page===5)machining(content);
   if(page===6)axisView(content);
@@ -121,7 +126,7 @@ function render(){
   nodes.machine.disabled=nodes.operation.disabled=page===10;
   nodes.post.disabled=page===10 && !CAM_METHODS.methods[methodKey].linear_nc && config.post==='linuxcnc';
   if(page===10)methodPanel(content);
-  if(page===11){nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;partPanel(content);}
+  if(page===11){nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;const panel=el("section");content.append(panel);partPanel(panel);}
   if(page===12)cadWorkspace(content);
   if(page===0)overview(content);
   if(page===1||page===4)options(content,page===4);
@@ -208,7 +213,8 @@ byId('cancel').onclick=()=>byId('dialog').close();
 for(const [field,node] of Object.entries(nodes))node.onchange=()=>changeContext(field,node.value);
 byId('load').onclick=()=>byId('file').click();
 let importSequence=0;
-async function importWorkbenchFile(file){const seq=++importSequence;try{
+async function importWorkbenchFile(file,projectOnly=false){const seq=++importSequence;try{
+  if(projectOnly && !/\.json$/i.test(file.name))throw Error("請選擇 .part.json 工件專案檔。");
   let imported;
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
     const bridge=document.querySelector('meta[name="axiscam-step"]');
@@ -219,10 +225,20 @@ async function importWorkbenchFile(file){const seq=++importSequence;try{
     imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=file.name;
   }else imported=JSON.parse(await file.text());
   if(seq!==importSequence)return;
+  if(projectOnly && imported?.kind!=="part")throw Error("請選擇 .part.json 工件專案檔。");
   const isProject=Object.hasOwn(imported,'stock_mm');
   if(imported.kind==="machine_profile"){profileDraft=structuredClone(checkProfile(imported));page=13;render();note("請確認內容後儲存機台設定檔。");return;}
-  if(imported.kind==='part'){await nativeCall('plan',imported);openPart(imported);note('已開啟 '+file.name);return;}
-  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
+  if(imported.kind==='part'){
+    if(projectOnly){
+      imported.tool_library_name??=(imported.name+"刀庫").slice(0,100);
+      imported.project_post??=imported.operations?.[0]?.job?.post??"linuxcnc";
+    }
+    await validateWorkpiece(imported);
+    if(seq!==importSequence || (projectOnly && !canReplaceProject()))return;
+    openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
+    savedProjectText=JSON.stringify(imported);note('已開啟 '+file.name);return;
+  }
+  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
   if(Object.hasOwn(imported,'method')){await nativeCall('plan',imported);openMethod(imported.method,imported);return;}
   if(Object.hasOwn(imported,'surface')){
     await nativeCall('orient',imported);openOrientation(imported,file.name);return;
@@ -262,6 +278,6 @@ byId('save').onclick=()=>{const error=problem(config);if(error){note(error,true)
 async function startWorkbench() {
   try {await loadMachineLibrary();if(preferredMachine())config=machineSetup(preferredMachine());}
   catch(e){libraryError=e.message;note("機台庫讀取失敗："+e.message,true);}
-  cadModel=partDraft.cad;page=12;render();
+  savedProjectText=JSON.stringify(partDraft);cadModel=partDraft.cad;page=12;render();
 }
 startWorkbench();

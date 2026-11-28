@@ -102,6 +102,7 @@ function partForms(host, part, button, markDirty, machineBox) {
     section.append(el("summary", spec.title),settingGuide(({tools:"holder",setups:"setup",macros:"mcode"})[spec.key]));
     (spec.key === "macros" ? machineBox : host).append(section);
     if (spec.key === "tools") {
+      toolLibraryExport(section,part);
       const l = el("label", "刀庫容量（刀位數）"),
         cap = el("input");
       cap.type = "number";
@@ -117,7 +118,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         if (!cap.reportValidity()) throw Error("請檢查刀庫容量");
         if (cap.value) draft.machine.magazine_capacity = Number(cap.value);
         else delete draft.machine.magazine_capacity;
-        await nativeCall("plan", draft);
+        await validateWorkpiece(draft);
         openPart(draft, partSelected);
       });
     }
@@ -260,7 +261,7 @@ function partForms(host, part, button, markDirty, machineBox) {
                 if (op[hook])
                   op[hook] = op[hook].map((v) => (v === old.id ? next.id : v));
           }
-        await nativeCall("plan", draft);
+        await validateWorkpiece(draft);
         openPart(draft, partSelected);
       });
       button(panel, "取消編輯", () => openPart(part, partSelected));
@@ -280,7 +281,7 @@ function partForms(host, part, button, markDirty, machineBox) {
             throw Error("工序仍使用這個項目");
           const draft = structuredClone(part);
           records(draft).splice(index, 1);
-          await nativeCall("plan", draft);
+          await validateWorkpiece(draft);
           openPart(draft, partSelected);
         });
     }

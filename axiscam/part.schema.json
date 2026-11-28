@@ -556,7 +556,7 @@
         ],
         "additionalProperties": false
       },
-      "minItems": 1,
+      "minItems": 0,
       "maxItems": 128
     },
     "machine": {
@@ -1142,6 +1142,8 @@
       ],
       "default": "normal"
     },
+    "tool_library_name": {"type":"string","minLength":1,"maxLength":100},
+    "project_post": {"enum":["linuxcnc","fanuc","siemens","mitsubishi","grbl"]},
     "machine_profile_architecture": {
       "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xyzc"]
     },

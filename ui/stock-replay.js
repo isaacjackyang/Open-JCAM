@@ -1,6 +1,6 @@
 // Both replay modes consume the same box in setup coordinates.
 function boxStockForm(host, part, invalidate, refreshView) {
-  const section = el("details"), summary = el("summary");
+  const section = el("details",undefined,"project-stock"), summary = el("summary");
   const form = el("form"), grid = el("div", undefined, "grid");
   const status = el("output"), apply = el("button", "套用虛擬毛坯");
   apply.type = "submit";
@@ -57,7 +57,7 @@ function boxStockForm(host, part, invalidate, refreshView) {
     event.preventDefault();
     try { commit(); refreshView(); } catch (e) { status.textContent = e.message; }
   };
-  return {showBounds, open() { section.open = true; sizes[0].focus(); }, applyEdits() { if (edited) commit(); }};
+  return {section,showBounds, open() { section.open = true; sizes[0].focus(); }, applyEdits() { if (edited) commit(); }};
 }
 
 // The engine sends only cells whose material height changed at a trace step.

@@ -228,6 +228,7 @@ function assignMachine(part, p) {
   const blank = part.machine.turn_blank;
   part.machine = structuredClone(p.machine);
   if (blank && part.machine.model === "xyzc") part.machine.turn_blank = blank;
+  part.project_post=p.post;
   part.machine_profile_name = p.name;
   part.machine_profile_architecture = p.architecture;
   for (const op of part.operations) op.job.post = p.post;
@@ -323,7 +324,7 @@ function machineManager(host) {
           (!simultaneous || k.startsWith("sim_")),
       );
     profileDraft = newProfile(arch, partDraft.machine);
-    profileDraft.post = partDraft.operations[0].job.post;
+    profileDraft.post = projectPost(partDraft);
     render();
   });
   action(bar, "重新載入機台庫", async () => {
@@ -618,7 +619,7 @@ function machineManager(host) {
     const ticket = partTicket,
       draft = structuredClone(partDraft);
     assignMachine(draft, saved);
-    await nativeCall("plan", draft);
+    await validateWorkpiece(draft);
     if (!editor.isConnected || ticket !== partTicket) return;
     openPart(draft, partSelected);
     note("已套用機台「" + saved.name + "」。");

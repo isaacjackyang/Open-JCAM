@@ -1,0 +1,135 @@
+// A workpiece owns its machine and magazine snapshots throughout the CAM flow.
+let projectStage="operations";
+function projectPost(part){return part.operations[0]?.job.post ?? part.project_post ?? "linuxcnc";}
+function checkToolLibrary(tools){
+  if(!CAM_VALIDATE_TOOLS(tools))throw Error("刀庫格式錯誤 "+CAM_VALIDATE_TOOLS.errors[0].instancePath);
+  const ids=new Set(),slots=new Set();
+  for(const t of tools){
+    if(ids.has(t.id))throw Error("刀庫內有重複的刀具 ID。");
+    ids.add(t.id);
+    for(let i=0;i<(t.occupied_slots??1);i++){
+      if(slots.has(t.slot+i))throw Error("刀庫內有重疊的刀位。");
+      slots.add(t.slot+i);
+    }
+    if(t.flute_mm>t.stickout_mm || (t.holder_chamfer_mm??0)>t.holder_length_mm ||
+      (t.holder_chamfer_mm??0)*Math.tan((t.holder_chamfer_angle_deg??45)*Math.PI/180)>t.holder_diameter_mm/2+1e-9)
+      throw Error("請檢查刀具 "+t.id+" 的刃長、伸出量與刀柄導角。");
+  }
+}
+async function validateWorkpiece(part){
+  if(part.operations?.length){await nativeCall("plan",part);return;}
+  if(!CAM_VALIDATE_PART(part))throw Error("工件專案格式錯誤 "+CAM_VALIDATE_PART.errors[0].instancePath);
+  checkToolLibrary(part.tools);
+  if(part.machine.magazine_capacity && part.tools.some(t=>t.slot+(t.occupied_slots??1)-1>part.machine.magazine_capacity))
+    throw Error("所選刀庫的刀位超出這台機台的容量。");
+  if(new Set(part.setups.map(s=>s.id)).size!==part.setups.length)throw Error("裝夾識別碼必須唯一。");
+}
+function toolLibraryExport(parent,part){
+  const group=el("div",undefined,"row"),label=el("label","匯出刀庫名稱"),name=el("input");
+  name.maxLength=100;name.required=true;name.value=part.tool_library_name||(part.name+"刀庫").slice(0,100);
+  label.append(name);group.append(label);parent.append(group);
+  projectButton(group,"匯出專案刀庫",()=>{
+    if(!name.value.trim()||!name.reportValidity())throw Error("請輸入刀庫名稱。");
+    checkToolLibrary(part.tools);exportToolLibrary(part,name.value.trim());
+  });
+}
+function exportToolLibrary(part,name){
+  downloadText(name+".tools.json",JSON.stringify({kind:"tool_library",version:1,name,tools:part.tools},null,2),"application/json");
+}
+function projectButton(parent,label,fn){
+  const b=el("button",label);b.type="button";parent.append(b);
+  b.onclick=async()=>{try{await fn();}catch(e){note(e.message,true);}};return b;
+}
+function switchProjectStage(stage){
+  if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){
+    cadModel=partDraft.cad??null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;
+  }
+  projectStage=stage;page=stage==="cad"?12:11;render();
+}
+function projectToolbar(host){
+  const p=partDraft,head=el("section",undefined,"project-head"),row=el("div",undefined,"project-head-row"),actions=el("div",undefined,"row");
+  const info=el("div");info.append(el("h2",p.name),el("p",[p.machine_profile_name||p.machine.model.toUpperCase(),posts[projectPost(p)],p.tool_library_name||"專案內刀庫",p.tools.length+" 把刀",p.operations.length+" 道工序"].join(" · ")));
+  row.append(info,actions);head.append(row);host.append(head);
+  projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
+  const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
+  file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
+  actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
+  if(page===12)projectButton(actions,"儲存工件專案",async()=>{
+    const rev=partTicket;await validateWorkpiece(p);if(rev===partTicket)saveWorkpieceFile(p);
+  });
+  const flow=el("div",undefined,"project-flow");flow.setAttribute("role","group");flow.setAttribute("aria-label","工件流程");
+  for(const [stage,title] of [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]){
+    const b=projectButton(flow,title,()=>switchProjectStage(stage));
+    b.setAttribute("aria-current",(page===12?stage==="cad":stage===projectStage)?"step":"false");
+    b.disabled=!p.operations.length && (stage==="simulation"||stage==="nc");
+  }
+  head.append(flow);
+}
+let savedProjectText="";
+function canReplaceProject(){
+  return !savedProjectText || JSON.stringify(partDraft)===savedProjectText || confirm("目前工件有尚未儲存的修改。繼續切換工件？");
+}
+function saveWorkpieceFile(part){
+  savedProjectText=JSON.stringify(part);
+  downloadText(part.name+".part.json",JSON.stringify(part,null,2),"application/json");
+}
+function newProjectDialog(host){
+  const dialog=el("dialog"),form=el("form"),grid=el("div",undefined,"grid"),status=el("p",undefined,"error"),actions=el("div",undefined,"row");
+  dialog.setAttribute("aria-label","建立工件專案");status.setAttribute("role","alert");
+  form.append(el("h2","建立工件專案"),grid,status,actions);dialog.append(form);host.append(dialog);
+  function field(text,input){const l=el("label",text);l.append(input);grid.append(l);return input;}
+  const name=field("工件專案名稱",el("input"));name.required=true;name.maxLength=100;
+  const machine=field("專案機台",el("select")),sets=field("專案刀庫",el("select"));
+  const profiles=new Map(machineLibrary.profiles.map(p=>["saved-"+p.id,p]));
+  for(const arch of Object.keys(machineTemplates)){
+    const profile=newProfile(arch);profile.name=machines[arch].name+"（虛擬）";profile.post="linuxcnc";profiles.set("virtual-"+arch,profile);
+  }
+  choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
+  const libraries=new Map([
+    ["mill",{name:"標準銑削刀庫",tools:CAM_PART.tools}],
+    ["turn",{name:"XYZC 車銑刀塔",tools:CAM_SLEEVE.tools}],
+    ["current",{name:partDraft.tool_library_name||partDraft.name+"刀庫",tools:partDraft.tools}]
+  ]);
+  function listSets(prefer){
+    choices(sets,Object.fromEntries([...libraries].map(([k,l])=>[k,(k==="current"?"目前零件 · ":"")+l.name+"（"+l.tools.length+" 把）"])),prefer);
+  }
+  const defaultSet=()=>profiles.get(machine.value).machine.model==="xyzc"?"turn":"mill";
+  listSets(defaultSet());machine.onchange=()=>listSets(defaultSet());
+  const file=field("匯入刀庫設定檔",el("input"));file.type="file";file.accept=".json";
+  let fileRevision=0;
+  file.onchange=async()=>{
+    const rev=++fileRevision;libraries.delete("imported");listSets(defaultSet());status.textContent="";
+    const f=file.files[0];if(!f){create.disabled=false;return;}
+    create.disabled=true;
+    try{
+    const lib=JSON.parse(await f.text());if(rev!==fileRevision)return;
+    if(lib.kind!=="tool_library"||lib.version!==1||typeof lib.name!=="string"||!lib.name.trim()||lib.name.length>100)throw Error("請選擇有名稱的 .tools.json 刀庫設定檔。");
+    checkToolLibrary(lib.tools);libraries.set("imported",lib);listSets("imported");status.textContent="";
+  }catch(e){if(rev===fileRevision)status.textContent=e.message;}
+    finally{if(rev===fileRevision)create.disabled=false;}
+  };
+  const geometry=field("工件幾何來源",el("select"));
+  choices(geometry,{empty:"稍後載入模型或使用虛擬毛坯",...(cadModel?{model:"使用畫面中的 "+cadModel.source}:{})},"empty");
+  const cancel=projectButton(actions,"取消",()=>dialog.close()),create=el("button","建立並切換工件","primary");create.type="submit";actions.append(create);
+  form.onsubmit=async e=>{
+    e.preventDefault();create.disabled=true;
+    try{
+      if(!name.value.trim())throw Error("請輸入工件名稱。");
+      const profile=profiles.get(machine.value),lib=libraries.get(sets.value);
+      checkToolLibrary(lib.tools);
+      const lathe=profile.machine.model==="xyzc";
+      if(!lib.tools.some(t=>lathe?["turn","live_axial","live_radial"].includes(t.role):!["turn","live_axial","live_radial"].includes(t.role)))
+        throw Error("這組刀庫沒有適合所選機台的刀具。");
+      const part={kind:"part",version:1,name:name.value.trim(),machine:{},setups:[structuredClone((lathe?CAM_SLEEVE:CAM_PART).setups[0])],
+        tools:structuredClone(lib.tools),tool_library_name:lib.name,operations:[]};
+      assignMachine(part,profile);
+      if(lathe)part.machine.turn_blank=structuredClone(CAM_SLEEVE.machine.turn_blank);
+      if(!lathe){part.material_id="6061-T6";part.speed_level=profile.options.speed_level??"normal";}
+      if(geometry.value==="model")part.cad=structuredClone(cadModel);
+      await validateWorkpiece(part);
+      if(!dialog.open||!canReplaceProject())return;
+      dialog.close();importSequence++;openPart(part,0,"cad");savedProjectText=JSON.stringify(part);note("已建立工件專案「"+part.name+"」。");
+    }catch(e){status.textContent=e.message;}finally{create.disabled=false;}
+  };
+  dialog.onclose=()=>dialog.remove();dialog.showModal();name.focus();
+}
