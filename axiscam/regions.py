@@ -299,3 +299,124 @@ def clip_region(ctx, part, op, setup, tool, plan):
     if len(grid) > 0:
         result = ctx.overlay(result, {"target_grid": grid})
     return result
+
+
+def z_span(a, b, lo, hi):
+    dz = b[2] - a[2]
+    if abs(dz) < 1e-12:
+        if a[2] >= lo - 1e-9 and a[2] <= hi + 1e-9:
+            return [0, 1]
+        return []
+    t0 = (lo - a[2]) / dz
+    t1 = (hi - a[2]) / dz
+    start = max(0, min(t0, t1))
+    stop = min(1, max(t0, t1))
+    if stop - start > 1e-12:
+        return [start, stop]
+    return []
+
+
+def same_point(a, b):
+    return hypot(a[0] - b[0], a[1] - b[1]) <= 1e-10 and abs(a[2] - b[2]) <= 1e-10
+
+
+def emit_feed(ctx, item):
+    q = item[1]
+    m = item[2]
+    if item[4] and ctx.getv(m, "arc_end", None) != None:
+        ctx.arc_move(q[0], q[1], q[2], m["arc_end"], m["arc_tolerance_mm"])
+    else:
+        ctx.move(m["kind"], q[0], q[1], q[2])
+    return q[2]
+
+
+def clip_z_range(ctx, op, plan):
+    # Keep only feed moves inside the operation's Z range and send every link through
+    # the safe plane. Heights are in the operation's setup frame. An entry is kept only
+    # when the cut it leads into survives, so trimmed regions get no idle plunges.
+    zr = ctx.getv(op, "z_range", {})
+    top = ctx.getv(zr, "top_mm", 100000)
+    bottom = ctx.getv(zr, "bottom_mm", -100000)
+    require(top > bottom, "Z range top must be above its bottom")
+    clamp = ctx.getv(zr, "bottom_mode", "trim") == "clamp"
+    moves = plan["moves"]
+    highest = moves[0]["xyz"][2]
+    for i in ctx.steps(len(moves)):
+        highest = max(highest, moves[i]["xyz"][2])
+    plane = ctx.getv(op, "safe_plane_mm", -100000)
+    safe = highest
+    if plane > -100000:
+        safe = plane
+    last = []
+    pend = []
+    count = 0
+    feed_top = -100000
+    for i in ctx.steps(len(moves) - 1):
+        m = moves[i + 1]
+        span = []
+        a = moves[i]["xyz"]
+        b = m["xyz"]
+        if m["kind"] == "cut" or m["kind"] == "entry":
+            if clamp:
+                a = [a[0], a[1], max(a[2], bottom)]
+                b = [b[0], b[1], max(b[2], bottom)]
+            span = z_span(a, b, bottom, top)
+        if len(span) == 0:
+            pend = []
+            if len(last) > 0:
+                ctx.move("retract", last[0], last[1], safe)
+                last = []
+        else:
+            p = lerp_xyz(a, b, span[0])
+            q = lerp_xyz(a, b, span[1])
+            whole = span[0] == 0 and span[1] == 1 and abs(b[2] - m["xyz"][2]) < 1e-12
+            item = [p, q, m, span[0] == 0, whole]
+            follows = False
+            if len(pend) > 0:
+                follows = same_point(pend[len(pend) - 1][1], p)
+            elif len(last) > 0:
+                follows = same_point(last, p)
+            if m["kind"] == "entry":
+                if follows:
+                    pend.append(item)
+                else:
+                    pend = [item]
+            else:
+                if len(pend) > 0 and not follows:
+                    pend = []
+                begin = p
+                approach = False
+                if len(pend) > 0:
+                    begin = pend[0][0]
+                    approach = pend[0][3]
+                if len(last) == 0 or not same_point(last, begin):
+                    if len(last) > 0:
+                        ctx.move("retract", last[0], last[1], safe)
+                    ctx.move("rapid", begin[0], begin[1], safe)
+                    if begin[2] < safe:
+                        if approach:
+                            ctx.move("rapid", begin[0], begin[1], begin[2])
+                        else:
+                            ctx.move("entry", begin[0], begin[1], begin[2])
+                    feed_top = max(feed_top, begin[2])
+                for j in ctx.steps(len(pend)):
+                    feed_top = max(feed_top, emit_feed(ctx, pend[j]))
+                pend = []
+                feed_top = max(feed_top, emit_feed(ctx, item))
+                last = q
+                count = count + 1
+    require(count > 0, "Z range contains no cutting moves")
+    require(safe >= feed_top, "safe plane is below the machining height")
+    if len(last) > 0:
+        ctx.move("retract", last[0], last[1], safe)
+    result = {
+        "method": plan["method"],
+        "machine": plan["machine"],
+        "coordinates": "XYZ",
+        "moves": ctx.take_moves(),
+        "verification": "z_range_clipped_strokes",
+    }
+    grid = ctx.getv(plan, "target_grid", [])
+    if len(grid) > 0:
+        result = ctx.overlay(result, {"target_grid": grid})
+    return result

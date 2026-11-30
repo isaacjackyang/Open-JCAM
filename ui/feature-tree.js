@@ -57,6 +57,7 @@ function newToolpathDraft(part, cad, from) {
     job, ids: [...(from?.ids ?? [])], rings: structuredClone(from?.rings ?? []), region: 0,
     origin: part.setups.some(s => s.model_origin_mm.some(v => v !== 0)) ? "setup" : "geometry",
     geometry: from?.geometry ?? !!cad, errors: new Map(),
+    safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
   list.push(draft);
   return draft;
@@ -73,6 +74,7 @@ function operationWorkingCopy(part, index) {
       ids: mode && !stale ? cadIds(op, mode) : [],
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
       region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound,
+      safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
     toolpathEdits.set(op, item);
   }
@@ -242,11 +244,23 @@ function propertySection(host, title) {
   host.append(section);
   return section;
 }
-function propertyRow(section, title, control, hint) {
+let paramIsoTitles = {};
+function propertyRow(section, title, control, hint, guideKey, guideTitle) {
   const row = el("label", undefined, "orca-row");
   const name = el("span", undefined, "orca-name");
   name.append(typeof title === "string" ? el("span", title) : title);
   if (hint) { name.append(el("small", hint)); row.title = hint; }
+  if (guideKey) {
+    row.dataset.guide = guideKey;
+    if (guideTitle) paramIsoTitles[guideKey] = guideTitle;
+  }
+  if (guideKey && paramGuideMode === "each") {
+    const guide = paramGuide(guideKey, guideTitle);
+    row.classList.add("with-guide");
+    row.append(guide.box);
+    if (guide.text && !hint) name.append(el("small", guide.text, "guide-text"));
+  }
+  if (guideKey && paramGuideMode === "iso" && paramGuides[guideKey] && !hint) name.append(el("small", paramGuides[guideKey][0], "guide-text"));
   const value = el("span", undefined, "orca-value");
   value.append(control);
   row.append(name, value);
@@ -265,6 +279,10 @@ function toolpathEditor(stage, inspector, current) {
   const status = isOp ? treeStatus(part, current.op) : ["draft", "草稿"];
   head.append(uiBind(el("h2"), "刀路 {id}", () => ({id: item.id})), el("span", status[1], "tree-badge " + status[0]));
   inspector.append(head, el("p", spec.scope ?? "", "editor-scope"));
+  paramGuideSwitch(inspector);
+  paramIsoTitles = {};
+  const isoHost = el("div");
+  inspector.append(isoHost);
   const feedback = el("p", undefined, "editor-feedback");
   feedback.setAttribute("role", "status");
   const run = el("button", isOp ? "重新計算刀路" : "計算刀路", "primary");
@@ -385,6 +403,33 @@ function toolpathEditor(stage, inspector, current) {
     geometryRead.classList.toggle("missing", !item.ids.length || item.rings.some(r => !r.length));
   }
   showGeometry();
+  // Z range and safe plane (both cores clip and relink the toolpath).
+  if (spec.machining_region) {
+    const zone = propertySection(inspector, "Z 範圍與安全平面");
+    zone.append(el("p", "高度以裝夾座標表示，留白表示不限制。設定後會在 3D 視圖畫出對應平面。", "editor-hint"));
+    const numberField = (key, title, placeholder) => {
+      const input = el("input"), wrap = el("span", undefined, "orca-input");
+      input.type = "number"; input.step = "any"; input.min = -10000; input.max = 10000;
+      input.placeholder = placeholder; input.value = item[key]; input.setAttribute("aria-label", title);
+      wrap.append(input, el("span", "mm", "orca-unit"));
+      input.oninput = () => {
+        if (input.value !== "" && !input.validity.valid) item.errors.set(key, uiText(title) + " · " + uiText("請檢查數值範圍"));
+        else { item.errors.delete(key); item[key] = input.value === "" ? "" : Number(input.value); }
+        if (item.zTop !== "" && item.zBottom !== "" && item.zTop <= item.zBottom) item.errors.set("z", uiText("Z 上限必須高於 Z 下限。"));
+        else item.errors.delete("z");
+        dirty(); stagePlanes(item);
+      };
+      propertyRow(zone, title, wrap, undefined, key, title + " (mm)");
+    };
+    numberField("safePlane", "安全平面 Z", uiText("依刀路最高點"));
+    numberField("zTop", "Z 上限", uiText("不限制"));
+    numberField("zBottom", "Z 下限", uiText("不限制"));
+    const mode = el("select");
+    mode.setAttribute("aria-label", "Z 下限處理");
+    choices(mode, {trim: "修剪：低於下限的刀路不加工", clamp: "壓平：低於下限的刀路抬到下限"}, item.zMode);
+    mode.onchange = () => { item.zMode = mode.value; dirty(); };
+    propertyRow(zone, "Z 下限處理", mode);
+  }
   // Cutting parameters.
   const cutting = propertySection(inspector, "切削參數");
   const advanced = [];
@@ -409,7 +454,7 @@ function toolpathEditor(stage, inspector, current) {
       else { item.errors.delete(k); owner[k] = def.enum ? control.value : Number(control.value); }
       dirty();
     };
-    propertyRow(sectionHost, uiBind(el("span"), "{label}", () => ({label: splitUnit(uiText(def.title || k))[0]})), wrap);
+    propertyRow(sectionHost, uiBind(el("span"), "{label}", () => ({label: splitUnit(uiText(def.title || k))[0]})), wrap, undefined, k, def.title);
   }
   for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) field(cutting, item.job, k, CAM_METHODS.common[k]);
   const p = item.job.parameters;
@@ -454,10 +499,15 @@ function toolpathEditor(stage, inspector, current) {
       await computeToolpath(current, ticket, progress);
     } catch (e) {
       progress.fail();
-      if (run.isConnected) { feedback.textContent = e.message; run.disabled = item.errors.size > 0; }
+      const stale = /(safe_plane_mm|z_range).*unknown field/.test(e.message);
+      if (run.isConnected) { feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : e.message; run.disabled = item.errors.size > 0; }
     }
   };
   dirty(false);
+  if (paramGuideMode === "iso") {
+    const keys = [...inspector.querySelectorAll(".orca-row[data-guide]")].map(r => r.dataset.guide);
+    linkIsoLabels(inspector, paramIsoOverview(isoHost, keys, paramIsoTitles));
+  }
   const plan = toolpathPlans.get(part);
   if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, plan.result, item.id);
   cadActiveSetup = item.setup;
@@ -483,7 +533,17 @@ function operationPaths(part, result, op) {
   if (!setup || !moves?.length || !moves[0].xyz) return [];
   return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
 }
+// Planes drawn in the CAD view for the edited toolpath, in its setup frame.
+let stagePicker = null;
+function stagePlanes(item) {
+  const planes = [];
+  if (item.safePlane !== "" && item.safePlane !== undefined) planes.push({z: item.safePlane, color: "#5ec8ff", label: uiText("安全平面") + " Z " + item.safePlane});
+  if (item.zTop !== "" && item.zTop !== undefined) planes.push({z: item.zTop, color: "#ffb74d", label: uiText("Z 上限") + " " + item.zTop});
+  if (item.zBottom !== "" && item.zBottom !== undefined) planes.push({z: item.zBottom, color: "#ff6b6b", label: uiText("Z 下限") + " " + item.zBottom});
+  stagePicker?.setPlanes?.(planes);
+}
 function toolpathStage(stage, cad, item, mode, changed, op) {
+  stagePicker = null;
   if (!cad) {
     stage.append(el("h2", "參數式刀路"), el("p", "此刀路以工法參數定義加工範圍，不需選取模型幾何。可開啟 STEP / IGES 模型改用模型面或邊建立刀路。"));
     return;
@@ -512,6 +572,8 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
       changed();
     }, camera, overlays);
     cadCameras.set(cad, read);
+    stagePicker = read;
+    stagePlanes(item);
     if (op && treeAutoPath) showPaths(read);
   }
   const pathNote = el("p", undefined, "editor-hint");
@@ -583,6 +645,14 @@ async function computeToolpath(current, ticket, progress) {
     bindCad(op, mode, item.ids, cad);
     if (key === "mesh_rough") op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
+  }
+  delete op.safe_plane_mm; delete op.z_range;
+  if (spec.machining_region) {
+    if (item.safePlane !== "") op.safe_plane_mm = item.safePlane;
+    const range = {};
+    if (item.zTop !== "") range.top_mm = item.zTop;
+    if (item.zBottom !== "") { range.bottom_mm = item.zBottom; if (item.zMode === "clamp") range.bottom_mode = "clamp"; }
+    if (Object.keys(range).length) op.z_range = range;
   }
   if (isOp) part.operations[current.index] = op; else part.operations.push(op);
   const index = isOp ? current.index : part.operations.length - 1;

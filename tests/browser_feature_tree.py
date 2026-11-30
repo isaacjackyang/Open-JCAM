@@ -49,6 +49,14 @@ with sync_playwright() as pw:
     tree.get_by_role("treeitem").filter(has_text="finish").first.click()
     expect(page.locator(".path-legend")).to_be_visible(timeout=30000)
     assert "垂直下刀" in page.locator(".path-legend").inner_text()
+    # Digital twin, pass-by-pass detail mode.
+    page.get_by_role("tab", name="數位雙生模擬").click()
+    expect(page.get_by_text("已完成模擬", exact=False)).to_be_visible(timeout=60000)
+    page.get_by_role("tab", name="逐條細節").click()
+    page.get_by_role("button", name="下一條刀路").click()
+    page.get_by_role("button", name="下一步", exact=True).click()
+    expect(page.locator(".twin-details")).to_contain_text("移動類型")
+    page.get_by_role("tab", name="模型與選取").click()
     # Orca-style option tabs.
     page.get_by_role("button", name="加工選項", exact=True).click()
     tabs = page.get_by_role("tablist", name="選項分類")

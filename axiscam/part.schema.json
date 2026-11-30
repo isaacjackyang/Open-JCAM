@@ -554,6 +554,20 @@
           "manual_cutting": {
             "type": "boolean",
             "default": false
+          },
+          "safe_plane_mm": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "z_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "top_mm": {"type": "number", "minimum": -10000, "maximum": 10000},
+              "bottom_mm": {"type": "number", "minimum": -10000, "maximum": 10000},
+              "bottom_mode": {"enum": ["trim", "clamp"], "default": "trim"}
+            }
           }
         },
         "required": [

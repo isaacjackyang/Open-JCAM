@@ -1,7 +1,7 @@
 // Digital twin in the CAD view: workpiece stock, worktable, vise and fixtures, tool and
 // holder replayed along the planned trace. Toolpaths, material removal and collision
 // checks come from the cores (plan, stock-history, simulate); this file only draws them.
-let cadTwinMode = false;
+let cadTwinMode = false, twinDetail = false;
 const twinCache = new WeakMap();
 const twinShow = {machine: true, holder: true, stock: true, path: true};
 const planDurations = new Map();
@@ -248,7 +248,44 @@ function twinScene(host, part, cad, twin) {
     return out;
   }
 
+  // Passes: consecutive samples on one planned path of one operation; machine moves
+  // between operations form their own groups.
+  const passOf = new Int32Array(trace.length), passes = [];
+  let passKey = null;
+  trace.forEach((m, i) => {
+    const mv = reports.get(m.op)?.plan?.moves?.[m.source];
+    const k = m.op + "|" + (mv ? mv.path : "machine");
+    if (k !== passKey) { passes.push({op: m.op, tool: m.tool, path: mv ? mv.path : null, first: i, last: i}); passKey = k; }
+    else passes[passes.length - 1].last = i;
+    passOf[i] = passes.length - 1;
+  });
+  // Material removed at each trace step, from the core's stock replay.
+  const removedAt = new Float64Array(trace.length);
+  if (stock) {
+    const scratch = new Float64Array(grid.nx * grid.ny).fill(grid.hi[2]), area = grid.dx * grid.dy;
+    for (const [step, , delta] of stock.frames) {
+      let v = 0;
+      for (let i = 0; i < delta.length; i += 2) { v += Math.max(0, scratch[delta[i]] - delta[i + 1]) * area; scratch[delta[i]] = delta[i + 1]; }
+      if (step < removedAt.length) removedAt[step] += v;
+    }
+  }
+  const categoriesOf = new Map([...reports].map(([id, r]) => [id, toolpathCategories(r.plan?.moves ?? [])]));
   // Controls.
+  const modes = el("div", undefined, "stage-tabs twin-modes");
+  modes.setAttribute("role", "tablist");
+  modes.setAttribute("aria-label", "模擬模式");
+  for (const [detail, title] of [[false, "連續播放"], [true, "逐條細節"]]) {
+    const b = el("button", title, "stage-tab");
+    b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(twinDetail === detail));
+    b.onclick = () => {
+      if (twinDetail === detail) return;
+      twinDetail = detail; stop();
+      if (detail && Number(slider.value) >= trace.length - 1) slider.value = passes.find(p => p.path !== null)?.first ?? 0;
+      syncMode(); paint();
+    };
+    modes.append(b);
+  }
+  host.append(modes);
   const bar = el("div", undefined, "twin-controls");
   host.append(bar);
   const play = el("button", "播放", "primary"), slider = el("input"), speed = el("select"), readout = el("output", undefined, "twin-readout");
@@ -258,6 +295,67 @@ function twinScene(host, part, cad, twin) {
   choices(speed, {1: "1×", 4: "4×", 16: "16×", 64: "64×"}, "4");
   speed.setAttribute("aria-label", "播放速度");
   bar.append(play, slider, speed, readout);
+  // Detail mode: step through one move or one pass at a time with full readouts.
+  const stepper = el("div", undefined, "twin-stepper"), passSelect = el("select"), details = el("dl", undefined, "twin-details");
+  passSelect.setAttribute("aria-label", "選擇刀路");
+  choices(passSelect, Object.fromEntries(passes.map((p, i) => [i, "#" + (i + 1) + " · " + p.op + (p.path === null ? " · " + uiText("機台移動") : " · " + uiText("路徑") + " " + p.path) + " · " + p.tool])), "0");
+  for (const o of passSelect.options) uiVerbatim(o);
+  const go = n => { stop(); slider.value = Math.max(0, Math.min(trace.length - 1, n)); paint(); };
+  const stepButton = (label, title, fn) => { const b = el("button", label, "twin-step"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.onclick = fn; stepper.append(b); return b; };
+  stepButton("⏮", uiText("上一條刀路"), () => { const n = Number(slider.value), p = passes[passOf[n]]; go(n > p.first ? p.first : passes[Math.max(0, passOf[n] - 1)].first); });
+  stepButton("◀", uiText("上一步"), () => go(Number(slider.value) - 1));
+  const playPass = stepButton(uiText("播放此條"), uiText("播放此條刀路"), () => {
+    if (playing) { stop(); return; }
+    const p = passes[passOf[Number(slider.value)]];
+    if (Number(slider.value) >= p.last) slider.value = p.first;
+    passEnd = p.last; playing = true; playPass.textContent = uiText("暫停"); requestAnimationFrame(tick);
+  });
+  stepButton("▶", uiText("下一步"), () => go(Number(slider.value) + 1));
+  stepButton("⏭", uiText("下一條刀路"), () => go(passes[Math.min(passes.length - 1, passOf[Number(slider.value)] + 1)].first));
+  passSelect.onchange = () => go(passes[Number(passSelect.value)].first);
+  stepper.append(passSelect);
+  host.append(stepper, details);
+  host.tabIndex = -1;
+  host.addEventListener("keydown", e => {
+    if (!twinDetail || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); go(Number(slider.value) + 1); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); go(Number(slider.value) - 1); }
+  });
+  let passEnd = trace.length - 1;
+  function syncMode() {
+    stepper.hidden = details.hidden = !twinDetail;
+    play.hidden = speed.hidden = twinDetail;
+    for (const b of modes.children) b.setAttribute("aria-selected", String((b === modes.children[1]) === twinDetail));
+  }
+  function showDetails(n) {
+    const m = trace[n], p = passes[passOf[n]], r = reports.get(m.op), moves = r?.plan?.moves ?? [], s = setupOf(r?.setup);
+    const mv = moves[m.source], prev = trace[n - 1], pmv = prev && prev.op === m.op ? moves[prev.source] : null;
+    const cat = mv && m.source > 0 ? categoriesOf.get(m.op)?.[m.source] : null, kind = toolpathKinds.find(k => k[0] === cat);
+    const fmt3 = v => v.map(x => x.toFixed(3)).join(", ");
+    const len = mv && pmv ? Math.hypot(...mv.xyz.map((v, i) => v - pmv.xyz[i])) : 0;
+    // The trace leaves feeds to the post; take the operation rate for the move kind.
+    const job = r?.job ?? {}, rapid = m.kind === "rapid" || m.source < 0;
+    const feed = m.feed_mm_min > 0 ? m.feed_mm_min : rapid ? 0 : (m.kind === "entry" ? job.entry_feed_mm_min : job.feed_mm_min) ?? 0;
+    let removed = 0;
+    for (let i = p.first; i <= p.last; i++) removed += removedAt[i];
+    const hits = issuesAt.get(n);
+    details.replaceChildren();
+    const row = (title, value, cls) => { const dt = el("dt", title), dd = el("dd"); if (typeof value === "string") dd.append(uiVerbatim(el("span", value))); else dd.append(value); if (cls) dd.className = cls; details.append(dt, dd); };
+    row("刀路", "#" + (passOf[n] + 1) + " / " + passes.length + " · " + m.op + (p.path === null ? "" : " · " + uiText("路徑") + " " + p.path) + " · " + uiText("刀位") + " " + (p.first + 1) + "–" + (p.last + 1));
+    row("刀位", (n + 1) + " / " + trace.length + " · " + uiText("此條第") + " " + (n - p.first + 1) + " / " + (p.last - p.first + 1));
+    const moveCell = el("span");
+    if (kind) { const sw = el("i", undefined, "twin-swatch"); sw.style.background = toolpathColor(kind[0]); moveCell.append(sw, el("span", kind[1])); }
+    else moveCell.append(uiVerbatim(el("span", m.kind)));
+    row("移動類型", moveCell);
+    row("刀具", m.tool + (tools.get(m.tool) ? " · Ø" + tools.get(m.tool).diameter_mm + " mm" : ""));
+    if (pmv) row("起點", fmt3(pmv.xyz) + " (" + s.id + ")");
+    if (mv) row("終點", fmt3(mv.xyz) + " (" + s.id + ")");
+    if (len) row("長度", len.toFixed(3) + " mm");
+    row("進給", feed > 0 ? feed.toFixed(0) + " mm/min" + (len ? " · " + (len / feed * 60).toFixed(2) + " s" : "") : uiText("快速移動"));
+    if (stock) row("此條去料", removed.toFixed(3) + " mm³");
+    row("干涉", hits ? hits.map(h => h.pair.join(" / ")).join("、") : uiText("無"), hits ? "hit" : "ok");
+    passSelect.value = String(passOf[n]);
+  }
   const toggles = el("div", undefined, "twin-toggles");
   host.append(toggles);
   for (const [k, title] of [["machine", "工作台／虎鉗／治具"], ["holder", "刀把"], ["stock", "切削後毛坯"], ["path", "刀路"]]) {
@@ -304,24 +402,36 @@ function twinScene(host, part, cad, twin) {
     faces.push(...toolFaces(n));
     read.setScene(faces);
     if (twinShow.path && m) {
-      const r = reports.get(m.op), s = setupOf(r?.setup), moves = r?.plan?.moves ?? [];
-      const upto = m.source >= 0 ? m.source + 1 : 0;
-      const done = moves.slice(0, upto);
-      read.setPaths(upto > 1 ? [{points: done.map(v => setupToModel(s, v.xyz)), categories: toolpathCategories(done)}] : []);
+      const r = reports.get(m.op), s = setupOf(r?.setup), moves = r?.plan?.moves ?? [], cats = categoriesOf.get(m.op) ?? [];
+      const upto = m.source >= 0 ? m.source + 1 : 0, piece = (a, b, alpha) => {
+        if (b - a < 2) return null;
+        return {points: moves.slice(a, b).map(v => setupToModel(s, v.xyz)), categories: [null, ...cats.slice(a + 1, b)], alpha};
+      };
+      if (twinDetail) {
+        // Earlier passes faint, the current pass bright up to the tool, the rest of it previewed.
+        const p = passes[passOf[n]], first = trace[p.first].source, last = trace[p.last].source;
+        const start = Math.max(0, first >= 0 ? first - 1 : 0);
+        read.setPaths([piece(0, start + 1, 0.18), piece(start, upto, 1), last >= 0 ? piece(Math.max(start, upto - 1), last + 1, 0.35) : null].filter(Boolean));
+      } else {
+        const done = moves.slice(0, upto);
+        read.setPaths(upto > 1 ? [{points: done.map(v => setupToModel(s, v.xyz)), categories: toolpathCategories(done)}] : []);
+      }
     } else read.setPaths([]);
+    if (twinDetail && m) showDetails(n);
     const hits = issuesAt.get(n);
     readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(h => h.pair.join("/")).join("、") : "");
     readout.classList.toggle("hit", !!hits);
   }
   let playing = false, last = 0;
-  function stop() { playing = false; play.textContent = uiText("播放"); }
+  function stop() { playing = false; play.textContent = uiText("播放"); if (typeof playPass !== "undefined") playPass.textContent = uiText("播放此條"); }
   function tick(now) {
     if (!playing || !slider.isConnected) return;
     if (now - last > 50) {
       last = now;
-      slider.value = Math.min(trace.length - 1, Number(slider.value) + Number(speed.value));
+      const end = twinDetail ? passEnd : trace.length - 1;
+      slider.value = Math.min(end, Number(slider.value) + (twinDetail ? 1 : Number(speed.value)));
       paint();
-      if (Number(slider.value) >= trace.length - 1) { stop(); return; }
+      if (Number(slider.value) >= end) { stop(); return; }
     }
     requestAnimationFrame(tick);
   }
@@ -331,5 +441,7 @@ function twinScene(host, part, cad, twin) {
     playing = true; play.textContent = uiText("暫停"); requestAnimationFrame(tick);
   };
   slider.oninput = () => { stop(); paint(); };
+  if (twinDetail) slider.value = passes.find(p => p.path !== null)?.first ?? 0;
+  syncMode();
   paint();
 }

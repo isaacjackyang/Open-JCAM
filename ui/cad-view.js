@@ -172,7 +172,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
     drag,
-    paths = [];
+    paths = [],
+    planes = [];
   const updateAxes = mountCoordinateAxes(viewport);
   const cursorRead = el("output", undefined, "cad-cursor");
   cursorRead.setAttribute("aria-label", "游標座標");
@@ -391,7 +392,21 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     };
     if (cadShowFrame) drawFrameOverlay();
     // Toolpath overlay in model coordinates, one colour and line style per move class.
-    for (const path of paths) drawToolpathSegments(ctx, path.points.map(project), path.categories);
+    for (const path of paths) { ctx.globalAlpha = path.alpha ?? 1; drawToolpathSegments(ctx, path.points.map(project), path.categories); ctx.globalAlpha = 1; }
+    // Horizontal planes of the work frame (safe plane, Z limits) over the part footprint.
+    if (planes.length && Number.isFinite(localLo[0])) {
+      const pad = 0.12 * Math.max(localHi[0] - localLo[0], localHi[1] - localLo[1], 1);
+      const x0 = localLo[0] - pad, x1 = localHi[0] + pad, y0 = localLo[1] - pad, y1 = localHi[1] + pad;
+      for (const [index, plane] of planes.entries()) {
+        const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => project(toModel([x, y, plane.z])));
+        ctx.beginPath(); ctx.moveTo(c[0][0], c[0][1]); for (const p of c.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath();
+        ctx.globalAlpha = 0.14; ctx.fillStyle = plane.color; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = plane.color; ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = "bold 12px system-ui,sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 3; ctx.strokeStyle = "rgba(20,30,31,.85)"; ctx.strokeText(plane.label, c[1][0] + 6, c[1][1] + 15 * index);
+        ctx.fillStyle = plane.color; ctx.fillText(plane.label, c[1][0] + 6, c[1][1] + 15 * index);
+      }
+    }
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -542,6 +557,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     draw();
   };
   // Digital twin playback swaps the overlay solids (stock, tool, holder) without rebuilding the view.
+  readCamera.setPlanes = (next) => { planes = next || []; draw(); };
   readCamera.setScene = (next) => { drawFaces = cad.faces.concat(next || []); draw(); };
   return readCamera;
 }

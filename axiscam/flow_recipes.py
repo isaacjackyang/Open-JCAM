@@ -8,7 +8,7 @@ from .cutting_data import cutting_feed_limit, cutting_values
 from .holder import holder_nose, holder_sections
 from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
 from .links import apply_links
-from .regions import clip_region,dot3,local_point,step_ring
+from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
 
 def resolve_cad(ctx, part, op, setup, p, method):
     faces = ctx.getv(op, "faces", [])
@@ -426,6 +426,9 @@ def prepare_part(ctx, part):
         if ctx.getv(op,"links",None)!=None:
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"custom links require a supported fixed-axis milling operation")
             plan=apply_links(ctx,part,ctx.overlay(op,{"job":final}),setup,tool,plan)
+        if ctx.getv(op,"z_range",None)!=None or ctx.getv(op,"safe_plane_mm",None)!=None:
+            require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"Z range and safe plane require a supported fixed-axis milling operation")
+            plan=clip_z_range(ctx,op,plan)
         boxes = fixture_boxes(ctx,part,setup,tool)
         if len(boxes) > 0:
             plan = fixture_route(ctx,part,setup,final,plan,boxes)
