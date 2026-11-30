@@ -249,6 +249,7 @@ function partPanel(host){
   selector('使用刀具',Object.fromEntries(part.tools.map(t=>[t.id,t.id+' · Ø'+t.diameter_mm])),op.tool,v=>op.tool=v);
   if(['rest_flat','rest_rough'].includes(op.job.method))selector('前刀剩料',{'':'專案參數',...Object.fromEntries(part.operations.slice(0,partSelected).map(o=>[o.id,o.id]))},op.stock_from||'',v=>{if(v)op.stock_from=v;else delete op.stock_from;});
   if(part.cad){
+    cadActiveSetup=op.setup;
     const cad=part.cad,mode=cadModes[op.job.method];
     button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;page=12;render();});
     if(mode){

@@ -10,11 +10,14 @@ function cancelView() {
   liveView?.dispose();
   liveView = null;
 }
-function nativeCall(command, project) {
+// The Rust core reports planning stages through the imported env.progress(stage, done, total).
+function nativeCall(command, project, onProgress) {
   if (!worker) {
-    const source = `let modulePromise;onmessage=async({data:{id,command,project}})=>{try{
-      modulePromise??=WebAssembly.instantiate(Uint8Array.from(atob('${CAM_WASM}'),c=>c.charCodeAt(0)));
-      const e=(await modulePromise).instance.exports,b=new TextEncoder().encode(JSON.stringify({command,project})),p=e.reserve(b.length);
+    const source = `let modulePromise,current=0;const stages=["operation","trace","fixtures","other"];
+      const imports={env:{progress:(s,done,total)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total}})}};
+      onmessage=async({data:{id,command,project}})=>{try{
+      modulePromise??=WebAssembly.instantiate(Uint8Array.from(atob('${CAM_WASM}'),c=>c.charCodeAt(0)),imports);
+      const e=(await modulePromise).instance.exports,b=new TextEncoder().encode(JSON.stringify({command,project})),p=e.reserve(b.length);current=id;
       new Uint8Array(e.memory.buffer,p,b.length).set(b);const n=e.execute(),o=e.output();
       postMessage({id,value:JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer,o,n)))});
     }catch(err){postMessage({id,value:{error:String(err)}});}};`;
@@ -23,7 +26,8 @@ function nativeCall(command, project) {
     );
     worker = new Worker(url);
     URL.revokeObjectURL(url);
-    worker.onmessage = ({ data: { id, value } }) => {
+    worker.onmessage = ({ data: { id, value, progress } }) => {
+      if (progress) { pending.get(id)?.onProgress?.(progress); return; }
       const task = pending.get(id);
       pending.delete(id);
       if (task) {
@@ -40,7 +44,7 @@ function nativeCall(command, project) {
   }
   const id = ++callId;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, onProgress });
     worker.postMessage({ id, command, project });
   });
 }

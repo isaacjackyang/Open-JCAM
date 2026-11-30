@@ -1,5 +1,70 @@
+// Toolpath move classes. The planner reports rapid / entry / cut / retract; entries are
+// split by their direction in the setup frame so plunges, ramps and lead-ins read apart.
+const toolpathKinds = [
+  ["rapid", "快速移動 G0", "#e0ae5c", [5, 4], 1],
+  ["cut", "切削", "#37e0a8", [], 1.6],
+  ["retract", "退刀", "#ffd54f", [], 1.4],
+  ["lead_in", "水平切入", "#4fc3f7", [], 2],
+  ["ramp", "斜坡／螺旋下刀", "#c77dff", [], 2],
+  ["plunge", "垂直下刀", "#ff5d73", [], 2.4],
+];
+const toolpathStyleKey = "open-jcam.toolpath.style";
+let toolpathStyle = {};
+try { toolpathStyle = JSON.parse(localStorage.getItem(toolpathStyleKey) || "{}") || {}; } catch { toolpathStyle = {}; }
+function toolpathColor(key) { return toolpathStyle[key]?.color ?? toolpathKinds.find(k => k[0] === key)[2]; }
+function toolpathVisible(key) { return toolpathStyle[key]?.visible ?? true; }
+function saveToolpathStyle() { try { localStorage.setItem(toolpathStyleKey, JSON.stringify(toolpathStyle)); } catch { /* Session preference still applies. */ } }
+// `moves` carry setup-frame xyz; index 0 starts the path and has no segment.
+function toolpathCategories(moves) {
+  return moves.map((m, i) => {
+    if (!i) return null;
+    if (m.kind === "rapid") return "rapid";
+    if (m.kind === "retract") return "retract";
+    if (m.kind !== "entry") return "cut";
+    const a = moves[i - 1].xyz, b = m.xyz, dz = b[2] - a[2], dxy = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return dz < -1e-6 ? (dxy < 1e-4 ? "plunge" : "ramp") : "lead_in";
+  });
+}
+function drawToolpathSegments(ctx, pts, categories) {
+  for (const [key, , , dash, width] of toolpathKinds) {
+    if (!toolpathVisible(key)) continue;
+    ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = toolpathColor(key); ctx.lineWidth = width;
+    for (let j = 1; j < pts.length; j++) {
+      if (categories[j] !== key) continue;
+      ctx.moveTo(pts[j - 1][0], pts[j - 1][1]); ctx.lineTo(pts[j][0], pts[j][1]);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+// Legend with per-class visibility and colour; changes apply to every view.
+function toolpathLegend(host, redrawView) {
+  const redraw = () => { redrawView(); for (const c of document.querySelectorAll("canvas.toolpath-preview")) uiRedraw.get(c)?.(); };
+  const counters = {};
+  host.replaceChildren();
+  for (const [key, name] of toolpathKinds) {
+    const row = el("label", undefined, "legend-item"), show = el("input"), color = el("input");
+    show.type = "checkbox"; show.checked = toolpathVisible(key); show.setAttribute("aria-label", uiText("顯示") + " " + uiText(name));
+    color.type = "color"; color.value = toolpathColor(key); color.setAttribute("aria-label", uiText("顏色") + " " + uiText(name));
+    show.onchange = () => { toolpathStyle[key] = {...toolpathStyle[key], visible: show.checked}; saveToolpathStyle(); redraw(); };
+    color.oninput = () => { toolpathStyle[key] = {...toolpathStyle[key], color: color.value}; saveToolpathStyle(); redraw(); };
+    counters[key] = el("small", "0");
+    row.append(show, color, el("span", name), counters[key]);
+    host.append(row);
+  }
+  const reset = el("button", "重設預設顏色", "legend-reset");
+  reset.type = "button";
+  reset.onclick = () => {
+    toolpathStyle = {}; saveToolpathStyle();
+    for (const input of host.querySelectorAll("input[type=checkbox]")) input.checked = true;
+    host.querySelectorAll("input[type=color]").forEach((input, i) => { input.value = toolpathKinds[i][2]; });
+    redraw();
+  };
+  host.append(reset);
+  return counts => { for (const [key] of toolpathKinds) counters[key].textContent = String(counts[key] ?? 0); };
+}
 // Projection is a display preference for this workbench session.
-let cadProjectionMode = "orthographic";
+let cadProjectionMode = "orthographic", cadShowFrame = true;
 const cadIsometricAngles = [-Math.PI / 4, Math.atan(1 / Math.sqrt(2))];
 function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null) {
   const format =
@@ -9,7 +74,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
         ? "實體模擬"
         : "STEP";
   const inspect = mode === "view";
-  const objectPick=mode==="objects", drawFaces=cad.faces.concat(overlays);
+  const objectPick=mode==="objects";
+  let drawFaces=cad.faces.concat(overlays);
   const faces = inspect || objectPick || mode === "faces",
     multi = !objectPick && mode !== "edge",
     records = faces
@@ -60,7 +126,11 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     );
   const directionLabel = el("label", "方向");
   directionLabel.append(preset);
-  toolbar.append(projectionLabel, directionLabel, read);
+  const frameToggle = el("input"), frameLabel = el("label", "座標與尺寸");
+  frameToggle.type = "checkbox"; frameToggle.checked = cadShowFrame; frameLabel.className = "cad-frame-toggle";
+  frameLabel.prepend(frameToggle);
+  frameToggle.onchange = () => { cadShowFrame = frameToggle.checked; draw(); };
+  toolbar.append(projectionLabel, directionLabel, frameLabel, read);
   const viewport=el("div",undefined,"cad-viewport");viewport.append(canvas);
   host.append(toolbar, viewport, hint, list);
   const marker=el("span",undefined,"cad-snap-marker");
@@ -104,6 +174,20 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     drag,
     paths = [];
   const updateAxes = mountCoordinateAxes(viewport);
+  const cursorRead = el("output", undefined, "cad-cursor");
+  cursorRead.setAttribute("aria-label", "游標座標");
+  viewport.append(cursorRead);
+  // Work frame: rows of `axes` are the frame axes in model coordinates.
+  const frame = (typeof cadWorkFrame === "function" && cadWorkFrame(cad)) || {label: uiText("模型原點"), origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]};
+  const toLocal = p => frame.axes.map(a => a[0] * (p[0] - frame.origin[0]) + a[1] * (p[1] - frame.origin[1]) + a[2] * (p[2] - frame.origin[2]));
+  const toModel = q => [0, 1, 2].map(i => frame.origin[i] + frame.axes[0][i] * q[0] + frame.axes[1][i] * q[1] + frame.axes[2][i] * q[2]);
+  const localLo = [Infinity, Infinity, Infinity], localHi = [-Infinity, -Infinity, -Infinity];
+  for (const f of (cad.frameFaces ?? (cad.faces.length ? cad.faces : drawFaces))) for (const tri of f.triangles_mm) for (const p of tri) {
+    const q = toLocal(p);
+    for (let k = 0; k < 3; k++) { localLo[k] = Math.min(localLo[k], q[k]); localHi[k] = Math.max(localHi[k], q[k]); }
+  }
+  const niceStep = x => { const e = 10 ** Math.floor(Math.log10(x)), m = x / e; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e; };
+  let unproject = null;
   const updateCube=mountViewCube(viewport,([x,y,z])=>{
     yaw=x||y?Math.atan2(y,x):-Math.PI/2;
     alt=Math.atan2(z,Math.hypot(x,y));roll=0;
@@ -111,6 +195,52 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     preset.value=aligned?(z?(z>0?"top":"bottom"):x?(x>0?"right":"left"):(y>0?"back":"front")):"";
     draw();
   },step=>{roll=(roll+step*Math.PI/2)%(2*Math.PI);preset.value="";draw();});
+  let drawFrameStep = 0;
+  const fmt = v => (Math.abs(v) < 5e-4 ? 0 : v).toFixed(Math.abs(v) >= 100 ? 1 : 2);
+  function drawFrameOverlay() {
+    const scale = (zoom * (h - 32)) / span, perspective = projection.value === "perspective";
+    const distance = span / (2 * Math.tan(Math.PI / 9)), projectVector = cameraProjection(yaw, alt, roll);
+    const P = p => { const [u, v, d] = projectVector([p[0] - center[0], p[1] - center[1], p[2] - center[2]]), k = perspective ? distance / (distance - d) : 1; return [w / 2 + u * scale * k, h / 2 + v * scale * k]; };
+    const L = q => P(toModel(q));
+    const text = (str, [x, y], fill, align = "left") => {
+      ctx.font = "bold 12px system-ui,sans-serif"; ctx.textAlign = align; ctx.textBaseline = "middle";
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(20,30,31,.85)"; ctx.strokeText(str, x, y);
+      ctx.fillStyle = fill; ctx.fillText(str, x, y);
+    };
+    const line = (a, b, stroke, width = 1, dash = []) => { ctx.beginPath(); ctx.setLineDash(dash); ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); ctx.setLineDash([]); };
+    if (!Number.isFinite(localLo[0])) return;
+    const lo = localLo, hi = localHi, size = hi.map((v, k) => v - lo[k]);
+    // Work frame axes at their true position.
+    const axisLength = Math.max(...size, 1) * 0.35, o = L([0, 0, 0]);
+    for (const [k, name, stroke] of [[0, "X", "#ff7b6b"], [1, "Y", "#8fe07a"], [2, "Z", "#6fb4ff"]]) {
+      const tip = [0, 0, 0]; tip[k] = axisLength;
+      const t = L(tip);
+      line(o, t, stroke, 2.4);
+      const ang = Math.atan2(t[1] - o[1], t[0] - o[0]);
+      ctx.beginPath(); ctx.fillStyle = stroke; ctx.moveTo(...t);
+      ctx.lineTo(t[0] - 9 * Math.cos(ang - 0.4), t[1] - 9 * Math.sin(ang - 0.4)); ctx.lineTo(t[0] - 9 * Math.cos(ang + 0.4), t[1] - 9 * Math.sin(ang + 0.4)); ctx.fill();
+      text(name, [t[0] + 10 * Math.cos(ang), t[1] + 10 * Math.sin(ang)], stroke, "center");
+    }
+    ctx.beginPath(); ctx.arc(...o, 4, 0, 2 * Math.PI); ctx.fillStyle = "#ffd75e"; ctx.fill();
+    text(frame.label, [o[0] - 8, o[1] - 12], "#ffd75e", "right");
+    // Workpiece envelope in work coordinates with its size and offset from the origin.
+    const c = (i, j, k) => [[lo[0], hi[0]][i], [lo[1], hi[1]][j], [lo[2], hi[2]][k]];
+    for (const [a, b] of [[[0,0,0],[1,0,0]],[[0,1,0],[1,1,0]],[[0,0,1],[1,0,1]],[[0,1,1],[1,1,1]],[[0,0,0],[0,1,0]],[[1,0,0],[1,1,0]],[[0,0,1],[0,1,1]],[[1,0,1],[1,1,1]],[[0,0,0],[0,0,1]],[[1,0,0],[1,0,1]],[[0,1,0],[0,1,1]],[[1,1,0],[1,1,1]]])
+      line(L(c(...a)), L(c(...b)), "rgba(255,215,94,.55)", 1, [4, 4]);
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    text("X " + fmt(size[0]), mid(L(c(0, 0, 0)), L(c(1, 0, 0))), "#ff9d90", "center");
+    text("Y " + fmt(size[1]), mid(L(c(1, 0, 0)), L(c(1, 1, 0))), "#b3ec9f", "center");
+    text("Z " + fmt(size[2]), mid(L(c(1, 0, 0)), L(c(1, 0, 1))), "#9dcbff", "center");
+    // Distance from the origin to the nearest envelope corner.
+    const near = [0, 1, 2].map(k => Math.min(Math.max(0, lo[k]), hi[k]));
+    if (Math.hypot(...near) > 1e-6) {
+      line(o, L(near), "#ffd75e", 1.2, [2, 3]);
+      text("Δ " + near.map(fmt).join(", ") + " · " + fmt(Math.hypot(...near)) + " mm", [Math.max(o[0], L(near)[0]) + 10, Math.max(o[1], L(near)[1]) + 14], "#ffd75e", "left");
+    }
+    ctx.textAlign = "left";
+    text(uiText("工件範圍") + " X " + fmt(lo[0]) + "~" + fmt(hi[0]) + "  Y " + fmt(lo[1]) + "~" + fmt(hi[1]) + "  Z " + fmt(lo[2]) + "~" + fmt(hi[2]) + (drawFrameStep ? "  · " + uiText("格線") + " " + fmt(drawFrameStep) + " mm" : ""), [10, 14], "#e7efe9");
+  }
+  uiRedraw.set(canvas, () => draw());
   function draw() {
     const image = ctx.createImageData(w, h),
       rgb = new Uint32Array(image.data.buffer);
@@ -228,22 +358,40 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
         }
       }
     }
-    ctx.putImageData(image, 0, 0);
-    // Toolpath overlay in model coordinates: cuts solid, positioning moves dashed.
-    for (const path of paths) {
-      const pts = path.points.map(project);
-      for (const cut of [false, true]) {
-        ctx.beginPath();ctx.setLineDash(cut ? [] : [4, 4]);
-        ctx.strokeStyle = cut ? "#37e0a8" : "#e0ae5c";ctx.lineWidth = cut ? 1.6 : 1;
-        for (let j = 1; j < pts.length; j++) {
-          const k = path.kinds[j], rapid = k === "rapid" || k === "retract" || k === "approach";
-          if (rapid === cut) continue;
-          ctx.moveTo(pts[j-1][0], pts[j-1][1]);ctx.lineTo(pts[j][0], pts[j][1]);
-        }
-        ctx.stroke();
+    // Work-plane grid behind the model, depth-tested so faces hide it.
+    function rasterLine(a, b, c) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+      for (let t = 0; t <= steps; t++) {
+        const s = t / steps, x = Math.floor(a[0] + s * dx), y = Math.floor(a[1] + s * dy);
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const k = y * w + x, z = a[2] + s * (b[2] - a[2]);
+        if (faceAt[k] >= 0 && depth[k] > z + 1e-6 * span) continue;
+        if (edgeAt[k] >= 0) continue;
+        rgb[k] = c;
       }
-      ctx.setLineDash([]);
     }
+    if (cadShowFrame && Number.isFinite(localLo[0])) {
+      const lo = [Math.min(0, localLo[0]), Math.min(0, localLo[1])], hi = [Math.max(0, localHi[0]), Math.max(0, localHi[1])];
+      const gz = Math.min(0, localLo[2]); // table plane under the part
+      const step = niceStep(Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-3) / 8);
+      const g0 = lo.map(v => (Math.floor(v / step) - 1) * step), g1 = hi.map(v => (Math.ceil(v / step) + 1) * step);
+      for (let x = g0[0]; x <= g1[0] + step / 2; x += step)
+        rasterLine(project(toModel([x, g0[1], gz])), project(toModel([x, g1[1], gz])), Math.abs(x) < step / 2 ? color(150, 92, 86) : color(52, 68, 70));
+      for (let y = g0[1]; y <= g1[1] + step / 2; y += step)
+        rasterLine(project(toModel([g0[0], y, gz])), project(toModel([g1[0], y, gz])), Math.abs(y) < step / 2 ? color(92, 140, 86) : color(52, 68, 70));
+      drawFrameStep = step;
+    }
+    ctx.putImageData(image, 0, 0);
+    // Inverse of the current view for the cursor readout.
+    const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(projectVector);
+    unproject = (sx, sy, z) => {
+      const d = perspective ? z * distance / (distance + z) : z, f = perspective ? distance / (distance - d) : 1;
+      const v = [(sx - w / 2) / (scale * f), (sy - h / 2) / (scale * f), d];
+      return [0, 1, 2].map(i => center[i] + basis[i][0] * v[0] + basis[i][1] * v[1] + basis[i][2] * v[2]);
+    };
+    if (cadShowFrame) drawFrameOverlay();
+    // Toolpath overlay in model coordinates, one colour and line style per move class.
+    for (const path of paths) drawToolpathSegments(ctx, path.points.map(project), path.categories);
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -312,7 +460,15 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     if(best){marker.style.left=100*best.x/w+"%";marker.style.top=100*best.y/h+"%";}
     return best;
   }
-  canvas.onpointerleave=()=>{marker.hidden=true;};
+  canvas.onpointerleave=()=>{marker.hidden=true;cursorRead.textContent="";};
+  canvas.addEventListener("pointermove", e => {
+    if (!unproject || drag?.moved) return;
+    const b = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - b.left) * w / b.width), y = Math.floor((e.clientY - b.top) * h / b.height);
+    const k = y * w + x;
+    if (x < 0 || y < 0 || x >= w || y >= h || faceAt[k] < 0) { cursorRead.textContent = ""; return; }
+    const q = toLocal(unproject(x + 0.5, y + 0.5, depth[k]));
+    cursorRead.textContent = frame.label + "  X " + fmt(q[0]) + "  Y " + fmt(q[1]) + "  Z " + fmt(q[2]);
+  });
   canvas.onpointermove = (e) => {
     if (!drag) {if(snap)nearestSnap(e);return;}
     const dx = e.clientX - drag.x,
@@ -373,6 +529,19 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   };
   draw();
   const readCamera = () => ({yaw, alt, roll, zoom, preset: preset.value});
-  readCamera.setPaths = (next) => { paths = next || []; draw(); };
+  const legend = el("div", undefined, "path-legend");
+  legend.hidden = true;
+  let legendCounts = null;
+  host.append(legend);
+  readCamera.setPaths = (next) => {
+    paths = (next || []).map(p => p.categories ? p : {...p, categories: toolpathCategories(p.points.map((xyz, i) => ({xyz, kind: p.kinds?.[i]})))});
+    const counts = {};
+    for (const p of paths) for (const c of p.categories) if (c) counts[c] = (counts[c] ?? 0) + 1;
+    legend.hidden = !paths.length;
+    if (paths.length) { legendCounts ??= toolpathLegend(legend, draw); legendCounts(counts); }
+    draw();
+  };
+  // Digital twin playback swaps the overlay solids (stock, tool, holder) without rebuilding the view.
+  readCamera.setScene = (next) => { drawFaces = cad.faces.concat(next || []); draw(); };
   return readCamera;
 }

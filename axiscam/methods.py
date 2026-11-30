@@ -149,6 +149,13 @@ class Context:
         if self.remaining < 0:
             raise ValueError("operation workload exceeds budget")
 
+    # Planning stages report (stage, done, total) to an optional host callback.
+    on_progress = None
+
+    def progress(self, stage, done, total):
+        if self.on_progress is not None:
+            self.on_progress(stage, done, total)
+
     def steps(self, n):
         if int(n) != n or n < 0 or n > 100000:
             raise ValueError("invalid or excessive loop count")

@@ -328,7 +328,7 @@ function toolpathEditor(stage, inspector, current) {
   setup.setAttribute("aria-label", "刀路裝夾");
   choices(setup, Object.fromEntries(part.setups.map(s => [s.id, s.id + " · G" + s.wcs])), item.setup);
   for (const o of setup.options) uiVerbatim(o);
-  setup.onchange = () => { item.setup = setup.value; dirty(); };
+  setup.onchange = () => { item.setup = setup.value; dirty(); render(); };
   propertyRow(basic, "裝夾", setup);
   const firstOp = isOp ? part.operations.length === 1 : !part.operations.length;
   if (mode && firstOp) {
@@ -440,33 +440,39 @@ function toolpathEditor(stage, inspector, current) {
   }
   // Actions.
   const actions = el("div", undefined, "editor-actions");
-  inspector.append(actions, feedback);
+  const progressHost = el("div");
+  inspector.append(actions, progressHost, feedback);
   actions.append(run);
   if (isOp) projectButton(actions, "詳細設定", () => openPart(part, current.index));
   if (isOp && toolpathDirty.has(current.op)) projectButton(actions, "放棄修改", () => { toolpathEdits.delete(current.op); toolpathDirty.delete(current.op); render(); });
   run.onclick = async () => {
     const ticket = partTicket;
     run.disabled = true;
-    feedback.textContent = uiText("計算選取幾何的刀路…");
+    feedback.textContent = "";
+    const progress = progressPanel(progressHost);
     try {
-      await computeToolpath(current, ticket);
+      await computeToolpath(current, ticket, progress);
     } catch (e) {
+      progress.fail();
       if (run.isConnected) { feedback.textContent = e.message; run.disabled = item.errors.size > 0; }
     }
   };
   dirty(false);
   const plan = toolpathPlans.get(part);
   if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, plan.result, item.id);
-  toolpathStage(stage, cad, item, mode, showGeometry, isOp ? current.op : null);
+  cadActiveSetup = item.setup;
+  if (cadTwinMode) twinPanel(stage);
+  else toolpathStage(stage, cad, item, mode, showGeometry, isOp ? current.op : null);
+  stageTabs(stage);
 }
 // The planner reports moves in setup coordinates; the CAD view draws model coordinates.
 function setupToModel(setup, q) {
   return [0, 1, 2].map(i => setup.model_origin_mm[i] + setup.model_axes.reduce((sum, axis, k) => sum + axis[i] * q[k], 0));
 }
-async function partPlan(part) {
+async function partPlan(part, onProgress) {
   const cached = toolpathPlans.get(part);
   if (cached?.ticket === partTicket) return cached.result;
-  const ticket = partTicket, result = await nativeCall("plan", part);
+  const ticket = partTicket, result = await nativeCall("plan", part, onProgress);
   if (ticket === partTicket) toolpathPlans.set(part, {ticket, result});
   return result;
 }
@@ -475,7 +481,7 @@ function operationPaths(part, result, op) {
   const setup = part.setups.find(s => s.id === (report?.setup ?? op.setup));
   const moves = report?.plan?.moves;
   if (!setup || !moves?.length || !moves[0].xyz) return [];
-  return [{points: moves.map(m => setupToModel(setup, m.xyz)), kinds: moves.map(m => m.kind)}];
+  return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
 }
 function toolpathStage(stage, cad, item, mode, changed, op) {
   if (!cad) {
@@ -518,7 +524,7 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
       if (ticket !== partTicket || !pick.isConnected) return;
       const paths = operationPaths(part, result, op);
       read.setPaths(paths);
-      pathNote.textContent = paths.length ? uiText("綠線為切削與入刀，虛線為定位與退刀。") : uiText("此刀路的座標無法疊加在模型上。");
+      pathNote.textContent = paths.length ? uiText("刀路依移動類型著色，可在下方圖例自訂顏色或隱藏。") : uiText("此刀路的座標無法疊加在模型上。");
     } catch (e) {
       if (pick.isConnected) pathNote.textContent = uiText("無法顯示刀路：") + e.message;
     }
@@ -526,8 +532,8 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
   paint();
 }
 function toolpathPreview(host, plan, id) {
-  const trace = plan.trace.filter(m => m.op === id);
-  if (trace.length < 2) return;
+  const trace = plan.trace.filter(m => m.op === id), moves = plan.operations.find(r => r.id === id)?.plan?.moves;
+  if (trace.length < 2 || !moves?.[0]?.xyz) return;
   const section = propertySection(host, "刀路預覽");
   const canvas = el("canvas", undefined, "toolpath-preview");
   canvas.width = 480; canvas.height = 260;
@@ -535,22 +541,19 @@ function toolpathPreview(host, plan, id) {
   const cuts = trace.filter(m => m.kind === "cut").length;
   section.append(canvas, uiBind(el("small"), "{points} 個機台位置 · {cuts} 段切削", () => ({points: trace.length, cuts})));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const m of trace) { x0 = Math.min(x0, m.q[0]); x1 = Math.max(x1, m.q[0]); y0 = Math.min(y0, m.q[1]); y1 = Math.max(y1, m.q[1]); }
+  for (const m of moves) { x0 = Math.min(x0, m.xyz[0]); x1 = Math.max(x1, m.xyz[0]); y0 = Math.min(y0, m.xyz[1]); y1 = Math.max(y1, m.xyz[1]); }
   const s = Math.min(440 / Math.max(x1 - x0, 0.01), 220 / Math.max(y1 - y0, 0.01));
   const at = q => [240 + (q[0] - (x0 + x1) / 2) * s, 130 - (q[1] - (y0 + y1) / 2) * s];
   const g = canvas.getContext("2d");
   g.fillStyle = "#1f2627"; g.fillRect(0, 0, 480, 260);
-  for (const cut of [false, true]) {
-    g.beginPath(); g.setLineDash(cut ? [] : [3, 4]);
-    g.strokeStyle = cut ? "#37d6a0" : "#c09a5e"; g.lineWidth = cut ? 1.6 : 1;
-    for (let i = 1; i < trace.length; i++) {
-      if ((trace[i].kind === "cut") !== cut) continue;
-      g.moveTo(...at(trace[i - 1].q)); g.lineTo(...at(trace[i].q));
-    }
-    g.stroke();
-  }
+  const paint = () => { g.fillStyle = "#1f2627"; g.fillRect(0, 0, 480, 260); drawToolpathSegments(g, moves.map(m => at(m.xyz)), categories); };
+  const categories = toolpathCategories(moves);
+  uiRedraw.set(canvas, paint);
+  paint();
 }
-async function computeToolpath(current, ticket) {
+async function computeToolpath(current, ticket, progress) {
+  progress?.step("準備加工幾何", 0, 2);
+  await new Promise(requestAnimationFrame);
   const isOp = current.kind === "op", item = current.item;
   const part = structuredClone(partDraft), cad = part.cad ?? null;
   const key = item.job.method, mode = treeGeometryMode(cad, key, item), spec = treeMethodSpec(key);
@@ -583,7 +586,8 @@ async function computeToolpath(current, ticket) {
   }
   if (isOp) part.operations[current.index] = op; else part.operations.push(op);
   const index = isOp ? current.index : part.operations.length - 1;
-  const result = await nativeCall("plan", part);
+  const result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
+  progress?.done("刀路計算完成");
   if (ticket !== partTicket) throw Error("專案已變更，請重新計算刀路。");
   if (!isOp) {
     const list = partToolpathDrafts(partDraft);

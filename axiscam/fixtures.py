@@ -217,6 +217,7 @@ def fixture_route(ctx, part, setup, job, plan, boxes):
 def verify_fixture_trace(ctx, part, reports, trace):
     if len(ctx.getv(part,"scene_objects",[])) == 0:
         return True
+    ctx.progress("fixtures", 0, 1)
     # Check the authoritative machine trace, including approaches and returns to park.
     last = part["machine"]["park"]
     prior = ""

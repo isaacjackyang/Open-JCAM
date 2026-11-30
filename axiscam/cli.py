@@ -1,8 +1,13 @@
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from . import exact_stock,stock_history, core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
+
+
+def report_progress(stage, done, total):
+    print(json.dumps({"progress": {"stage": stage, "done": done, "total": total}}), file=sys.stderr, flush=True)
 
 
 def main():
@@ -30,6 +35,7 @@ def main():
     parser.add_argument("--nc", type=Path, help="NC text file for readback")
     parser.add_argument("--deflection-mm",type=float,default=.05)
     parser.add_argument("--stl-unit",choices=["mm","inch"],default="mm")
+    parser.add_argument("--progress",action="store_true",help="write planning progress as JSON lines to stderr")
     args = parser.parse_args()
     if args.command == "mcp":
         from .agent import main as serve
@@ -73,7 +79,7 @@ def main():
                 "stock-history":stock_history.history,
                 "estimate-time":parts.estimate_time,
                 "calibrate":parts.calibrate,
-                "plan": parts.plan if project.get("kind")=="part" else methods.plan if "method" in project else surface.plan
+                "plan": (lambda j:parts.plan(j,progress=report_progress if (args.progress or os.environ.get("AXISCAM_PROGRESS")=="1") else None)) if project.get("kind")=="part" else methods.plan if "method" in project else surface.plan
                 if project.get("strategy") == "ball_parallel"
                 else core.plan,
                 "simulate": parts.simulate if project.get("kind")=="part" else feature_stock.simulate if "method" in project else surface_stock.simulate

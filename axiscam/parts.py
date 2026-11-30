@@ -106,7 +106,7 @@ def validate(schema, project):
         raise ValueError(f"{error.json_path}: {error.message}")
 
 
-def plan(project):
+def plan(project, progress=None):
     validate(SCHEMA, project)
     for op in project["operations"]:
         job = op["job"]
@@ -114,6 +114,7 @@ def plan(project):
             raise ValueError("invalid operation job")
         validate(methods.contract(job.get("method")), job)
     ctx = Context()
+    ctx.on_progress = progress
     reports = flow.prepare_part(ctx, project)
     trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
     flow.verify_fixture_trace(ctx,project,reports,trace)

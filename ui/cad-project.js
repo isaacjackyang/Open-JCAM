@@ -172,6 +172,14 @@ async function stlCad(file, unit) {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
 }
+// The CAD view draws this setup's work coordinate system at its true position.
+let cadActiveSetup = null;
+function cadWorkFrame(cad) {
+  const part = partDraft;
+  if (!part?.cad || cad.sha256 !== part.cad.sha256) return null;
+  const s = part.setups.find(x => x.id === cadActiveSetup) ?? part.setups[0];
+  return s ? {label: "G" + s.wcs + " · " + s.id, origin: s.model_origin_mm, axes: s.model_axes} : null;
+}
 const cadSelections = new WeakMap();
 const cadCameras = new WeakMap();
 function cadWorkspace(host) {
@@ -188,6 +196,7 @@ function cadWorkspace(host) {
   host.append(layout);layout.append(stage,inspector);host=inspector;
   const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
   switcher.setAttribute("aria-pressed",String(sceneMode));
+  cadActiveSetup=null;
   if(sceneMode){fixtureScene(stage,inspector);return;}
   const matchingModel=!cadModel || (cadModel.sha256===partDraft.cad?.sha256 &&
     JSON.stringify(cadModel.exchange_placement)===JSON.stringify(partDraft.cad?.exchange_placement) &&
@@ -220,6 +229,12 @@ function cadWorkspace(host) {
   drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
   toolbarMain.append(drop,noModel,library,manage);
   if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
+  if(cadTwinMode){
+    twinPanel(stage);stageTabs(stage);
+    inspector.append(el("h2","數位雙生模擬"),el("p","在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。","editor-hint"));
+    return;
+  }
+  stageTabs(stage);
   inspector.classList.add("orca-form");
   host.append(el("h2","模型匯入設定"));
   const tolerance = el("input"),
@@ -347,7 +362,8 @@ function cadWorkspace(host) {
   const pick = el("section"),
     status = el("p"),
     create = el("button", "從選取幾何建立工序", "primary");
-  stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,status);
+  const progressHost = el("div");
+  stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,progressHost,status);
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],
@@ -486,9 +502,11 @@ function cadWorkspace(host) {
       if (key === "mesh_rough") op.limit_to_faces = true;
       if (rings.length) op.island_edges = structuredClone(rings);
       part.operations.push(op);
-      status.textContent = "計算選取幾何的刀路…";
+      status.textContent = "";
       create.disabled = true;
-      await nativeCall("plan", part);
+      const progress = progressPanel(progressHost);
+      try { await timedPlan(key, part, progress, 0, 1); progress.done("刀路計算完成"); }
+      catch (e) { progress.fail(); throw e; }
       if (create.isConnected && revision === cadRevision && version === epoch) {
         cadSelections.delete(cad);
         openPart(part, part.operations.length - 1);

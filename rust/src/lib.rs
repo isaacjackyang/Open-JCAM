@@ -569,8 +569,22 @@ mod browser {
             buf.as_mut_ptr()
         })
     }
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn progress(stage: u32, done: f64, total: f64);
+    }
     #[no_mangle]
     pub extern "C" fn execute() -> usize {
+        super::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
+            let code = match stage {
+                "operation" => 0,
+                "trace" => 1,
+                "fixtures" => 2,
+                _ => 3,
+            };
+            // SAFETY: the page supplies env.progress as a plain numeric callback.
+            unsafe { progress(code, done, total) }
+        })));
         let result = INPUT.with_borrow(|buf| -> Result<Value, String> {
             let request: Value = serde_json::from_slice(buf).map_err(|e| e.to_string())?;
             super::run(
@@ -591,5 +605,27 @@ mod browser {
     #[no_mangle]
     pub extern "C" fn output() -> *const u8 {
         OUTPUT.with_borrow(|buf| buf.as_ptr())
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use std::{cell::RefCell, rc::Rc};
+    #[test]
+    fn plan_reports_operations_then_trace() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let sink = seen.clone();
+        crate::methods::set_progress(Some(Box::new(move |stage: &str, done: f64, total: f64| {
+            sink.borrow_mut().push((stage.to_owned(), done, total))
+        })));
+        let part: serde_json::Value = serde_json::from_str(include_str!("../../examples/sloped-plate.part.json")).unwrap();
+        let planned = crate::run("plan", &part).unwrap();
+        crate::methods::set_progress(None);
+        let n = part["operations"].as_array().unwrap().len() as f64;
+        let seen = seen.borrow();
+        assert_eq!(seen[0], ("operation".to_owned(), 0.0, n));
+        assert!(seen.contains(&("operation".to_owned(), n, n)));
+        assert!(seen.iter().any(|(s, ..)| s == "trace"));
+        assert_eq!(planned, crate::run("plan", &part).unwrap());
     }
 }

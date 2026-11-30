@@ -336,6 +336,7 @@ def prepare_part(ctx, part):
     reports = []
     total = 0
     for i in ctx.steps(len(ops)):
+        ctx.progress("operation", i, len(ops))
         op = ops[i]
         job = op["job"]
         method = ctx.getv(job, "method", "")
@@ -490,6 +491,7 @@ def prepare_part(ctx, part):
                 "target_grid": target,
             }
         )
+    ctx.progress("operation", len(ops), len(ops))
     return reserve_tools(ctx, part, reports)
 
 
@@ -572,6 +574,7 @@ def add_axis(q, axis, x):
 
 
 def build_trace(ctx, reports, setups, machine):
+    ctx.progress("trace", 0, 1)
     trace = []
     park = machine["park"]
     q = park

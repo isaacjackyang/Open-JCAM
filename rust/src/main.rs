@@ -11,6 +11,13 @@ fn main() {
         }
         return;
     }
+    if std::env::var("AXISCAM_PROGRESS").as_deref() == Ok("1") || args.iter().any(|a| a == "--progress") {
+        axiscam::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
+            let n = |v: f64| if v.fract() == 0.0 { serde_json::json!(v as i64) } else { serde_json::json!(v) };
+            eprintln!("{}", serde_json::json!({"progress":{"stage":stage,"done":n(done),"total":n(total)}}));
+        })));
+    }
+    let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
             "usage: open-jcam plan|simulate|import-stl|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",

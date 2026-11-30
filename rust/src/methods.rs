@@ -8,6 +8,20 @@ type Env = Map<String, Value>;
 type Point = [f64; 3];
 pub const CATALOG: &str = include_str!("../../axiscam/methods.json");
 const PROGRAM: &str = include_str!("recipes.json");
+// Planning stages reported by the recipes as progress(stage, done, total). The CLI writes
+// them to stderr and the browser build forwards them to the page; both are optional.
+type ProgressSink = Box<dyn Fn(&str, f64, f64)>;
+thread_local! {static PROGRESS: std::cell::RefCell<Option<ProgressSink>> = const { std::cell::RefCell::new(None) };}
+pub fn set_progress(sink: Option<ProgressSink>) {
+    PROGRESS.with_borrow_mut(|p| *p = sink);
+}
+fn report_progress(stage: &str, done: f64, total: f64) {
+    PROGRESS.with_borrow(|p| {
+        if let Some(sink) = p {
+            sink(stage, done, total)
+        }
+    });
+}
 const MAX_MOVES: usize = 40000;
 fn projected_outline(tris: &Value) -> Result<Value> {
     use std::collections::BTreeMap;
@@ -129,6 +143,10 @@ impl Machine<'_> {
     fn call(&mut self, name: &str, args: &[Value]) -> Result<Value> {
         let x = |i: usize| number(&args[i]);
         match name {
+            "progress" => {
+                report_progress(args[0].as_str().unwrap_or(""), x(1)?, x(2)?);
+                Ok(Value::Null)
+            }
             "require" => {
                 if args[0] != true {
                     return Err(args[1].as_str().unwrap().to_owned());
