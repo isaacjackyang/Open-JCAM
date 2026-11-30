@@ -103,6 +103,7 @@ function newStockPart() {
 }
 function openPart(project,index=0,stage="operations"){
   sceneMode=false;sceneSelection=null;projectStage=stage;
+  carryToolpathDrafts(partDraft,project);if(stage!=="cad")treeSelection=null;
   partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
 }
 async function appendMethodToPart(job,toolId,active){

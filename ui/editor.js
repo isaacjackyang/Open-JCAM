@@ -89,7 +89,7 @@ function workspaceNav(nav) {
       b.onclick=()=>gotoPage(i);section.append(b);
     }
   }
-  if ((page===11 || page===12) && (page===11 || !partDraft.cad || partDraft.cad.sha256===cadModel?.sha256)) {
+  if (page===11) {
     const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(uiBind(el("summary"),"工序樹 · {name}",()=>({name:partDraft.name})));nav.children[0].after(tree);
     for(const [i,op] of partDraft.operations.entries()) {
       const b=uiBind(el("button"),"{id} · {method}",()=>({id:op.id,method:uiText(CAM_METHODS.methods[op.job.method]?.label||op.job.method)}));
@@ -108,6 +108,8 @@ function render(){
   choices(nodes.operation,subset(modes,machines[config.machine].modes),config.operation);
   workspaceNav(byId("nav"));
   const content=byId('content');
+  content.classList.toggle('orca-form',[0,1,2,3,4,11,13].includes(page));
+  document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))[0];
   content.replaceChildren(el("p",parent,"crumb"),el("h1",page===12?"CAD 加工工作區":titles[page]));
   if(page===11||page===12)projectToolbar(content);
@@ -138,39 +140,69 @@ function overview(content){
   }
   content.append(el('h2','工序能力'),el('p',m.modes.map(k=>modes[k]).join('、')),el('h2','本次輸出'),el('p',posts[config.post]+' · '+modes[config.operation]+'。匯出的 JSON 可作為兩版引擎與 MCP 的共同輸入。加工模擬支援 C 型三軸平刀中心線路徑。其他機型能力與實機驗證目標收錄於 SDD。'));
 }
+// Orca-style option panel: category tabs, titled sections and label/value rows.
 function options(content,post){
   const available=Object.entries(fields).filter(([,p])=>active(p)&&(post?p['x-group']==='NC 輸出':p['x-scope']!=='machine'));
   const groups=[...new Set(available.map(([,p])=>p['x-group']))];
   if(!groups.includes(group))group=groups[0];
-  const manage=el("button","管理機台設定檔");
-  manage.onclick=()=>gotoPage(13);if(post)machineSettingsLink(content);else content.append(manage);
-  if(!post)content.append(el("p",machines[config.machine].name+" · "+posts[config.post]));
-  if(post)content.append(el('p',posts[config.post]+' · 已實作三軸直線 NC 草稿。'+'實機配對需校核控制器版本、啟用選件、OEM M 碼與回讀報告。'));
-  const bar=el('div',undefined,'choice'),list=el('div');content.append(bar,list);
-  const select=el('select');select.setAttribute('aria-label','選項分類');choices(select,Object.fromEntries(groups.map(v=>[v,v])),group);
-  const input=el('input');input.placeholder='搜尋行為或設定鍵';input.setAttribute('aria-label','搜尋加工行為');input.value=search;
-  if(!post)bar.append(select);
-  bar.append(input);
-  select.onchange=()=>{group=select.value;search='';input.value='';draw();};
-  input.oninput=()=>{search=input.value;draw();};
-  function draw(){
-    list.replaceChildren();
-    if(!post)list.append(settingGuide(({切削方式:"allowance",進退刀與連接:"link",旋轉與姿態:"rotary",車銑切換:"turn",刀庫管理:"holder",模擬與剩料:"stock"})[group]||"allowance"));
-    for(const [k,p] of available){
-      if(search?!(k+p.title+p.description+uiText(p.title)+uiText(p.description)).toLowerCase().includes(search.toLowerCase()):p['x-group']!==group)continue;
-      const row=el('div',undefined,'option'),desc=el('div'),label=el('label',p.title+(p['x-unit']?' ('+p['x-unit']+')':''));label.htmlFor=k;
-      desc.append(label,el('small',p.description));
-      const ctl=el(p.enum?'select':'input');ctl.id=k;
-      if(p.enum){
-        const labels={...p['x-labels']};if(k==='cycle'&&config.post==='grbl')delete labels.native;
-        choices(ctl,labels,value(k));
-      }else{ctl.type='number';ctl.step='any';ctl.required=true;ctl.min=p.minimum;if(p.maximum!==undefined)ctl.max=p.maximum;ctl.value=value(k);}
-      ctl.onchange=()=>{if(!ctl.reportValidity()){ctl.value=value(k);return;}const v=p.enum?ctl.value:Number(ctl.value);if(v===p.default)delete config.options[k];else config.options[k]=v;
-        for(const id of Object.keys(config.options))if(!active(fields[id]))delete config.options[id];
-        note('已更新「'+p.title+'」，可匯出設定。');render();document.getElementById(k)?.focus();};
-      row.append(desc,ctl);list.append(row);
+  const head=el('div',undefined,'orca-head'),meta=el('div',undefined,'orca-meta'),tools=el('div',undefined,'row');
+  meta.append(el('strong',machines[config.machine].name),el('span',posts[config.post]+' · '+modes[config.operation]));
+  head.append(meta,tools);content.append(head);
+  if(post){machineSettingsLink(tools);content.append(el('p',posts[config.post]+' · 已實作三軸直線 NC 草稿。'+'實機配對需校核控制器版本、啟用選件、OEM M 碼與回讀報告。','orca-note'));}
+  else{const manage=el("button","管理機台設定檔");manage.onclick=()=>gotoPage(13);tools.append(manage);}
+  const input=el('input');input.type='search';input.placeholder='搜尋行為或設定鍵';input.setAttribute('aria-label','搜尋加工行為');input.value=search;input.className='orca-search';
+  const modified=Object.keys(config.options).filter(k=>available.some(([id])=>id===k)).length;
+  const reset=el('button',modified?'全部重設為預設值':'目前皆為預設值');reset.disabled=!modified;
+  reset.onclick=()=>{for(const [k] of available)delete config.options[k];note('已將此頁設定重設為預設值。');render();};
+  tools.prepend(input);tools.append(reset);
+  const tabs=el('div',undefined,'orca-tabs'),list=el('div',undefined,'orca-list');
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','選項分類');
+  if(groups.length>1)content.append(tabs);
+  content.append(list);
+  const icons={切削方式:'▦',進退刀與連接:'↘',旋轉與姿態:'⟳',車銑切換:'◎',刀庫管理:'T',模擬與剩料:'▤','NC 輸出':'≡'};
+  function paintTabs(){
+    tabs.replaceChildren();
+    for(const g of groups){
+      const count=available.filter(([k,p])=>p['x-group']===g&&Object.hasOwn(config.options,k)).length;
+      const b=el('button',undefined,'orca-tab');b.type='button';b.setAttribute('role','tab');
+      b.setAttribute('aria-selected',String(!search&&g===group));
+      b.append(el('span',icons[g]||'•','orca-tab-icon'),el('span',g));
+      if(count)b.append(el('span',String(count),'orca-tab-count'));
+      b.onclick=()=>{group=g;search='';input.value='';draw();};
+      tabs.append(b);
     }
-    if(!list.querySelector(".option"))list.append(el('p','找不到符合的設定。'));
+  }
+  input.oninput=()=>{search=input.value;draw();};
+  function row(section,k,p){
+    const changed=Object.hasOwn(config.options,k);
+    const line=el('div',undefined,'orca-row'+(changed?' modified':'')),name=el('span',undefined,'orca-name');
+    const label=el('label',p.title);label.htmlFor=k;name.append(label,el('small',p.description));line.title=p.description;
+    const ctl=el(p.enum?'select':'input');ctl.id=k;
+    if(p.enum){
+      const labels={...p['x-labels']};if(k==='cycle'&&config.post==='grbl')delete labels.native;
+      choices(ctl,labels,value(k));
+    }else{ctl.type='number';ctl.step='any';ctl.required=true;ctl.min=p.minimum;if(p.maximum!==undefined)ctl.max=p.maximum;ctl.value=value(k);}
+    const wrap=el('span',undefined,'orca-input');wrap.append(ctl);
+    if(p['x-unit'])wrap.append(el('span',p['x-unit'],'orca-unit'));
+    const undo=el('button','↺','orca-reset');undo.type='button';undo.title='重設為預設值';undo.setAttribute('aria-label','重設為預設值 · '+p.title);undo.hidden=!changed;
+    undo.onclick=()=>{delete config.options[k];note('已將「'+p.title+'」重設為預設值。');render();};
+    ctl.onchange=()=>{if(!ctl.reportValidity()){ctl.value=value(k);return;}const v=p.enum?ctl.value:Number(ctl.value);if(v===p.default)delete config.options[k];else config.options[k]=v;
+      for(const id of Object.keys(config.options))if(!active(fields[id]))delete config.options[id];
+      note('已更新「'+p.title+'」，可匯出設定。');render();document.getElementById(k)?.focus();};
+    const value_=el('span',undefined,'orca-value');value_.append(wrap,undo);
+    line.append(name,value_);section.append(line);
+  }
+  function draw(){
+    paintTabs();list.replaceChildren();
+    const shown=search?groups:[group];
+    for(const g of shown){
+      const rows=available.filter(([k,p])=>p['x-group']===g&&(!search||(k+p.title+p.description+uiText(p.title)+uiText(p.description)).toLowerCase().includes(search.toLowerCase())));
+      if(!rows.length)continue;
+      const section=el('section',undefined,'orca-section');section.append(el('h3',g));list.append(section);
+      if(!post&&!search)section.append(settingGuide(({切削方式:"allowance",進退刀與連接:"link",旋轉與姿態:"rotary",車銑切換:"turn",刀庫管理:"holder",模擬與剩料:"stock"})[g]||"allowance"));
+      for(const [k,p] of rows)row(section,k,p);
+    }
+    if(!list.querySelector(".orca-row"))list.append(el('p','找不到符合的設定。'));
   }
   draw();
 }
@@ -246,7 +278,7 @@ async function importWorkbenchFile(file,projectOnly=false,placement){const seq=+
     openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
     savedProjectText=JSON.stringify(imported);note('已開啟 '+file.name);return;
   }
-  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
+  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;treeSelection=null;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
   if(Object.hasOwn(imported,'method')){await nativeCall('plan',imported);openMethod(imported.method,imported);return;}
   if(Object.hasOwn(imported,'surface')){
     await nativeCall('orient',imported);openOrientation(imported,file.name);return;

@@ -13,6 +13,128 @@
 .cad-axes text{fill:currentColor;font:bold 13px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 .cad-snap-marker{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border:2px solid #ffdc62;box-shadow:0 0 0 1px #23332e;pointer-events:none}
 .language-choice{display:inline-flex;align-items:center;gap:.45rem;font-size:.9rem;color:inherit}.language-choice select{margin:0;width:auto}
+
+/* Orca Slicer style theme: dark title bar, teal accent, compact property rows. */
+:root{--ink:#262e30;--muted:#6f7a80;--green:#009688;--accent:#009688;--accent-dark:#00796b;--accent-soft:#e3f4f2;--line:#dfe3e6;--paper:#eceff1;--panel:#fff;font-size:14px}
+body{background:var(--paper)}
+header{background:#2b3134;padding:8px 18px;border-bottom:3px solid var(--accent)}
+.brand{font-size:20px}.brand i{color:#3fd0bd}.brand small{color:#aeb8bd}
+button,select,input{font-size:13px}
+button{border-radius:4px;padding:5px 12px;border-color:#c9d0d4;min-height:30px}
+button:hover{border-color:var(--accent);color:var(--accent-dark)}
+.primary,header .primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.primary:hover,header .primary:hover{background:var(--accent-dark);color:#fff}
+header button{background:#3a4246;border-color:#566066;color:#e9eef0}
+header button:hover{color:#fff;border-color:#3fd0bd}
+input,select{min-height:30px;padding:4px 8px;border-radius:4px;border-color:#c9d0d4}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 2px #00968833}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+main{max-width:none;padding:12px 16px}
+.context{padding:8px 14px;border-radius:6px;gap:14px;display:flex;flex-wrap:wrap;width:max-content;max-width:100%}.context label{min-width:200px}
+.context label{font-size:12px;color:var(--muted);font-weight:600}
+.context select{font-size:13px;color:var(--ink);font-weight:600}
+.notice{margin:6px 0;font-size:13px;color:var(--accent-dark)}
+section.panel{margin-top:6px;grid-template-columns:232px minmax(0,1fr);gap:12px}
+nav{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px;position:sticky;top:8px}
+nav summary{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:6px 8px}
+nav details{margin:0 0 6px}
+nav details button{padding:6px 10px 6px 16px;font-size:13px;border-radius:4px;min-height:0}
+nav button:hover{background:#f2f5f6}
+nav button[aria-current=page],nav button[aria-current=step]{background:var(--accent-soft);border-left:3px solid var(--accent);color:var(--accent-dark)}
+article{padding:14px 18px;border-radius:6px;border-color:var(--line)}
+h1{font-size:19px}h2{font-size:15px;margin:16px 0 8px}h3{font-size:13px}
+.crumb{font-size:12px;color:var(--muted)}
+.project-head{background:#f6f8f9;border-color:var(--line);border-radius:6px;padding:10px 12px}
+.project-flow{gap:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;width:max-content;max-width:100%;background:#fff}
+.project-flow button{border:0;border-right:1px solid var(--line);border-radius:0;font-weight:600;padding:6px 16px}
+.project-flow button:last-child{border-right:0}
+.project-flow button[aria-current=step]{background:var(--accent);color:#fff}
+.setting-guide{border-color:var(--line);background:#f7f9fa;border-radius:4px}
+.setting-guide summary{color:var(--accent-dark);font-size:12px}
+details{border-top-color:var(--line)}
+summary{color:var(--ink)}summary::marker{color:var(--accent)}
+.tile{background:#f4f7f8;border:1px solid var(--line)}
+/* Property panel */
+.orca-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 10px}
+.orca-meta{display:flex;flex-direction:column}.orca-meta span{font-size:12px;color:var(--muted)}
+.orca-search{width:240px}
+.orca-note{font-size:12px}
+.orca-list{max-width:980px}
+.orca-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;margin-bottom:6px}
+.orca-tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px;display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--muted);font-weight:600}
+.orca-tab[aria-selected=true]{border-bottom-color:var(--accent);color:var(--accent-dark)}
+.orca-tab-icon{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:4px;background:#eef2f3;font-size:12px;color:var(--ink)}
+.orca-tab[aria-selected=true] .orca-tab-icon{background:var(--accent);color:#fff}
+.orca-tab-count{background:#f0a23b;color:#fff;border-radius:9px;font-size:11px;padding:0 6px;line-height:16px}
+.orca-section{margin:12px 0 4px}
+.orca-section>h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:13px;color:var(--ink)}
+.orca-section>h3::before{content:"";width:3px;height:14px;background:var(--accent);border-radius:2px}
+.orca-section>h3::after{content:"";flex:1;border-top:1px solid var(--line)}
+.orca-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,320px);gap:12px;align-items:center;padding:5px 6px;border-radius:4px;font-weight:400}
+.orca-row:hover{background:#f4f7f8}
+.orca-name{display:flex;flex-direction:column;min-width:0}
+.orca-name label,.orca-name>span{font-weight:500;color:var(--ink)}
+.orca-name small{font-size:11.5px;color:var(--muted);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.orca-value{display:flex;align-items:center;gap:6px;min-width:0}
+.orca-input{display:flex;align-items:center;flex:1;min-width:0;border:1px solid #c9d0d4;border-radius:4px;background:#fff}
+.orca-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px #00968833}
+.orca-input>input,.orca-input>select{border:0;flex:1;min-width:0;width:100%;box-shadow:none!important;background:transparent}
+.orca-unit{padding:0 8px;color:var(--muted);font-size:12px;white-space:nowrap;border-left:1px solid #e3e7e9}
+.orca-reset{min-height:24px;width:26px;padding:0;border:0;background:none;color:#e08a1e;font-size:15px}
+.orca-row.modified .orca-name label{color:#c76f00}
+.orca-row.modified .orca-input{border-color:#f0b465}
+/* Generic forms rendered as property rows */
+.orca-form label:has(>input:not([type=checkbox]):not([type=file]):not([type=range]),>select,>textarea){display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,46%);gap:10px;align-items:center;font-weight:500;padding:4px 0}
+.orca-form label:has(>textarea){align-items:start}
+.orca-form label>input,.orca-form label>select,.orca-form label>textarea{margin:0;width:100%}
+.orca-form .grid:has(>label){grid-template-columns:repeat(auto-fill,minmax(330px,1fr));column-gap:28px;row-gap:0}
+.orca-form details{border:1px solid var(--line);border-radius:6px;padding:0 12px;margin:10px 0;background:#fff}
+.orca-form details>summary{padding:9px 0;font-size:13px}
+.orca-form details[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+.orca-form .item{padding:8px 10px;border:1px solid var(--line);border-radius:6px;margin:6px 0;background:#fbfcfc}
+.orca-form .item:hover{border-color:var(--accent)}
+.orca-form .option{padding:6px 0}
+/* CAD workspace with machining feature tree */
+.cad-layout.with-tree{grid-template-columns:240px minmax(0,1.5fr) minmax(360px,1fr);gap:14px}
+.toolpath-editor .orca-row{grid-template-columns:minmax(88px,40%) minmax(0,1fr);gap:8px;padding:4px 2px}
+.cam-tree{border:1px solid var(--line);border-radius:6px;background:#fbfcfc;display:flex;flex-direction:column;min-width:0;align-self:start;position:sticky;top:8px;max-height:calc(100vh - 24px)}
+.tree-head{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:#f2f5f6;border-radius:6px 6px 0 0}
+.tree-head strong{font-size:13px;line-height:1.2}.tree-head button{white-space:nowrap}
+.orca-value>select,.orca-value>input,.orca-input>select{width:100%;min-width:0;max-width:100%}
+.tree-head .primary{padding:3px 10px;min-height:26px;font-size:12px}
+.tree{overflow:auto;padding:4px 0;flex:1}
+.tree-row{display:flex;align-items:center;gap:6px;width:100%;border:0;border-left:3px solid transparent;border-radius:0;background:none;text-align:left;padding:4px 8px 4px calc(8px + var(--depth,0) * 14px);min-height:0;color:var(--ink)}
+.tree-row:hover:not(:disabled){background:#eef3f4;color:var(--ink)}
+.tree-row:disabled{opacity:1;cursor:default}
+.tree-row[aria-selected=true]{background:var(--accent-soft);border-left-color:var(--accent)}
+.tree-icon{flex:none;display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:3px;font-size:11px;color:var(--muted)}
+.tree-row:not(.tree-group) .tree-icon{background:#e7ecee;font-weight:700}
+.tree-row[aria-selected=true] .tree-icon{background:var(--accent);color:#fff}
+.tree-kind{font-size:11px;font-weight:700;color:var(--accent-dark);width:14px;text-align:center}
+.tree-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.tree-label{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree-text small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree-root .tree-label{font-weight:700}
+.tree-group .tree-label{font-weight:600}
+.tree-empty .tree-label{color:var(--muted);font-size:12px;white-space:normal}
+.tree-badge{flex:none;font-size:10.5px;border-radius:8px;padding:0 6px;line-height:16px;background:#e2e8ea;color:#4a565b}
+.tree-badge.ok{background:#d5efe9;color:#00695c}.tree-badge.draft{background:#fdebd0;color:#a35a00}
+.tree-badge.stale{background:#fbd9d5;color:#a3281a}.tree-badge.edited{background:#e4e3fb;color:#4b3db3}
+.tree-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;border-top:1px solid var(--line)}
+.tree-tools button{padding:3px 0;font-size:12px;min-height:26px}
+.toolpath-editor .editor-head{display:flex;align-items:center;gap:8px}
+.toolpath-editor .editor-head h2{margin:0}
+.editor-scope,.editor-hint{font-size:12px;color:var(--muted);margin:4px 0}
+.geometry-read{font-weight:600;color:var(--accent-dark);margin:4px 0}.geometry-read.missing{color:#c76f00}
+.tool-card{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;margin:6px 0;padding:8px;background:#f4f7f8;border-radius:5px}
+.tool-card small{display:block;font-size:11px;color:var(--muted)}.tool-card strong{font-size:12.5px}.tool-card p{grid-column:1/-1;margin:0;font-size:12px}
+.link-button{border:0;background:none;color:var(--accent-dark);padding:2px 0;min-height:0;text-decoration:underline}
+.editor-actions{position:sticky;bottom:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;padding:10px 0;margin-top:10px;background:#fff;border-top:1px solid var(--line)}
+.editor-feedback{font-size:12.5px;color:#a3281a;min-height:1.2em}
+.toolpath-preview{width:100%;border-radius:5px;display:block;margin:4px 0}
+.orca-advanced textarea{font-size:12px}
+@media(max-width:1250px){.cad-layout.with-tree{grid-template-columns:220px minmax(0,1fr)}.cad-layout.with-tree .cad-inspector{grid-column:1/-1;border:0;padding:0}}
+@media(max-width:800px){.cad-layout.with-tree{grid-template-columns:1fr}.cam-tree{position:static;max-height:none}.orca-row,.orca-form label:has(>input,>select,>textarea){grid-template-columns:1fr}}
 </style></head><body>
 <header><div class="brand">Open-<i>JCAM</i><small>加工工作台</small></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟 STEP、IGES 或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>
 <main><div class="context"><label>機台架構<select id="machine"></select></label><label>後處理方言<select id="post"></select></label><label>工序模式<select id="op"></select></label></div>

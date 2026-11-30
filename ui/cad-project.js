@@ -77,6 +77,86 @@ function availableTool(part, job) {
   part.tools.push(tool);
   return tool;
 }
+// Derive picked-geometry parameters (origin, pattern centre, grid, seed edges) for a CAD-bound job.
+function prepareCadJob(cad, s, key, job, ids, setOrigin) {
+  const mode = cadModes[key],
+    p = job.parameters,
+    { lo, hi } = modelBounds(cad);
+  if (setOrigin) {
+    const first =
+      mode === "faces" ? null : cad.edges.find((e) => e.id === ids[0]);
+    s.model_origin_mm = [
+      lo[0],
+      lo[1],
+      first ? first.points_mm[0][2] : hi[2],
+    ];
+  }
+  const local = (q) =>
+    s.model_axes.map((axis) =>
+      axis.reduce(
+        (sum, n, i) => sum + n * (q[i] - s.model_origin_mm[i]),
+        0,
+      ),
+    );
+  const faceById = new Map(cad.faces.map((f) => [f.id, f]));
+  const patch =
+    mode === "faces"
+      ? ids.flatMap((id) => faceById.get(id).triangles_mm)
+      : [];
+  if (p.pattern_center) {
+    const a = [Infinity, Infinity],
+      b = [-Infinity, -Infinity];
+    for (const t of patch)
+      for (const v of t) {
+        const q = local(v);
+        for (let i = 0; i < 2; i++) {
+          a[i] = Math.min(a[i], q[i]);
+          b[i] = Math.max(b[i], q[i]);
+        }
+      }
+    p.pattern_center = a.map((n, i) => (n + b[i]) / 2);
+  }
+  if (key === "mesh_rough") {
+    const min = [Infinity, Infinity, Infinity],
+      max = min.map(() => -Infinity);
+    for (const f of cad.faces)
+      for (const t of f.triangles_mm)
+        for (const v of t) {
+          const q = local(v);
+          for (let k = 0; k < 3; k++) {
+            min[k] = Math.min(min[k], q[k]);
+            max[k] = Math.max(max[k], q[k]);
+          }
+        }
+    if (min[0] < -1e-6 || min[1] < -1e-6 || max[2] > 1e-6)
+      throw Error(
+        "網格開粗需要毛坯左下角為 XY 原點、頂面為 Z0。請調整裝夾。",
+      );
+    p.cell = Math.max(p.cell, max[0] / 48, max[1] / 48);
+    p.nx = Math.max(2, Math.ceil(max[0] / p.cell));
+    p.ny = Math.max(2, Math.ceil(max[1] / p.cell));
+    p.base = Math.min(-0.001, min[2]);
+  }
+  if (p.seed_edges) {
+    const seen = new Map();
+    for (const [i, t] of patch.entries())
+      for (let j = 0; j < 3; j++) {
+        const id = [t[j], t[(j + 1) % 3]]
+          .map((q) => q.map((n) => n.toFixed(7)).join(","))
+          .sort()
+          .join("|");
+        seen.set(id, seen.has(id) ? null : [i, j]);
+      }
+    const seed = [...seen.values()].find(Boolean);
+    if (!seed) throw Error("沿面加工需要具有開放邊界的選面。");
+    p.seed_edges = [seed];
+  }
+  if (p.poly_islands) p.poly_islands = [];
+  if (mode === "hole_edges") {
+    const circle = cad.edges.find((e) => e.id === ids[0]).circle;
+    if (circle) p.dia = 2 * circle.radius_mm;
+  }
+}
 const cadSelections = new WeakMap();
 const cadCameras = new WeakMap();
 function cadWorkspace(host) {
@@ -93,6 +173,12 @@ function cadWorkspace(host) {
   const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
   switcher.setAttribute("aria-pressed",String(sceneMode));
   if(sceneMode){fixtureScene(stage,inspector);return;}
+  const matchingModel=!cadModel || (cadModel.sha256===partDraft.cad?.sha256 &&
+    JSON.stringify(cadModel.exchange_placement)===JSON.stringify(partDraft.cad?.exchange_placement) &&
+    cadModel.deflection_mm===partDraft.cad?.deflection_mm);
+  const treePanel=el("aside",undefined,"cam-tree");
+  layout.classList.add("with-tree");layout.prepend(treePanel);
+  const treeItem=featureTree(treePanel,cadModel,matchingModel);
   if(cadModel){
     for(const [label,command] of [["移動工件","move"],["旋轉工件","rotate"]]){
       projectButton(toolbarMain,label,()=>{
@@ -117,6 +203,9 @@ function cadWorkspace(host) {
   };
   drop.append(choose, el("span", "或拖入 .step、.stp、.igs、.iges"), file);
   toolbarMain.append(drop,noModel,stl,manage);
+  if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
+  inspector.classList.add("orca-form");
+  host.append(el("h2","模型匯入設定"));
   const tolerance = el("input"),
     tolLabel = el("label", "曲面離散弦差 mm");
   tolerance.type = "number";
@@ -357,8 +446,7 @@ function cadWorkspace(host) {
       const key = method.value,
         mode = cadModes[key],
         job = newMethod(key),
-        p = job.parameters,
-        { lo, hi } = modelBounds(cad);
+        p = job.parameters;
       const fresh = target.value === "new",
         part = fresh
           ? newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, ""))
@@ -368,81 +456,8 @@ function cadWorkspace(host) {
         (s) => s.id === (fresh ? part.setups[0].id : setup.value),
       );
       job.post=fresh?(preferredMachine()?.post??job.post):projectPost(part);
-      if (fresh || (!part.operations.length && (!managed || locate.value==="geometry"))) {
-        const first =
-          mode === "faces" ? null : cad.edges.find((e) => e.id === ids[0]);
-        s.model_origin_mm = [
-          lo[0],
-          lo[1],
-          first ? first.points_mm[0][2] : hi[2],
-        ];
-      }
-      const local = (q) =>
-        s.model_axes.map((axis) =>
-          axis.reduce(
-            (sum, n, i) => sum + n * (q[i] - s.model_origin_mm[i]),
-            0,
-          ),
-        );
-      const faceById = new Map(cad.faces.map((f) => [f.id, f]));
-      const patch =
-        mode === "faces"
-          ? ids.flatMap((id) => faceById.get(id).triangles_mm)
-          : [];
       if (!depth.disabled) p.depth = Number(depth.value);
-      if (p.pattern_center) {
-        const a = [Infinity, Infinity],
-          b = [-Infinity, -Infinity];
-        for (const t of patch)
-          for (const v of t) {
-            const q = local(v);
-            for (let i = 0; i < 2; i++) {
-              a[i] = Math.min(a[i], q[i]);
-              b[i] = Math.max(b[i], q[i]);
-            }
-          }
-        p.pattern_center = a.map((n, i) => (n + b[i]) / 2);
-      }
-      if (key === "mesh_rough") {
-        const min = [Infinity, Infinity, Infinity],
-          max = min.map(() => -Infinity);
-        for (const f of cad.faces)
-          for (const t of f.triangles_mm)
-            for (const v of t) {
-              const q = local(v);
-              for (let k = 0; k < 3; k++) {
-                min[k] = Math.min(min[k], q[k]);
-                max[k] = Math.max(max[k], q[k]);
-              }
-            }
-        if (min[0] < -1e-6 || min[1] < -1e-6 || max[2] > 1e-6)
-          throw Error(
-            "網格開粗需要毛坯左下角為 XY 原點、頂面為 Z0。請調整裝夾。",
-          );
-        p.cell = Math.max(p.cell, max[0] / 48, max[1] / 48);
-        p.nx = Math.max(2, Math.ceil(max[0] / p.cell));
-        p.ny = Math.max(2, Math.ceil(max[1] / p.cell));
-        p.base = Math.min(-0.001, min[2]);
-      }
-      if (p.seed_edges) {
-        const seen = new Map();
-        for (const [i, t] of patch.entries())
-          for (let j = 0; j < 3; j++) {
-            const id = [t[j], t[(j + 1) % 3]]
-              .map((q) => q.map((n) => n.toFixed(7)).join(","))
-              .sort()
-              .join("|");
-            seen.set(id, seen.has(id) ? null : [i, j]);
-          }
-        const seed = [...seen.values()].find(Boolean);
-        if (!seed) throw Error("沿面加工需要具有開放邊界的選面。");
-        p.seed_edges = [seed];
-      }
-      if (p.poly_islands) p.poly_islands = [];
-      if (mode === "hole_edges") {
-        const circle = cad.edges.find((e) => e.id === ids[0]).circle;
-        if (circle) p.dia = 2 * circle.radius_mm;
-      }
+      prepareCadJob(cad, s, key, job, ids, fresh || (!part.operations.length && (!managed || locate.value==="geometry")));
       const tool = managed ? part.tools.find(t=>t.id===assigned.value) : availableTool(part,job);
       if(managed && p.dia!==undefined){
         if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
