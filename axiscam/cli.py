@@ -10,7 +10,7 @@ def main():
     parser.add_argument(
         "command",
         choices=[
-            "materials","cutting-data","import-step","import-iges","exact-stock","estimate-time","stock-history",
+            "materials","cutting-data","import-step","import-iges","import-stl","exact-stock","estimate-time","stock-history",
             "plan",
             "simulate",
             "post",
@@ -29,6 +29,7 @@ def main():
     parser.add_argument("project", nargs="?", type=Path)
     parser.add_argument("--nc", type=Path, help="NC text file for readback")
     parser.add_argument("--deflection-mm",type=float,default=.05)
+    parser.add_argument("--stl-unit",choices=["mm","inch"],default="mm")
     args = parser.parse_args()
     if args.command == "mcp":
         from .agent import main as serve
@@ -43,6 +44,10 @@ def main():
         print(json.dumps(methods.CATALOG,ensure_ascii=False))
         return
     try:
+        if args.command=="import-stl":
+            from .stl_import import import_bytes
+            if not args.project:parser.error("import-stl requires an STL file")
+            print(json.dumps(import_bytes(args.project.read_bytes(),args.project.name,args.stl_unit),ensure_ascii=False,allow_nan=False));return
         if args.command in ("import-step","import-iges"):
             from .step_import import import_file
             if not args.project:parser.error("import-step requires a STEP file")

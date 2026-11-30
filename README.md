@@ -69,7 +69,7 @@ START_UI.cmd --check-freecad
 
 ## CAD 曲面精度與精確去料
 
-執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可在「曲面精加工」匯入。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
+執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。拓樸由 Python 核心（本機工作台）或 Rust 核心（離線 HTML 的 WebAssembly）各自計算，兩者輸出相同。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
 
 「曲面離散弦差」以毫米表示。預設 0.05 mm，可先用於一般預覽；要檢查精修細節，可依圖面公差縮小並重算。按「依弦差重新讀取曲面」可由原始 STEP／IGES 重建。更新至既有零件時需重新確認舊工序綁定的面與邊。STL 已是三角網格，要改善原始弦差應從 CAD 重新輸出。刀路弦差、步距、刀位間距與殘脊高度由各工法設定。
 
@@ -129,7 +129,9 @@ python scripts/open_workbench.py
 
 ```sh
 python -m open_jcam import-step examples/drill-plate.step > plate.cad.json
+python -m open_jcam import-stl examples/crown.stl --stl-unit mm > crown.cad.json
 rust/target/release/open-jcam import-step examples/drill-plate.step > plate-rust.cad.json
+rust/target/release/open-jcam import-stl examples/crown.stl --stl-unit mm > crown-rust.cad.json
 ```
 
 ## 加工時間估計

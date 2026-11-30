@@ -12,7 +12,7 @@ const cadModes = {
   drill: "hole_edges",
   peck: "hole_edges",
 };
-let cadDeflection = 0.05;
+let cadDeflection = 0.05, cadStlUnit = "mm";
 let cadModel = null,
   cadRevision = 0;
 function cadIds(op, mode) {
@@ -157,6 +157,21 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
     if (circle) p.dia = 2 * circle.radius_mm;
   }
 }
+// STL topology is built by the Python core (local workbench) or the Rust core
+// (WebAssembly in the offline page); the page only transfers the file bytes.
+async function stlCad(file, unit) {
+  const bridge = document.querySelector('meta[name="axiscam-step"]');
+  if (bridge) {
+    const res = await fetch("/stl", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Unit": unit, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file});
+    const imported = await res.json();
+    if (!res.ok) throw Error(imported.error || "STL 匯入失敗");
+    return imported;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
+}
 const cadSelections = new WeakMap();
 const cadCameras = new WeakMap();
 function cadWorkspace(host) {
@@ -165,7 +180,8 @@ function cadWorkspace(host) {
   const managed=!!partDraft.tool_library_name;
   const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
   noModel.onclick=()=>{try{if(managed){switchProjectStage("operations");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
-  const stl=el("button",managed?"從 STL 建立工序":"STL 曲面加工");stl.onclick=()=>managed?openMethod("mesh_rough"):gotoPage(8);
+  const stl=el("label","STL 單位"),unit=el("select");choices(unit,{mm:"毫米",inch:"英吋"},cadStlUnit);unit.setAttribute("aria-label","STL 長度單位");unit.onchange=()=>{cadStlUnit=unit.value;};stl.append(unit);stl.className="stl-unit";
+  const library=el("button","工法庫");library.onclick=()=>partDraft.machine.model==="xyzc"?openMethod("turn_face"):gotoPage(10);
   const manage=el("button",managed?"管理機台設定檔":preferredMachine()?.name || "選擇加工機台");
   manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
@@ -189,11 +205,11 @@ function cadWorkspace(host) {
       });
     }
   }
-  const choose = el("button", "開啟 STEP / IGES 檔"),
+  const choose = el("button", "開啟 STEP / IGES / STL 檔"),
     drop = el("div", undefined, "step-drop"),
     file = el("input");
   file.type = "file";
-  file.accept = ".step,.stp,.igs,.iges,.cad.json";
+  file.accept = ".step,.stp,.igs,.iges,.stl,.cad.json";
   file.hidden = true;
   file.setAttribute("aria-label", "STEP 模型檔");
   choose.onclick = () => file.click();
@@ -201,8 +217,8 @@ function cadWorkspace(host) {
     if (file.files[0]) importWorkbenchFile(file.files[0]);
     file.value = "";
   };
-  drop.append(choose, el("span", "或拖入 .step、.stp、.igs、.iges"), file);
-  toolbarMain.append(drop,noModel,stl,manage);
+  drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
+  toolbarMain.append(drop,noModel,library,manage);
   if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
   inspector.classList.add("orca-form");
   host.append(el("h2","模型匯入設定"));

@@ -102,6 +102,28 @@ summary{color:var(--ink)}summary::marker{color:var(--accent)}
 .tree-head strong{font-size:13px;line-height:1.2}.tree-head button{white-space:nowrap}
 .orca-value>select,.orca-value>input,.orca-input>select{width:100%;min-width:0;max-width:100%}
 .tree-head .primary{padding:3px 10px;min-height:26px;font-size:12px}
+.tree-autopath{display:flex;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;padding:6px 10px;font-size:12.5px;min-height:0;color:var(--ink)}
+.tree-autopath .switch{position:relative;width:30px;height:16px;border-radius:8px;background:#c4ccd0;flex:none;transition:background .15s}
+.tree-autopath .switch::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.tree-autopath[aria-pressed=true] .switch{background:var(--accent)}
+.tree-autopath[aria-pressed=true] .switch::after{left:16px}
+.nav-home{display:block;width:100%;text-align:left;font-weight:700;border:0;border-left:3px solid transparent;border-radius:4px;background:none;padding:8px 10px;margin-bottom:6px}
+.stl-unit{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted)}.stl-unit select{min-height:26px;padding:2px 6px}
+.ws-bar{flex:1;display:flex;align-items:stretch;gap:4px;min-width:0;overflow-x:auto;align-self:stretch;margin:-8px 0}
+.ws-group{display:flex;align-items:stretch;gap:2px;padding:0 6px;border-left:1px solid #454e52}
+.ws-group:first-child{border-left:0}
+.ws-tab,.ws-more>summary{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#c3cdd1;padding:0 12px;min-height:46px;font-size:13px;font-weight:600;white-space:nowrap;display:flex;align-items:center;cursor:pointer}
+.ws-tab:hover:not(:disabled),.ws-more>summary:hover{color:#fff;background:#363e42}
+.ws-tab[aria-current=page],.ws-more.current>summary{color:#fff;border-bottom-color:#3fd0bd;background:#363e42}
+.ws-tab:disabled{opacity:.38}
+.ws-more{position:relative;border:0;margin:0;padding:0}
+.ws-more>summary{list-style:none}.ws-more>summary::-webkit-details-marker{display:none}.ws-more>summary::after{content:"▾";margin-left:6px;font-size:10px}
+.ws-menu{position:fixed;z-index:20;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0003;padding:4px;display:flex;flex-direction:column;min-width:170px}
+header .ws-menu button{border:0;text-align:left;border-radius:4px;background:none;color:var(--ink);font-weight:500}header .ws-menu button:hover{background:#f0f4f5;color:var(--accent-dark)}
+header .ws-menu button[aria-current=page]{background:var(--accent-soft);color:var(--accent-dark);font-weight:700}
+body section.panel{grid-template-columns:minmax(0,1fr)}body section.panel>nav{display:none}
+header{flex-wrap:nowrap;gap:16px}
+@media(max-width:1100px){header{flex-wrap:wrap}.ws-bar{order:3;flex-basis:100%;margin:0}}
 .tree{overflow:auto;padding:4px 0;flex:1}
 .tree-row{display:flex;align-items:center;gap:6px;width:100%;border:0;border-left:3px solid transparent;border-radius:0;background:none;text-align:left;padding:4px 8px 4px calc(8px + var(--depth,0) * 14px);min-height:0;color:var(--ink)}
 .tree-row:hover:not(:disabled){background:#eef3f4;color:var(--ink)}
@@ -136,7 +158,7 @@ summary{color:var(--ink)}summary::marker{color:var(--accent)}
 @media(max-width:1250px){.cad-layout.with-tree{grid-template-columns:220px minmax(0,1fr)}.cad-layout.with-tree .cad-inspector{grid-column:1/-1;border:0;padding:0}}
 @media(max-width:800px){.cad-layout.with-tree{grid-template-columns:1fr}.cam-tree{position:static;max-height:none}.orca-row,.orca-form label:has(>input,>select,>textarea){grid-template-columns:1fr}}
 </style></head><body>
-<header><div class="brand">Open-<i>JCAM</i><small>加工工作台</small></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟 STEP、IGES 或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>
+<header><div class="brand">Open-<i>JCAM</i><small>加工工作台</small></div><div id="workspace" role="navigation" aria-label="工作區"></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟模型或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,.stl,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>
 <main><div class="context"><label>機台架構<select id="machine"></select></label><label>後處理方言<select id="post"></select></label><label>工序模式<select id="op"></select></label></div>
 <p role="status" class="notice" id="status"></p><section class="panel"><nav aria-label="工作區" id="nav"></nav><article id="content"></article></section></main>
 <dialog id="dialog"><form id="edit"><h2 id="dialogtitle"></h2><div class="grid" id="fields"></div><p class="error" role="alert" id="formerror"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary">儲存項目</button></div></form></dialog>

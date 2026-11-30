@@ -13,13 +13,24 @@ fn main() {
     }
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-stl|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "import-step" || command == "import-iges" {
             return step::import(
                 Some(args.get(2).ok_or("import-step requires a STEP file")?),
                 &serde_json::json!({"deflection_mm":match args.get(3).map(String::as_str){Some("--deflection-mm")=>args.get(4).ok_or("missing chord tolerance")?.parse::<f64>().map_err(|_|"invalid chord tolerance")?,None=>0.05,_=>return Err("unknown CAD option".into())}}),
             );
+        }
+        if command == "import-stl" {
+            let path = args.get(2).ok_or("import-stl requires an STL file")?;
+            let unit = match args.get(3).map(String::as_str) {
+                Some("--stl-unit") => args.get(4).ok_or("missing STL unit")?.as_str(),
+                None => "mm",
+                _ => return Err("unknown STL option".into()),
+            };
+            let raw = std::fs::read(path).map_err(|e| e.to_string())?;
+            let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("model.stl");
+            return axiscam::stl::import_bytes(&raw, name, unit);
         }
         if command == "materials" || command == "methods" || command == "part-schema" {
             return axiscam::run(command, &Value::Null);

@@ -5,6 +5,8 @@ const toolpathDrafts = new WeakMap();
 const toolpathEdits = new WeakMap();
 const toolpathDirty = new WeakSet();
 const toolpathPlans = new WeakMap();
+let treeAutoPath = false;
+try { treeAutoPath = localStorage.getItem("open-jcam.tree.autopath") === "1"; } catch { /* Storage may be unavailable. */ }
 let treeSelection = null, toolpathSerial = 0, treeCollapsed = new Set(["tools"]);
 const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["xyz","xyz_ac","sim_ac"], xyzc:["xyzc"]};
 const treeToolRoles = {flat:"平刀", ball:"球刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
@@ -117,6 +119,17 @@ function featureTree(host, cad, matching) {
   add.onclick = () => { try { addToolpath(cad, matching); } catch (e) { note(e.message, true); } };
   head.append(add);
   host.append(head);
+  const auto = el("button", undefined, "tree-autopath");
+  auto.type = "button";
+  auto.setAttribute("aria-pressed", String(treeAutoPath));
+  auto.append(el("span", undefined, "switch"), el("span", "自動顯示刀路"));
+  auto.title = "開啟後，點選已計算的刀路會在 3D 視圖疊加顯示刀路。";
+  auto.onclick = () => {
+    treeAutoPath = !treeAutoPath;
+    try { localStorage.setItem("open-jcam.tree.autopath", treeAutoPath ? "1" : "0"); } catch { /* Session preference still applies. */ }
+    render();
+  };
+  host.append(auto);
   const tree = el("div", undefined, "tree");
   tree.setAttribute("role", "tree");
   tree.setAttribute("aria-label", "加工特徵樹");
@@ -443,10 +456,28 @@ function toolpathEditor(stage, inspector, current) {
   };
   dirty(false);
   const plan = toolpathPlans.get(part);
-  if (isOp && plan) toolpathPreview(inspector, plan, item.id);
-  toolpathStage(stage, cad, item, mode, showGeometry);
+  if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, plan.result, item.id);
+  toolpathStage(stage, cad, item, mode, showGeometry, isOp ? current.op : null);
 }
-function toolpathStage(stage, cad, item, mode, changed) {
+// The planner reports moves in setup coordinates; the CAD view draws model coordinates.
+function setupToModel(setup, q) {
+  return [0, 1, 2].map(i => setup.model_origin_mm[i] + setup.model_axes.reduce((sum, axis, k) => sum + axis[i] * q[k], 0));
+}
+async function partPlan(part) {
+  const cached = toolpathPlans.get(part);
+  if (cached?.ticket === partTicket) return cached.result;
+  const ticket = partTicket, result = await nativeCall("plan", part);
+  if (ticket === partTicket) toolpathPlans.set(part, {ticket, result});
+  return result;
+}
+function operationPaths(part, result, op) {
+  const report = result.operations.find(r => r.id === op.id);
+  const setup = part.setups.find(s => s.id === (report?.setup ?? op.setup));
+  const moves = report?.plan?.moves;
+  if (!setup || !moves?.length || !moves[0].xyz) return [];
+  return [{points: moves.map(m => setupToModel(setup, m.xyz)), kinds: moves.map(m => m.kind)}];
+}
+function toolpathStage(stage, cad, item, mode, changed, op) {
   if (!cad) {
     stage.append(el("h2", "參數式刀路"), el("p", "此刀路以工法參數定義加工範圍，不需選取模型幾何。可開啟 STEP / IGES 模型改用模型面或邊建立刀路。"));
     return;
@@ -475,6 +506,22 @@ function toolpathStage(stage, cad, item, mode, changed) {
       changed();
     }, camera, overlays);
     cadCameras.set(cad, read);
+    if (op && treeAutoPath) showPaths(read);
+  }
+  const pathNote = el("p", undefined, "editor-hint");
+  async function showPaths(read) {
+    const part = partDraft, ticket = partTicket;
+    pathNote.textContent = uiText("載入刀路中…");
+    pick.append(pathNote);
+    try {
+      const result = await partPlan(part);
+      if (ticket !== partTicket || !pick.isConnected) return;
+      const paths = operationPaths(part, result, op);
+      read.setPaths(paths);
+      pathNote.textContent = paths.length ? uiText("綠線為切削與入刀，虛線為定位與退刀。") : uiText("此刀路的座標無法疊加在模型上。");
+    } catch (e) {
+      if (pick.isConnected) pathNote.textContent = uiText("無法顯示刀路：") + e.message;
+    }
   }
   paint();
 }
@@ -542,7 +589,7 @@ async function computeToolpath(current, ticket) {
     const list = partToolpathDrafts(partDraft);
     list.splice(list.indexOf(item), 1);
   }
-  toolpathPlans.set(part, result);
+  toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
   treeSelection = {kind: "op", index};
   openPart(part, index, "cad");
   note(uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length}));

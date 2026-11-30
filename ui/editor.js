@@ -62,12 +62,36 @@ function semantics(c){
   return '';
 }
 function problem(c){if(!CAM_VALIDATE(c)){let e=CAM_VALIDATE.errors[0];return '設定格式或機型能力不符 '+(e.instancePath||'/')+' '+e.message;}return semantics(c);}
+// CAD, simulation and surface work all live inside the workpiece project; the
+// sidebar only carries machine-wide settings, like a slicer's preset panel.
 const navigation = [
-  ["CAD / CAM", [12,11,0,1,10]],
-  ["模擬與檢查", [5,6,7]],
-  ["曲面加工", [8,9]],
-  ["機台與資源", [13,4,3,2]],
+  ["設定與資源", [1,13,4,3,2]],
 ];
+// One workspace, Orca style: project stages, advanced tools and settings are tabs in the title bar.
+const workspaceGroups = [
+  ["專案", [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]],
+  ["進階工具", [[9,"曲面五軸"],[6,"多軸運動"],[7,"車銑交接"],[5,"加工模擬"],[10,"工法庫"]]],
+  ["設定", [[1,"加工選項"],[13,"機台設定檔"],[4,"後處理與驗證"],[3,"機台 M 碼"],[2,"刀庫與刀具"]]],
+];
+function workspaceTabs(host) {
+  host.replaceChildren();host.className="ws-bar";
+  const current=([target])=>typeof target==="string"?(target==="cad"?page===12:page===11&&projectStage===target):page===target;
+  function tab(parent,[target,title],cls){
+    const b=el("button",title,cls);b.type="button";b.setAttribute("aria-current",current([target])?"page":"false");
+    if(typeof target==="string"){b.disabled=!partDraft.operations.length&&(target==="simulation"||target==="nc");b.onclick=()=>switchProjectStage(target);}
+    else b.onclick=()=>gotoPage(target);
+    parent.append(b);return b;
+  }
+  for(const [name,items] of workspaceGroups){
+    const group=el("div",undefined,"ws-group");group.setAttribute("role","group");group.setAttribute("aria-label",name);host.append(group);
+    if(name!=="進階工具"){for(const item of items)tab(group,item,"ws-tab");continue;}
+    const more=el("details",undefined,"ws-more"),summary=el("summary",name),menu=el("div",undefined,"ws-menu");
+    more.classList.toggle("current",items.some(current));more.append(summary,menu);group.append(more);
+    for(const item of items)tab(menu,item).addEventListener("click",()=>{more.open=false;});
+    more.ontoggle=()=>{if(more.open){const r=summary.getBoundingClientRect();menu.style.left=r.left+"px";menu.style.top=r.bottom+"px";}};
+  }
+}
+document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".ws-more[open]"))if(!d.contains(e.target))d.open=false;});
 const navExpanded = new Map();
 function gotoPage(i) {
   search="";group="";
@@ -78,6 +102,8 @@ function gotoPage(i) {
 }
 function workspaceNav(nav) {
   nav.replaceChildren();
+  const home=el("button","工件專案","nav-home");home.setAttribute("aria-current",page===11||page===12?"page":"false");
+  home.onclick=()=>switchProjectStage(page===11?projectStage:"cad");nav.append(home);
   for(const [name,pages] of navigation) {
     const section=el("details"),summary=el("summary",name);
     section.open=pages.includes(page) || (navExpanded.get(name) ?? !matchMedia("(max-width:740px)").matches);
@@ -89,7 +115,7 @@ function workspaceNav(nav) {
       b.onclick=()=>gotoPage(i);section.append(b);
     }
   }
-  if (page===11) {
+  if (false) {
     const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(uiBind(el("summary"),"工序樹 · {name}",()=>({name:partDraft.name})));nav.children[0].after(tree);
     for(const [i,op] of partDraft.operations.entries()) {
       const b=uiBind(el("button"),"{id} · {method}",()=>({id:op.id,method:uiText(CAM_METHODS.methods[op.job.method]?.label||op.job.method)}));
@@ -106,12 +132,12 @@ function render(){
   choices(nodes.machine,Object.fromEntries(Object.entries(machines).map(([k,m])=>[k,m.name])),config.machine);
   choices(nodes.post,Object.fromEntries(Object.entries(posts).filter(([k])=>k!=='grbl'||config.machine==='xyz')),config.post);
   choices(nodes.operation,subset(modes,machines[config.machine].modes),config.operation);
-  workspaceNav(byId("nav"));
+  workspaceNav(byId("nav"));workspaceTabs(byId("workspace"));
   const content=byId('content');
   content.classList.toggle('orca-form',[0,1,2,3,4,11,13].includes(page));
   document.body.dataset.page=page;
-  const parent=navigation.find(([,pages])=>pages.includes(page))[0];
-  content.replaceChildren(el("p",parent,"crumb"),el("h1",page===12?"CAD 加工工作區":titles[page]));
+  const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
+  content.replaceChildren(el("h1",page===12?"CAD 加工工作區":titles[page]));
   if(page===11||page===12)projectToolbar(content);
   if(page!==1){
     const guide=page===11?({nc:"post",simulation:"stock"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
@@ -250,6 +276,7 @@ byId('load').onclick=()=>byId('file').click();
 let importSequence=0;
 async function readWorkbenchCad(file,solid=0){
   let imported;
+  if(/\.stl$/i.test(file.name))return stlCad(file,cadStlUnit);
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
     const bridge=document.querySelector('meta[name="axiscam-step"]');
     if(!bridge)throw Error('請以 python scripts/open_workbench.py 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
@@ -311,7 +338,7 @@ async function importWorkbenchFile(file,projectOnly=false,placement){const seq=+
 }catch(err){if(seq===importSequence)note('匯入失敗。'+err.message,true);}}
 byId('file').onchange=e=>{if(e.target.files[0])importWorkbenchFile(e.target.files[0]);e.target.value='';};
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();document.body.classList.add('step-drag');}});
-document.addEventListener('drop',e=>{document.body.classList.remove('step-drag');if(!e.dataTransfer.files.length)return;e.preventDefault();const f=e.dataTransfer.files[0];if(e.dataTransfer.files.length!==1||!(/\.(step|stp|igs|iges|cad\.json)$/i.test(f.name))){note('請一次拖入一個 STEP 或 IGES 模型。',true);return;}importWorkbenchFile(f);});
+document.addEventListener('drop',e=>{document.body.classList.remove('step-drag');if(!e.dataTransfer.files.length)return;e.preventDefault();const f=e.dataTransfer.files[0];if(e.dataTransfer.files.length!==1||!(/\.(step|stp|igs|iges|stl|cad\.json)$/i.test(f.name))){note('請一次拖入一個 STEP、IGES 或 STL 模型。',true);return;}importWorkbenchFile(f);});
 document.addEventListener('dragend',()=>document.body.classList.remove('step-drag'));
 byId('save').onclick=()=>{const error=problem(config);if(error){note(error,true);return;}
   const url=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download=key(config).replaceAll('/','-')+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);note('已匯出當前工序、刀庫及 M 碼設定。');};

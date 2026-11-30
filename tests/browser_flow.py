@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     page.set_default_timeout(10000)
     page.context.set_offline(True)
     page.set_content((root/"dist/Open-JCAM-Setup.html").read_text())
-    page.get_by_role("button",name="曲面精加工",exact=True).click()
+    page.evaluate("gotoPage(8)")
     page.get_by_text("已完成曲面刀路與段內球刀包絡檢查。").wait_for()
     page.get_by_role("button",name="用此曲面產生五軸刀路").click()
     page.get_by_text("已產生曲面五軸刀路。").wait_for()
@@ -60,7 +60,7 @@ with sync_playwright() as pw:
     page.get_by_label("定位接觸刀位").select_option("13")
     page.get_by_role("button",name="顯示接觸段終點").click()
     assert int(page.get_by_label("軸路徑採樣點").input_value())<165
-    page.get_by_role("button",name="曲面精加工",exact=True).click()
+    page.evaluate("gotoPage(8)")
     page.get_by_role("button",name="切換至三軸銑削").click()
     page.locator('input[accept=".stl"]').set_input_files(str(root/"examples/crown.stl"))
     page.get_by_text("crown.stl ·",exact=False).wait_for()
@@ -88,7 +88,7 @@ with sync_playwright() as pw:
     page.locator('input[accept=".stl"]').set_input_files({"name":"broken.stl","mimeType":"application/octet-stream","buffer":model[:-2]})
     page.locator('#status.error').wait_for()
     assert page.get_by_text("units.stl ·",exact=False).is_visible()
-    page.get_by_role("button",name="加工模擬",exact=True).click()
+    page.evaluate("gotoPage(5)")
     page.get_by_text("536.560 mm³").wait_for()
     page.get_by_text("編輯毛坯、刀具及路徑").click()
     page.locator('input[accept=".dxf"]').set_input_files(str(root/"examples/slot.dxf"))
@@ -109,12 +109,12 @@ with sync_playwright() as pw:
         with page.expect_download() as dl:
             page.get_by_role("button",name="匯出 NC 草稿").click()
         assert dialect in dl.value.suggested_filename
-    page.get_by_role("button",name="多軸運動",exact=True).click()
+    page.evaluate("gotoPage(6)")
     page.get_by_role("button",name="載入五軸同動範例").click()
     page.get_by_text("已求解 46 個刀位採樣點。").wait_for()
     page.get_by_role("button",name="計算三維剩料剖面").click()
     page.get_by_text("移除 444.125",exact=False).wait_for()
-    page.get_by_role("button",name="車銑交接",exact=True).click()
+    page.evaluate("gotoPage(7)")
     page.get_by_role("button",name="載入 XYZC 車銑範例").click()
     page.get_by_text("已通過 19 個虛擬事件的交接檢查。").wait_for()
     assert page.locator(".turn-log tr").count()==20 and not errors

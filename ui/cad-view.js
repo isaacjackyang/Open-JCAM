@@ -101,7 +101,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     alt = camera?.alt ?? cadIsometricAngles[1],
     roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
-    drag;
+    drag,
+    paths = [];
   const updateAxes = mountCoordinateAxes(viewport);
   const updateCube=mountViewCube(viewport,([x,y,z])=>{
     yaw=x||y?Math.atan2(y,x):-Math.PI/2;
@@ -228,6 +229,21 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       }
     }
     ctx.putImageData(image, 0, 0);
+    // Toolpath overlay in model coordinates: cuts solid, positioning moves dashed.
+    for (const path of paths) {
+      const pts = path.points.map(project);
+      for (const cut of [false, true]) {
+        ctx.beginPath();ctx.setLineDash(cut ? [] : [4, 4]);
+        ctx.strokeStyle = cut ? "#37e0a8" : "#e0ae5c";ctx.lineWidth = cut ? 1.6 : 1;
+        for (let j = 1; j < pts.length; j++) {
+          const k = path.kinds[j], rapid = k === "rapid" || k === "retract" || k === "approach";
+          if (rapid === cut) continue;
+          ctx.moveTo(pts[j-1][0], pts[j-1][1]);ctx.lineTo(pts[j][0], pts[j][1]);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -356,5 +372,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     }
   };
   draw();
-  return () => ({yaw, alt, roll, zoom, preset: preset.value});
+  const readCamera = () => ({yaw, alt, roll, zoom, preset: preset.value});
+  readCamera.setPaths = (next) => { paths = next || []; draw(); };
+  return readCamera;
 }

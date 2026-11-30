@@ -73,7 +73,6 @@ function projectToolbar(host){
     b.setAttribute("aria-current",(page===12?stage==="cad":stage===projectStage)?"step":"false");
     b.disabled=!p.operations.length && (stage==="simulation"||stage==="nc");
   }
-  head.append(flow);
 }
 let savedProjectText="";
 function canReplaceProject(){

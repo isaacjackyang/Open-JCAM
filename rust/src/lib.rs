@@ -11,6 +11,7 @@ mod parts;
 mod readback;
 mod scallop_mesh;
 mod stock_history;
+pub mod stl;
 pub mod surface;
 mod surface_stock;
 pub mod table;
@@ -335,6 +336,9 @@ impl LinearOutput<'_> {
     }
 }
 pub fn run(command: &str, input: &Value) -> Result<Value> {
+    if command == "import-stl" {
+        return stl::import(input);
+    }
     if command == "exact-stock-descriptor" {
         let part = input.get("project").unwrap_or(input);
         let plan = parts::plan(part)?;

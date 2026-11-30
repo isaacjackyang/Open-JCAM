@@ -43,6 +43,11 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="刪除", exact=True).click()
     expect(tree.get_by_role("treeitem").filter(has_text="草稿")).to_have_count(0)
     assert len(page.evaluate("partDraft.operations")) == 5
+    # Auto-show overlays the selected toolpath on the CAD view.
+    page.get_by_role("button", name="自動顯示刀路").click()
+    expect(page.get_by_role("button", name="自動顯示刀路")).to_have_attribute("aria-pressed", "true")
+    tree.get_by_role("treeitem").filter(has_text="finish").first.click()
+    expect(page.get_by_text("綠線為切削與入刀", exact=False)).to_be_visible(timeout=30000)
     # Orca-style option tabs.
     page.get_by_role("button", name="加工選項", exact=True).click()
     tabs = page.get_by_role("tablist", name="選項分類")
