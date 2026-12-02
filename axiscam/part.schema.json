@@ -237,6 +237,13 @@
             "type": "string",
             "minLength": 1
           },
+          "stock_transfer": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source_bottom_mm": {"type": "number", "minimum": -10000, "maximum": 0}
+            }
+          },
           "before": {
             "type": "array",
             "items": {

@@ -309,6 +309,89 @@ class PartProjects(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         plan(project)
 
+    def test_reprojected_stock_for_different_spacing_and_tilt(self):
+        project = plate()
+        project["operations"] = project["operations"][:2]
+        original = parts.plan(project)["operations"][0]
+        source_pitch = original["job"]["parameters"]["cell"]
+        ny, nx = len(original["stock_grid"]), len(original["stock_grid"][0])
+        floor_z, pitch = -6, 3.5
+        dest = project["setups"][0] | {"id": "reclamp", "wcs": 55}
+        project["setups"].append(dest)
+        op = project["operations"][1]
+        op.update(setup=dest["id"], stock_transfer={})
+        op["job"]["parameters"]["cell"] = pitch
+        turn = math.radians(30)
+        c, s = math.cos(turn), math.sin(turn)
+        frames = (
+            ([[c,s,0],[-s,c,0],[0,0,1]], [-.2, -nx*source_pitch*s-.2, 1], None),
+            ([[1,0,0],[0,c,s],[0,-s,c]], [-.2, s*floor_z-.2, 1], floor_z),
+            ([[1,0,0],[0,-1,0],[0,0,-1]], [0,-ny*source_pitch,-floor_z+1], floor_z),
+        )
+        native = lambda part: rust("plan", part)
+        for axes, datum, bottom in frames:
+            with self.subTest(axes=axes):
+                origin = [sum(axes[j][i] * datum[j] for j in range(3)) for i in range(3)]
+                dest.update(model_origin_mm=origin, model_axes=axes)
+                op["stock_transfer"] = {} if bottom is None else {"source_bottom_mm": bottom}
+                planned = parts.plan(project)
+                near_tree(self, planned, native(project))
+                rest = planned["operations"][1]
+                rebuilt = rest["job"]["parameters"]
+                self.assertEqual(rebuilt["cell"], pitch)
+                self.assertEqual("stock_bottom_mm" in rest, bottom is not None)
+
+                def witness_grid(grid, dst):
+                    # Every interior sample of a source material column must lie below the destination upper bound.
+                    for row in range(ny):
+                        for col in range(nx):
+                            top = grid[row][col]
+                            zs = [top] if bottom is None else [bottom, (bottom + top) / 2, top]
+                            for u in (.01, .51, .99):
+                                for v in (.01, .51, .99):
+                                    for z in zs:
+                                        source = [(col+u)*source_pitch, (row+v)*source_pitch, z]
+                                        x, y, height = [sum(a*b for a, b in zip(axis, source)) - datum[j]
+                                                        for j, axis in enumerate(axes)]
+                                        i, k = math.floor(x / pitch), math.floor(y / pitch)
+                                        self.assertTrue(0 <= k < len(dst) and 0 <= i < len(dst[k]))
+                                        self.assertGreaterEqual(dst[k][i] + 1e-8, height)
+
+                witness_grid(original["stock_grid"], rebuilt["stock_grid"])
+                witness_grid(original["target_grid"], rebuilt["top"])
+                if axes[2][2] == -1:
+                    self.assertEqual(rebuilt["stock_grid"], rebuilt["top"])
+                    self.assertFalse(any(m["kind"] == "cut" for m in rest["plan"]["moves"]))
+                else:
+                    self.assertTrue(any(m["kind"] == "cut" for m in rest["plan"]["moves"]))
+                    if bottom is not None:
+                        nc = parts.post(project)["nc"]
+                        self.assertIn("verification", rust("verify", {"project": project, "nc": nc}))
+
+        child = deepcopy(op)
+        child.update(id="second-rest", stock_from=op["id"], stock_transfer={})
+        project["operations"].append(child)
+        chained = parts.plan(project)
+        near_tree(self, chained, native(project))
+        self.assertAlmostEqual(chained["operations"][2]["stock_bottom_mm"], chained["operations"][1]["stock_bottom_mm"])
+        child["stock_transfer"] = {"source_bottom_mm": -.5}
+        for plan in (parts.plan, native):
+            with self.assertRaisesRegex(ValueError, "discard inherited stock"):
+                plan(project)
+        project["operations"].pop()
+
+        for value, diagnostic in (({}, "requires a source stock bottom"),
+                                  ({"source_bottom_mm": -.5}, "above a source grid height")):
+            op["stock_transfer"] = value
+            for plan in (parts.plan, native):
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    plan(project)
+        op["stock_transfer"] = {"source_bottom_mm": floor_z}
+        op["job"]["parameters"]["cell"] = .25
+        for plan in (parts.plan, native):
+            with self.assertRaisesRegex(ValueError, "use a larger spacing"):
+                plan(project)
+
     def test_intermediate_rotation_and_assembly_reach(self):
         moving = {
             "id": "jaw",

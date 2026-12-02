@@ -42,6 +42,12 @@ function treeDefaultMethod(part, cad) {
   return allowed.includes(preferred) ? preferred : allowed[0];
 }
 function treeGeometryMode(cad, key, item) { return cad && item?.geometry !== false ? cadModes[key] ?? null : null; }
+function isRestGrid(key) { return ["rest_flat", "rest_rough"].includes(key); }
+function stockSourceOptions(part, end) {
+  const grids = ["mesh_rough", "zrough", "semi", "rest_flat", "rest_rough"];
+  return {"":"專案參數", ...Object.fromEntries(part.operations.slice(0, end)
+    .filter(op => grids.includes(op.job.method)).map(op => [op.id, op.id]))};
+}
 function newToolpathDraft(part, cad, from) {
   const list = partToolpathDrafts(part);
   const used = new Set([...part.operations.map(o => o.id), ...list.map(d => d.id)]);
@@ -57,6 +63,7 @@ function newToolpathDraft(part, cad, from) {
     job, ids: [...(from?.ids ?? [])], rings: structuredClone(from?.rings ?? []), region: 0,
     origin: part.setups.some(s => s.model_origin_mm.some(v => v !== 0)) ? "setup" : "geometry",
     geometry: from?.geometry ?? !!cad, errors: new Map(),
+    stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
     safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
   list.push(draft);
@@ -74,6 +81,7 @@ function operationWorkingCopy(part, index) {
       ids: mode && !stale ? cadIds(op, mode) : [],
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
       region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound,
+      stockFrom: op.stock_from ?? "", stockTransfer: structuredClone(op.stock_transfer ?? null),
       safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
     toolpathEdits.set(op, item);
@@ -331,6 +339,7 @@ function toolpathEditor(stage, inspector, current) {
     item.geometry = true;
     if (treeGeometryMode(cad, next, item) !== mode) { item.ids = []; item.rings = []; item.region = 0; }
     if (next !== "poly_pocket") item.rings = [];
+    if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; }
     item.job = job; item.errors.clear();
     if (!treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
     dirty(); render();
@@ -349,6 +358,46 @@ function toolpathEditor(stage, inspector, current) {
   for (const o of setup.options) uiVerbatim(o);
   setup.onchange = () => { item.setup = setup.value; dirty(); render(); };
   propertyRow(basic, "裝夾", setup);
+  if (isRestGrid(key)) {
+    const stock = propertySection(inspector, "前刀剩料"), source = el("select");
+    source.setAttribute("aria-label", "前刀剩料工序");
+    const options = stockSourceOptions(part, isOp ? current.index : part.operations.length);
+    if (item.stockFrom && !Object.hasOwn(options, item.stockFrom)) options[item.stockFrom] = item.stockFrom;
+    choices(source, options, item.stockFrom);
+    for (const option of source.options) if (option.value) uiVerbatim(option);
+    source.onchange = () => {
+      item.stockFrom = source.value;
+      if (!source.value) { item.stockTransfer = null; item.errors.delete("stockBottom"); }
+      dirty(); render();
+    };
+    propertyRow(stock, "前刀剩料工序", source);
+    if (item.stockFrom) {
+      const transfer = el("select");
+      transfer.setAttribute("aria-label", "剩料承接方式");
+      choices(transfer, {aligned:"沿用已對齊高度格", rebuild:"依裝夾重建高度格"}, item.stockTransfer ? "rebuild" : "aligned");
+      transfer.onchange = () => {
+        item.stockTransfer = transfer.value === "rebuild" ? {} : null;
+        item.errors.delete("stockBottom"); dirty(); render();
+      };
+      propertyRow(stock, "剩料承接方式", transfer);
+      if (item.stockTransfer) {
+        const bottom = el("input");
+        bottom.type = "number"; bottom.step = "any"; bottom.min = -10000; bottom.max = 0;
+        bottom.setAttribute("aria-label", "來源毛坯底部 Z (mm)");
+        bottom.value = item.stockTransfer.source_bottom_mm ?? "";
+        bottom.oninput = () => {
+          if (!bottom.checkValidity()) item.errors.set("stockBottom", "來源毛坯底部需介於 −10000 與 0 mm。");
+          else {
+            item.errors.delete("stockBottom");
+            if (bottom.value === "") delete item.stockTransfer.source_bottom_mm;
+            else item.stockTransfer.source_bottom_mm = bottom.valueAsNumber;
+          }
+          dirty();
+        };
+        propertyRow(stock, "來源毛坯底部 Z (mm)", bottom, "以來源裝夾為基準。傾斜或翻面且前工序沒有保存底部時必填。");
+      }
+    }
+  }
   const firstOp = isOp ? part.operations.length === 1 : !part.operations.length;
   if (mode && firstOp) {
     const origin = el("select");
@@ -461,6 +510,7 @@ function toolpathEditor(stage, inspector, current) {
   const p = item.job.parameters;
   const strategy = propertySection(inspector, "加工策略");
   for (const k of spec.fields) {
+    if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
     if (k === "dia" && item.tool) continue; // The assigned physical tool determines the cutting diameter.
     if (mode && treeDerivedFields.has(k)) continue;
     field(strategy, p, k, CAM_METHODS.fields[k]);
@@ -641,7 +691,16 @@ async function computeToolpath(current, ticket, progress) {
   if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
-  if (isOp && item.method !== key) { delete op.stock_from; delete op.machining_region; }
+  if (isOp && item.method !== key) delete op.machining_region;
+  delete op.stock_from; delete op.stock_transfer;
+  if (isRestGrid(key) && item.stockFrom) {
+    op.stock_from = item.stockFrom;
+    if (item.stockTransfer) op.stock_transfer = structuredClone(item.stockTransfer);
+  }
+  if (isOp && part.operations[current.index].id !== item.id) {
+    const old = part.operations[current.index].id;
+    for (const child of part.operations) if (child.stock_from === old) child.stock_from = item.id;
+  }
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);

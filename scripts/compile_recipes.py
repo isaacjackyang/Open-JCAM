@@ -115,6 +115,7 @@ def compile_library():
         "links",
         "replay_geometry",
         "cutting_data",
+        "stock_transfer",
     ]
     tree = ast.parse(
         "\n".join((ROOT / "axiscam" / (name + ".py")).read_text() for name in sources)

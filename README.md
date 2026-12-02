@@ -61,6 +61,12 @@ START_UI.cmd --check-freecad
 
 本機工作台、兩個 CLI 的 `project-revision` 和兩個 MCP 的 `project_revision` 共用 `OPEN_JCAM_DATA_DIR/projects`。使用預設設定時，資料位於使用者家目錄的 `.open-jcam/projects`。寫入需要支援硬連結的檔案系統，例如 NTFS 或 ext4。以 `{"project_id":"shaft","expected_revision":0,"project":…}` 儲存完整工件 JSON。只傳 `project_id` 可讀取最新快照，另加 `revision_number` 可讀歷史版本。
 
+### 跨裝夾承接前刀剩料
+
+在 CAD 加工特徵樹選「前工序高度格殘料開粗」或「平面殘料清除」，選擇前刀剩料工序和目的裝夾。可選「沿用已對齊高度格」或「依裝夾重建高度格」。重建時可設定不同網格邊長、平移及旋轉。若裝夾改變 Z 方向且來源工序沒有保存底部，填入來源裝夾座標的毛坯底部 Z。目的裝夾的 XY 原點須使轉換後的毛坯落於第一象限，Z0 須達到轉換後的素材頂面。
+
+重建會把原高度格的材料柱投影到新裝夾，為每格保留可能存在材料的最高點。粗格距及傾斜可能讓保守上界多保留材料。CLI 與 MCP 可在後刀工序設定 `stock_from` 與 `stock_transfer`。空物件可用於平行 Z 的重建或繼承已知底部，`stock_transfer.source_bottom_mm` 用於指定來源底部。每一方向最多 48 格。[驗收與適用範圍](docs/SDD.zh-TW.md)
+
 ### 從 NC 播放虛擬旋轉台與車銑雙生
 
 以虛擬 XYZ、XYZA 或 XYZAC 銑削工件開啟 CAD 的「數位雙生模擬」。可回讀目前工件的 NC，或載入由相同工件產生的 NC。畫面顯示回讀軸值、行號及 G93／G94 指令時間，並帶動虛擬轉台與刀具。可選擇刀路、調速、逐步或直接顯示該條切完的結果。平刀、球刀及軸向鑽頭的體素去料以毛坯或 CAD 外框為原料，畫面標示取樣格距。工作台亦保留規劃圖供檢查被阻擋的工序。

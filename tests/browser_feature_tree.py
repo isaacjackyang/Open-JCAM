@@ -1,6 +1,7 @@
 """Offline coverage for the CAD machining feature tree: add, edit, compute and remove toolpaths."""
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -134,5 +135,27 @@ with sync_playwright() as pw:
     expect(readout).not_to_contain_text(re.compile(r"\bA-?\d+\.\d{3}\b"))
     page.get_by_label("模擬刀位").fill("0")
     expect(page.locator(".twin-details")).to_contain_text("T1 M6")
+
+    reclamp = json.loads((root / "examples/sloped-plate.part.json").read_text())
+    reclamp["operations"] = reclamp["operations"][:2]
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    reclamp["setups"].append(reclamp["setups"][0] | {
+        "id":"angled", "wcs":55, "model_axes":[[1,0,0],[0,c,s],[0,-s,c]],
+        "model_origin_mm":[0,-3*c-s,-3*s+c],
+    })
+    page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}", reclamp)
+    tree.get_by_role("treeitem").filter(has_text="rest ·").click()
+    expect(page.get_by_label("前刀剩料工序")).to_have_value("rough")
+    page.get_by_label("刀路裝夾").select_option("angled")
+    page.get_by_label("剩料承接方式").select_option("rebuild")
+    page.get_by_label("來源毛坯底部 Z (mm)").fill("-6")
+    page.get_by_label("網格邊長 (mm)").fill("3.5")
+    page.get_by_role("button", name="重新計算刀路").click()
+    expect(page.locator("#status")).to_contain_text("已計算 rest 的刀路", timeout=30000)
+    saved = page.evaluate("partDraft.operations[1]")
+    assert saved["stock_transfer"]["source_bottom_mm"] == -6
+    assert saved["job"]["parameters"]["cell"] == 3.5
+    out = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[1]")
+    assert out["stock_bottom_mm"] < -6 and any(m["kind"] == "cut" for m in out["plan"]["moves"])
     assert not errors, errors
     browser.close()

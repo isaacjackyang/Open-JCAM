@@ -247,7 +247,16 @@ function partPanel(host){
   selector('整件後處理',{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{part.project_post=v;for(const o of part.operations)o.job.post=v;},machineBox);
   selector('使用裝夾',Object.fromEntries(part.setups.map(s=>[s.id,s.id+' · G'+s.wcs])),op.setup,v=>op.setup=v);
   selector('使用刀具',Object.fromEntries(part.tools.map(t=>[t.id,t.id+' · Ø'+t.diameter_mm])),op.tool,v=>op.tool=v);
-  if(['rest_flat','rest_rough'].includes(op.job.method))selector('前刀剩料',{'':'專案參數',...Object.fromEntries(part.operations.slice(0,partSelected).map(o=>[o.id,o.id]))},op.stock_from||'',v=>{if(v)op.stock_from=v;else delete op.stock_from;});
+  if (isRestGrid(op.job.method)) {
+    selector('前刀剩料', stockSourceOptions(part, partSelected), op.stock_from || '', v => {
+      if (v) op.stock_from = v;
+      else { delete op.stock_from; delete op.stock_transfer; }
+    });
+    button(assigned, "設定剩料重建", () => {
+      openPart(part, partSelected, "cad");
+      selectTreeItem({kind:"op", index:partSelected});
+    });
+  }
   if(part.cad){
     cadActiveSetup=op.setup;
     const cad=part.cad,mode=cadModes[op.job.method];

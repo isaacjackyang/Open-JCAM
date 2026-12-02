@@ -9,6 +9,7 @@ from .holder import holder_nose, holder_sections
 from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
 from .links import apply_links
 from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
+from .stock_transfer import resample_stock_grid
 
 def check_native_binding(ctx, part, op, setup, p):
     cad = ctx.getv(part, "cad", {})
@@ -456,6 +457,9 @@ def prepare_part(ctx, part):
         p = ctx.overlay(p,cutting["parameters"])
         require(job["spindle_rpm"] <= ctx.getv(machine,"max_spindle_rpm",100000), "spindle speed exceeds configured machine maximum")
         previous = ctx.getv(op, "stock_from", "")
+        transfer = ctx.getv(op, "stock_transfer", None)
+        stock_bottom = None
+        require(transfer == None or previous != "", "stock reprojection requires previous stock")
         if previous != "":
             require(
                 method == "rest_rough" or method == "rest_flat",
@@ -467,22 +471,30 @@ def prepare_part(ctx, part):
                 "incompatible previous stock type",
             )
             prior = parent["job"]["parameters"]
-            require(
-                abs(prior["cell"] - p["cell"]) < 0.000001,
-                "incompatible stock grid spacing",
-            )
+            source = ctx.lookup(setups, parent["setup"])
+            stock_bottom = ctx.getv(parent, "stock_bottom_mm", None)
             grids = {"top": parent["target_grid"], "stock_grid": parent["stock_grid"]}
-            if parent["setup"] != op["setup"]:
+            if parent["setup"] != op["setup"] or transfer != None:
                 require(
                     parent["plan"]["coordinates"] == "XYZ"
                     and len(ctx.getv(parent["plan"], "indexed_ac", [])) == 0
                     and len(ctx.getv(op, "indexed_ac_options", [])) == 0,
                     "previous stock transfer requires fixed-axis source and destination",
                 )
-                grids = transfer_stock_grid(
-                    ctx, ctx.lookup(setups, parent["setup"]), setup,
-                    parent["stock_grid"], parent["target_grid"], p["cell"],
-                )
+            if transfer != None:
+                bottom = ctx.getv(transfer, "source_bottom_mm", stock_bottom)
+                require(stock_bottom == None or bottom <= stock_bottom + 1e-9,
+                        "source stock bottom would discard inherited stock")
+                rebuilt = resample_stock_grid(ctx, source, setup, parent["stock_grid"], parent["target_grid"],
+                                              prior["cell"], p["cell"], bottom)
+                stock_bottom = rebuilt["bottom_mm"]
+                grids = {"top": rebuilt["top"], "stock_grid": rebuilt["stock_grid"]}
+            else:
+                require(abs(prior["cell"] - p["cell"]) < 0.000001, "incompatible stock grid spacing")
+                if parent["setup"] != op["setup"]:
+                    grids = transfer_stock_grid(ctx, source, setup, parent["stock_grid"], parent["target_grid"], p["cell"])
+                    if stock_bottom != None:
+                        stock_bottom = stock_bottom - local_point(setup["model_origin_mm"], source)[2]
             p = ctx.overlay(p, grids)
         final = ctx.overlay(job, {"parameters": p})
         if ctx.getv(job, "pivot_mm", None) != None:
@@ -567,18 +579,19 @@ def prepare_part(ctx, part):
             target = ctx.getv(plan, "target_grid", ctx.getv(p, "top", []))
         total = total + len(plan["moves"])
         require(total <= 60000, "part toolpath budget exceeded")
-        reports.append(
-            {
-                "id": op["id"],
-                "setup": op["setup"],
-                "tool": op["tool"],
-                "job": final,
-                "cutting_data": cutting,
-                "plan": plan,
-                "stock_grid": stock,
-                "target_grid": target,
-            }
-        )
+        report = {
+            "id": op["id"],
+            "setup": op["setup"],
+            "tool": op["tool"],
+            "job": final,
+            "cutting_data": cutting,
+            "plan": plan,
+            "stock_grid": stock,
+            "target_grid": target,
+        }
+        if stock_bottom != None:
+            report = ctx.overlay(report, {"stock_bottom_mm": stock_bottom})
+        reports.append(report)
     ctx.progress("operation", len(ops), len(ops))
     return reserve_tools(ctx, part, reports)
 
