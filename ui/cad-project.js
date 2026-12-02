@@ -162,7 +162,20 @@ function canPrepareNativeFace(cad) {
   return ["step_topology", "iges_topology"].includes(cad?.kind) &&
     !!(cad.exchange_base64 || cad.exchange_asset_sha256) && !!document.querySelector('meta[name="axiscam-step"]');
 }
-async function prepareNativeFace(cad, setup, ids, job) {
+const nativeCavityErrors = {
+  "concave native finishing requires the selected tool assembly": "凹面精修需要指定刀具組件。",
+  "ball radius and allowances exceed the concave face radius": "球刀半徑加留量超出凹面半徑。",
+  "native cavity machining requires stickout at least the ball diameter": "凹面精修的刀具伸出量需至少等於球刀直徑。",
+  "native cavity ball cutter requires flute length at least the ball diameter": "凹面精修的球刀刃長需至少等於球刀直徑。",
+  "native cavity ball clearance is blocked by the source model": "球刀會碰到原始模型。",
+  "native cavity cutter and shank clearance is blocked by the source model": "刀刃或刀桿會碰到原始模型。",
+  "native cavity holder clearance is blocked by the source model": "刀柄會碰到原始模型。",
+  "native cavity clearance exceeds the calculation budget": "凹面精修的間隙檢查超出計算上限。",
+  "native cavity park height must clear the rotating workpiece and axial approach": "停機位置的 Z 高度需避開旋轉工件，並高於進退刀點。",
+  "native cavity tool assembly changed; prepare this face again": "刀具組件已變更，請重新計算原生面刀路。",
+  "native cavity machining requires axial Z escape": "凹面精修需沿機床 Z 軸退避。",
+};
+async function prepareNativeFace(cad, setup, ids, job, tool) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
   const p = job.parameters;
@@ -170,9 +183,11 @@ async function prepareNativeFace(cad, setup, ids, job) {
   const request = {asset_sha256:cad.sha256, source_name:cad.source, face:ids[0], exchange_base64:cad.exchange_base64,
     exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
     dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe};
+  if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
+    holder_length_mm:tool.holder_length_mm};
   const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
   const result = await response.json();
-  if (!response.ok) throw Error(result.error);
+  if (!response.ok) throw Error(uiText(nativeCavityErrors[result.error] ?? result.error));
   job.parameters = result.job.parameters;
 }
 // STL topology is built by the Python core (local workbench) or the Rust core
@@ -514,7 +529,7 @@ function cadWorkspace(host) {
         if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
         p.dia=tool.diameter_mm;
       }
-      if (key === "native_ball_uv") await prepareNativeFace(cad, s, ids, job);
+      if (key === "native_ball_uv") await prepareNativeFace(cad, s, ids, job, tool);
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };

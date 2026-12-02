@@ -120,7 +120,12 @@ fn prepare_mode(project: &Value, part_kinematics: bool) -> Result<Plan> {
         })
     };
     let tol = opt("interpolation_mm");
-    let extent = if let Some(tool) = job.get("tool_assembly") {
+    let tool = if job["method"] == "native_ball_uv" {
+        job["parameters"]["native_source"].get("cavity_tool")
+    } else {
+        job.get("tool_assembly")
+    };
+    let extent = if let Some(tool) = tool {
         tool["stickout_mm"].as_f64().unwrap() + tool["holder_length_mm"].as_f64().unwrap()
     } else {
         if feature {

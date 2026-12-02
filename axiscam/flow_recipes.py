@@ -35,6 +35,30 @@ def check_native_binding(ctx, part, op, setup, p):
             require(abs(placement["rotation"][i][j] - original["rotation"][i][j]) < 1e-9,
                     "native CAD placement changed; prepare this face again")
 
+
+def check_cavity_tool_and_park(ctx, machine, setup, tool, source, plan):
+    envelope = source["cavity_tool"]
+    require(setup["escape"] == "Z", "native cavity machining requires axial Z escape")
+    require(tool["flute_mm"] >= tool["diameter_mm"], "native cavity ball cutter requires flute length at least the ball diameter")
+    require(envelope["stickout_mm"] == tool["stickout_mm"]
+            and envelope["holder_diameter_mm"] == tool["holder_diameter_mm"]
+            and envelope["holder_length_mm"] == tool["holder_length_mm"],
+            "native cavity tool assembly changed; prepare this face again")
+    bounds = ctx.getv(source, "cavity_bounds_mm", [])
+    require(len(bounds) == 2, "native cavity machining requires verified model bounds")
+    span = []
+    origin = setup["origin_mm"]
+    pivot = machine["pivot_mm"]
+    for i in ctx.steps(3):
+        require(bounds[0][i] <= bounds[1][i], "invalid native cavity model bounds")
+        span.append(max(abs(bounds[0][i]+origin[i]-pivot[i]), abs(bounds[1][i]+origin[i]-pivot[i])))
+    park_z = machine["park"][2]
+    samples = plan["samples"]
+    approach_z = max(samples[0]["xyzac"][2], samples[len(samples)-1]["xyzac"][2]) + origin[2]
+    require(park_z > pivot[2] + hypot(hypot(span[0], span[1]), span[2]) + 0.001 and park_z >= approach_z,
+            "native cavity park height must clear the rotating workpiece and axial approach")
+
+
 def resolve_cad(ctx, part, op, setup, p, method):
     faces = ctx.getv(op, "faces", [])
     eid = ctx.getv(op, "edge", "")
@@ -542,6 +566,8 @@ def prepare_part(ctx, part):
             plan = rest_candidate(ctx, final)
         else:
             plan = ctx.child_plan(final)
+        if method == "native_ball_uv" and ctx.getv(p["native_source"], "cavity_tool", None) != None:
+            check_cavity_tool_and_park(ctx, machine, setup, tool, p["native_source"], plan)
         if ctx.getv(op,"machining_region",None)!=None and (not voxel_rest or len(plan["moves"]) > 0):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"machining region requires a supported fixed-axis milling operation")
             plan=clip_region(ctx,part,op,setup,tool,plan)

@@ -11,7 +11,7 @@ from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts
 from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
 from test_engine import ROOT, fixture, rust
-from native_spline_fixture import generate_spline_cases
+from native_spline_fixture import generate_cavity_case, generate_spline_cases
 
 
 def near_tree(test, a, b):
@@ -36,6 +36,88 @@ def segment_distance(p, a, b):
 
 
 class Methods(unittest.TestCase):
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_cavity_with_verified_tool_and_park(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            generate_cavity_case(tmp)
+            tool = dict(stickout_mm=10, holder_diameter_mm=4, holder_length_mm=5)
+            c, s = math.cos(math.radians(16)), math.sin(math.radians(16))
+            axes = [[1, 0, 0], [0, c, -s], [0, s, c]]
+            for name in ("trough.step", "trough.igs"):
+                with self.subTest(name=name):
+                    path = Path(tmp) / name
+                    cad = import_file(path, deflection_mm=.12)
+                    request = dict(asset_sha256=asset_store.store_file(path)["sha256"], source_name=name,
+                                   face="Face1", model_axes=axes, dia=2, step=2, chord=.025, allow=.05,
+                                   safe=1, tool_assembly=tool)
+                    result = prepare_native(request)
+                    near_tree(self, result, rust("prepare-native-face", request))
+                    self.assertEqual(result["source"]["cavity_tool"], tool)
+                    job = result["job"]
+                    for row in job["parameters"]["native_contact_rows"]:
+                        for point, normal in row:
+                            radial = [point[0], -s * point[1] + c * point[2]]
+                            normal_radial = [normal[0], -s * normal[1] + c * normal[2]]
+                            self.assertAlmostEqual(math.hypot(*radial), 10, delta=2e-6)
+                            self.assertAlmostEqual(sum(a*b for a,b in zip(radial, normal_radial)), -10, delta=2e-6)
+                    project = fixture("indexed-side.part.json")
+                    project["cad"] = cad
+                    project["machine"].update(bodies=[], collision_pairs=[])
+                    project["setups"][0]["model_axes"] = axes
+                    project["tools"][2].update(tool, diameter_mm=2, flute_mm=5)
+                    project["operations"] = [dict(id="trough", setup="top", tool="T3", faces=["Face1"],
+                                                  source_sha256=cad["sha256"], job=job)]
+                    code = parts.post(project)["nc"]
+                    report = parts.replay_nc(project, code)
+                    traces = report["plan"]["trace"]
+                    native = rust("replay-nc", {"project":project, "nc":code})
+                    self.assertEqual(native["readback"], report["readback"])
+                    near_tree(self, traces, native["plan"]["trace"])
+                    simultaneous = False
+                    for a, b in zip(traces, traces[1:]):
+                        if b["kind"] != "cut":
+                            continue
+                        simultaneous |= min(abs(b["q"][i] - a["q"][i]) for i in (3, 4)) > 1e-6
+                        mid = [(u+v)/2 for u,v in zip(a["q"], b["q"])]
+                        tip, direction = ac_nc.forward(mid, project["machine"]["pivot_mm"])
+                        ball = [x+y for x,y in zip(tip, direction)]
+                        self.assertLessEqual(math.hypot(ball[0], -s*ball[1]+c*ball[2]), 9 - request["allow"] + 1e-6)
+                    self.assertTrue(simultaneous)
+
+                    if name == "trough.step":
+                        blocked = request | {"tool_assembly":tool | {"stickout_mm":2.1, "holder_diameter_mm":12}}
+                        for prepare in (prepare_native, lambda spec: rust("prepare-native-face", spec)):
+                            with self.assertRaisesRegex(ValueError, "holder clearance is blocked"):
+                                prepare(blocked)
+                            with self.assertRaisesRegex(ValueError, "selected tool assembly"):
+                                prepare(request | {"tool_assembly":None})
+                            with self.assertRaisesRegex(ValueError, "concave face radius"):
+                                prepare(request | {"dia":20})
+                        for plan in (parts.plan, lambda p: rust("plan", p)):
+                            project["machine"]["park"][2] = 7
+                            with self.assertRaisesRegex(ValueError, "park height"):
+                                plan(project)
+                            project["machine"]["park"][2] = 55
+                            project["tools"][2]["holder_length_mm"] = 6
+                            with self.assertRaisesRegex(ValueError, "tool assembly changed"):
+                                plan(project)
+                            project["tools"][2]["holder_length_mm"] = 5
+                            project["tools"][2]["flute_mm"] = 1.8
+                            with self.assertRaisesRegex(ValueError, "flute length"):
+                                plan(project)
+                            project["tools"][2]["flute_mm"] = 5
+            sphere_request = dict(asset_sha256=asset_store.store_file(Path(tmp) / "bowl.step")["sha256"],
+                                  source_name="bowl.step", face="Face1", tool_assembly=tool,
+                                  dia=2, step=2, chord=.025, safe=1)
+            sphere = prepare_native(sphere_request)
+            near_tree(self, sphere, rust("prepare-native-face", sphere_request))
+            self.assertEqual(sphere["source"]["surface_type"], "Part::GeomSphere")
+            for row in sphere["job"]["parameters"]["native_contact_rows"]:
+                for point, normal in row:
+                    self.assertAlmostEqual(sum(x*y for x,y in zip(point, normal)), -10, delta=2e-6)
+
     @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
     def test_native_trimmed_spline_following(self):
         from unittest.mock import patch

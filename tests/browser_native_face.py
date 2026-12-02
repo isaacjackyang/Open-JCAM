@@ -9,12 +9,13 @@ import sys
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
-from native_spline_fixture import generate_spline_cases
+from native_spline_fixture import generate_cavity_case, generate_spline_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
 with TemporaryDirectory() as tmp, sync_playwright() as playwright:
     generate_spline_cases(tmp)
+    generate_cavity_case(tmp)
     server = subprocess.Popen(
         [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
         stdout=subprocess.PIPE, text=True,
@@ -72,6 +73,25 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         contacts = page.evaluate("partDraft.operations[0].job.parameters.native_contact_rows")
         stations = [round(row[0][0][1], 4) for row in contacts]
         assert len(set(stations)) < len(stations), "the inner trim must divide at least one raster pass"
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+        c, s = math.cos(math.radians(16)), math.sin(math.radians(16))
+        part["setups"][0].update(model_axes=[[1, 0, 0], [0, c, -s], [0, s, c]], model_origin_mm=[0, 0, 0])
+        part["tools"][2].update(diameter_mm=2, flute_mm=5, stickout_mm=10, holder_diameter_mm=4, holder_length_mm=5)
+        page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}", part)
+        page.locator("#file").set_input_files(Path(tmp) / "trough.step")
+        expect(page.locator("#status")).to_contain_text("已載入 trough.step")
+        page.get_by_role("button", name="＋ 新增刀路").click()
+        page.get_by_label("刀路加工工法").select_option("native_ball_uv")
+        page.get_by_label("STEP 原生面").select_option(["Face1"])
+        page.get_by_label("跨距 (mm)").fill("2")
+        page.get_by_label("弦差 (mm)").fill("0.025")
+        page.get_by_label("淨空距離 (mm)").fill("1")
+        with page.expect_response(lambda response: response.url.endswith("/prepare-native-face")) as prepared:
+            page.get_by_role("button", name="計算刀路", exact=True).click()
+        assert prepared.value.ok, prepared.value.text()
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路", timeout=30000)
+        assert page.evaluate("partDraft.operations[0].job.parameters.native_source.cavity_tool.holder_diameter_mm") == 4
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
         assert not errors, errors

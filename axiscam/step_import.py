@@ -134,6 +134,12 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
         options[key] = value
     if options["step"] > options["dia"]:
         raise ValueError("native face stepover exceeds tool diameter")
+    assembly = request.get("tool_assembly")
+    if assembly is not None:
+        keys = ("stickout_mm", "holder_diameter_mm", "holder_length_mm")
+        if not isinstance(assembly, dict) or not all(number(assembly.get(k), .01, 10000) for k in keys):
+            raise ValueError("invalid native face tool assembly")
+        options["tool_assembly"] = {key: assembly[key] for key in keys}
     if reader is None:
         reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")
     python, lib = resolve_runtime(python, lib)
@@ -155,6 +161,10 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
                   face=face, surface_type=report.pop("surface_type"), model_axes=axes,
                   model_origin_mm=origin, exchange_placement=placement,
                   settings={key: options[key] for key in ("dia", "allow", "chord", "safe", "step")})
+    assembly = report.pop("cavity_tool", None)
+    if assembly is not None:
+        source["cavity_tool"] = assembly
+        source["cavity_bounds_mm"] = report.pop("cavity_bounds_mm")
     parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
     parameters.update(native_source=source, native_step_mm=options["step"])
     return {"source": source, "parameters": parameters}

@@ -4187,6 +4187,20 @@
           "type": "string",
           "maxLength": 128
         },
+        "cavity_tool": {
+          "type": "object",
+          "required": ["stickout_mm", "holder_diameter_mm", "holder_length_mm"],
+          "additionalProperties": false,
+          "properties": {
+            "stickout_mm": {"type": "number", "minimum": 0.01, "maximum": 10000},
+            "holder_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 10000},
+            "holder_length_mm": {"type": "number", "minimum": 0.01, "maximum": 10000}
+          }
+        },
+        "cavity_bounds_mm": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+        },
         "model_origin_mm": {
           "type": "array",
           "minItems": 3,
@@ -5967,7 +5981,7 @@
       "machine": "sim_ac",
       "axes": "tool_pose",
       "linear_nc": false,
-      "scope": "從 STEP／IGES 取原生接觸點與法線。凸圓柱面與球面沿 UV 分道，修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。",
+      "scope": "從 STEP／IGES 取原生接觸點與法線。圓柱面與球面沿 UV 分道。凹面依所選刀具組件檢查可達性。修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。",
       "tool_role": "ball"
     }
   },

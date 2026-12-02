@@ -162,14 +162,24 @@ def sample_face(part, shape, options):
 
     tool_offset = options["dia"] / 2 + options["allow"] + options["chord"] + options["nc_margin"]
     box = shape.BoundBox
-    stock_top = max(transform((x, y, z), point=True)[2] for x in (box.XMin, box.XMax)
-                    for y in (box.YMin, box.YMax) for z in (box.ZMin, box.ZMax))
+    corners = [transform((x, y, z), point=True) for x in (box.XMin, box.XMax)
+               for y in (box.YMin, box.YMax) for z in (box.ZMin, box.ZMax)]
+    stock_top = max(q[2] for q in corners)
     clearance = stock_top + tool_offset + options["dia"] / 2 + options["safe"]
+    report = {"surface_type": geometry.TypeId}
     if isinstance(geometry, (part.BSplineSurface, part.BezierSurface)):
         contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance)
     else:
-        contacts = radial_rows(part, face, geometry, transform, options, tool_offset)
-    return {"surface_type": geometry.TypeId, "native_contact_rows": contacts, "native_clearance_z": clearance}
+        contacts, concave = radial_rows(part, face, geometry, transform, options, tool_offset)
+        if concave:
+            tool = options.get("tool_assembly")
+            if tool is None:
+                raise ValueError("concave native finishing requires the selected tool assembly")
+            clearance += tool["holder_diameter_mm"] / 2
+            check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
+            report["cavity_tool"] = tool
+            report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
+    return report | {"native_contact_rows": contacts, "native_clearance_z": clearance}
 
 
 def radial_rows(part, face, geometry, transform, options, tool_offset):
@@ -187,6 +197,7 @@ def radial_rows(part, face, geometry, transform, options, tool_offset):
     # A unit normal changes by at most its parameter change on these surfaces.
     normal_floor = 0.1 + ((u1 - u0) / columns + ((v1 - v0) / rows if spherical else 0)) / 2
     contacts = []
+    concave = None
     for j in range(rows + 1):
         v = v0 + (v1 - v0) * j / rows
         row = []
@@ -196,18 +207,22 @@ def radial_rows(part, face, geometry, transform, options, tool_offset):
             radial = p - center
             if not spherical:
                 radial -= direction * radial.dot(direction)
-            if n.dot(radial) <= 0:
-                raise ValueError("native ball finishing requires an exterior convex face")
+            sense = n.dot(radial) < 0
+            if concave is not None and concave != sense:
+                raise ValueError("native radial face has inconsistent orientation")
+            concave = sense
             normal = transform(tuple(n))
             if normal[2] < normal_floor:
-                raise ValueError("native ball finishing requires the whole patch to face setup +Z")
+                raise ValueError("native ball finishing requires an exterior approach toward setup +Z across the patch")
+            if concave and tool_offset >= radius:
+                raise ValueError("ball radius and allowances exceed the concave face radius")
             row.append([transform(tuple(p), point=True), normal])
         contacts.append(row)
-    return contacts
+    return contacts, concave
 
 
-def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
-    from FreeCAD import Matrix, Vector
+def in_setup(shape, transform):
+    from FreeCAD import Matrix
 
     matrix = Matrix()
     columns = [transform([float(i == j) for i in range(3)]) for j in range(3)]
@@ -218,6 +233,76 @@ def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
         setattr(matrix, f"A{i+1}4", delta[i])
     model = shape.copy()
     model.transformShape(matrix, True)
+    return model
+
+
+def check_cavity_access(part, model, rows, options, clearance):
+    from FreeCAD import Vector
+
+    tool = options["tool_assembly"]
+    r, end = options["dia"] / 2, tool["stickout_mm"]
+    if end < 2 * r:
+        raise ValueError("native cavity machining requires stickout at least the ball diameter")
+    allowance = options["allow"] + options["chord"] + options["nc_margin"]
+    margin = options["nc_margin"] + 1e-7
+    solids = model.Solids
+    budget = 20000
+
+    def gap(points):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise ValueError("native cavity clearance exceeds the calculation budget")
+        a, b, c = points
+        area = (b-a).cross(c-a).Length
+        flattening = 0
+        if area > 1e-9:
+            region = part.Face(part.makePolygon([a, b, c, a]))
+        else:
+            u, v = max(((a, b), (b, c), (a, c)), key=lambda p: (p[1]-p[0]).Length)
+            length = (v-u).Length
+            if length < 1e-9:
+                region = part.Vertex(u)
+                flattening = length
+            else:
+                region = part.makeLine(u, v)
+                flattening = area / length
+        if any(solid.isInside(a, 1e-7, False) for solid in solids):
+            return 0
+        return region.distToShape(model)[0] - flattening
+
+    def check(a, b, d, e, lo, hi, reach, name, depth=0):
+        first, second = a + lo*d, a + hi*d
+        third, fourth = b + lo*e, b + hi*e
+        angle = math.atan2(d.cross(e).Length, d.dot(e))
+        # The axis segment sweep differs from its two bounding triangles by
+        # the spherical chord error plus the bilinear interpolation error.
+        error = hi * angle**2 / 8 + (hi-lo) * (d-e).Length / 4
+        if min(gap((first, second, fourth)), gap((first, fourth, third))) >= reach + error:
+            return
+        axis = d + e
+        axis.normalize()
+        mid = (a+b) * .5
+        if depth == 12 or gap((mid + lo*axis, mid + hi*axis, mid + hi*axis)) < reach:
+            raise ValueError(f"native cavity {name} clearance is blocked by the source model")
+        check(a, mid, d, axis, lo, hi, reach, name, depth + 1)
+        check(mid, b, axis, e, lo, hi, reach, name, depth + 1)
+
+    for row in rows:
+        poses = [(Vector(*point) + allowance*Vector(*normal), Vector(*normal)) for point, normal in row]
+        start, stop = poses[0], poses[-1]
+        at_clearance = [(a + (clearance-a.z)/axis.z * axis, axis) for a, axis in (start, stop)]
+        poses = [at_clearance[0], *poses, at_clearance[1]]
+        for (a, d), (b, e) in zip(poses, poses[1:]):
+            check(a, b, d, e, r, r, r + margin + options["allow"], "ball")
+            check(a, b, d, e, r, end, r + margin, "cutter and shank")
+            check(a, b, d, e, end, end + tool["holder_length_mm"], tool["holder_diameter_mm"] / 2 + margin, "holder")
+
+
+def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
+    from FreeCAD import Vector
+
+    model = in_setup(shape, transform)
     face = model.Faces[face_index - 1]
     surface = face.Surface
     if surface.isUPeriodic() or surface.isVPeriodic():

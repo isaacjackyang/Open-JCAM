@@ -69,6 +69,8 @@ def prepare(project, *, part_kinematics=False):
     }
     opt.update(project.get("ac_post", {}))
     tool = job.get("tool_assembly")
+    if "method" in job and job["method"] == "native_ball_uv":
+        tool = job["parameters"]["native_source"].get("cavity_tool")
     extent = (
         tool["stickout_mm"] + tool["holder_length_mm"]
         if tool

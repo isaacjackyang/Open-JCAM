@@ -574,7 +574,7 @@ function toolpathEditor(stage, inspector, current) {
       progress.fail();
       const stale = /(safe_plane_mm|z_range).*unknown field/.test(e.message);
       if (run.isConnected) {
-        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : uiText(voxelRestErrors[e.message] ?? e.message);
+        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : uiText(voxelRestErrors[e.message] ?? nativeCavityErrors[e.message] ?? e.message);
         run.disabled = item.errors.size > 0;
       }
     }
@@ -713,7 +713,7 @@ async function computeToolpath(current, ticket, progress) {
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;
