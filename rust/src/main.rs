@@ -22,7 +22,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-stl|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -60,6 +60,9 @@ fn main() {
         let project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         if command == "asset-get" {
             return asset_store::get_asset(&project);
+        }
+        if command == "prepare-native-face" {
+            return step::prepare_native(&project);
         }
         if command == "project-revision" {
             return axiscam::project_store::revision(&project);

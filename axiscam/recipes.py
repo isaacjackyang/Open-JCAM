@@ -850,6 +850,33 @@ def undercut_ball(ctx, p, method):
                 ctx.pose("retract", clear, axis)
 
 
+def native_ball_uv(ctx, p, method):
+    settings = p["native_source"]["settings"]
+    require(settings["dia"] == p["dia"] and settings["allow"] == p["allow"] and settings["chord"] == p["chord"]
+            and settings["safe"] == p["safe"] and settings["step"] == p["native_step_mm"],
+            "native cutting settings changed; prepare this face again")
+    # Keep the ball outside the analytical surface under chord and virtual-NC error.
+    allowance = p["allow"] + p["chord"] + 0.00045
+    clear_z = p["native_clearance_z"]
+    rows = p["native_contact_rows"]
+    for j in ctx.steps(len(rows)):
+        row = rows[j]
+        for i in ctx.steps(len(row)):
+            contact = row[i][0]
+            axis = row[i][1]
+            require(axis[2] >= 0.1, "native contact must face setup +Z")
+            tip = [contact[0] + allowance * axis[0], contact[1] + allowance * axis[1], contact[2] + allowance * axis[2]]
+            if i == 0 or i == len(row) - 1:
+                require(clear_z >= tip[2] + p["safe"], "native face clearance is below the cut")
+                lift = (clear_z - tip[2]) / axis[2]
+                clear = [tip[0] + lift * axis[0], tip[1] + lift * axis[1], clear_z]
+            if i == 0:
+                ctx.pose("rapid", clear, axis)
+            ctx.pose("entry" if i == 0 else "cut", tip, axis)
+            if i == len(row) - 1:
+                ctx.pose("retract", clear, axis)
+
+
 def cross2(a, b, c):
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 

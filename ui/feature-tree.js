@@ -12,7 +12,7 @@ const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["
 const treeToolRoles = {flat:"平刀", ball:"球刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
 const treeGeometryKeys = ["faces","boundary_edges","hole_edges","edge","island_edges","limit_to_faces","source_sha256","source_deflection_mm"];
 // Parameters that the CAD binding derives from the picked faces or edges.
-const treeDerivedFields = new Set(["surface_mesh","seed_edges","pattern_center","mesh","mesh_origin","nx","ny","base","boundary","poly_islands","holes","width_path","path"]);
+const treeDerivedFields = new Set(["surface_mesh","seed_edges","pattern_center","mesh","mesh_origin","nx","ny","base","boundary","poly_islands","holes","width_path","path","native_contact_rows","native_clearance_z","native_source"]);
 
 function partToolpathDrafts(part) {
   let list = toolpathDrafts.get(part);
@@ -312,6 +312,7 @@ function toolpathEditor(stage, inspector, current) {
   method.setAttribute("aria-label", "刀路加工工法");
   const families = new Map();
   for (const [k, s] of treeMethodChoices(part)) {
+    if (k === "native_ball_uv" && k !== key && !canPrepareNativeFace(cad)) continue;
     if (!families.has(s.family)) {
       const g = document.createElement("optgroup");
       g.label = CAM_METHODS.families[s.family - 1] ?? "";
@@ -335,7 +336,7 @@ function toolpathEditor(stage, inspector, current) {
     dirty(); render();
   };
   propertyRow(basic, "加工工法", method, cad ? "◇ 表示由模型幾何選取" : undefined);
-  if (cad && cadModes[key]) {
+  if (cad && cadModes[key] && key !== "native_ball_uv") {
     const source = el("select");
     source.setAttribute("aria-label", "刀路幾何來源");
     choices(source, {model: "由模型選取面／邊", params: "使用工法參數"}, item.geometry === false ? "params" : "model");
@@ -390,7 +391,7 @@ function toolpathEditor(stage, inspector, current) {
     const geometry = propertySection(inspector, "加工幾何");
     geometryRead = el("p", undefined, "geometry-read");
     geometry.append(geometryRead, el("p", ({
-      faces: "在中央 3D 視圖點選要加工的面，可複選。",
+      faces: key === "native_ball_uv" ? "原生五軸精修一次可選取一個面。" : "在中央 3D 視圖點選要加工的面，可複選。",
       edge: "在中央 3D 視圖點選一條加工邊。",
       boundary_edges: "依序點選構成外框的邊；口袋可再新增島邊界。",
       hole_edges: "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑與鑽深由工序指定。",
@@ -637,6 +638,7 @@ async function computeToolpath(current, ticket, progress) {
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) { delete op.stock_from; delete op.machining_region; }

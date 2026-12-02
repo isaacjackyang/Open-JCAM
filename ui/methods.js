@@ -79,7 +79,7 @@ function methodPanel(host) {
   const family=el('select'),method=el('select'),bar=el('div',undefined,'choice');
   family.setAttribute('aria-label','工法分類');method.setAttribute('aria-label','加工工法');
   choices(family,Object.fromEntries(CAM_METHODS.families.map((name,i)=>[i+1,name])),spec.family);
-  const members=f=>Object.entries(CAM_METHODS.methods).filter(([,s])=>s.family===f);
+  const members=f=>Object.entries(CAM_METHODS.methods).filter(([k,s])=>s.family===f && (k!=="native_ball_uv" || key===k));
   choices(method,Object.fromEntries(members(spec.family).map(([k,s])=>[k,s.label])),key);
   family.onchange=()=>openMethod(members(Number(family.value))[0][0]);
   method.onchange=()=>openMethod(method.value);
@@ -147,7 +147,7 @@ function methodPanel(host) {
     };
     label.append(control);(cutSettings&&["surface_step","scallop","dia","allow"].includes(name)?cutSettings:grid).append(label);if(['mesh_scallop','surface_equidistant'].includes(key)&&name==="seed_edges")seedEditor=control;
   }
-  for(const k of spec.fields)field(job.parameters,k,CAM_METHODS.fields[k]);
+  if (key !== "native_ball_uv") for(const k of spec.fields)field(job.parameters,k,CAM_METHODS.fields[k]);
   for(const k of ['feed_mm_min','entry_feed_mm_min','spindle_rpm'])field(job,k,CAM_METHODS.common[k]);
   if(job.limits){
     field(job,'pivot_mm',{type:'array',title:'旋轉中心 XYZ (mm)'});

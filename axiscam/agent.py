@@ -124,6 +124,19 @@ def import_step(step_base64: str | None = None, source_name: str = "model.step",
     """Import STEP Part 21 machining faces and edges from inline bytes or a local asset."""
     return exchange_topology(step_base64, asset_sha256, source_name, deflection_mm)
 
+
+@server.tool()
+def prepare_native_face(request: dict) -> dict:
+    """Prepare a five-axis ball finishing job from one exterior native STEP or IGES face.
+
+    Supply asset_sha256 and face (for example Face1). Optional settings are source_name,
+    model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe.
+    Use job in plan_toolpath or postprocess.
+    """
+    from .step_import import prepare_native
+
+    return prepare_native(request)
+
 @server.tool()
 def list_capabilities() -> dict:
     """List executable machining capabilities and post dialects."""

@@ -112,6 +112,12 @@ python -m open_jcam exact-stock examples/arc.part.json
 
 CLI 也接受 `{"project": PART, "step": 12, "display_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心。
 
+### 原生曲面五軸球刀精修
+
+在本機工作台開啟原始 STEP／IGES，以連續五軸 A/C 機台新增刀路，選「原生圓柱與球面五軸球刀精修」和一個凸圓柱面或球面。設定球刀、跨距、法向留量、刀路弦差、淨空，再按「計算刀路」。已準備的整件可輸出 NC，並在「數位雙生模擬」核對 NC 行號與旋轉軸。此工法支援由四條等參數線圍住的開放面。遇到軸向奇異姿態導致旋轉角跳動超限時，需調整裝夾。曲面孔洞、一般樣條修剪面及五軸實體去料仍列於待辦。
+
+CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
+
 ## 選材料、設定進退刀與檢查清角
 
 在「零件專案」選一道工序，展開「工件材料與切削條件」，選擇類別、牌號及供料狀態，再按「套用材料與切削條件」。材料屬於整件，轉速、進給、切深與步距依各工序實際刀具分別計算。「整件刀庫」可設定刀徑、有效刃長、刃數及刀具材質。切換成工序手動設定會保留當時的計算值。「工法庫」也可試算並把數值帶入單一工法檔。
@@ -362,7 +368,7 @@ rust/target/release/open-jcam mcp
 | --- | --- |
 | 查詢能力、工法與專案格式 | `list_capabilities`、`machining_methods`、`project_schema`、`part_schema` |
 | 匯入幾何、選擇材料與切削條件 | `import_step`、`import_iges`、`machining_materials`、`recommend_cutting_data` |
-| 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion` |
+| 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face` |
 | 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
 | 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |

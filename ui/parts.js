@@ -252,7 +252,12 @@ function partPanel(host){
     cadActiveSetup=op.setup;
     const cad=part.cad,mode=cadModes[op.job.method];
     button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;page=12;render();});
-    if(mode){
+    if(op.job.method === "native_ball_uv") {
+      button(edits, "到工作台重新準備原生面刀路", () => {
+        openPart(part, partSelected, "cad");
+        selectTreeItem({kind:"op", index:partSelected});
+      });
+    } else if(mode){
       const stale=staleCad(op,cad);
       const heading=uiBind(el('h2'),'{name} · 加工幾何',()=>({name:cad.source}));host.insertBefore(heading,bar);
       const warning=el('p','模型版本已變更，請重新選取這道工序的加工幾何。');if(op.source_sha256&&stale)host.append(warning);

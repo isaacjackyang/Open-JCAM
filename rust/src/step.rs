@@ -4,6 +4,10 @@ use std::process::{Command, Stdio};
 
 /// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
+    run_reader(path, request, false)
+}
+
+fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<Value, String> {
     let python = std::env::var("AXISCAM_FREECAD_PYTHON")
         .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
     let mut command = Command::new(python);
@@ -23,6 +27,8 @@ pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
                 .unwrap_or(0.05)
                 .to_string(),
         );
+    } else if native_face {
+        command.arg("--native-face");
     }
     let mut child = command
         .stdin(Stdio::piped())
@@ -41,6 +47,28 @@ pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
     serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+}
+
+pub fn prepare_native(request: &Value) -> Result<Value, String> {
+    use axiscam::{asset_store, methods};
+    use serde_json::json;
+
+    let digest = request["asset_sha256"].as_str().ok_or("invalid CAD asset sha256")?;
+    let encoded = asset_store::encode(&asset_store::read_asset(digest)?);
+    let mut prepared = run_reader(None, &json!({"encoded":encoded,"request":request}), true)?;
+    let parameters = prepared.as_object_mut().and_then(|result| result.remove("parameters"))
+        .ok_or("native CAD kernel returned no contact paths")?;
+    let catalog: Value = serde_json::from_str(methods::CATALOG).map_err(|e| e.to_string())?;
+    let mut job = catalog["rotary_example"].clone();
+    job["version"] = json!(1);
+    job["method"] = json!("native_ball_uv");
+    job["post"] = json!("linuxcnc");
+    job["parameters"] = parameters;
+    for key in ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"] {
+        job[key] = catalog["common"][key]["default"].clone();
+    }
+    prepared["job"] = job;
+    Ok(prepared)
 }
 
 pub fn exact_stock(request: &Value) -> Result<Value, String> {

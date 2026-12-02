@@ -6,6 +6,7 @@ const cadModes = {
   mesh_rough: "faces",
   surface_equidistant: "faces",
   mesh_scallop: "faces",
+  native_ball_uv: "faces",
   engrave: "edge",
   poly_profile: "boundary_edges",
   poly_pocket: "boundary_edges",
@@ -33,7 +34,7 @@ function bindCad(op, mode, ids, cad) {
   } else if (ids.length) op[mode] = [...ids];
   else delete op[mode];
   op.source_sha256 = cad.sha256;
-  op.source_deflection_mm = cad.deflection_mm;
+  if (op.job?.method !== "native_ball_uv") op.source_deflection_mm = cad.deflection_mm;
 }
 function modelBounds(cad) {
   const lo = [Infinity, Infinity, Infinity],
@@ -156,6 +157,23 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
     const circle = cad.edges.find((e) => e.id === ids[0]).circle;
     if (circle) p.dia = 2 * circle.radius_mm;
   }
+}
+function canPrepareNativeFace(cad) {
+  return ["step_topology", "iges_topology"].includes(cad?.kind) &&
+    !!(cad.exchange_base64 || cad.exchange_asset_sha256) && !!document.querySelector('meta[name="axiscam-step"]');
+}
+async function prepareNativeFace(cad, setup, ids, job) {
+  if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
+  if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
+  const p = job.parameters;
+  const token = document.querySelector('meta[name="axiscam-step"]').content;
+  const request = {asset_sha256:cad.sha256, source_name:cad.source, face:ids[0], exchange_base64:cad.exchange_base64,
+    exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
+    dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe};
+  const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  job.parameters = result.job.parameters;
 }
 // STL topology is built by the Python core (local workbench) or the Rust core
 // (WebAssembly in the offline page); the page only transfers the file bytes.
@@ -313,7 +331,8 @@ function cadWorkspace(host) {
   choices(
     method,
     Object.fromEntries(
-      Object.keys(cadModes).map((k) => [k, CAM_METHODS.methods[k].label]),
+      Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac"))
+        .map((k) => [k, CAM_METHODS.methods[k].label]),
     ),
     cadSelections.get(cad)?.method ?? "mesh_radial",
   );
@@ -381,6 +400,7 @@ function cadWorkspace(host) {
   function ready() {
     return (
       (!managed || (matching && assigned.value && partDraft.machine.model!=="xyzc")) && ids.length > 0 &&
+      (method.value !== "native_ball_uv" || ids.length === 1) &&
       !rings.some((r) => !r.length) &&
       (depth.disabled || (depth.value !== "" && depth.validity.valid))
     );
@@ -494,6 +514,7 @@ function cadWorkspace(host) {
         if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
         p.dia=tool.diameter_mm;
       }
+      if (key === "native_ball_uv") await prepareNativeFace(cad, s, ids, job);
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };

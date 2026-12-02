@@ -338,7 +338,7 @@ function operationSettings(host, part, op, button, markDirty, cutting) {
     );
   for (const key of spec.fields) {
     const def = CAM_METHODS.fields[key];
-    if (key === "dia") continue; // The assigned physical tool determines the cutting diameter.
+    if (key === "dia" || op.job.method === "native_ball_uv") continue;
     if (def.enum) {
       const l = el("label", def.title || key),
         f = el("select");

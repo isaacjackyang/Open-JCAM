@@ -15,7 +15,7 @@ def main():
     parser.add_argument(
         "command",
         choices=[
-            "materials","cutting-data","import-step","import-iges","import-stl","exact-stock","estimate-time","stock-history",
+            "materials","cutting-data","import-step","import-iges","import-stl","exact-stock","estimate-time","stock-history","prepare-native-face",
             "plan",
             "simulate",
             "post",
@@ -85,6 +85,10 @@ def main():
             from .project_store import revision
 
             result = revision(project)
+        elif args.command == "prepare-native-face":
+            from .step_import import prepare_native
+
+            result = prepare_native(project)
         elif args.command == "replay-nc":
             text = args.nc.read_text(encoding="utf-8") if args.nc else None
             if args.nc_asset:

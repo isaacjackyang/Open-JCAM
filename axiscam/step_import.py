@@ -1,9 +1,11 @@
 """Shared native STEP exchange used by the workbench, both CLIs and their MCP tools."""
 
 import base64
+import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,13 +19,7 @@ elif "__file__" in globals():
 MAX_BYTES = 32 * 1024 * 1024
 
 
-def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True):
-    if (
-        not isinstance(deflection_mm, (float, int))
-        or not math.isfinite(deflection_mm)
-        or not 1e-6 <= deflection_mm <= 1000
-    ):
-        raise ValueError("CAD chord tolerance must be between 0.000001 and 1000 mm")
+def exchange_suffix(data, name):
     iges = isinstance(name, str) and name.lower().endswith((".igs", ".iges"))
     head = data[:256].splitlines()
     valid = (
@@ -35,11 +31,22 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
         raise ValueError("expected an IGES or STEP Part 21 file within 32 MiB")
     if not isinstance(name, str) or not name or len(name) > 255:
         raise ValueError("invalid STEP display name")
+    return ".igs" if iges else ".step"
+
+
+def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True):
+    if (
+        not isinstance(deflection_mm, (float, int))
+        or not math.isfinite(deflection_mm)
+        or not 1e-6 <= deflection_mm <= 1000
+    ):
+        raise ValueError("CAD chord tolerance must be between 0.000001 and 1000 mm")
+    suffix = exchange_suffix(data, name)
     if reader is None:
         reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")
     python, lib = resolve_runtime(python, lib)
     with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / ("model.igs" if iges else "model.step")
+        source = Path(tmp) / ("model" + suffix)
         dest = Path(tmp) / "model.json"
         source.write_bytes(data)
         try:
@@ -82,6 +89,95 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
     return report
 
 
+def sample_native(data, request, reader=None, *, python=None, lib=None):
+    if not isinstance(request, dict):
+        raise ValueError("expected native face options")
+    source_name = request.get("source_name", "model.step")
+    suffix = exchange_suffix(data, source_name)
+    face = request.get("face")
+    if not isinstance(face, str) or not re.fullmatch(r"Face[1-9][0-9]{0,4}", face):
+        raise ValueError("choose a Face ID from the native import")
+
+    def number(value, lo, hi):
+        return type(value) in (float, int) and lo <= value <= hi
+
+    def vector(value, lo, hi):
+        return isinstance(value, list) and len(value) == 3 and all(number(v, lo, hi) for v in value)
+
+    def validate_frame(axes, origin):
+        if (not vector(origin, -100000, 100000) or not isinstance(axes, list) or len(axes) != 3
+                or not all(vector(row, -1.000000001, 1.000000001) for row in axes)
+                or any(abs(sum(a * b for a, b in zip(row, other)) - (i == j)) > 1e-9
+                       for i, row in enumerate(axes) for j, other in enumerate(axes))
+                or sum(axes[0][i] * (axes[1][j]*axes[2][k] - axes[1][k]*axes[2][j])
+                       for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1))) < 0):
+            raise ValueError("native face requires a right-handed orthonormal frame and XYZ origin")
+
+    identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    axes = request.get("model_axes", identity)
+    origin = request.get("model_origin_mm", [0, 0, 0])
+    placement = request.get("exchange_placement", {"rotation": identity, "offset_mm": [0, 0, 0]})
+    validate_frame(axes, origin)
+    if not isinstance(placement, dict) or set(placement) != {"rotation", "offset_mm"}:
+        raise ValueError("invalid native CAD placement")
+    validate_frame(placement["rotation"], placement["offset_mm"])
+
+    options = dict(face=face, model_axes=axes, model_origin_mm=origin, exchange_placement=placement)
+    # Same limit used by both virtual XYZAC post engines for tool envelope interpolation.
+    options["nc_margin"] = 0.00045
+    for key, default, lo, hi in (("dia", 4, .01, 10000), ("step", .5, .01, 10000),
+                                 ("allow", 0, 0, 10000), ("chord", .01, .0001, 1),
+                                 ("safe", 4, .1, 10000)):
+        value = request.get(key, default)
+        if not number(value, lo, hi):
+            raise ValueError(f"invalid native face {key} in mm")
+        options[key] = value
+    if options["step"] > options["dia"]:
+        raise ValueError("native face stepover exceeds tool diameter")
+    if reader is None:
+        reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")
+    python, lib = resolve_runtime(python, lib)
+    with tempfile.TemporaryDirectory() as tmp:
+        source, dest, spec = (Path(tmp) / name for name in ("model" + suffix, "result.json", "request.json"))
+        source.write_bytes(data)
+        spec.write_text(json.dumps(options), encoding="utf-8")
+        try:
+            result = subprocess.run(kernel_command(python, lib, reader, str(source), str(dest),
+                                                   "--freecad-lib", lib, "--native-face", str(spec)),
+                                    capture_output=True, timeout=100)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("native face evaluation exceeded 100 seconds") from exc
+        if result.returncode:
+            detail = result.stderr.decode(errors="replace").strip().splitlines()
+            raise ValueError(detail[-1] if detail else "native CAD kernel could not evaluate the face")
+        report = json.loads(dest.read_bytes())
+    source = dict(sha256=hashlib.sha256(data).hexdigest(), source_name=source_name,
+                  face=face, surface_type=report.pop("surface_type"), model_axes=axes,
+                  model_origin_mm=origin, exchange_placement=placement,
+                  settings={key: options[key] for key in ("dia", "allow", "chord", "safe", "step")})
+    parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
+    parameters.update(native_source=source, native_step_mm=options["step"])
+    return {"source": source, "parameters": parameters}
+
+
+def prepare_native(request, *, inline=None, python=None, lib=None):
+    from . import asset_store, methods
+
+    digest = request.get("asset_sha256")
+    if inline is None:
+        data = asset_store.read_asset(digest)
+    else:
+        if not isinstance(inline, str) or len(inline) > 4 * ((MAX_BYTES + 2) // 3):
+            raise ValueError("CAD payload exceeds 32 MiB")
+        data = base64.b64decode(inline, validate=True)
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("native CAD revision mismatch")
+    prepared = sample_native(data, request, python=python, lib=lib)
+    job = methods.example("native_ball_uv")
+    job["parameters"] = prepared.pop("parameters")
+    return prepared | {"job": job}
+
+
 def import_file(path, reader=None, deflection_mm=0.05):
     with Path(path).open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
@@ -108,7 +204,10 @@ if __name__ == "__main__":
     # The native binary embeds both Python sources, so the source checkout is optional.
     try:
         reader_source = sys.argv[1]
-        if len(sys.argv) > 2:
+        if sys.argv[2:] == ["--native-face"]:
+            args = json.load(sys.stdin)
+            result = sample_native(base64.b64decode(args["encoded"], validate=True), args["request"], reader_source)
+        elif len(sys.argv) > 2:
             result = import_file(
                 sys.argv[2],
                 reader_source,

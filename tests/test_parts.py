@@ -709,6 +709,8 @@ class PartProjects(unittest.TestCase):
 
     def test_catalog_in_full_virtual_machine_programs(self):
         for name, spec in methods.CATALOG["methods"].items():
+            if name == "native_ball_uv":
+                continue  # The original exchange and bound face are covered in test_native_ball_finishing.
             with self.subTest(method=name):
                 axes = spec["axes"]
                 lathe = axes in ("XZ_radius", "XZ+phase", "XYZC")

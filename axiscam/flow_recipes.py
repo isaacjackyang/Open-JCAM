@@ -10,6 +10,30 @@ from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
 from .links import apply_links
 from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
 
+def check_native_binding(ctx, part, op, setup, p):
+    cad = ctx.getv(part, "cad", {})
+    source = p["native_source"]
+    faces = ctx.getv(op, "faces", [])
+    require(len(faces) == 1 and source["face"] == faces[0], "select and prepare one native CAD face")
+    require(ctx.getv(cad, "sha256", "") == source["sha256"]
+            and ctx.getv(op, "source_sha256", "") == source["sha256"],
+            "native CAD revision changed; prepare this face again")
+    ctx.lookup(cad["faces"], faces[0])
+    for i in ctx.steps(3):
+        require(abs(source["model_origin_mm"][i] - setup["model_origin_mm"][i]) < 1e-9,
+                "native CAD setup changed; prepare this face again")
+        for j in ctx.steps(3):
+            require(abs(source["model_axes"][i][j] - setup["model_axes"][i][j]) < 1e-9,
+                    "native CAD setup changed; prepare this face again")
+    placement = ctx.getv(cad, "exchange_placement", {"offset_mm": [0, 0, 0], "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]})
+    original = source["exchange_placement"]
+    for i in ctx.steps(3):
+        require(abs(placement["offset_mm"][i] - original["offset_mm"][i]) < 1e-9,
+                "native CAD placement changed; prepare this face again")
+        for j in ctx.steps(3):
+            require(abs(placement["rotation"][i][j] - original["rotation"][i][j]) < 1e-9,
+                    "native CAD placement changed; prepare this face again")
+
 def resolve_cad(ctx, part, op, setup, p, method):
     faces = ctx.getv(op, "faces", [])
     eid = ctx.getv(op, "edge", "")
@@ -28,6 +52,9 @@ def resolve_cad(ctx, part, op, setup, p, method):
         groups > 0 or ctx.getv(op, "source_sha256", "") == "",
         "select machining geometry",
     )
+    if method == "native_ball_uv":
+        check_native_binding(ctx, part, op, setup, p)
+        return p
     if groups > 0:
         cad = ctx.getv(part, "cad", {})
         require(

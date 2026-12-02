@@ -1,0 +1,56 @@
+"""Prepare a native IGES face from the CAD feature tree and replay the posted workpiece."""
+
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+with sync_playwright() as playwright:
+    server = subprocess.Popen(
+        [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
+        stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"), args=["--no-sandbox"])
+        page = browser.new_page(viewport={"width":1600, "height":1000})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(server.stdout.readline().strip())
+        part = json.loads((ROOT / "examples/indexed-side.part.json").read_text())
+        part.pop("cad")
+        part.update(tool_library_name="Native test tools", operations=[])
+        # Mount the patch with its first normal away from the A/C pole.
+        c, s = math.cos(math.radians(12)), math.sin(math.radians(12))
+        part["setups"][0]["model_axes"] = [[1, 0, 0], [0, c, -s], [0, s, c]]
+        part["setups"][0]["model_origin_mm"] = [0, 0, 12]
+        part["machine"]["bodies"][0].update(min_mm=[100, 0, -15], max_mm=[120, 25, 0])
+        page.evaluate("p => openPart(p, 0, 'cad')", part)
+        page.locator("#file").set_input_files(ROOT / "examples/open-cylinder.igs")
+        expect(page.locator("#status")).to_contain_text("已載入 open-cylinder.igs")
+        page.get_by_role("button", name="＋ 新增刀路").click()
+        page.get_by_label("刀路加工工法").select_option("native_ball_uv")
+        page.get_by_label("IGES 原生面").select_option(["Face1"])
+        page.get_by_label("跨距 (mm)").fill("1.5")
+        page.get_by_label("淨空距離 (mm)").fill("1")
+        with page.expect_response(lambda response: response.url.endswith("/prepare-native-face")) as prepared:
+            page.get_by_role("button", name="計算刀路", exact=True).click()
+        assert prepared.value.ok, prepared.value.text()
+        page.wait_for_function("partDraft.operations.length || document.querySelector('.editor-feedback').textContent")
+        assert page.evaluate("partDraft.operations.length") == 1, page.locator(".editor-feedback").inner_text()
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路")
+        job = page.evaluate("partDraft.operations[0].job")
+        assert job["parameters"]["native_source"]["face"] == "Face1"
+        assert job["parameters"]["native_step_mm"] == 1.5
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+        assert not errors, errors
+        browser.close()
+    finally:
+        server.terminate()
+        server.wait(10)

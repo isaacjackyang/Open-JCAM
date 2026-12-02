@@ -7,9 +7,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from axiscam import methods, nc, feature_stock
+from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts
+from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
-from test_engine import ROOT, rust
+from test_engine import ROOT, fixture, rust
 
 
 def near_tree(test, a, b):
@@ -72,6 +73,89 @@ class Methods(unittest.TestCase):
                     code = nc.post(project)["nc"]
                     rust("verify", {"project": project, "nc": code})
                     nc.verify(project, rust("post", project)["nc"])
+
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_ball_finishing(self):
+        from unittest.mock import patch
+
+        generate = """
+import sys
+sys.path.insert(0, '/usr/lib/freecad/lib')
+import FreeCAD, Part
+sphere = Part.Sphere()
+sphere.Radius = 12
+face = sphere.toShape(.4, 1.2, .55, 1)
+face.exportStep(sys.argv[1] + '/cap.step')
+face.exportIges(sys.argv[1] + '/cap.igs')
+sphere.toShape(0, 2 * 3.141592653589793, .55, 1).exportStep(sys.argv[1] + '/seam.step')
+face.reverse()
+face.exportStep(sys.argv[1] + '/inside.step')
+"""
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            subprocess.run(["/usr/bin/python3", "-c", generate, tmp], check=True, capture_output=True)
+            angle = math.radians(12)
+            c, s = math.cos(angle), math.sin(angle)
+            axes, origin = [[1, 0, 0], [0, c, -s], [0, s, c]], [1.2, -1, 3.1]
+            center = [-sum(a * b for a, b in zip(row, origin)) for row in axes]
+            placement = {"offset_mm": [2, 0, 0], "rotation": [[0, -1, 0], [1, 0, 0], [0, 0, 1]]}
+            center[0] += 2
+            inputs = dict(face="Face1", step=1.5, chord=.02, allow=.1, safe=1,
+                          model_axes=axes, model_origin_mm=origin, exchange_placement=placement)
+            for name in ("cap.step", "cap.igs", "seam.step", "inside.step"):
+                digest = asset_store.store_file(Path(tmp) / name)["sha256"]
+                request = inputs | {"source_name": name, "asset_sha256": digest}
+                if name.startswith(("seam", "inside")):
+                    with self.assertRaisesRegex(ValueError, "trim|seam|exterior"):
+                        prepare_native(request)
+                    continue
+                prepared = prepare_native(request)
+                near_tree(self, prepared, rust("prepare-native-face", request))
+                self.assertEqual(prepared["source"]["sha256"], digest)
+                job = prepared["job"]
+                for row in job["parameters"]["native_contact_rows"]:
+                    for point, normal in row:
+                        self.assertAlmostEqual(math.dist(center, point), 12, places=7)
+                        self.assertLess(math.dist(normal, [(x-y)/12 for x, y in zip(point, center)]), 1e-8)
+                near_tree(self, methods.plan(job), rust("plan", job))
+                py_nc, rs_nc = nc.post(job)["nc"], rust("post", job)["nc"]
+                python_check = nc.verify(job, rs_nc)
+                rust_check = rust("verify", {"project": job, "nc": py_nc})
+                self.assertEqual(python_check["feed_blocks"], rust_check["feed_blocks"])
+                self.assertLessEqual(python_check["max_interpolation_bound_mm"], ac_nc.MAX_ERROR)
+                blocks, _, _ = ac_nc.prepare(job)
+                radius = job["parameters"]["dia"] / 2
+                simultaneous = False
+                for (_, start, _), (pose, end, _) in zip(blocks, blocks[1:]):
+                    if pose["kind"] != "cut":
+                        continue
+                    simultaneous |= abs(end[3] - start[3]) > 1e-6 and abs(end[4] - start[4]) > 1e-6
+                    for alpha in (0, .25, .5, .75, 1):
+                        q = [a + alpha * (b-a) for a, b in zip(start, end)]
+                        tip, axis = ac_nc.forward(q, job["pivot_mm"])
+                        ball = [p + radius * n for p, n in zip(tip, axis)]
+                        self.assertGreaterEqual(math.dist(ball, center), 12 + radius + inputs["allow"] - 1e-8)
+                self.assertTrue(simultaneous)
+                project = fixture("indexed-side.part.json")
+                project["cad"] = import_file(Path(tmp) / name, deflection_mm=.2)
+                project["cad"]["exchange_placement"] = placement
+                project["setups"][0].update(model_axes=axes, model_origin_mm=origin)
+                project["operations"] = [dict(id="finish", setup="top", tool="T3", faces=["Face1"],
+                                              source_sha256=digest, job=job)]
+                part_nc = parts.post(project)["nc"]
+                replay = rust("replay-nc", {"project": project, "nc": part_nc})
+                self.assertTrue(any(m.get("nc_line") is not None and m["kind"] == "cut" for m in replay["plan"]["trace"]))
+                for target, key, changed, diagnostic in (
+                    (project["cad"], "sha256", "1" * 64, "revision changed"),
+                    (project["cad"], "exchange_placement", placement | {"offset_mm": [0, 0, 0]}, "placement changed"),
+                    (project["setups"][0], "model_origin_mm", [0, 0, 0], "setup changed"),
+                    (project["tools"][2], "diameter_mm", 6, "cutting settings changed"),
+                ):
+                    previous = target[key]
+                    target[key] = changed
+                    for plan in (parts.plan, lambda workpiece: rust("plan", workpiece)):
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            plan(project)
+                    target[key] = previous
 
     def test_concave_polygon_and_island(self):
         j = methods.example("poly_pocket")

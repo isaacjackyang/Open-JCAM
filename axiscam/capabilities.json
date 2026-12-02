@@ -139,6 +139,7 @@
       "wrap_c",
       "polar",
       "undercut_ball",
+      "native_ball_uv",
       "poly_profile",
       "poly_pocket",
       "pencil_rest",

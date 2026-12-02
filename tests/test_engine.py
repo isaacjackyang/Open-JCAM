@@ -233,7 +233,7 @@ class AgentIntegration(unittest.TestCase):
             ):
                 await session.initialize()
                 tools = await session.list_tools()
-                self.assertEqual(len(tools.tools), 32)
+                self.assertEqual(len(tools.tools), 33)
                 if Path("/usr/lib/freecad/lib").exists():
                     import base64
                     file=ROOT/"examples/sloped-plate.step"
@@ -243,6 +243,18 @@ class AgentIntegration(unittest.TestCase):
                     r=await session.call_tool("import_iges",{"iges_base64":base64.b64encode(iges.read_bytes()).decode(),"deflection_mm":.01})
                     self.assertFalse(r.isError,r.content)
                     self.assertEqual(json.loads(r.content[0].text)["kind"],"iges_topology")
+                    asset = await session.call_tool("store_asset", {"data_base64":base64.b64encode(iges.read_bytes()).decode()})
+                    digest = json.loads(asset.content[0].text)["sha256"]
+                    c, s = math.cos(math.radians(12)), math.sin(math.radians(12))
+                    prepared = await session.call_tool("prepare_native_face", {"request":{
+                        "asset_sha256":digest, "source_name":iges.name, "face":"Face1", "step":1.5, "safe":1,
+                        "model_axes":[[1, 0, 0], [0, c, -s], [0, s, c]], "model_origin_mm":[0, 0, 12],
+                    }})
+                    self.assertFalse(prepared.isError, prepared.content)
+                    job = json.loads(prepared.content[0].text)["job"]
+                    self.assertEqual(job["method"], "native_ball_uv")
+                    post = await session.call_tool("postprocess", {"project":job})
+                    self.assertFalse(post.isError, post.content)
                     r=await session.call_tool("exact_stock",{"project":fixture("arc.part.json"),"step":0})
                     self.assertFalse(r.isError,r.content)
                     self.assertAlmostEqual(json.loads(r.content[0].text)["removed_mm3"],0)

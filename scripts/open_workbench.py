@@ -52,7 +52,7 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library", "/project-revision")
+                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library", "/project-revision", "/prepare-native-face")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
@@ -64,7 +64,7 @@ def handler(html, python, lib, token):
                 if (
                     not 0
                     < size
-                    <= (2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision") else MAX_BYTES)
+                    <= (2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision", "/prepare-native-face") else MAX_BYTES)
                 ):
                     raise ValueError("STEP file exceeds size limit or is empty")
                 data = self.rfile.read(size)
@@ -85,6 +85,14 @@ def handler(html, python, lib, token):
                     from axiscam.exact_stock import simulate
 
                     topology = simulate(json.loads(data), python=python, lib=lib)
+                elif self.path == "/prepare-native-face":
+                    from axiscam.step_import import prepare_native
+
+                    request = json.loads(data)
+                    if not isinstance(request, dict):
+                        raise ValueError("Expected native face options")
+                    inline = request.pop("exchange_base64", None)
+                    topology = prepare_native(request, inline=inline, python=python, lib=lib)
                 else:
                     digest = None
                     if self.headers.get("Content-Type") == "application/vnd.open-jcam.asset-sha256":

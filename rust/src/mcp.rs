@@ -8,7 +8,7 @@ use std::{
 };
 use crate::mcp_jobs::{Jobs, COMMANDS};
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
-const TOOLS: [(&str, &str, Option<&str>); 32] = [
+const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
     ("get_asset", "Read a base64-encoded byte range from a previously stored asset.", None),
     (
@@ -57,6 +57,11 @@ const TOOLS: [(&str, &str, Option<&str>); 32] = [
         "import_step",
         "Read base64 STEP Part 21 bytes into named faces and edges.",
         None,
+    ),
+    (
+        "prepare_native_face",
+        "Prepare a five-axis ball finishing job from one exterior native STEP or IGES face. Supply asset_sha256, face and optional source_name, model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe. Use job in plan_toolpath or postprocess.",
+        Some("request"),
     ),
     (
         "part_schema",
@@ -180,6 +185,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "estimate_machining_time" => axiscam::run("estimate-time", &args["project"]),
         "exact_stock" => crate::step::exact_stock(args),
         "import_iges" | "import_step" => exchange_topology(name, args),
+        "prepare_native_face" => crate::step::prepare_native(&args["request"]),
         "part_schema" => axiscam::run("part-schema", &Value::Null),
         "calibrate_pivot" => axiscam::run("calibrate", &args["measurements"]),
         "machining_methods" => match args.get("method") {
