@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
 from test_native_rest import cylinder_rest_project
-from test_native_side_exit import baffled_exit_fixture, swivel_exit_fixture
+from test_native_side_exit import baffled_exit_fixture, scene_axis_fixture, swivel_exit_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -211,6 +211,39 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=90000)
         expect(page.get_by_text("已驗證 4 段進退刀途中換姿")).to_be_visible()
         expect(change_axis).to_be_checked()
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+
+        scene, _, _ = scene_axis_fixture(Path(tmp) / "search-undercut.step")
+        scene["tool_library_name"] = "Scene fixture test tools"
+        page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",scene)
+        page.get_by_role("button", name="＋ 新增刀路").click()
+        page.get_by_label("刀路加工工法").select_option("native_ball_uv")
+        page.get_by_label("STEP 原生面").select_option(["Face1"])
+        page.get_by_label("首道刀路模型原點").select_option("setup")
+        page.get_by_label("跨距 (mm)").fill("1.2")
+        page.get_by_label("弦差 (mm)").fill("0.04")
+        page.get_by_label("淨空距離 (mm)").fill("1")
+        fixture_axes = page.get_by_role("checkbox", name="搜尋避開治具的切削刀軸")
+        expect(fixture_axes).to_be_disabled()
+        page.get_by_role("checkbox", name="搜尋替代刀軸").check()
+        fixture_axes.check()
+        page.get_by_role("button", name="計算刀路", exact=True).click()
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=90000)
+        expect(page.get_by_text("已納入 1 個場景治具搜尋刀軸")).to_be_visible()
+        expect(fixture_axes).to_be_checked()
+        stats = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[0].plan.fixture_routing")
+        assert stats["skipped_cut_spans"] == 0
+        refreshed = page.evaluate("""async () => {
+          const draft = structuredClone(partDraft);
+          const source = draft.operations[0].job.parameters.native_source;
+          draft.scene_objects[0].offset_mm[1] += 0.05;
+          const old = source.fixture_bounds_mm[0][0][1];
+          await refreshNativeMachineTravel(draft, true);
+          await nativeCall('plan', draft);
+          return draft.operations[0].job.parameters.native_source.fixture_bounds_mm[0][0][1] - old;
+        }""")
+        assert math.isclose(refreshed, .05)
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
 

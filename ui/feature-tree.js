@@ -545,6 +545,10 @@ function toolpathEditor(stage, inspector, current) {
     search.type = "checkbox";
     search.setAttribute("aria-label", "搜尋替代刀軸");
     search.checked = p.native_source.axis_search === true;
+    const fixtureAxes = el("input");
+    fixtureAxes.type = "checkbox";
+    fixtureAxes.setAttribute("aria-label", "搜尋避開治具的切削刀軸");
+    fixtureAxes.checked = Array.isArray(p.native_source.fixture_bounds_mm);
     const side = el("input"), swivel = el("input"), distance = el("input"), turns = el("input");
     side.type = "checkbox";
     side.setAttribute("aria-label", "搜尋側移進退刀");
@@ -561,6 +565,7 @@ function toolpathEditor(stage, inspector, current) {
     turns.value = p.native_source.link_max_turns ?? 1;
     turns.setAttribute("aria-label", "側移轉折上限");
     function linkFields() {
+      fixtureAxes.disabled = !search.checked || partDraft.machine.model !== "xyzac";
       side.disabled = !search.checked;
       swivel.disabled = !side.checked;
       distance.disabled = !side.checked;
@@ -575,6 +580,8 @@ function toolpathEditor(stage, inspector, current) {
       if (!search.checked) {
         side.checked = p.native_source.link_search = false;
         swivel.checked = p.native_source.link_axis_search = false;
+        fixtureAxes.checked = false;
+        delete p.native_source.fixture_bounds_mm;
       }
       linkFields(); dirty();
     };
@@ -584,6 +591,11 @@ function toolpathEditor(stage, inspector, current) {
       linkFields(); dirty();
     };
     swivel.onchange = () => { p.native_source.link_axis_search = swivel.checked; dirty(); };
+    fixtureAxes.onchange = () => {
+      if (fixtureAxes.checked) p.native_source.fixture_bounds_mm = [];
+      else delete p.native_source.fixture_bounds_mm;
+      dirty();
+    };
     distance.oninput = () => {
       if (distance.checkValidity()) {
         p.native_source.link_side_mm = distance.valueAsNumber;
@@ -597,6 +609,7 @@ function toolpathEditor(stage, inspector, current) {
     };
     linkFields();
     propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
+    propertyRow(strategy, "搜尋避開治具的切削刀軸", fixtureAxes, undefined, "fixture_bounds_mm", "搜尋避開治具的切削刀軸");
     propertyRow(strategy, "搜尋側移進退刀", side, "軸向路徑受阻時，可先側移再抬升。須匯入三維剩料或承接本專案前序刀路。");
     propertyRow(strategy, "允許進退刀途中換姿", swivel, undefined, "link_axis_search", "允許進退刀途中換姿");
     propertyRow(strategy, "側移上限 (mm)", distance, undefined, "link_side_mm", "側移上限 (mm)");
@@ -755,6 +768,9 @@ function toolpathPreview(host, part, plan, id) {
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
   const source = report?.job?.parameters?.native_source;
+  if (source?.fixture_bounds_mm?.length) {
+    section.append(el("p", uiText("已納入 {count} 個場景治具搜尋刀軸", {count:source.fixture_bounds_mm.length})));
+  }
   const sides = source?.access_links?.flat(1) ?? [];
   const axes = source?.access_axes?.flat(1) ?? [];
   if (sides.length) {
@@ -823,7 +839,7 @@ async function computeToolpath(current, ticket, progress) {
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part.machine, !!item.voxelSource);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;
@@ -859,7 +875,10 @@ async function computeToolpath(current, ticket, progress) {
   const repairing = cadRebindPending(part);
   let result;
   if (repairing) checkWorkpieceFile(part);
-  else result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
+  else {
+    await refreshNativeMachineTravel(part, true);
+    result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
+  }
   progress?.done(repairing ? uiText("已套用選取，整件仍有待修正的 CAD 參照。") : "刀路計算完成");
   if (ticket !== partTicket) throw Error("專案已變更，請重新計算刀路。");
   if (!isOp) {

@@ -185,6 +185,8 @@ const nativeCavityErrors = {
   "native side exit intersects remaining stock; clear the access channel first": "側移進退刀與剩料相交，請先清除通道的材料。",
   "native side exit search requires alternate axes and machine travel": "側移進退刀需要啟用替代刀軸搜尋並設定機台行程。",
   "native link axis search requires enabled side exit search": "進退刀途中換姿需要啟用側移進退刀搜尋。",
+  "native fixture axis search requires alternate axes and machine travel": "治具刀軸搜尋需要啟用替代刀軸並設定 A／C 機台行程。",
+  "native scene fixtures changed; prepare this face again": "場景治具或安全間距已變更，請重新計算原生面刀路。",
   "native side exit route enters fixture or machine clearance": "側移刀路進入治具或機件的安全間距。",
 };
 function nativeFaceError(message) {
@@ -194,7 +196,18 @@ function nativeFaceError(message) {
 function nativeMachineTravel(machine, setup) {
   return {origin_mm:setup.origin_mm, pivot_mm:machine.pivot_mm, limits:machine.limits, park:machine.park};
 }
-async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial = false) {
+function nativeSceneBounds(part, setup) {
+  return (part.scene_objects ?? []).filter(obj => obj.role === "fixture").map(obj => {
+    const pad = (part.fixture_avoidance?.clearance_mm ?? 2) + (obj.tolerance_mm ?? 0);
+    const corners = Array.from({length:8}, (_,i) => {
+      const corner = [0,1,2].map(k => ((i >> k) & 1 ? obj.max_mm : obj.min_mm)[k]);
+      return modelToSetup(setup,scenePoint(obj,corner));
+    });
+    return [Math.min,Math.max].map((extreme,side) =>
+      [0,1,2].map(k => extreme(...corners.map(point => point[k])) + (side === 0 ? -pad : pad)));
+  });
+}
+async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = false) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
   const p = job.parameters;
@@ -207,21 +220,24 @@ async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial 
     link_max_turns:p.native_source.link_max_turns ?? 1, link_axis_search:p.native_source.link_axis_search ?? false};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
-  if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);
+  if (request.axis_search && part.machine.model === "xyzac") request.machine_travel = nativeMachineTravel(part.machine, setup);
+  if (Array.isArray(p.native_source.fixture_bounds_mm)) request.fixture_bounds_mm = nativeSceneBounds(part,setup);
   const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
   const result = await response.json();
   if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
 }
-async function refreshNativeMachineTravel(part) {
+async function refreshNativeMachineTravel(part, fixturesOnly = false) {
   if (part.machine.model !== "xyzac") return;
   for (const op of part.operations) {
     if (op.job.method !== "native_ball_uv" || !op.job.parameters.native_source.axis_search) continue;
     const setup = part.setups.find(s => s.id === op.setup), tool = part.tools.find(t => t.id === op.tool);
     const current = nativeMachineTravel(part.machine, setup);
-    const previous = op.job.parameters.native_source.machine_travel;
-    if (!previous || Object.entries(current).some(([k,v]) => JSON.stringify(v) !== JSON.stringify(previous[k]))) {
-      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part.machine, op.voxel_rest === true);
+    const {machine_travel:previous, fixture_bounds_mm:fixtures} = op.job.parameters.native_source;
+    const changedTravel = !previous || Object.entries(current).some(([k,v]) => JSON.stringify(v) !== JSON.stringify(previous[k]));
+    const changedFixtures = Array.isArray(fixtures) && JSON.stringify(fixtures) !== JSON.stringify(nativeSceneBounds(part,setup));
+    if ((!fixturesOnly && changedTravel) || changedFixtures) {
+      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part, op.voxel_rest === true);
     }
   }
 }
@@ -573,7 +589,10 @@ function cadWorkspace(host) {
       }
       if (key === "native_ball_uv") {
         if (search.checked) p.native_source.axis_search = true;
-        await prepareNativeFace(cad, s, ids, job, tool, part.machine);
+        if (search.checked && part.machine.model === "xyzac" && part.scene_objects?.some(obj => obj.role === "fixture")) {
+          p.native_source.fixture_bounds_mm = [];
+        }
+        await prepareNativeFace(cad, s, ids, job, tool, part);
       }
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;

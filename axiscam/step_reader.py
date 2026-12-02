@@ -168,6 +168,9 @@ def sample_face(part, shape, options):
     box = shape.BoundBox
     corners = [transform((x, y, z), point=True) for x in (box.XMin, box.XMax)
                for y in (box.YMin, box.YMax) for z in (box.ZMin, box.ZMax)]
+    fixtures = options.get("fixture_bounds_mm", [])
+    for low, high in fixtures:
+        corners.extend((x,y,z) for x in (low[0],high[0]) for y in (low[1],high[1]) for z in (low[2],high[2]))
     stock_top = max(q[2] for q in corners)
     clearance = stock_top + tool_offset + options["dia"] / 2 + options["safe"]
     report = {"surface_type": geometry.TypeId}
@@ -178,6 +181,12 @@ def sample_face(part, shape, options):
         contacts, concave = radial_rows(part, face, geometry, transform, options, tool_offset)
     if concave or options["axis_search"] or options["rest_axial"]:
         model = in_setup(shape, transform)
+        if fixtures:
+            from FreeCAD import Vector
+
+            boxes = [part.makeBox(*(hi-lo for lo,hi in zip(low,high)),Vector(*low)) for low,high in fixtures]
+            bodies = model.childShapes() if model.ShapeType == "Compound" else [model]
+            model = part.Compound([*bodies,*boxes])
     if concave or options["axis_search"]:
         tool = options.get("tool_assembly")
         if tool is None:
@@ -443,7 +452,7 @@ def check_cavity_access(part, model, rows, options, clearance):
         travel = NativeTravel(options["machine_travel"], r)
     budget = 60000 if search else 20000
     link_boxes = []
-    if options["link_max_turns"] > 1 or options["link_axis_search"]:
+    if options["link_max_turns"] > 1 or options["link_axis_search"] or options.get("fixture_bounds_mm"):
         bodies = model.childShapes() if model.ShapeType == "Compound" else [model]
         for body in bodies:
             box = body.BoundBox

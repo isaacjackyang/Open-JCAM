@@ -160,6 +160,16 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
             raise ValueError("invalid native machine travel")
         travel = deepcopy(travel)
         options["machine_travel"] = travel
+    if "fixture_bounds_mm" in request:
+        if not search or travel is None:
+            raise ValueError("native fixture axis search requires alternate axes and machine travel")
+        fixtures = request["fixture_bounds_mm"]
+        if (not isinstance(fixtures, list) or len(fixtures) > 64
+                or any(not isinstance(box, list) or len(box) != 2
+                       or not all(vector(point, -1000000, 1000000) for point in box)
+                       or not all(lo < hi for lo, hi in zip(*box)) for box in fixtures)):
+            raise ValueError("invalid native fixture bounds")
+        options["fixture_bounds_mm"] = fixtures
     link_search = request.get("link_search", False)
     link_side = request.get("link_side_mm", 20)
     link_turns = request.get("link_max_turns", 1)
@@ -236,6 +246,8 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
     if travel is not None:
         source["machine_travel"] = travel
         source["initial_ac_deg"] = report.pop("initial_ac_deg")
+    if "fixture_bounds_mm" in options:
+        source["fixture_bounds_mm"] = options["fixture_bounds_mm"]
     parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
     parameters.update(native_source=source, native_step_mm=options["step"])
     return {"source": source, "parameters": parameters}

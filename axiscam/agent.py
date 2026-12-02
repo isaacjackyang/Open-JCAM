@@ -136,6 +136,8 @@ def prepare_native_face(request: dict) -> dict:
     machine_travel and optional link_side_mm and link_max_turns for a side exit. Set
     link_axis_search=true to allow one verified change of tool axis per access link.
     Side exits require a part with imported 3D stock or stock from earlier verified operations.
+    With axis_search and machine_travel, supply optional fixture_bounds_mm to include
+    clearance-expanded scene fixture bounds [minXYZ, maxXYZ] in setup coordinates.
     """
     from .step_import import prepare_native
 

@@ -140,7 +140,7 @@ async function rebindCadRevision(project, cad) {
           if (key === "native_ball_uv") {
             if (previous.sha256 !== cad.sha256 || !sameCadPlacement(previous,cad) || ids[0] !== original.faces?.[0]) {
               const tool = part.tools.find(t => t.id === next.tool);
-              await prepareNativeFace(cad,setup,ids,next.job,tool,part.machine,next.voxel_rest === true);
+              await prepareNativeFace(cad,setup,ids,next.job,tool,part,next.voxel_rest === true);
             }
             delete next.source_deflection_mm;
           } else if (key === "surface_equidistant") {

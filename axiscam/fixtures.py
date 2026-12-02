@@ -33,6 +33,29 @@ def scene_fixture_corners(ctx, obj, setup):
     return result
 
 
+def native_fixture_bounds(ctx, part, setup):
+    scene = ctx.getv(part,"scene_objects",[])
+    clearance = ctx.getv(ctx.getv(part,"fixture_avoidance",{}),"clearance_mm",2)
+    boxes = []
+    for i in ctx.steps(len(scene)):
+        obj = scene[i]
+        if obj["role"] == "fixture":
+            points = scene_fixture_corners(ctx,obj,setup)
+            pad = clearance + ctx.getv(obj,"tolerance_mm",0)
+            low = []
+            high = []
+            for k in ctx.steps(3):
+                lo = points[0][k]
+                hi = lo
+                for j in ctx.steps(len(points)):
+                    lo = min(lo,points[j][k])
+                    hi = max(hi,points[j][k])
+                low.append(lo-pad)
+                high.append(hi+pad)
+            boxes.append([low,high])
+    return boxes
+
+
 def fixture_boxes(ctx, part, setup, tool):
     boxes = []
     scene = ctx.getv(part, "scene_objects", [])

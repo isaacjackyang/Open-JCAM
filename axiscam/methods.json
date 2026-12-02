@@ -4190,6 +4190,12 @@
         "axis_search": {"type": "boolean"},
         "link_search": {"type": "boolean"},
         "link_axis_search": {"type": "boolean"},
+        "fixture_bounds_mm": {
+          "type":"array", "maxItems":64,
+          "items":{"type":"array", "minItems":2, "maxItems":2,
+            "items":{"type":"array", "minItems":3, "maxItems":3,
+              "items":{"type":"number", "minimum":-1000000, "maximum":1000000}}}
+        },
         "link_side_mm": {"type":"number", "minimum":0.1, "maximum":500},
         "link_max_turns": {"type":"integer", "minimum":1, "maximum":6},
         "access_links": {

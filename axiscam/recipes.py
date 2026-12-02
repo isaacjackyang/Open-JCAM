@@ -936,6 +936,8 @@ def native_ball_uv(ctx, p, method):
             "native side exit axes changed; prepare this face again")
     require((travel == None and initial == None) or (search and travel != None and initial != None),
             "native machine travel requires prepared branch data")
+    require(ctx.getv(source,"fixture_bounds_mm",None) == None or (search and travel != None),
+            "native fixture axis search requires alternate axes and machine travel")
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]

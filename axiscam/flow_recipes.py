@@ -6,7 +6,7 @@ from .recipes import require
 
 from .cutting_data import cutting_feed_limit, cutting_values
 from .holder import holder_nose, holder_sections
-from .fixtures import fixture_boxes, fixture_route, verify_fixture_trace
+from .fixtures import fixture_boxes, fixture_route, native_fixture_bounds, verify_fixture_trace
 from .links import apply_links
 from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
 from .stock_transfer import resample_stock_grid
@@ -34,6 +34,15 @@ def check_native_binding(ctx, part, op, setup, p):
         for j in ctx.steps(3):
             require(abs(placement["rotation"][i][j] - original["rotation"][i][j]) < 1e-9,
                     "native CAD placement changed; prepare this face again")
+    prepared_fixtures = ctx.getv(source,"fixture_bounds_mm",None)
+    if prepared_fixtures != None:
+        boxes = native_fixture_bounds(ctx,part,setup)
+        require(len(boxes) == len(prepared_fixtures),"native scene fixtures changed; prepare this face again")
+        for i in ctx.steps(len(boxes)):
+            for j in ctx.steps(2):
+                for k in ctx.steps(3):
+                    require(abs(boxes[i][j][k]-prepared_fixtures[i][j][k]) < 1e-8,
+                            "native scene fixtures changed; prepare this face again")
 
 
 def check_cavity_tool_and_park(ctx, machine, setup, tool, source, plan):

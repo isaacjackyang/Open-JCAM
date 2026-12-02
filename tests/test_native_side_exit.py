@@ -50,8 +50,69 @@ def swivel_exit_fixture(source):
     return part, request | {"link_search":True, "link_side_mm":3}
 
 
+def scene_axis_fixture(source):
+    part, request = side_exit_fixture(source)
+    part["machine"]["limits"][3] = [-75,75]
+    part["milling_stock"]["bounds_mm"] = [[-10,-10,-20],[30,20,10]]
+    part["fixture_avoidance"] = dict(strategy="lift",clearance_mm=.02,safe_z_mm=1)
+    low, high = [12,2.5,-5], [12.6,3.5,-4.5]
+    part["scene_objects"] = [clamp("clamp",low,high)]
+    return part, request, [[[x-.02 for x in low],[x+.02 for x in high]]]
+
+
 @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
 class SideExit(unittest.TestCase):
+    def test_scene_fixture_axes_preserve_contacts_and_all_six_passes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
+            generate_axis_search_cases(directory)
+            path = Path(directory) / "search-undercut.step"
+            part, request, bounds = scene_axis_fixture(path)
+            asset_store.store_file(path)
+            baseline = prepare_native(request)
+            request["fixture_bounds_mm"] = bounds
+            prepared = prepare_native(request)
+            near_tree(self,prepared,rust("prepare-native-face",request))
+            with self.assertRaisesRegex(ValueError,"invalid native fixture bounds"):
+                prepare_native(request | {"fixture_bounds_mm":[bounds[0][::-1]]})
+            with self.assertRaisesRegex(ValueError,"requires alternate axes and machine travel"):
+                prepare_native(request | {"machine_travel":None})
+            swallowed = deepcopy(bounds)
+            swallowed[0][0] = [8,-1,-9]
+            swallowed[0][1] = [14,7,1]
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(request | {"fixture_bounds_mm":swallowed})
+
+        op = dict(id="Finish",tool="T3",setup="top",job=baseline["job"],
+                  faces=[request["face"]],source_sha256=request["asset_sha256"])
+        part["operations"] = [op]
+        before = parts.plan(part)["operations"][0]["plan"]["fixture_routing"]
+        self.assertGreater(before["skipped_cut_spans"],0)
+        before_rows = baseline["job"]["parameters"]["native_contact_rows"]
+        after_rows = prepared["job"]["parameters"]["native_contact_rows"]
+        self.assertEqual(len(after_rows),6)
+        self.assertEqual([[item[:2] for item in row] for row in before_rows],
+                         [[item[:2] for item in row] for row in after_rows])
+        self.assertTrue(any(old[2] != new[2] for a,b in zip(before_rows,after_rows) for old,new in zip(a,b)))
+        op["job"] = prepared["job"]
+        code = parts.post(part)["nc"]
+        self.assertEqual(code,rust("post",part)["nc"])
+        replay = parts.replay_nc(part,code)["plan"]
+        near_tree(self,replay,rust("replay-nc",{"project":part,"nc":code})["plan"])
+        self.assertEqual(replay["operations"][0]["plan"]["fixture_routing"]["skipped_cut_spans"],0)
+        self.assertEqual({row["path"] for row in replay["operations"][0]["plan"]["moves"] if row["kind"] == "cut"},set(range(6)))
+
+        moved = deepcopy(part)
+        moved["scene_objects"][0]["offset_mm"][1] = .5
+        wider = deepcopy(part)
+        wider["fixture_avoidance"]["clearance_mm"] = .03
+        reference = deepcopy(part)
+        reference["scene_objects"].append(clamp("reference",[-30]*3,[30]*3) | {"role":"reference"})
+        for post in (parts.post,lambda value:rust("post",value)):
+            self.assertEqual(post(reference)["nc"],code)
+            for invalid in (moved,wider):
+                with self.assertRaisesRegex(ValueError,"native scene fixtures changed"):
+                    post(invalid)
+
     def test_narrow_slot_requires_a_change_of_axis_before_lifting(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
             generate_axis_search_cases(directory)
