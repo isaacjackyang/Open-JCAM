@@ -6,7 +6,7 @@ from importlib.resources import files
 from jsonschema import Draft202012Validator
 from . import fixture
 
-SCHEMA = json.loads(files("axiscam").joinpath("surface.schema.json").read_text())
+SCHEMA = json.loads(files("axiscam").joinpath("surface.schema.json").read_text(encoding="utf-8"))
 EPS = 1e-10
 MAX_MOVES = 30000
 MAX_PAIRS = 2_000_000

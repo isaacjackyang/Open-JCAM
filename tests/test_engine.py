@@ -221,6 +221,18 @@ class Kinematics(unittest.TestCase):
 
 
 class AgentIntegration(unittest.TestCase):
+    def test_python_command_json_uses_utf8_without_locale_defaults(self):
+        env = os.environ | {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0",
+                            "PYTHONUTF8": "0", "PYTHONIOENCODING": "ascii"}
+        argv = [sys.executable, "-m", "open_jcam"]
+        catalog = subprocess.check_output([*argv, "methods"], cwd=ROOT, env=env)
+        self.assertIn("銑", catalog.decode("utf-8"))
+        project = fixture("indexed-side.part.json")
+        project["operations"][0]["id"] = "銑輪廓"
+        request = json.dumps(project, ensure_ascii=False).encode("utf-8")
+        result = subprocess.check_output([*argv, "plan"], cwd=ROOT, env=env, input=request)
+        self.assertEqual(json.loads(result)["operations"][0]["id"], "銑輪廓")
+
     def test_stdio_servers_with_real_client(self):
         async def exercise(command, args, directory):
             params = StdioServerParameters(

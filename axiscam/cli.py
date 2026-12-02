@@ -11,6 +11,9 @@ def report_progress(stage, done, total):
 
 
 def main():
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="open-jcam", description="Open-JCAM machining workbench")
     parser.add_argument(
         "command",

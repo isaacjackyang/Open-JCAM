@@ -8,7 +8,7 @@ import re
 from .core import prepare, effective_rates
 from . import surface, ac_nc, methods, feature_nc
 
-POSTS = json.loads(files("axiscam").joinpath("posts.json").read_text())
+POSTS = json.loads(files("axiscam").joinpath("posts.json").read_text(encoding="utf-8"))
 
 
 def output_path(job):

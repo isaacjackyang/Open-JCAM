@@ -6,7 +6,7 @@ from importlib.resources import files
 from jsonschema import Draft202012Validator
 from . import surface, table
 
-SCHEMA = json.loads(files("axiscam").joinpath("orientation.schema.json").read_text())
+SCHEMA = json.loads(files("axiscam").joinpath("orientation.schema.json").read_text(encoding="utf-8"))
 SCHEMA["properties"]["surface"] = surface.SCHEMA
 for key in ("pivot_mm", "limits", "stock"):
     SCHEMA["properties"][key] = table.SCHEMA["properties"][key]

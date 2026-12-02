@@ -6,7 +6,7 @@ from importlib.resources import files
 from jsonschema import Draft202012Validator
 from .ac_kinematics import equivalents, forward_vector, interpolate_pose, inverse_joints
 
-SCHEMA = json.loads(files("axiscam").joinpath("table.schema.json").read_text())
+SCHEMA = json.loads(files("axiscam").joinpath("table.schema.json").read_text(encoding="utf-8"))
 MODES = {
     "xyz": ["mill"],
     "xyz_a": ["mill", "index4"],

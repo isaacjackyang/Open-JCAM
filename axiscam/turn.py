@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 
 
 def resource(name):
-    return json.loads(files("axiscam").joinpath(name).read_text())
+    return json.loads(files("axiscam").joinpath(name).read_text(encoding="utf-8"))
 
 
 SCHEMA = resource("turn.schema.json")

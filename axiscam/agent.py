@@ -169,7 +169,7 @@ def compare_cad_geometry(request: dict) -> dict:
 @server.tool()
 def list_capabilities() -> dict:
     """List executable machining capabilities and post dialects."""
-    return json.loads(files("axiscam").joinpath("capabilities.json").read_text())
+    return json.loads(files("axiscam").joinpath("capabilities.json").read_text(encoding="utf-8"))
 
 
 @server.tool()

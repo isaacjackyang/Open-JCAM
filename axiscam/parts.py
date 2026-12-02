@@ -18,11 +18,11 @@ from . import (
     rotary_fixtures,
 )
 
-SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text())
+SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text(encoding="utf-8"))
 SIEMENS_TRANSFORMATION_WORDS = {"TRAORI", "TRAFOOF", "ORIWKS", "ORIAXESFR"}
 
 
-MATERIALS = json.loads(files("axiscam").joinpath("materials.json").read_text())
+MATERIALS = json.loads(files("axiscam").joinpath("materials.json").read_text(encoding="utf-8"))
 
 
 def cutting_report(part):
@@ -399,7 +399,7 @@ def replay_nc(project, text=None, progress=None):
 
 def calibrate(data):
     schema = json.loads(
-        files("axiscam").joinpath("calibration.schema.json").read_text()
+        files("axiscam").joinpath("calibration.schema.json").read_text(encoding="utf-8")
     )
     validate(schema, data)
     return flow.calibrate(Context(), data)

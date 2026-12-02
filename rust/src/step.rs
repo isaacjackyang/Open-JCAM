@@ -127,18 +127,18 @@ fn run_occt(descriptor: &Value, worker: &str) -> Result<Value, String> {
                 "\n",
                 include_str!("../../axiscam/exact_runner.py")
             ),
-            worker,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    serde_json::to_writer(
-        child.stdin.take().ok_or("missing kernel input")?,
-        descriptor,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut input = child.stdin.take().ok_or("missing kernel input")?;
+    // Carry the worker source separately from the short command line on Windows.
+    serde_json::to_writer(&mut input, worker).map_err(|e| e.to_string())?;
+    input.write_all(b"\n").map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut input, descriptor).map_err(|e| e.to_string())?;
+    drop(input);
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().into());

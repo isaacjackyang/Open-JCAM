@@ -20,4 +20,4 @@ def simulate(request, *, python=None, lib=None):
     d["step"] = request.get("step", d["last_step"])
     d["display_mm"] = request.get("display_mm", 0.05)
     d["sweep_mm"] = request.get("sweep_mm", 0.05)
-    return run(d, Path(__file__).with_name("exact_worker.py").read_text(), python, lib)
+    return run(d, Path(__file__).with_name("exact_worker.py").read_text(encoding="utf-8"), python, lib)

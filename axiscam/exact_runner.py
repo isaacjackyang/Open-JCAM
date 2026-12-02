@@ -38,6 +38,7 @@ def run(descriptor, worker, python=None, lib=None):
 
 if __name__ == "__main__":
     try:
-        json.dump(run(json.load(sys.stdin), sys.argv[1]), sys.stdout, allow_nan=False)
+        worker = json.loads(sys.stdin.buffer.readline())
+        json.dump(run(json.load(sys.stdin.buffer), worker), sys.stdout, allow_nan=False)
     except (ValueError, OSError) as error:
         sys.exit(str(error))

@@ -6,7 +6,7 @@ import json
 
 from jsonschema import Draft202012Validator
 
-SCHEMA = json.loads(files("axiscam").joinpath("project.schema.json").read_text())
+SCHEMA = json.loads(files("axiscam").joinpath("project.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA)
 MAX_CELLS = 250_000
 MAX_VISITS = 5_000_000

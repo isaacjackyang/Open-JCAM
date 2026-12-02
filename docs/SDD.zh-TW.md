@@ -480,3 +480,5 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 **A67 長工作結果（API-01、SIM-01）。** `start_job` 可執行 `exact-stock`，可沿用指定工件修訂及 `retain` 的中斷復原。`start_job` 與 `get_job` 的 `result_mode` 可選原有完整回覆 `inline`、只讀工作狀態的 `summary`，或將完成結果轉為 `assets`。資產清單依原 UTF-8 位元組順序回報每段 SHA-256 與大小，每段最多 32 MiB。`get_asset` 可跨引擎讀取。依序重組位元組再解析 JSON，可還原整份原始報告及網格。
 
 **A67 驗收。** 標準 MCP 用戶端測試兩版可取回另一版所建立的結果資產，驗證片段雜湊、尺寸、繁體中文字及重組後的報告等同內嵌結果。兩版背景精確去料的實測槽切除均為 44.56637061 mm³。舊工作用原 ID、舊刀庫用既有欄位、先前已存版本 1 的快照皆保留讀取入口。 [MCP 驗收](../tests/test_engine.py)
+
+**A68 Windows 子程序相容（CAD-01、SIM-01、API-01、OSS-01）。** 工法、材料與 schema 資料以 UTF-8 讀取，Python CLI 的標準串流同樣明確採用 UTF-8，讓不同語系的 MCP 主程式可啟動子程序並傳遞繁中資料。Rust 的實體去料和 CAD 換版會把 FreeCAD 工作腳本與輸入資料透過標準輸入傳給橋接程序，保持 Windows 命令列在長度限制內。驗收包含 ASCII 系統編碼下的繁中工序識別碼與工作目錄含中文的 STEP／IGES 匯入、解析體積去料。 [引擎驗收](../tests/test_engine.py) · [平台驗收](../tests/platform_kernel.py)

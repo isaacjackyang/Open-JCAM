@@ -121,7 +121,7 @@ def compile_library():
         "stock_transfer",
     ]
     tree = ast.parse(
-        "\n".join((ROOT / "axiscam" / (name + ".py")).read_text() for name in sources)
+        "\n".join((ROOT / "axiscam" / (name + ".py")).read_text(encoding="utf-8") for name in sources)
     )
     return {
         n.name: [[a.arg for a in n.args.args if a.arg != "ctx"], block(n.body)]

@@ -7,7 +7,7 @@ from importlib.resources import files
 from jsonschema import Draft202012Validator
 from . import recipes, surface, table
 
-CATALOG = json.loads(files("axiscam").joinpath("methods.json").read_text())
+CATALOG = json.loads(files("axiscam").joinpath("methods.json").read_text(encoding="utf-8"))
 LIMIT = 40000
 
 

@@ -112,5 +112,5 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.source.resolve() == a.output.resolve():
         ap.error("choose a separate output file")
-    result = prepare(json.loads(a.source.read_text()), a.freecad_lib)
+    result = prepare(json.loads(a.source.read_text(encoding="utf-8")), a.freecad_lib)
     a.output.write_text(json.dumps(result, allow_nan=False) + "\n")
