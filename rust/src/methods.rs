@@ -227,6 +227,7 @@ impl Machine<'_> {
             "voxel_rest_plan" => {
                 crate::milling_stock::clip_rest(&args[0], &args[1], &args[2], &args[3], x(4)?)
             }
+            "milling_stock_before" => crate::parts::milling_stock_before(&args[0], args[1].clone()),
             "spans" => {
                 let lo = x(0)?;
                 let hi = x(1)?;

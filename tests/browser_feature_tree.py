@@ -189,9 +189,9 @@ with sync_playwright() as pw:
       openPart(p, 0, 'cad');
     }""", arc)
     tree.get_by_role("treeitem").filter(has_text="rest_rough ·").click()
-    trim = page.get_by_label("以匯入三維剩料裁切刀路")
-    expect(trim).not_to_be_checked()
-    trim.check()
+    trim = page.get_by_label("剩料裁切來源")
+    expect(trim).to_have_value("")
+    trim.select_option("imported")
     page.get_by_role("button", name="重新計算刀路").click()
     expect(page.locator("#status")).to_contain_text("已計算 rest_rough 的刀路", timeout=30000)
     assert page.evaluate("partDraft.operations[0].voxel_rest")
@@ -201,5 +201,20 @@ with sync_playwright() as pw:
     expect(page.get_by_text("已完成模擬", exact=False)).to_be_visible(timeout=60000)
     page.get_by_role("button", name="改用原始毛坯").click()
     assert page.evaluate("!partDraft.milling_stock && !partDraft.operations[0].voxel_rest")
+
+    from test_parts import voxel_rest_project
+    local = voxel_rest_project()
+    local["operations"][0]["voxel_rest"] = True
+    local["operations"].append(local["operations"][0] | {"id": "cleanup"})
+    page.evaluate("p => { cadTwinMode = false; openPart(p, 0, 'cad'); }", local)
+    tree.get_by_role("treeitem").filter(has_text="cleanup ·").click()
+    expect(trim).to_have_value("imported")
+    trim.select_option("in_process")
+    page.get_by_role("button", name="重新計算刀路").click()
+    expect(page.locator("#status")).to_contain_text("已計算 cleanup 的刀路", timeout=30000)
+    expect(page.get_by_text("依三維剩料保留 0／28 段候選切削")).to_be_visible()
+    assert page.evaluate("partDraft.operations[1].voxel_rest_source") == "in_process"
+    stats = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[1].plan.voxel_rest")
+    assert stats["source"] == "in_process" and stats["retained_passes"] == 0
     assert not errors, errors
     browser.close()

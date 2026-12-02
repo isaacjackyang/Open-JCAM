@@ -75,6 +75,13 @@ class Context(methods.Context):
     voxel_rest_plan = staticmethod(milling_stock.clip_rest)
 
     @staticmethod
+    def milling_stock_before(project, reports):
+        ctx = Context()
+        plan = plan_trace(ctx, project, reports)
+        _, trace = read_motion(ctx, project, plan, None)
+        return milling_stock.replay(project, plan["operations"], trace)["remaining"]
+
+    @staticmethod
     def child_plan(job):
         result = methods.plan(job)
         if result["coordinates"] == "tool_pose":
@@ -120,6 +127,10 @@ def plan(project, progress=None):
     ctx = Context()
     ctx.on_progress = progress
     reports = flow.prepare_part(ctx, project)
+    return plan_trace(ctx, project, reports)
+
+
+def plan_trace(ctx, project, reports):
     trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
     routed = rotary_fixtures.route_fixture_chain(ctx,project,reports,trace)
     reports, trace = routed["operations"], routed["trace"]
@@ -274,6 +285,17 @@ def verify(project, text):
     return readback(blocks(project), text)
 
 
+def read_motion(ctx, project, report, text):
+    groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
+    if text is None:
+        text = "\n".join(program(groups)[0]) + "\n"
+    rotary_groups = []
+    verification = readback(groups, text, rotary_groups=rotary_groups)
+    trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
+    rotary_fixtures.verify_rotary_fixture_nc(ctx,project,report["operations"],trace)
+    return verification, trace
+
+
 def replay_nc(project, text=None, progress=None):
     report = plan(project, progress)
     model = project["machine"]["model"]
@@ -289,13 +311,7 @@ def replay_nc(project, text=None, progress=None):
         raise ValueError("machine enclosure collision: " + str(simulation["issues"][0]))
     ctx = Context()
     ctx.on_progress = progress
-    groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
-    if text is None:
-        text = "\n".join(program(groups)[0]) + "\n"
-    rotary_groups = []
-    verification = readback(groups, text, rotary_groups=rotary_groups)
-    trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
-    rotary_fixtures.verify_rotary_fixture_nc(ctx,project,report["operations"],trace)
+    verification, trace = read_motion(ctx, project, report, text)
     result = dict(
         plan=report | {"trace": trace},
         simulation=simulation,
@@ -310,7 +326,8 @@ def replay_nc(project, text=None, progress=None):
             result["chuck_replay_error"] = str(error)
         ctx.progress("chuck-stock", 1, 1)
     elif model in ("xyza", "xyzac") or (model == "xyz" and
-            ("milling_stock" in project or "min_mm" in project.get("inspection_stock", {}))):
+            ("milling_stock" in project or "min_mm" in project.get("inspection_stock", {}) or
+             any(op.get("voxel_rest_source") == "in_process" for op in project["operations"]))):
         ctx.progress("milling-stock", 0, 1)
         try:
             result["milling_replay"] = milling_stock.replay(project, report["operations"], trace)

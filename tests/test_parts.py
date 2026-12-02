@@ -56,6 +56,49 @@ def voxel_rest_project(method="rest_rough"):
 
 
 class PartProjects(unittest.TestCase):
+    def test_in_process_voxel_rest_recomputes_after_upstream_edits(self):
+        p = voxel_rest_project()
+        first = p["operations"][0]
+        first["voxel_rest"] = True
+        follow = deepcopy(first) | {"id":"cleanup", "voxel_rest_source":"in_process"}
+        p["operations"].append(follow)
+        report = parts.plan(p)
+        near_tree(self, report, rust("plan", p))
+        stats = report["operations"][1]["plan"]["voxel_rest"]
+        self.assertEqual(stats, {"candidate_passes":28, "retained_passes":0, "source":"in_process"})
+        initial = deepcopy(p)
+        initial["operations"].pop()
+        self.assertEqual(parts.replay_nc(p)["milling_replay"]["remaining"],
+                         parts.replay_nc(initial)["milling_replay"]["remaining"])
+        self.assertEqual(parts.post(p)["nc"], rust("post", p)["nc"])
+
+        # An upstream change can leave the two islands for the cleanup again.
+        first["job"]["parameters"]["top"] = [[0]*12 for _ in range(8)]
+        report = parts.plan(p)
+        near_tree(self, report, rust("plan", p))
+        self.assertEqual(report["operations"][1]["plan"]["voxel_rest"]["retained_passes"],12)
+
+        p["operations"].pop(0)
+        for calculate in (parts.plan,lambda project:rust("plan", project)):
+            with self.assertRaisesRegex(ValueError,"requires a preceding operation"):
+                calculate(p)
+
+    def test_in_process_voxel_rest_can_start_from_a_virtual_blank(self):
+        p = voxel_rest_project("rest_flat")
+        p.pop("milling_stock")
+        p["inspection_stock"] = {"min_mm":[0,0,-6],"max_mm":[12,8,0],"pitch_mm":1}
+        prefix = parts.replay_nc(p)["milling_replay"]["remaining"]
+        expected = deepcopy(p)
+        expected["milling_stock"] = prefix
+        expected["operations"][0]["voxel_rest"] = True
+        p["operations"].append(deepcopy(p["operations"][0]) | {
+            "id":"cleanup", "voxel_rest":True, "voxel_rest_source":"in_process",
+        })
+        report = parts.plan(p)
+        near_tree(self, report, rust("plan", p))
+        self.assertEqual(report["operations"][1]["plan"]["moves"],
+                         parts.plan(expected)["operations"][0]["plan"]["moves"])
+
     def test_voxel_rest_trim_keeps_target_and_disjoint_material(self):
         for method in ("rest_rough", "rest_flat"):
             with self.subTest(method=method):

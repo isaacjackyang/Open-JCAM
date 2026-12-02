@@ -245,6 +245,7 @@
             }
           },
           "voxel_rest": {"type": "boolean"},
+          "voxel_rest_source": {"enum": ["imported", "in_process"]},
           "before": {
             "type": "array",
             "items": {

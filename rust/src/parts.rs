@@ -20,7 +20,11 @@ pub fn cutting_report(part: &Value) -> Result<Value> {
 pub fn plan(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
     crate::milling_stock::validate_snapshot(part)?;
-    let mut reports = call("prepare_part", std::slice::from_ref(part))?;
+    let reports = call("prepare_part", std::slice::from_ref(part))?;
+    plan_trace(part, reports)
+}
+
+fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
     let mut trace = call(
         "build_trace",
         &[
@@ -217,23 +221,7 @@ pub fn post(part: &Value) -> Result<Value> {
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
     readback(&program(blocks(part)?)?, nc, None)
 }
-pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
-    let mut plan = plan(part)?;
-    let posts: &[&str] = match part["machine"]["model"].as_str() {
-        Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
-        Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
-        Some("xyzc") => &["linuxcnc"],
-        _ => &[],
-    };
-    if !plan["operations"].as_array().unwrap().iter()
-        .all(|op| op["job"]["post"].as_str().is_some_and(|post| posts.contains(&post)))
-    {
-        return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
-    }
-    let simulation = twin(part, &plan)?;
-    if let Some(hit) = simulation["issues"].get(0) {
-        return Err(format!("machine enclosure collision: {hit}"));
-    }
+fn read_motion(part: &Value, plan: &Value, nc: Option<&str>) -> Result<(Value, Value)> {
     let p = program(call(
         "part_blocks", &[part.clone(), plan["operations"].clone(), plan["trace"].clone()],
     )?)?;
@@ -251,6 +239,34 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         call("verify_rotary_fixture_nc", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
     }
+    Ok((verification, trace))
+}
+
+pub(crate) fn milling_stock_before(part: &Value, reports: Value) -> Result<Value> {
+    let plan = plan_trace(part, reports)?;
+    let (_, trace) = read_motion(part, &plan, None)?;
+    let mut stock = crate::milling_stock::replay(part, &plan["operations"], &trace)?;
+    Ok(stock["remaining"].take())
+}
+
+pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
+    let mut plan = plan(part)?;
+    let posts: &[&str] = match part["machine"]["model"].as_str() {
+        Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
+        Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
+        Some("xyzc") => &["linuxcnc"],
+        _ => &[],
+    };
+    if !plan["operations"].as_array().unwrap().iter()
+        .all(|op| op["job"]["post"].as_str().is_some_and(|post| posts.contains(&post)))
+    {
+        return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
+    }
+    let simulation = twin(part, &plan)?;
+    if let Some(hit) = simulation["issues"].get(0) {
+        return Err(format!("machine enclosure collision: {hit}"));
+    }
+    let (verification, trace) = read_motion(part, &plan, nc)?;
     let duration = trace.as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     plan["trace"] = trace;
@@ -265,7 +281,8 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
         methods::report_progress("chuck-stock", 1., 1.);
     } else if matches!(part["machine"]["model"].as_str(), Some("xyza" | "xyzac"))
         || (part["machine"]["model"] == "xyz" && (part.get("milling_stock").is_some()
-            || part["inspection_stock"].get("min_mm").is_some()))
+            || part["inspection_stock"].get("min_mm").is_some()
+            || part["operations"].as_array().unwrap().iter().any(|op| op["voxel_rest_source"] == "in_process")))
     {
         methods::report_progress("milling-stock", 0., 1.);
         match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {

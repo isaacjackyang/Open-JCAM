@@ -518,12 +518,17 @@ def prepare_part(ctx, part):
         previous = ctx.getv(op, "stock_from", "")
         transfer = ctx.getv(op, "stock_transfer", None)
         voxel_rest = ctx.getv(op, "voxel_rest", False)
+        voxel_source = ctx.getv(op, "voxel_rest_source", "imported")
+        require(voxel_rest or voxel_source != "in_process", "in-process stock source requires voxel rest machining")
         if voxel_rest:
             require(method == "rest_rough" or method == "rest_flat", "voxel stock clipping requires a flat rest operation")
-            require(ctx.getv(part, "milling_stock", None) != None, "voxel stock clipping requires imported milling stock")
             require(setup["escape"] == "Z" and ctx.getv(op, "links", None) == None
                     and len(ctx.getv(op, "indexed_ac_options", [])) == 0,
                     "voxel rest machining requires fixed-axis vertical entry and retract")
+            if voxel_source == "in_process":
+                require(len(reports) > 0, "in-process voxel rest machining requires a preceding operation")
+            else:
+                require(ctx.getv(part, "milling_stock", None) != None, "voxel stock clipping requires imported milling stock")
         stock_bottom = None
         require(transfer == None or previous != "", "stock reprojection requires previous stock")
         if previous != "":
@@ -601,7 +606,10 @@ def prepare_part(ctx, part):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"Z range and safe plane require a supported fixed-axis milling operation")
             plan=clip_z_range(ctx,op,plan)
         if voxel_rest:
-            plan = ctx.voxel_rest_plan(part["milling_stock"], setup, tool, plan, park[2] - setup["origin_mm"][2])
+            stock = ctx.milling_stock_before(part,reports) if voxel_source == "in_process" else part["milling_stock"]
+            plan = ctx.voxel_rest_plan(stock, setup, tool, plan, park[2] - setup["origin_mm"][2])
+            if voxel_source == "in_process":
+                plan = ctx.overlay(plan,{"voxel_rest":ctx.overlay(plan["voxel_rest"],{"source":"in_process"})})
         coordinates = plan["coordinates"]
         if coordinates != "XYZA" and coordinates != "XYZAC" and coordinates != "tool_pose":
             boxes = fixture_boxes(ctx,part,setup,tool)
