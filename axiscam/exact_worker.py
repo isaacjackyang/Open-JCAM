@@ -152,6 +152,15 @@ def cutter(a, b, tool, arc):
         return flat_sweep(a, b, r, h)
     if tool["shape"] == "taper":
         return tapered_sweep(a, b, tool["tip_radius_mm"], tool["end_radius_mm"], h)
+    if tool["shape"] == "thread_mill":
+        solids = []
+        for start, end, start_radius, end_radius in tool["sections"]:
+            offset = Z * start
+            if start_radius == end_radius:
+                solids.extend(flat_sweep(a + offset, b + offset, start_radius, end - start))
+            else:
+                solids.extend(tapered_sweep(a + offset, b + offset, start_radius, end_radius, end - start))
+        return solids
     if tool["shape"] == "ball":
         if h < 2 * r:
             raise ValueError(
@@ -582,6 +591,7 @@ def run(d, tmp):
             ):
                 continue
             key = (tool["shape"], r, h, tool["angle_deg"], tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
+                   tuple(tuple(section) for section in tool.get("sections", ())),
                    tuple(tool["arc_center"]) if arc else (), frame,
                    *sorted([tuple(a), tuple(b)]))
             if key in visited:

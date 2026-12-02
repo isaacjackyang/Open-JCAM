@@ -39,6 +39,22 @@ def v_cutter_part(method="engrave"):
     return p
 
 
+def thread_mill_part():
+    p = simple("drill")
+    p["tools"][0]["diameter_mm"] = 4
+    p["tools"][1].update(role="form", diameter_mm=3)
+    p["tools"][1]["thread_mill_sections"] = [
+        dict(start_mm=.1, end_mm=.35, start_diameter_mm=2, end_diameter_mm=3),
+        dict(start_mm=.35, end_mm=.6, start_diameter_mm=3, end_diameter_mm=2),
+    ]
+    p["operations"][0]["job"]["parameters"].update(holes=[[0, 0]], depth=4)
+    job = methods.example("thread_mill")
+    job["parameters"].update(holes=[[0, 0]], hole_dia=5, pilot=4, depth=1.5, pitch=1, chord=.05)
+    p["operations"].append(dict(id="Thread", tool="T2", setup="top", job=job))
+    p["inspection_stock"] = {"min_mm": [-4, -4, -5], "max_mm": [4, 4, 0], "pitch_mm": .5}
+    return p
+
+
 def indexed_drill_part(c=0):
     p = rotary_project(90,c)
     p["operations"][0]["job"]["parameters"].update(holes=[[0,0]],depth=4)
@@ -78,6 +94,75 @@ def five_axis_trim_part():
 
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_internal_thread_mill_uses_measured_teeth_after_a_pilot(self):
+        p = thread_mill_part()
+        trace = parts.plan(p)["trace"]
+        start = max(i for i, m in enumerate(trace) if m["kind"] == "begin")
+        engaged = next(i for i in range(start, len(trace)) if trace[i]["kind"] == "cut")
+        step = engaged + 2.5
+        outputs = []
+        for simulate in (exact_stock.simulate, lambda req: rust("exact-stock", req)):
+            pilot = simulate({"project": p, "step": engaged - 1})
+            partial = simulate({"project": p, "step": step})
+            final = simulate({"project": p})
+            self.assertLess(pilot["removed_mm3"], partial["removed_mm3"])
+            self.assertLess(partial["removed_mm3"], final["removed_mm3"])
+            self.assertAlmostEqual(final["removed_mm3"], 42.415791740178406, places=6)
+            self.assertEqual({-1, 0, 1}, {face["pass_index"] for face in final["faces"]})
+            self.assertTrue(any(f["surface"] == "Part::GeomCone" and f["pass_index"] == 1 for f in final["faces"]))
+            outputs.append(partial["removed_mm3"])
+        self.assertAlmostEqual(*outputs, places=6)
+
+    def test_external_thread_mill_uses_cylindrical_and_separated_sections(self):
+        p = thread_mill_part()
+        p["operations"] = p["operations"][1:]
+        job = methods.example("thread_external")
+        job["parameters"].update(radius=2.5, thread_depth=.5, depth=1, pitch=1, chord=.1, hand="left")
+        p["operations"][0]["job"] = job
+        p["inspection_stock"].update(min_mm=[-2.4, -.3, -1], max_mm=[2.4, .3, 0])
+        p["tools"][1]["thread_mill_sections"] = [
+            dict(start_mm=.1, end_mm=.25, start_diameter_mm=3, end_diameter_mm=3),
+            dict(start_mm=.45, end_mm=.6, start_diameter_mm=2.5, end_diameter_mm=3),
+        ]
+        first = exact_stock.simulate(p)
+        other = rust("exact-stock", p)
+        self.assertGreater(first["removed_mm3"], .05)
+        self.assertAlmostEqual(first["removed_mm3"], other["removed_mm3"], places=6)
+        self.assertTrue(any(f["surface"] == "Part::GeomCylinder" and f["pass_index"] >= 0 for f in first["faces"]))
+        self.assertTrue(any(f["surface"] == "Part::GeomCone" and f["pass_index"] >= 0 for f in first["faces"]))
+
+    def test_thread_profile_is_required_only_for_exact_stock_and_validated_in_both_engines(self):
+        p = thread_mill_part()
+        profile = p["tools"][1].pop("thread_mill_sections")
+        self.assertEqual(parts.post(p)["nc"], rust("post", p)["nc"])
+        for simulate in (exact_stock.simulate, lambda proj: rust("exact-stock", proj)):
+            with self.assertRaisesRegex(ValueError, "requires measured cutting sections"):
+                simulate(p)
+        for key, value, diagnostic in (
+            ("start_mm", .2, "must be ordered"),
+            ("end_mm", 100, "within the flute length"),
+            ("start_diameter_mm", 3.1, "crest diameter must match"),
+        ):
+            with self.subTest(key=key):
+                p["tools"][1]["thread_mill_sections"] = deepcopy(profile)
+                p["tools"][1]["thread_mill_sections"][1][key] = value
+                for plan in (parts.plan, lambda proj: rust("plan", proj)):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        plan(p)
+
+        p = thread_mill_part()
+        tool = p["tools"][1]
+        tool.update(remaining_min=.00001, sister_group="threads")
+        spare = deepcopy(tool)
+        spare.update(id="ThreadSpare", slot=5, remaining_min=10)
+        p["tools"].append(spare)
+        for plan in (parts.plan, lambda proj: rust("plan", proj)):
+            spare["thread_mill_sections"][0]["start_diameter_mm"] = 2.0
+            self.assertEqual(plan(p)["operations"][1]["tool"], "ThreadSpare")
+            spare["thread_mill_sections"][0]["start_diameter_mm"] = 2.4
+            with self.assertRaisesRegex(ValueError, "no qualified sister tool"):
+                plan(p)
+
     def test_tapered_cutter_removes_analytic_grooves_and_edge_bevels(self):
         for method in ("engrave", "chamfer", "deburr"):
             with self.subTest(method=method):

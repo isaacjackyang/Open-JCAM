@@ -310,14 +310,18 @@
     "exact_stock": {
       "command": "exact-stock",
       "engine": "Open CASCADE B-rep",
-      "coordinate_system": "single fixed XYZ setup",
+      "coordinate_system": "fixed XYZ, indexed XYZA or XYZAC, simultaneous XYZA or XYZAC",
       "stock": "rectangular blank",
       "sweeps": [
         "flat",
         "ball",
         "axial drill",
-        "flat XY arc"
+        "flat XY arc",
+        "taper and form slot heads",
+        "thread mill sections"
       ],
+      "simultaneous_sweeps": ["flat", "ball"],
+      "thread_mill_profile_field": "thread_mill_sections",
       "target": "native closed STEP or IGES",
       "inspection": [
         "trace_step",

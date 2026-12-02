@@ -2125,5 +2125,20 @@
   "遙測機台": "Telemetry device",
   "遙測觀測值超出上限。": "Telemetry observation limit reached.",
   "遙測記錄格式不正確。": "Invalid telemetry recording format.",
-  "開始唯讀連線": "Connect in read-only mode"
+  "開始唯讀連線": "Connect in read-only mode",
+  "刀齒最大直徑須等於刀徑。": "The largest tooth diameter must equal the tool diameter.",
+  "剖面段須依序排列，每段至少 0.001 mm，且位於有效刃長內。": "Sections must be ordered, at least 0.001 mm long and within the flute length.",
+  "新增刀齒剖面段": "Add cutting section",
+  "由刀尖沿軸量到每段的起點與終點，輸入兩端的切削直徑。軸向空白處表示無切削刃。": "Measure each section along the tool axis from the tip and enter the cutting diameter at both ends. Gaps have no cutting edge.",
+  "移除剖面段": "Remove section",
+  "終點直徑": "End diameter",
+  "終點直徑 mm": "End diameter (mm)",
+  "終點距刀尖 mm": "End from tip (mm)",
+  "螺紋銑刀切削剖面": "Thread mill cutting profile",
+  "螺紋銑刀剖面須使用成形刀類型。": "A thread mill profile requires a form tool.",
+  "請填寫有效的螺紋銑刀剖面尺寸。": "Enter valid thread mill section dimensions.",
+  "起點直徑": "Start diameter",
+  "起點直徑 mm": "Start diameter (mm)",
+  "起點距刀尖 mm": "Start from tip (mm)",
+  "距刀尖的軸向距離": "Axial distance from tool tip"
 }

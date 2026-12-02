@@ -209,6 +209,8 @@ function partForms(host, part, button, markDirty, machineBox) {
       if(spec.key==="tools"){
         const step=holderStepEditor(panel,template,()=>panel.oninput());
         read.push(obj=>step.apply(obj));
+        const sections = threadMillSectionsEditor(panel, template, () => panel.oninput());
+        read.push(sections);
         const sources=config.tools.filter(t=>t.holder_diameter_mm && t.holder_length_mm);
         if(sources.length){
           const choice=el("select");choice.setAttribute("aria-label","裝夾刀庫刀柄來源");
@@ -292,6 +294,85 @@ function partForms(host, part, button, markDirty, machineBox) {
     select.onchange = edit;
     edit();
   }
+}
+
+function threadMillSectionsEditor(host, tool, markDirty) {
+  const fields = [
+    ["start_mm", "起點距刀尖 mm", 0, 2000],
+    ["end_mm", "終點距刀尖 mm", .001, 2000],
+    ["start_diameter_mm", "起點直徑 mm", .01, 1000],
+    ["end_diameter_mm", "終點直徑 mm", .01, 1000],
+  ];
+  const details = el("details"), scroll = el("div", undefined, "thread-mill-sections");
+  const table = el("table", undefined, "turn-log"), header = el("tr"), body = el("tbody");
+  const role = host.querySelector('[name="role"]');
+  const add = el("button", "新增刀齒剖面段");
+  add.type = "button";
+  for (const [, label] of fields) header.append(el("th", label));
+  header.append(el("th", "動作"));
+  const thead = el("thead");
+  thead.append(header);
+  table.append(thead, body);
+  scroll.append(table);
+  details.append(el("summary", "螺紋銑刀切削剖面"), settingGuide("threadMill"), scroll, add);
+  host.append(details);
+  function refresh() {
+    details.hidden = role.value !== "form" && body.rows.length === 0;
+    scroll.hidden = body.rows.length === 0;
+    add.disabled = role.value !== "form" || body.rows.length >= 16;
+  }
+  function append(section) {
+    const row = body.insertRow();
+    for (const [key, label, min, max] of fields) {
+      const input = el("input");
+      input.type = "number";
+      input.step = "any";
+      input.min = min;
+      input.max = max;
+      input.required = true;
+      input.value = section[key] ?? "";
+      input.setAttribute("aria-label", label);
+      row.insertCell().append(input);
+    }
+    const remove = el("button", "移除剖面段");
+    remove.type = "button";
+    remove.onclick = () => { row.remove(); refresh(); markDirty(); };
+    row.insertCell().append(remove);
+    return row;
+  }
+  for (const section of tool.thread_mill_sections ?? []) append(section);
+  refresh();
+  role.addEventListener("change", refresh);
+  add.onclick = () => {
+    const row = append({});
+    refresh();
+    markDirty();
+    row.querySelector("input").focus();
+  };
+  return next => {
+    const sections = Array.from(body.rows, row => Object.fromEntries(fields.map(([key], i) => {
+      const input = row.cells[i].firstElementChild;
+      if (!input.reportValidity()) throw Error("請填寫有效的螺紋銑刀剖面尺寸。");
+      return [key, input.valueAsNumber];
+    })));
+    if (sections.length) next.thread_mill_sections = sections;
+    else delete next.thread_mill_sections;
+    checkThreadMillSections(next);
+  };
+}
+
+function checkThreadMillSections(tool) {
+  const sections = tool.thread_mill_sections;
+  if (!sections) return;
+  if (tool.role !== "form") throw Error("螺紋銑刀剖面須使用成形刀類型。");
+  let end = 0, crest = 0;
+  for (const section of sections) {
+    if (section.start_mm < end || section.end_mm - section.start_mm < .001 - 1e-9 || section.end_mm > tool.flute_mm)
+      throw Error("剖面段須依序排列，每段至少 0.001 mm，且位於有效刃長內。");
+    end = section.end_mm;
+    crest = Math.max(crest, section.start_diameter_mm, section.end_diameter_mm);
+  }
+  if (Math.abs(crest - tool.diameter_mm) >= 1e-6) throw Error("刀齒最大直徑須等於刀徑。");
 }
 
 function operationSettings(host, part, op, button, markDirty, cutting) {
