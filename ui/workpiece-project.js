@@ -13,7 +13,7 @@ function checkToolLibrary(tools){
     }
     const error=holderStepError(t);if(error)throw Error(t.id+" · "+error);
     if(t.flute_mm>t.stickout_mm)throw Error("請檢查刀具 "+t.id+" 的刃長及伸出量。");
-    checkThreadMillSections(t);
+    checkCuttingSections(t);
   }
 }
 function checkWorkpieceFile(part){

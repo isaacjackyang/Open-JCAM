@@ -488,11 +488,20 @@ def rest_candidate(ctx, job):
     return ctx.child_plan(ctx.overlay(job, {"parameters": settings}))
 
 
-def validate_thread_mill_sections(ctx, tool):
-    sections = ctx.getv(tool, "thread_mill_sections", [])
+def cutting_sections(ctx, tool):
+    return ctx.getv(tool, "cutting_sections", ctx.getv(tool, "thread_mill_sections", []))
+
+
+def validate_cutting_sections(ctx, tool):
+    legacy = ctx.getv(tool, "thread_mill_sections", None)
+    require(legacy == None or tool["role"] == "form", "thread mill sections require a form tool")
+    require(legacy == None or ctx.getv(tool, "cutting_sections", None) == None,
+            "provide one cutting profile per tool")
+    sections = cutting_sections(ctx, tool)
     if len(sections) == 0:
         return None
-    require(tool["role"] == "form", "thread mill sections require a form tool")
+    require(tool["role"] == "form" or tool["role"] == "drill",
+            "cutting sections require a form tool or drill tool")
     previous = 0
     crest = 0
     for i in ctx.steps(len(sections)):
@@ -500,16 +509,16 @@ def validate_thread_mill_sections(ctx, tool):
         start = section["start_mm"]
         end = section["end_mm"]
         require(previous <= start and end - start >= 0.001 - 1e-9 and end <= tool["flute_mm"],
-                "thread mill sections must be ordered, at least 0.001 mm long and within the flute length")
+                "cutting sections must be ordered, at least 0.001 mm long and within the flute length")
         previous = end
         crest = max(crest, section["start_diameter_mm"], section["end_diameter_mm"])
     require(abs(crest - tool["diameter_mm"]) < 0.000001,
-            "thread mill section crest diameter must match the tool diameter")
+            "cutting section crest diameter must match the tool diameter")
 
 
-def same_thread_mill_sections(ctx, t, base):
-    left = ctx.getv(t, "thread_mill_sections", [])
-    right = ctx.getv(base, "thread_mill_sections", [])
+def same_cutting_sections(ctx, t, base):
+    left = cutting_sections(ctx, t)
+    right = cutting_sections(ctx, base)
     if len(left) != len(right):
         return False
     for i in ctx.steps(len(left)):
@@ -538,7 +547,7 @@ def prepare_part(ctx, part):
     )
     for i in ctx.steps(len(tools)):
         holder_nose(ctx, tools[i])
-        validate_thread_mill_sections(ctx, tools[i])
+        validate_cutting_sections(ctx, tools[i])
     for i in ctx.steps(len(setups)):
         axes = setups[i]["model_axes"]
         for j in ctx.steps(3):
@@ -2449,7 +2458,7 @@ def qualified_sister(ctx, t, base):
         == ctx.getv(base, "point_angle_deg", 180)
         and ctx.getv(t, "thread_angle_deg", 60)
         == ctx.getv(base, "thread_angle_deg", 60)
-        and same_thread_mill_sections(ctx, t, base)
+        and same_cutting_sections(ctx, t, base)
     )
 
 

@@ -318,9 +318,11 @@
         "axial drill",
         "flat XY arc",
         "taper and form slot heads",
-        "thread mill sections"
+        "thread mill sections",
+        "hole finishing sections"
       ],
       "simultaneous_sweeps": ["flat", "ball"],
+      "cutting_profile_field": "cutting_sections",
       "thread_mill_profile_field": "thread_mill_sections",
       "target": "native closed STEP or IGES",
       "inspection": [

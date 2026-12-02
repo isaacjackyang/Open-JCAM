@@ -3,7 +3,7 @@
 import json, os, subprocess, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from test_exact_stock import indexed_drill_part, rotary_slot_part, slot_part, thread_mill_part, v_cutter_part, ROOT
+from test_exact_stock import hole_finish_part, indexed_drill_part, rotary_slot_part, slot_part, thread_mill_part, v_cutter_part, ROOT
 
 server = subprocess.Popen(
     [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
@@ -180,7 +180,7 @@ try:
         expect(page.get_by_role("img", name="螺紋銑刀切削剖面", exact=False)).to_be_visible()
         labels = ("起點距刀尖 mm", "終點距刀尖 mm", "起點直徑 mm", "終點直徑 mm")
         for index, section in enumerate(sections):
-            page.get_by_role("button", name="新增刀齒剖面段").click()
+            page.get_by_role("button", name="新增切削剖面段").click()
             for label, value in zip(labels, section.values()):
                 page.get_by_label(label).nth(index).fill(str(value))
         second = page.get_by_label(labels[0]).nth(1)
@@ -188,13 +188,13 @@ try:
         page.get_by_role("button", name="儲存整件刀庫").click()
         expect(page.locator("#status")).to_contain_text("剖面段須依序排列")
         second.fill(".35")
-        page.get_by_role("button", name="新增刀齒剖面段").click()
+        page.get_by_role("button", name="新增切削剖面段").click()
         page.get_by_role("button", name="移除剖面段").last.click()
         page.get_by_role("button", name="儲存整件刀庫").click()
         expect(page.get_by_label("整件刀庫項目")).to_be_hidden()
         with page.expect_download() as saved:
             page.get_by_role("button", name="儲存零件專案").click()
-        assert json.loads(Path(saved.value.path()).read_bytes())["tools"][1]["thread_mill_sections"] == sections
+        assert json.loads(Path(saved.value.path()).read_bytes())["tools"][1]["cutting_sections"] == sections
         page.get_by_label("切削模擬模式", exact=True).select_option("exact")
         page.get_by_role("button", name="逐刀去料與清角檢查").click()
         expect(inspection).to_contain_text("切除 0.0000 mm³")
@@ -206,9 +206,27 @@ try:
         exact_faces = page.get_by_role("listbox", name="實體模擬 原生面")
         expect(exact_faces).to_contain_text("arc / 第 1 刀 · Cylinder")
         expect(exact_faces).to_contain_text("Thread / 第 1 刀 · Cone")
+        p = hole_finish_part()
+        p["name"] = "沉孔刀實體測試"
+        page.locator("#file").set_input_files({
+            "name": "counterbore-exact.part.json", "mimeType": "application/json",
+            "buffer": json.dumps(p).encode(),
+        })
+        expect(page.get_by_label("零件名稱")).to_have_value(p["name"])
+        page.get_by_text("整件刀庫", exact=True).click()
+        page.get_by_label("整件刀庫項目").select_option(index=1)
+        page.get_by_text("孔加工刀具切削剖面", exact=True).click()
+        page.get_by_text("圖解 · 孔加工刀具切削剖面", exact=True).click()
+        expect(page.get_by_role("img", name="孔加工刀具切削剖面", exact=False)).to_be_visible()
+        expect(page.get_by_label("起點直徑 mm").first).to_have_value("4.5")
+        page.get_by_label("切削模擬模式", exact=True).select_option("exact")
+        page.get_by_role("button", name="逐刀去料與清角檢查").click()
+        expect(inspection).to_contain_text("切除 0.0000 mm³")
+        page.get_by_role("button", name="完工", exact=True).click()
+        expect(inspection).to_contain_text("切除 119.2823 mm³")
         assert not errors, errors
         browser.close()
 finally:
     server.terminate()
     server.wait(timeout=10)
-print("IGES selection, CAD re-tessellation and exact stock playback, including edited thread mill profiles, passed.")
+print("IGES selection, CAD re-tessellation and exact stock playback with measured cutter profiles passed.")

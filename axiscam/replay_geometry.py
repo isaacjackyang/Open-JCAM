@@ -1,6 +1,6 @@
 """Describe the work-coordinate stock, reference surfaces and cutter sweeps for replay."""
 
-from .flow_recipes import linear_frame, swept_collision
+from .flow_recipes import cutting_sections, linear_frame, swept_collision
 from .regions import dot3, local_point
 from .recipes import require
 from .rotary_fixtures import rotary_stock_body
@@ -55,14 +55,17 @@ def replay_tool(ctx, tool, job, rotary, exact):
     angle = ctx.getv(tool, "point_angle_deg", ctx.getv(p, "angle", 118))
     shape = {"tool": tool["id"], "shape": role, "radius_mm": radius,
              "flute_mm": flute, "angle_deg": angle}
-    if exact and (method == "thread_mill" or method == "thread_external"):
-        profile = ctx.getv(tool, "thread_mill_sections", [])
-        require(len(profile) > 0, "exact thread milling requires measured cutting sections in the tool record")
+    thread = method == "thread_mill" or method == "thread_external"
+    hole_finish = method == "ream" or method == "bore" or method == "counterbore" or method == "enlarge"
+    if exact and (thread or hole_finish):
+        profile = cutting_sections(ctx, tool)
+        require(len(profile) > 0, "exact thread milling requires measured cutting sections in the tool record"
+                if thread else "exact hole finishing requires measured cutting sections in the tool record")
         sections = []
         for i in ctx.steps(len(profile)):
             s = profile[i]
             sections.append([s["start_mm"], s["end_mm"], s["start_diameter_mm"] / 2, s["end_diameter_mm"] / 2])
-        return ctx.overlay(shape, {"shape": "thread_mill", "sections": sections,
+        return ctx.overlay(shape, {"shape": "cutting_profile", "sections": sections,
                                    "flute_mm": sections[len(sections) - 1][1]})
     if exact and (method == "engrave" or method == "chamfer" or method == "deburr" or method == "countersink"):
         require(0 < angle < 180, "pointed taper requires a tool angle below 180 degrees")
@@ -213,7 +216,7 @@ def replay_geometry(ctx, part, reports, trace, rotary, exact):
             if cutting:
                 require(roles[n]["shape"] != "drill", "exact drill sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "taper", "exact taper sweep requires fixed rotary angles during cutting")
-                require(roles[n]["shape"] != "thread_mill", "exact thread milling requires fixed rotary angles during cutting")
+                require(roles[n]["shape"] != "cutting_profile", "exact cutting profiles require fixed rotary angles during cutting")
                 segments.append([i,n,pass_id,stock_joint(previous,origin),stock_joint(q,origin),True])
             else:
                 require(not swept_collision(ctx,cutter,blank,previous,q,pivot,0,blank["margin_mm"]+ctx.getv(m,"rtcp_tolerance_mm",0)),

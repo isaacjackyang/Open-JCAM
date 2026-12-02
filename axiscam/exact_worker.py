@@ -152,7 +152,7 @@ def cutter(a, b, tool, arc):
         return flat_sweep(a, b, r, h)
     if tool["shape"] == "taper":
         return tapered_sweep(a, b, tool["tip_radius_mm"], tool["end_radius_mm"], h)
-    if tool["shape"] == "thread_mill":
+    if tool["shape"] == "cutting_profile":
         solids = []
         for start, end, start_radius, end_radius in tool["sections"]:
             offset = Z * start

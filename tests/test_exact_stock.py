@@ -55,6 +55,21 @@ def thread_mill_part():
     return p
 
 
+def hole_finish_part(method="counterbore"):
+    p = simple("drill")
+    p["tools"][0].update(diameter_mm=4, point_angle_deg=180)
+    p["tools"][1].update(role="drill", diameter_mm=6, cutting_sections=[
+        dict(start_mm=0, end_mm=.5, start_diameter_mm=4.5, end_diameter_mm=6),
+        dict(start_mm=.5, end_mm=1.2, start_diameter_mm=6, end_diameter_mm=6),
+    ])
+    p["operations"][0]["job"]["parameters"].update(holes=[[0, 0]], depth=6)
+    job = methods.example(method)
+    job["parameters"].update(holes=[[0, 0]], hole_dia=6, pilot=4, depth=3)
+    p["operations"].append(dict(id="Finish", tool="T2", setup="top", job=job))
+    p["inspection_stock"] = {"min_mm": [-4, -4, -7], "max_mm": [4, 4, 0], "pitch_mm": .5}
+    return p
+
+
 def indexed_drill_part(c=0):
     p = rotary_project(90,c)
     p["operations"][0]["job"]["parameters"].update(holes=[[0,0]],depth=4)
@@ -94,6 +109,44 @@ def five_axis_trim_part():
 
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_hole_finishing_subtracts_only_the_reamed_or_bored_annulus(self):
+        # The first half millimetre sweeps the taper, then the full cylinder.
+        # The prior 4 mm hole extends beyond the entire finishing depth.
+        lead = .5 * ((2.25**2 + 2.25 * 3 + 3**2) / 3 - 2**2)
+        pilot = 6 * 2**2 * math.pi
+        expected = pilot + math.pi * (lead + 2.5 * (3**2 - 2**2))
+        for method in ("ream", "bore", "counterbore", "enlarge"):
+            with self.subTest(method=method):
+                p = hole_finish_part(method)
+                trace = parts.plan(p)["trace"]
+                last_begin = max(i for i, move in enumerate(trace) if move["kind"] == "begin")
+                enter = next(i for i in range(last_begin, len(trace)) if trace[i]["kind"] == "entry")
+                for simulate in (exact_stock.simulate, lambda req: rust("exact-stock", req)):
+                    self.assertAlmostEqual(simulate({"project": p, "step": enter - 1})["removed_mm3"], pilot, places=6)
+                    final = simulate(p)
+                    self.assertAlmostEqual(final["removed_mm3"], expected, places=6)
+                    self.assertEqual({-1, 0, 1}, {f["pass_index"] for f in final["faces"]})
+                    self.assertTrue(any(f["surface"] == "Part::GeomCone" and f["pass_index"] == 1 for f in final["faces"]))
+
+    def test_common_cutting_fields_and_legacy_profile_agree(self):
+        p = thread_mill_part()
+        after = len(parts.plan(p)["trace"]) - 4
+        old = exact_stock.simulate({"project": p, "step": after - .5})
+        tool = p["tools"][1]
+        tool["cutting_sections"] = tool.pop("thread_mill_sections")
+        new = rust("exact-stock", {"project": p, "step": after - .5})
+        self.assertAlmostEqual(old["removed_mm3"], new["removed_mm3"], places=6)
+        tool["thread_mill_sections"] = tool["cutting_sections"]
+        for plan in (parts.plan, lambda proj: rust("plan", proj)):
+            with self.assertRaisesRegex(ValueError, "provide one cutting profile per tool"):
+                plan(p)
+        p = hole_finish_part()
+        del p["tools"][1]["cutting_sections"]
+        self.assertEqual(parts.post(p)["nc"], rust("post", p)["nc"])
+        for simulate in (exact_stock.simulate, lambda req: rust("exact-stock", req)):
+            with self.assertRaisesRegex(ValueError, "exact hole finishing requires measured cutting sections"):
+                simulate(p)
+
     def test_internal_thread_mill_uses_measured_teeth_after_a_pilot(self):
         p = thread_mill_part()
         trace = parts.plan(p)["trace"]

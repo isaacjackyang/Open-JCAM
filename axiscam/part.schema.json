@@ -190,6 +190,22 @@
               "additionalProperties": false
             }
           },
+          "cutting_sections": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "start_mm": {"type": "number", "minimum": 0, "maximum": 2000},
+                "end_mm": {"type": "number", "minimum": 0.001, "maximum": 2000},
+                "start_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+                "end_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000}
+              },
+              "required": ["start_mm", "end_mm", "start_diameter_mm", "end_diameter_mm"],
+              "additionalProperties": false
+            }
+          },
           "substrate": {
             "enum": [
               "carbide",
