@@ -107,20 +107,27 @@ fn check_enclosure(part: &Value, plan: &Value) -> Result<Value> {
 }
 struct Program {
     lines: Vec<String>,
-    numeric: Vec<Value>,
+    words: Vec<Value>,
     is_word: Vec<bool>,
     mapping: Vec<Value>,
     trace_indices: Vec<Option<usize>>,
 }
 impl Program {
     fn enables_rtcp(&self) -> bool {
-        self.lines.iter().any(|line| line == "M428" || line.starts_with("G43.4 "))
+        self.lines.iter().any(|line| {
+            line == "M428" || line == "TRAORI" || line.starts_with("G43.4 ")
+        })
     }
 }
+
+fn is_siemens_transformation_word(word: &str) -> bool {
+    matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR")
+}
+
 fn program(groups: Value) -> Result<Program> {
     let mut p = Program {
         lines: vec![],
-        numeric: vec![],
+        words: vec![],
         is_word: vec![],
         mapping: vec![],
         trace_indices: vec![],
@@ -137,7 +144,7 @@ fn program(groups: Value) -> Result<Program> {
                     "O{:04}",
                     row[0][1].as_f64().ok_or("invalid program number")? as u32
                 ));
-                p.numeric.push(row.clone());
+                p.words.push(row.clone());
                 p.is_word.push(true);
             } else if row[0][0] == "guard" {
                 p.lines.extend([
@@ -147,6 +154,13 @@ fn program(groups: Value) -> Result<Program> {
                 ]);
                 p.is_word.extend([false; 3]);
                 serial += 1;
+            } else if let Some(word) = row[0][0]
+                .as_str()
+                .filter(|word| is_siemens_transformation_word(word))
+            {
+                p.lines.push(word.to_owned());
+                p.words.push(row.clone());
+                p.is_word.push(true);
             } else {
                 let mut tokens = Vec::new();
                 for w in row.as_array().unwrap() {
@@ -161,7 +175,7 @@ fn program(groups: Value) -> Result<Program> {
                     })
                 }
                 p.lines.push(tokens.join(" "));
-                p.numeric.push(row.clone());
+                p.words.push(row.clone());
                 p.is_word.push(true);
             }
         }
@@ -193,12 +207,24 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
             row[key] = json!(positions[row[key].as_u64().unwrap() as usize - 1]);
         }
     }
-    let mut words = p.numeric.iter();
+    let mut words = p.words.iter();
     let mut decoded = rotary_groups.as_ref().map(|_| vec![vec![]; lines.len()]);
     for (i, &line) in lines.iter().enumerate() {
         let no = positions[i];
         let result = if p.is_word[i] {
-            feature_nc::decode_row(words.next().unwrap(), line, no, decoded.as_mut().map(|rows| &mut rows[i]))
+            let row = words.next().unwrap();
+            if is_siemens_transformation_word(&p.lines[i]) {
+                if line.eq_ignore_ascii_case(&p.lines[i]) {
+                    if let Some(rows) = decoded.as_mut() {
+                        rows[i].push(json!([line.to_ascii_uppercase(), 0]));
+                    }
+                    Ok(())
+                } else {
+                    Err(format!("line {no}: invalid Siemens transformation command"))
+                }
+            } else {
+                feature_nc::decode_row(row, line, no, decoded.as_mut().map(|rows| &mut rows[i]))
+            }
         } else if line.eq_ignore_ascii_case(&p.lines[i])
             || (p.lines[i] == "(abort,Open-JCAM input timeout)"
                 && line.eq_ignore_ascii_case("(abort,AxisCAM input timeout)"))

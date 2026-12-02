@@ -348,7 +348,9 @@ python -m open_jcam volume motion.json
 
 三菱 M800V／M80V 的整件專案可選「控制器 RTCP · 三菱 M800V／M80V Type 1」，對應 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動區段以 G43.4 選擇刀長補償，使用 G94，回到機械軸定位前以 G49 解除並恢復同一刀長。實機須核對轉台座標、旋轉插補和刀長切換參數。[三菱參考配置與驗收](docs/SDD.zh-TW.md#三菱-m800vm80v-type-1-rtcp)
 
-FANUC 30i／31i／32i Model A 的整件專案可選「控制器 RTCP · FANUC 30i Type 1」，對應 `machine.tcp: "fanuc_30i_type1"` 與 `fanuc` 後處理。先在整件刀庫輸入每把用刀的量測刀長。G43.4／G49 使用不同的 Z 座標維持切換前的主軸位置，雙生回讀驗證刀長、裝夾與旋轉。Siemens 的 RTCP 配對仍在待辦。 [FANUC 參考配置與驗收](docs/SDD.zh-TW.md#fanuc-30i31i32i-model-a-type-1-rtcp)
+FANUC 30i／31i／32i Model A 的整件專案可選「控制器 RTCP · FANUC 30i Type 1」，對應 `machine.tcp: "fanuc_30i_type1"` 與 `fanuc` 後處理。先在整件刀庫輸入每把用刀的量測刀長。G43.4／G49 使用不同的 Z 座標維持切換前的主軸位置，雙生回讀驗證刀長、裝夾與旋轉。[FANUC 參考配置與驗收](docs/SDD.zh-TW.md#fanuc-30i31i32i-model-a-type-1-rtcp)
+
+Siemens SINUMERIK 840D sl 的整件專案可選「控制器 RTCP · Siemens 840D sl TRAORI」，對應 `machine.tcp: "siemens_840d_traori"` 與 `siemens` 後處理。程式使用 TRAORI／TRAFOOF，切換後重選裝夾零點及 D 刀補。第 5、6 組零點對應 G505／G506。執行前須核對機台的 TRAORI 運動學設定及 ORIAXESFR 支援。 [Siemens 參考配置與驗收](docs/SDD.zh-TW.md#siemens-sinumerik-840d-sl-traori-rtcp)
 
 ## LinuxCNC 五軸後處理與 NC 切削模擬
 

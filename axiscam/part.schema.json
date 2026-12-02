@@ -609,7 +609,7 @@
           ]
         },
         "tcp": {
-          "enum": ["cam_axes", "linuxcnc_xyzac_trt", "mitsubishi_m800v_type1", "fanuc_30i_type1"]
+          "enum": ["cam_axes", "linuxcnc_xyzac_trt", "mitsubishi_m800v_type1", "fanuc_30i_type1", "siemens_840d_traori"]
         },
         "park": {
           "type": "array",

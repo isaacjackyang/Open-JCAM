@@ -165,6 +165,22 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
         expect(page.get_by_text("已回讀控制器 RTCP · FANUC 30i Type 1")).to_be_visible(timeout=90000)
         code = page.evaluate("async () => (await nativeCall('post',partDraft)).nc")
         assert any(line.startswith("G43.4 G1 G94 Z") and " H1 " in line for line in code.splitlines())
+        btn("機台設定檔").click()
+        btn("新增機台").click()
+        page.get_by_label("設定檔機台架構").select_option("sim_ac")
+        page.get_by_label("機台後處理風格").select_option("siemens")
+        expect(page.get_by_label("五軸刀尖點補償")).to_have_value("siemens_840d_traori")
+        name.fill("Siemens RTCP 試驗機")
+        btn("儲存機台設定檔").click()
+        expect(status).to_contain_text("已儲存「Siemens RTCP 試驗機」")
+        assert download("匯出機台設定檔")["machine"]["tcp"] == "siemens_840d_traori"
+        btn("套用已存機台至目前零件").click()
+        expect(status).to_contain_text("已套用機台「Siemens RTCP 試驗機」")
+        btn("工件與模型").click()
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("已回讀控制器 RTCP · Siemens 840D sl TRAORI")).to_be_visible(timeout=90000)
+        code = page.evaluate("async () => (await nativeCall('post',partDraft)).nc")
+        assert "\nTRAORI\nG54 G17 D1\nORIWKS\nORIAXESFR\n" in code
     assert not errors, errors
     browser.close()
 print("CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.")

@@ -11,6 +11,7 @@ const tcpProfiles = {
   linuxcnc: "linuxcnc_xyzac_trt",
   mitsubishi: "mitsubishi_m800v_type1",
   fanuc: "fanuc_30i_type1",
+  siemens: "siemens_840d_traori",
 };
 const libraryKey = "open-jcam.machine-library.v1";
 let machineLibrary = { revision: 0, profiles: [], defaultId: null };
@@ -487,8 +488,13 @@ function machineManager(host) {
       linuxcnc_xyzac_trt: "控制器 RTCP · LinuxCNC XYZAC",
       mitsubishi_m800v_type1: "控制器 RTCP · 三菱 M800V／M80V Type 1",
       fanuc_30i_type1: "控制器 RTCP · FANUC 30i Type 1",
+      siemens_840d_traori: "控制器 RTCP · Siemens 840D sl TRAORI",
     }, p.machine.tcp ?? "cam_axes");
     grid.append(el("p", "RTCP 依控制器設定、旋轉中心及刀長表換算刀尖。", "editor-hint"));
+    dialect.addEventListener("input", () => {
+      if (tcp.value !== "cam_axes" && tcpProfiles[dialect.value])
+        tcp.value = tcpProfiles[dialect.value];
+    });
   }
   const cap = field(axes, "刀庫容量（刀位數）", el("input"));
   cap.type = "number";

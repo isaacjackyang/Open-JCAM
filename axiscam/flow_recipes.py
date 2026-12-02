@@ -1435,6 +1435,10 @@ def fanuc_length_block(tip, origin, gauge, offset, feed):
     return row
 
 
+def siemens_840d_wcs(wcs):
+    return wcs if wcs <= 57 else wcs + 447
+
+
 def part_blocks(ctx, part, reports, trace):
     ctx.progress("postprocess", 0, 1)
     machine = part["machine"]
@@ -1449,6 +1453,7 @@ def part_blocks(ctx, part, reports, trace):
     linuxcnc_tcp = profile == "linuxcnc_xyzac_trt"
     mitsubishi_tcp = profile == "mitsubishi_m800v_type1"
     fanuc_tcp = profile == "fanuc_30i_type1"
+    siemens_tcp = profile == "siemens_840d_traori"
     if linuxcnc_tcp:
         require(dialect == "linuxcnc" and machine["model"] == "xyzac",
                 "RTCP reference profile requires LinuxCNC and an XYZAC table")
@@ -1461,6 +1466,9 @@ def part_blocks(ctx, part, reports, trace):
     if fanuc_tcp:
         require(dialect == "fanuc" and machine["model"] == "xyzac",
                 "FANUC Type 1 RTCP requires the FANUC post and an XYZAC table")
+    if siemens_tcp:
+        require(dialect == "siemens" and machine["model"] == "xyzac",
+                "Siemens TRAORI requires the Siemens post and an XYZAC table")
     if dialect == "linuxcnc":
         header = [
             [
@@ -1476,6 +1484,8 @@ def part_blocks(ctx, part, reports, trace):
         ]
     elif dialect == "siemens":
         header = [[["G", 710], ["G", 90], ["G", 40], ["D", 0], ["G", 94], ["G", 60]]]
+        if siemens_tcp:
+            header.append([["TRAFOOF", 0]])
     elif dialect == "grbl":
         header = [[["G", 21], ["G", 90], ["G", 40], ["G", 49], ["G", 94]]]
     else:
@@ -1516,13 +1526,17 @@ def part_blocks(ctx, part, reports, trace):
             setup = ctx.lookup(part["setups"], op["setup"])
             tool = ctx.lookup(part["tools"], rep["tool"])
             length_offset = ctx.getv(tool,"offset",tool["slot"])
+            if siemens_tcp:
+                # Reapply the active frame and cutting edge after transformation changes.
+                siemens_frame = [["G",siemens_840d_wcs(setup["wcs"])], ["G",17],
+                                 ["D",ctx.getv(tool,"offset",1)]]
             gauge = ctx.getv(tool,"gauge_length_mm",0) if fanuc_tcp else 0
             if fanuc_tcp:
                 require(gauge > 0,"FANUC Type 1 RTCP requires each programmed tool's measured gauge length")
                 switch_feed = min(job["entry_feed_mm_min"],cut_limit)
             origin = setup["origin_mm"]
             mode = rep["plan"]["coordinates"]
-            tcp_operation = (linuxcnc_tcp or mitsubishi_tcp or fanuc_tcp) and mode == "tool_pose"
+            tcp_operation = profile != "cam_axes" and mode == "tool_pose"
             if fanuc_tcp and tcp_operation:
                 for h in ctx.steps(len(fanuc_lengths)):
                     saved = fanuc_lengths[h]
@@ -1565,13 +1579,16 @@ def part_blocks(ctx, part, reports, trace):
             if old_wcs != -1 and old_wcs != setup["wcs"]:
                 rows.append([["M", 0]])
             old_wcs = setup["wcs"]
-            rows.append(
-                [
-                    ["G", setup["wcs"]],
-                    ["G", 18 if mode == "XZ_radius" or mode == "XZ+phase" else 17],
-                    ["G", 94],
-                ]
-            )
+            if siemens_tcp:
+                rows.append([["G", 94]])
+            else:
+                rows.append(
+                    [
+                        ["G", setup["wcs"]],
+                        ["G", 18 if mode == "XZ_radius" or mode == "XZ+phase" else 17],
+                        ["G", 94],
+                    ]
+                )
             if machine["model"] == "xyzc":
                 rows.append([["G", 8]])
             if last_slot != tool["slot"]:
@@ -1583,7 +1600,8 @@ def part_blocks(ctx, part, reports, trace):
                 elif dialect == "siemens":
                     rows.append([["T", tool["slot"]]])
                     rows.append([["M", 6]])
-                    rows.append([["D", ctx.getv(tool, "offset", 1)]])
+                    if not siemens_tcp:
+                        rows.append([["D", ctx.getv(tool, "offset", 1)]])
                 else:
                     rows.append([["T", tool["slot"]], ["M", 6]])
                     if not fanuc_tcp:
@@ -1591,6 +1609,8 @@ def part_blocks(ctx, part, reports, trace):
                 last_slot = tool["slot"]
             if fanuc_tcp:
                 rows.append(fanuc_length_block(last[2],origin[2],gauge,0,switch_feed))
+            if siemens_tcp:
+                rows.append(siemens_frame)
             aux = user_blocks(ctx, macros, ctx.getv(op, "before", []))
             for h in ctx.steps(len(aux)):
                 rows.append(aux[h])
@@ -1620,6 +1640,12 @@ def part_blocks(ctx, part, reports, trace):
                         fanuc_frame = last
                     offset = length_offset if next_tcp else 0
                     rows.append(fanuc_length_block(last[2],origin[2],gauge,offset,switch_feed))
+                elif siemens_tcp:
+                    rows.append([["TRAORI" if next_tcp else "TRAFOOF", 0]])
+                    rows.append(siemens_frame)
+                    if next_tcp:
+                        rows.append([["ORIWKS", 0]])
+                        rows.append([["ORIAXESFR", 0]])
                 elif next_tcp:
                     require(length_offset > 0,"Mitsubishi Type 1 RTCP requires a tool length offset")
                     rows.append([["G",43.4],["H",length_offset],["P",1]])
@@ -1896,9 +1922,13 @@ def rotary_nc_trace(ctx, part, trace, groups):
     linuxcnc_tcp = profile == "linuxcnc_xyzac_trt"
     mitsubishi_tcp = profile == "mitsubishi_m800v_type1"
     fanuc_tcp = profile == "fanuc_30i_type1"
+    siemens_tcp = profile == "siemens_840d_traori"
+    rtcp_inverse_time = linuxcnc_tcp or siemens_tcp
     tcp = False
     gauge = 0
     fanuc_frame = q
+    siemens_frame_ready = False
+    siemens_orientation = 0
     spindle_rpm = 0
     spindle_direction = 0
     return_line = 0
@@ -1917,6 +1947,12 @@ def rotary_nc_trace(ctx, part, trace, groups):
             tool = ctx.lookup(part["tools"],rec["tool"])
             gauge = tool["gauge_length_mm"]
             length_offset = ctx.getv(tool,"offset",tool["slot"])
+        if siemens_tcp and rec["kind"] == "begin":
+            setup = nc_setup(ctx, part, rec["op"])
+            tool = ctx.lookup(part["tools"],rec["tool"])
+            siemens_work_offset = siemens_840d_wcs(setup["wcs"])
+            siemens_edge = ctx.getv(tool,"offset",1)
+            siemens_frame_ready = False
         line = 0
         duration = 0
         auxiliary = []
@@ -1936,6 +1972,9 @@ def rotary_nc_trace(ctx, part, trace, groups):
             for j in ctx.steps(len(pending["rows"])):
                 row = pending["rows"][j]
                 if row[0][0] == "G" and (row[0][1] == 2 or row[0][1] == 3):
+                    if siemens_tcp:
+                        require(siemens_frame_ready and not tcp and not inverse_time,
+                                "Siemens arc replay requires the active work offset and cutting edge")
                     origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
                     curve = nc_arc_samples(ctx, q, row, origin, pending["trace_index"] - i + 1)
                     arc = curve["samples"]
@@ -1957,6 +1996,28 @@ def rotary_nc_trace(ctx, part, trace, groups):
                 mitsubishi_cancel = mitsubishi_tcp and tcp and row[0][0] == "G" and row[0][1] == 49
                 fanuc_switch = fanuc_tcp and row[0][0] == "G" and (row[0][1] == 43.4 or row[0][1] == 49)
                 has_auxiliary = mitsubishi_enable or mitsubishi_cancel or fanuc_switch
+                if siemens_tcp:
+                    keyword = row[0][0]
+                    if keyword == "TRAORI" or keyword == "TRAFOOF":
+                        enable = keyword == "TRAORI"
+                        require(line == 0 and enable != tcp and (not enable or rec["source"] >= 0),
+                                "invalid Siemens TRAORI mode switch")
+                        tcp = enable
+                        siemens_frame_ready = False
+                        siemens_orientation = 0
+                        has_auxiliary = True
+                    elif keyword == "G" and row[0][1] == siemens_work_offset:
+                        require(len(row) == 3 and row[1][0] == "G" and row[1][1] == 17
+                                and row[2][0] == "D" and row[2][1] == siemens_edge,
+                                "invalid Siemens work offset or cutting edge")
+                        siemens_frame_ready = True
+                        has_auxiliary = True
+                    elif keyword == "ORIWKS" or keyword == "ORIAXESFR":
+                        require(tcp and siemens_frame_ready and line == 0
+                                and siemens_orientation == (0 if keyword == "ORIWKS" else 1),
+                                "invalid Siemens orientation mode sequence")
+                        siemens_orientation = siemens_orientation + 1
+                        has_auxiliary = True
                 for k in ctx.steps(len(row)):
                     key = row[k][0]
                     if key == "M" or key == "S" or key == "T":
@@ -2000,12 +2061,15 @@ def rotary_nc_trace(ctx, part, trace, groups):
                             "XY arc does not match the virtual trace")
                     if g == 1 or g == 33 or g == 33.1:
                         require(line == 0, "multiple NC moves for one trace sample")
+                        if siemens_tcp:
+                            require(siemens_frame_ready and (not tcp or siemens_orientation == 2),
+                                    "Siemens motion requires the work offset, cutting edge and orientation mode")
                         origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
                         previous = q
                         coordinate_offset = [origin[0],origin[1],origin[2]-gauge]
                         programmed_start = q
                         if tcp:
-                            require(g == 1 and inverse_time == linuxcnc_tcp,
+                            require(g == 1 and inverse_time == rtcp_inverse_time,
                                     "RTCP requires the controller's linear interpolation feed mode")
                             programmed_start = rtcp_workpiece_pose(q,machine["pivot_mm"],origin)
                             q = programmed_start

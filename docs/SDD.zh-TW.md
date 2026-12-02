@@ -421,4 +421,12 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 參考配置使用固定 Z 主軸與共同旋轉中心的外 A／內 C 轉台，須有 5 軸同動及 Type 1 選件。設定 `#19696` 的 WKP（bit 5）為 0，RFC（bit 6）為 1，校正各 WCS、旋轉中心、軸向及連續角指令。程式起點與 OEM 的 M6 返回位置須為已確認的停機位置，並提供與專案一致的刀長。不同系列、選件及機台廠的參數須個別驗證。 [FANUC Model A 手冊 B-63944EN/03，第 22.1 節](https://irp-cdn.multiscreensite.com/23c016fc/files/uploaded/FANUC-30i-63944EN_03-ProgManual.pdf#page=815)
 
-實機的行程、伺服跟隨、OEM 換刀與第一件空跑列入配機驗收。待辦依序為 Siemens 的 RTCP 配對、其他刀型精確模擬、MCP 中斷復原與跨平台驗收。
+### Siemens SINUMERIK 840D sl TRAORI RTCP
+
+**A59 Siemens XYZAC TRAORI 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案以 `machine.tcp: "siemens_840d_traori"` 搭配 `siemens` 後處理。用獨立的 `TRAORI` 與 `TRAFOOF` 方塊切換同動與機械軸路徑。每次切換都重新選擇工件零點、G17 與目前刀刃 D 補正。第 5、6 組零點在專案中分別以 58、59 保存，在 840D sl 輸出為 G505、G506。`ORIWKS` 與 `ORIAXESFR` 使用工件座標與指定的旋轉軸位置。切削時輸出工件刀尖 XYZ、機械 A／C 與 G93 逆時間進給。回讀由實際 NC 文字追蹤轉換、零點、刀補和方向模態，再以補償後的路徑執行行程、干涉及去料檢查。 [雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser_machine_profiles.py)
+
+**A59 驗收。** 162 項自動化案例與 4 項 Rust 單元測試通過。雙引擎驗證兩組裝夾零點、D6／D9 換刀、3+2 定位、定點換姿的中途超程、模態遭改動及零點或刀補缺漏。Chromium 驗證設定檔依後處理帶入 TRAORI，並核對匯出、套用與回讀顯示。兩個 STEP 曲面試件的治具避讓、指定刀位精確去料、兩版 MCP 與離線 WASM 也通過驗證。用獨立 `xyzac-trt-kins` 運動學模組對照 581 個程式端點，在兩種刀長的共同旋轉中心模型中，位置差小於 0.000001 mm。Siemens 韌體與實機仍須配機驗收。
+
+參考配置使用支援 `ORIAXESFR` 的 840D sl 軟體（V4.95 SP1 起），在 `TRAORI` 第一組轉換校正固定 Z 主軸與共同旋轉中心的外 A／內 C 工作台。使用公制、僅平移的裝夾零點與符合機械連續角度的旋轉軸設定。機台的軸向、零點、D 刀長表、換刀停機位置及其他有效轉換須核對。G93 回放估算指令區段的運動時間，實機動態仍由配機驗收。 [Siemens 銑削技術手冊，第 3.5.2、3.5.4 節](https://cache.industry.siemens.com/dl/files/857/109806857/att_1095374/v1/ONE_840D_sl_mold_multitasking_training_doc_0122_en-US.pdf?download=true#page=87) · [840D sl Fundamentals，第 8.1、9.1 節](https://cache.industry.siemens.com/dl/files/380/109748380/att_923031/v1/840Dsl_828D_fundamentals_progr_man_0517_en-US.pdf)
+
+實機的行程、伺服跟隨、OEM 換刀與第一件空跑列入配機驗收。軟體待辦依序為其他刀型精確模擬、MCP 中斷復原與跨平台驗收。

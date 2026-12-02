@@ -19,6 +19,7 @@ from . import (
 )
 
 SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text())
+SIEMENS_TRANSFORMATION_WORDS = {"TRAORI", "TRAFOOF", "ORIWKS", "ORIAXESFR"}
 
 
 MATERIALS = json.loads(files("axiscam").joinpath("materials.json").read_text())
@@ -230,6 +231,9 @@ def program(groups):
                 lines.extend(guard(serial))
                 checks.extend([None] * 3)
                 serial += 1
+            elif row[0][0] in SIEMENS_TRANSFORMATION_WORDS:
+                lines.append(row[0][0])
+                checks.append(row)
             else:
                 words = []
                 for key, value in row:
@@ -262,7 +266,13 @@ def readback(groups, text, *, rotary_groups=None):
     words_by_line = {} if rotary_groups is not None else None
     for i, (line, expected, row) in enumerate(zip(actual, lines, checks)):
         try:
-            if row is not None:
+            if row is not None and row[0][0] in SIEMENS_TRANSFORMATION_WORDS:
+                keyword = line.upper()
+                if keyword != expected:
+                    raise ValueError(f"line {positions[i]}: invalid Siemens transformation command")
+                if words_by_line is not None:
+                    words_by_line[i] = [[keyword, 0]]
+            elif row is not None:
                 words = [] if words_by_line is not None else None
                 feature_nc.verify_row(row, line, positions[i], values=words)
                 if words_by_line is not None:
@@ -297,13 +307,17 @@ def readback(groups, text, *, rotary_groups=None):
     )
 
 
+def enables_rtcp(row):
+    return row is not None and row[0] in (["M", 428], ["G", 43.4], ["TRAORI", 0])
+
+
 def post(project, progress=None):
     groups = blocks(project, progress)
-    lines, mapping, _ = program(groups)
+    lines, _, checks = program(groups)
     text = "\n".join(lines) + "\n"
     dialect = project["operations"][0]["job"]["post"]
     read = readback(groups, text)
-    if controller_tcp(project) and any(line == "M428" or line.startswith("G43.4 ") for line in lines):
+    if controller_tcp(project) and any(enables_rtcp(row) for row in checks):
         read["tcp"] = project["machine"]["tcp"]
     return dict(
         post=dialect,
@@ -335,8 +349,7 @@ def read_motion(ctx, project, report, text, *, groups=None, verify_access=True):
     if controller_tcp(project):
         if verify_access:
             native_rest.verify_native_rtcp_links(ctx, project, report["operations"], trace)
-        if any(row == [["M", 428]] or row[0] == ["G", 43.4]
-               for group in rotary_groups for row in group["rows"]):
+        if any(enables_rtcp(row) for group in rotary_groups for row in group["rows"]):
             verification["tcp"] = project["machine"]["tcp"]
     return verification, trace
 

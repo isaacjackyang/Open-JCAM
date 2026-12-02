@@ -339,7 +339,7 @@ class PartProjects(unittest.TestCase):
         self.assertFalse(flow_recipes.check_twin(ctx,project,report,trace)["issues"])
         project["tools"][0]["gauge_length_mm"] = 40
         profiles = (("linuxcnc_xyzac_trt","linuxcnc"),("mitsubishi_m800v_type1","mitsubishi"),
-                    ("fanuc_30i_type1","fanuc"))
+                    ("fanuc_30i_type1","fanuc"),("siemens_840d_traori","siemens"))
         for profile,dialect in profiles:
             with self.subTest(profile=profile):
                 project["machine"]["tcp"] = profile
@@ -359,6 +359,12 @@ class PartProjects(unittest.TestCase):
                     self.assertRegex(stationary,r"^G1 A0\.0+ C30\.0+ F[0-9.]+$")
                     feed = float(stationary.split(" F")[-1])
                     self.assertAlmostEqual(sum(row["motion_s"] for row in cuts),3600/feed)
+                if dialect == "siemens":
+                    stationary = lines[cuts[0]["nc_line"]-1]
+                    self.assertTrue(stationary.startswith("G1 X10.0000000 Y0.0000000 Z0.0000000 A0.0000000 C30.0000000 "))
+                    self.assertEqual(lines[cuts[0]["nc_line"]-2],"G93")
+                    feed = float(stationary.split(" F")[-1])
+                    self.assertAlmostEqual(sum(row["motion_s"] for row in cuts),60/feed)
                 with self.assertRaisesRegex(ValueError,"machine travel exceeded"):
                     flow_recipes.check_twin(ctx,project,report,decoded)
 
@@ -435,6 +441,69 @@ class PartProjects(unittest.TestCase):
             wrong_post["operations"][0]["job"]["post"] = "linuxcnc"
             with self.assertRaisesRegex(ValueError,"FANUC Type 1 RTCP requires the FANUC post"):
                 post(wrong_post)
+
+    def test_siemens_840d_traori_restores_work_offsets_and_cutting_edges(self):
+        project = rtcp_trim_project()
+        project["machine"]["tcp"] = "siemens_840d_traori"
+        project["tools"][0]["offset"] = 6
+        project["tools"].append(project["tools"][0] | {"id":"T5", "slot":5, "offset":9})
+        setup = project["setups"][0]
+        setup["wcs"] = 58
+        project["setups"].append(setup | {"id":"side", "wcs":59, "origin_mm":[2,-3,4]})
+        first = project["operations"][0]
+        first["job"]["post"] = "siemens"
+        project["operations"].append(deepcopy(first) | {"id":"second", "tool":"T5", "setup":"side"})
+        output = parts.post(project)
+        self.assertEqual(output,rust("post",project))
+        code = output["nc"]
+        lines = code.splitlines()
+        self.assertEqual(lines.count("TRAORI"),2)
+        self.assertEqual(lines.count("TRAFOOF"),3)
+        self.assertIn("\nM0\nG94\nT5\nM6\nG506 G17 D9\n",code)
+        for frame in ("G505 G17 D6", "G506 G17 D9"):
+            self.assertIn(f"\nTRAORI\n{frame}\nORIWKS\nORIAXESFR\nG93\nG1 ",code)
+            self.assertIn(f"\nTRAFOOF\n{frame}\nG93\nG1 ",code)
+        self.assertFalse(any(line.startswith(("G58 ","G59 ")) for line in lines))
+        replay = parts.replay_nc(project,code)
+        self.assertEqual(replay["readback"]["tcp"],"siemens_840d_traori")
+        self.assertEqual(parts.verify(project,code),output["readback"])
+        near_tree(self,replay,rust("replay-nc",{"project":project,"nc":code}))
+        self.assertTrue(replay["milling_replay"]["events"])
+        self.assertAlmostEqual(replay["elapsed_motion_s"],parts.estimate_time(project)["programmed_motion_s"],places=5)
+        self.assertEqual(replay["plan"]["trace"][-1]["q"],project["machine"]["park"])
+        altered = code.replace("\nTRAORI\n", "\n\ntraori\n",1)
+        for read in (parts.replay_nc,lambda p,n:rust("replay-nc",{"project":p,"nc":n})):
+            trace = read(project,altered)["plan"]["trace"]
+            switch = next(aux for sample in trace for aux in sample["nc_auxiliary"]
+                          if aux["words"] == [["TRAORI",0]])
+            self.assertEqual(altered.splitlines()[switch["line"]-1],"traori")
+            for bad in (code.replace("\nTRAORI\n","\nTRAORI(2)\n",1),
+                        code.replace("\nORIAXESFR\n","\nORIAXES\n",1),
+                        code.replace("\nTRAFOOF\nG506 G17 D9\n","\nTRAFOOF\nG506 G17 D1\n")):
+                with self.assertRaisesRegex(ValueError,"line"):
+                    read(project,bad)
+
+        plan = parts.plan(project)
+        ctx = parts.Context()
+        groups = flow_recipes.part_blocks(ctx,project,plan["operations"],plan["trace"])
+        switch_group = next(group for group in groups if [["TRAORI",0]] in group["rows"])
+        switch_group["rows"].remove([["G",505],["G",17],["D",6]])
+        with self.assertRaisesRegex(ValueError,"invalid Siemens orientation mode sequence"):
+            parts.read_motion(ctx,project,plan,None,groups=groups)
+
+        indexed = fixture("indexed-side.part.json")
+        indexed["machine"]["tcp"] = "siemens_840d_traori"
+        for op in indexed["operations"]:
+            op["job"]["post"] = "siemens"
+        indexed_result = parts.post(indexed)
+        self.assertNotIn("TRAORI",indexed_result["nc"].splitlines())
+        self.assertNotIn("tcp",indexed_result["readback"])
+        self.assertEqual(indexed_result,rust("post",indexed))
+
+        first["job"]["post"] = "linuxcnc"
+        for post in (parts.post,lambda p:rust("post",p)):
+            with self.assertRaisesRegex(ValueError,"Siemens TRAORI requires the Siemens post"):
+                post(project)
 
     def test_mitsubishi_type1_rtcp_restores_offsets_and_times_g94(self):
         project = rtcp_trim_project()
