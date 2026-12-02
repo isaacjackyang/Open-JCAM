@@ -6,6 +6,33 @@ from .recipes import require, unique_sorted
 from .regions import local_point, lerp_xyz, dot3
 
 
+def envelope_corners(ctx, low, high):
+    points = []
+    for j in ctx.steps(8):
+        points.append([low[0] if j % 2 == 0 else high[0], low[1] if j // 2 % 2 == 0 else high[1], low[2] if j < 4 else high[2]])
+    return points
+
+
+def scene_fixture_corners(ctx, obj, setup):
+    low = obj["min_mm"]
+    high = obj["max_mm"]
+    delta = obj["offset_mm"]
+    rotation = ctx.getv(obj,"rotation",[[1,0,0],[0,1,0],[0,0,1]])
+    for r in ctx.steps(3):
+        for s in ctx.steps(3):
+            require(abs(dot3(rotation[r],rotation[s])-(1 if r==s else 0)) < 1e-6,"invalid fixture rotation")
+    a = rotation[0]
+    b = rotation[1]
+    require(dot3([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],rotation[2])>0.99999,"mirrored fixture rotation")
+    require(low[0] <= high[0] and low[1] <= high[1] and low[2] <= high[2], "invalid fixture extents")
+    corners = envelope_corners(ctx, low, high)
+    result = []
+    for j in ctx.steps(8):
+        corner = corners[j]
+        result.append(local_point([dot3(rotation[0],corner)+delta[0], dot3(rotation[1],corner)+delta[1], dot3(rotation[2],corner)+delta[2]], setup))
+    return result
+
+
 def fixture_boxes(ctx, part, setup, tool):
     boxes = []
     scene = ctx.getv(part, "scene_objects", [])
@@ -20,21 +47,7 @@ def fixture_boxes(ctx, part, setup, tool):
     for i in ctx.steps(len(scene)):
         obj = scene[i]
         if obj["role"] == "fixture":
-            low = obj["min_mm"]
-            high = obj["max_mm"]
-            delta = obj["offset_mm"]
-            rotation = ctx.getv(obj,"rotation",[[1,0,0],[0,1,0],[0,0,1]])
-            for r in ctx.steps(3):
-                for s in ctx.steps(3):
-                    require(abs(dot3(rotation[r],rotation[s])-(1 if r==s else 0)) < 1e-6,"invalid fixture rotation")
-            a = rotation[0]
-            b = rotation[1]
-            require(dot3([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],rotation[2])>0.99999,"mirrored fixture rotation")
-            require(low[0] <= high[0] and low[1] <= high[1] and low[2] <= high[2], "invalid fixture extents")
-            points = []
-            for j in ctx.steps(8):
-                corner = [low[0] if j % 2 == 0 else high[0], low[1] if j // 2 % 2 == 0 else high[1], low[2] if j < 4 else high[2]]
-                points.append(local_point([dot3(rotation[0],corner)+delta[0], dot3(rotation[1],corner)+delta[1], dot3(rotation[2],corner)+delta[2]], setup))
+            points = scene_fixture_corners(ctx, obj, setup)
             xmin = points[0][0]
             xmax = xmin
             ymin = points[0][1]

@@ -98,9 +98,25 @@ Part.Compound([plate,clamp]).exportStep(sys.argv[1])
                 btn("回讀並匯出整件 NC").click()
             nc=Path(dl.value.path()).read_text()
             assert "G1" in nc and "Y-11." in nc
+
+            rotary=json.loads((ROOT/"examples/fourth-axis.part.json").read_bytes())
+            rotary["operations"]=rotary["operations"][-1:]
+            rotary["tool_library_name"]="旋轉避讓驗收刀庫"
+            rotary["inspection_stock"]=dict(min_mm=[-2,-7,-1],max_mm=[20,1,1],pitch_mm=1)
+            rotary["fixture_avoidance"]=dict(strategy="lift",safe_z_mm=5,clearance_mm=.25)
+            rotary["scene_objects"]=[dict(id="jaw",name="壓板",role="fixture",min_mm=[-.4,-3,-.4],
+                max_mm=[.4,-2,.4],offset_mm=[0,0,0],mesh=[[[0,0,0],[1,1,1],[1,0,1]]])]
+            page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",rotary)
+            btn("場景物件與治具").click()
+            btn("預覽治具避讓刀路").click()
+            expect(page.get_by_text("黃色為旋轉治具避讓。",exact=False)).to_contain_text("保留材料 1 個進給段")
+            btn("返回加工幾何").click()
+            page.get_by_role("tab",name="數位雙生模擬").click()
+            expect(page.get_by_text("資料來源：已回讀 NC",exact=False)).to_be_visible()
+            expect(page.get_by_text("因旋轉治具避讓保留了 1 個進給段的材料。",exact=False)).to_be_visible()
             assert not errors, errors
             browser.close()
     finally:
         server.terminate()
         server.wait()
-print("STEP assembly split, multi-object import, role assignment, routed preview, simulation and NC passed.")
+print("STEP assembly split, fixture roles, fixed-axis export and rotary fixture replay passed.")

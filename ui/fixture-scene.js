@@ -74,7 +74,7 @@ function fixtureScene(stage,inspector){
   const margin=number(fields,"治具安全間距 mm",cfg.clearance_mm,0.01,1000),plane=number(fields,"避讓安全平面 Z（裝夾座標 mm）",cfg.safe_z_mm,-100000,100000);
   const apply=el("button","套用避讓設定");settings.append(apply);
   settings.onsubmit=e=>{e.preventDefault();part.fixture_avoidance={strategy:strategy.value,clearance_mm:+margin.value,safe_z_mm:+plane.value};partTicket++;note("已套用工件的避讓設定。");};
-  inspector.append(settings,settingGuide("fixture"),el("p","固定 XYZ 直線刀路會依刀具、刀柄與治具包圍盒避讓。指定方料後可沿安全平面側繞。受治具遮住的切削段會保留材料。"));
+  inspector.append(settings,settingGuide("fixture"),el("p","固定 XYZ 刀路可提刀或側繞。旋轉台沿機床 +Z 提刀，重接前需有明訂或匯入的毛坯。受治具遮住的切削會保留材料。"));
   if(staged)inspector.replaceChildren(el("p","目前是待套用的模型。定位後可返回加工幾何，建立工序或更新工件模型。"));
   const sceneFaces=objects.map(sceneFace);
   const solids=cad?.components??[],assembly=solids.length>1,facesById=new Map((cad?.faces??[]).map(f=>[f.id,f]));
@@ -193,13 +193,35 @@ function fixtureScene(stage,inspector){
         const report=await nativeCall("plan",part);
         if(ticket!==partTicket||editing||!preview.isConnected||id!==op.value)return;
         const r=report.operations.find(o=>o.id===id),setup=part.setups.find(s=>s.id===r.setup);
-        if(r.plan.coordinates!=="XYZ")throw Error("此預覽適用於固定 XYZ 刀路。");
-        const modelPoint=q=>setup.model_origin_mm.map((v,k)=>v+q.reduce((sum,n,i)=>sum+n*setup.model_axes[i][k],0));
-        const moves=r.plan.moves;
-        combined.edges=moves.slice(1).map((m,i)=>({id:"path-"+i,curve:"line",rgb:m.link_role==="fixture_avoidance"?[255,198,72]:[86,205,217],points_mm:[modelPoint(moves[i].xyz),modelPoint(m.xyz)]}));
-        draw();
         const stats=r.plan.fixture_routing;
-        message.textContent=stats?"黃色為避讓段。提刀 "+stats.lift_spans+" 段，側繞 "+stats.detours+" 段，遮蔽切削 "+stats.skipped_cut_spans+" 段。":"目前工序未使用治具避讓。";
+        const edges=[];
+        function segment(a,b,link) {
+          edges.push({id:"path-"+edges.length,curve:"line",rgb:link?[255,198,72]:[86,205,217],points_mm:[a,b]});
+        }
+        if(stats?.mode === "rotary_z") {
+          const trace=report.trace.filter(row=>row.op===id), factors=twinLinear("spindle",part.machine.layout);
+          const modelPoint=q=>setupToModel(setup,twinFrame(part.machine,rotaryTableFrame(part),q,true)(
+            factors.map((scale,i)=>q[i]*scale)).map((v,i)=>v-setup.origin_mm[i]));
+          for(let i=1;i<trace.length;i++) {
+            const a=trace[i-1].q,b=trace[i].q,link=trace[i].link_role==="fixture_avoidance";
+            if(a.every((v,k)=>v===b[k]))continue;
+            const count=Math.max(1,Math.ceil((Math.abs(a[3]-b[3])+Math.abs(a[4]-b[4]))/5));
+            let last=modelPoint(a);
+            for(let j=1;j<=count;j++) {
+              const next=modelPoint(a.map((v,k)=>v+(b[k]-v)*j/count));
+              segment(last,next,link);
+              last=next;
+            }
+          }
+          message.textContent=uiText("黃色為旋轉治具避讓。提刀 {lifts} 段，保留材料 {skipped} 個進給段。",{lifts:stats.lift_spans,skipped:stats.skipped_cut_spans});
+        } else {
+          if(r.plan.coordinates!=="XYZ")throw Error(uiText("這道工序沒有可預覽的治具避讓軌跡。"));
+          const moves=r.plan.moves;
+          for(let i=1;i<moves.length;i++)segment(setupToModel(setup,moves[i-1].xyz),setupToModel(setup,moves[i].xyz),moves[i].link_role==="fixture_avoidance");
+          message.textContent=stats?"黃色為避讓段。提刀 "+stats.lift_spans+" 段，側繞 "+stats.detours+" 段，遮蔽切削 "+stats.skipped_cut_spans+" 段。":"目前工序未使用治具避讓。";
+        }
+        combined.edges=edges;
+        draw();
       }finally{preview.disabled=false;}
     });
     op.onchange=()=>{combined.edges=[];message.textContent="";draw();};

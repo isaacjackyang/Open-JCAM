@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from axiscam import methods, parts, stock_history
+from axiscam import ac_nc, methods, milling_stock, parts, stock_history
 from test_engine import fixture, rust
 from test_methods import near_tree
 
@@ -23,7 +23,86 @@ def plate_with_clamp():
     return part
 
 
+def rotary_project(a=90, c=0):
+    part = fixture("fourth-axis.part.json")
+    part["operations"] = part["operations"][-1:]
+    part["inspection_stock"] = dict(min_mm=[-2,-7,-1], max_mm=[20,1,1], pitch_mm=1)
+    part["fixture_avoidance"] = dict(strategy="lift",safe_z_mm=5,clearance_mm=.25)
+    if c:
+        part["machine"]["model"] = "xyzac"
+        job = methods.example("index5")
+        job["parameters"].update(a_deg=a, c_deg=c)
+        part["operations"][0]["job"] = job
+    return part
+
+
 class FixtureRouting(unittest.TestCase):
+    def test_rotary_midpoint_sweep_reroutes_with_clear_endpoints(self):
+        for a, c in ((90,0), (60,70)):
+            with self.subTest(a=a,c=c):
+                part = rotary_project(a,c)
+                point, _ = ac_nc.forward([0,0,40,a/2,c/2], [0,0,0])
+                part["scene_objects"] = [clamp("rotating jaw", [v-.2 for v in point], [v+.2 for v in point])]
+                baseline = deepcopy(part)
+                baseline.pop("scene_objects")
+                original = parts.plan(baseline)["trace"]
+                self.assertEqual(original[0]["q"][:3], original[1]["q"][:3])
+                self.assertEqual(original[1]["q"][3:], [a,c])
+                report = parts.plan(part)
+                near_tree(self, report, rust("plan", part))
+                routing = report["operations"][0]["plan"]["fixture_routing"]
+                self.assertEqual(routing["lift_spans"], 2)
+                self.assertEqual(routing["skipped_cut_spans"], 0)
+                commanded = [m for m in report["trace"] if m.get("link_role")=="fixture_avoidance"]
+                self.assertTrue(any(m["kind"] == "rapid" and m["q"][2] > 40 and m["q"][3:] == [a,c]
+                                    for m in commanded))
+                # The clamp follows the same rotary table in the C-frame layout.
+                c_frame = deepcopy(part)
+                c_frame["machine"]["layout"] = "c_frame_table_xy"
+                self.assertEqual(parts.plan(c_frame)["operations"][0]["plan"]["fixture_routing"], routing)
+                code = parts.post(part)["nc"]
+                self.assertEqual(code, rust("post", part)["nc"])
+                replay = parts.replay_nc(part,code)
+                near_tree(self, replay["plan"]["trace"], rust("replay-nc", {"project":part,"nc":code})["plan"]["trace"])
+                self.assertTrue(any(m["kind"] == "rapid" and m.get("link_role") == "fixture_avoidance" and m["nc_line"] for m in replay["plan"]["trace"]))
+                if not c:
+                    limited = deepcopy(part)
+                    limited["machine"]["limits"][2][1] = 42
+                    for plan in (parts.plan,lambda q:rust("plan",q)):
+                        with self.assertRaisesRegex(ValueError, "lift exceeds machine Z travel"):
+                            plan(limited)
+
+    def test_rotary_fixture_skips_blocked_feed_and_requires_safe_rejoin(self):
+        part = rotary_project()
+        part["scene_objects"] = [clamp("jaw",[-.4,-3,-.4],[.4,-2,.4])]
+        p = parts.plan(part)
+        near_tree(self, p, rust("plan",part))
+        stats = p["operations"][0]["plan"]["fixture_routing"]
+        self.assertEqual(stats["skipped_cut_spans"],1)
+        self.assertEqual(stats["skipped_ranges"],[dict(first_source=1,last_source=1,feed_spans=1)])
+        self.assertEqual([m["q"][0] for m in p["trace"] if m["kind"]=="entry"],[15])
+        code = parts.post(part)["nc"]
+        self.assertEqual(code,rust("post",part)["nc"])
+        replay = parts.replay_nc(part,code)
+        near_tree(self,replay["milling_replay"],rust("replay-nc",{"project":part,"nc":code})["milling_replay"])
+        self.assertTrue(replay["milling_replay"]["events"])
+        imported = deepcopy(part)
+        imported["milling_stock"] = milling_stock.initial_snapshot(imported, imported["setups"][0])
+        imported.pop("inspection_stock")
+        self.assertEqual(parts.post(imported)["nc"],code)
+        no_stock = deepcopy(part)
+        no_stock.pop("inspection_stock")
+        blocked = deepcopy(part)
+        blocked["scene_objects"][0]["max_mm"][0] = 16
+        too_low = deepcopy(part)
+        too_low["inspection_stock"]["max_mm"][1] = 42
+        too_low["inspection_stock"]["max_mm"][2] = 42
+        for invalid, message in ((no_stock,"requires explicit stock bounds"),
+                                 (blocked,"blocks every cutting pass"), (too_low,"no verified safe rejoin")):
+            for plan in (parts.plan,lambda q:rust("plan",q)):
+                with self.assertRaisesRegex(ValueError,message):
+                    plan(invalid)
+
     def test_lift_and_detour_reach_nc_and_leave_protected_stock(self):
         for strategy in ("lift", "detour"):
             p = plate_with_clamp()
@@ -108,14 +187,14 @@ class FixtureRouting(unittest.TestCase):
         self.assertEqual(report["trace"][-1]["q"],p["machine"]["park"])
         self.assertEqual(parts.post(p)["nc"],rust("post",p)["nc"])
 
-    def test_park_collision_and_unsupported_rotary_fail_closed(self):
+    def test_fixed_and_rotary_park_collisions_fail_closed(self):
         p = plate_with_clamp()
         p["scene_objects"][0].update(min_mm=[-1,-1,0], max_mm=[1,1,50])
         for engine in (parts.post, lambda value: rust("post", value)):
             with self.assertRaisesRegex(ValueError, "park"):
                 engine(p)
-        rotary = fixture("fourth-axis.part.json")
-        rotary["scene_objects"] = [clamp("jaw", [60,50,0], [62,55,12])]
+        rotary = rotary_project()
+        rotary["scene_objects"] = [clamp("jaw", [-1,-1,39], [1,1,41])]
         for engine in (parts.post, lambda value: rust("post", value)):
-            with self.assertRaisesRegex(ValueError, "fixed XYZ"):
+            with self.assertRaisesRegex(ValueError, "rotary park"):
                 engine(rotary)

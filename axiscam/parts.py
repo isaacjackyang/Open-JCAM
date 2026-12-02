@@ -13,6 +13,7 @@ from . import (
     feature_stock,
     flow_recipes as flow,
     methods,
+    rotary_fixtures,
 )
 
 SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text())
@@ -120,6 +121,8 @@ def plan(project, progress=None):
     ctx.on_progress = progress
     reports = flow.prepare_part(ctx, project)
     trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
+    routed = rotary_fixtures.route_fixture_chain(ctx,project,reports,trace)
+    reports, trace = routed["operations"], routed["trace"]
     flow.verify_fixture_trace(ctx,project,reports,trace)
     return dict(operations=reports, trace=trace, verification="part_operation_chain")
 
@@ -292,6 +295,7 @@ def replay_nc(project, text=None, progress=None):
     rotary_groups = []
     verification = readback(groups, text, rotary_groups=rotary_groups)
     trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
+    rotary_fixtures.verify_rotary_fixture_nc(ctx,project,report["operations"],trace)
     result = dict(
         plan=report | {"trace": trace},
         simulation=simulation,

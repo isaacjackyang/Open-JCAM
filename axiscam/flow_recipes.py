@@ -602,10 +602,11 @@ def prepare_part(ctx, part):
             plan=clip_z_range(ctx,op,plan)
         if voxel_rest:
             plan = ctx.voxel_rest_plan(part["milling_stock"], setup, tool, plan, park[2] - setup["origin_mm"][2])
-        boxes = fixture_boxes(ctx,part,setup,tool)
-        if len(boxes) > 0:
-            plan = fixture_route(ctx,part,setup,final,plan,boxes)
         coordinates = plan["coordinates"]
+        if coordinates != "XYZA" and coordinates != "XYZAC" and coordinates != "tool_pose":
+            boxes = fixture_boxes(ctx,part,setup,tool)
+            if len(boxes) > 0:
+                plan = fixture_route(ctx,part,setup,final,plan,boxes)
         model = machine["model"]
         require(
             (coordinates == "XYZ" and model != "xyzc")

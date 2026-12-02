@@ -111,6 +111,7 @@ def compile_library():
         "flow_recipes",
         "holder",
         "fixtures",
+        "rotary_fixtures",
         "regions",
         "links",
         "replay_geometry",

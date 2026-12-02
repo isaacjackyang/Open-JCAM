@@ -372,6 +372,12 @@ function twinScene(host, part, cad, twin) {
   const poseFace = (face, map) => ({...face, triangles_mm: face.triangles_mm.map(tri => tri.map(map))});
   if (twin.replay) host.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
+  for (const {id, plan:operation} of plan.operations) {
+    const avoided = operation.fixture_routing;
+    if (avoided?.mode === "rotary_z" && avoided.skipped_cut_spans > 0) {
+      host.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
+    }
+  }
   if (voxels) {
     const bounds = millTurn ? uiText("車銑圓柱毛坯") : part.milling_stock ? uiText("承接三維剩料") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
     host.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +

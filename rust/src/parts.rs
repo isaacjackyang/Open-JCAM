@@ -20,8 +20,8 @@ pub fn cutting_report(part: &Value) -> Result<Value> {
 pub fn plan(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
     crate::milling_stock::validate_snapshot(part)?;
-    let reports = call("prepare_part", std::slice::from_ref(part))?;
-    let trace = call(
+    let mut reports = call("prepare_part", std::slice::from_ref(part))?;
+    let mut trace = call(
         "build_trace",
         &[
             reports.clone(),
@@ -30,6 +30,9 @@ pub fn plan(part: &Value) -> Result<Value> {
         ],
     )?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
+        let mut routed = call("route_fixture_chain", &[part.clone(), reports, trace])?;
+        reports = routed["operations"].take();
+        trace = routed["trace"].take();
         call("verify_fixture_trace", &[part.clone(), reports.clone(), trace.clone()])?;
     }
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
@@ -245,6 +248,9 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let mut groups = Vec::new();
     let verification = readback(&p, nc, Some(&mut groups))?;
     let trace = call("rotary_nc_trace", &[part.clone(), plan["trace"].clone(), json!(groups)])?;
+    if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
+        call("verify_rotary_fixture_nc", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
+    }
     let duration = trace.as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     plan["trace"] = trace;
