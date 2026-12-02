@@ -384,6 +384,8 @@ function twinScene(host, part, cad, twin) {
     if (["rotary_z", "chuck"].includes(avoided?.mode) && avoided.skipped_cut_spans > 0) {
       host.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
     }
+    if (avoided?.recovered_cut_spans > 0)
+      host.append(el("p", uiText("{id} 已重接並保留 {count} 個進給段。",{id,count:avoided.recovered_cut_spans}), "editor-hint"));
   }
   if (voxels) {
     const bounds = millTurn ? uiText("車銑圓柱毛坯") : part.milling_stock ? uiText("承接三維剩料") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");

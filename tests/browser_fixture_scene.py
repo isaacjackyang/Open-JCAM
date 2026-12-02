@@ -115,7 +115,22 @@ Part.Compound([plate,clamp]).exportStep(sys.argv[1])
             expect(page.get_by_text("資料來源：已回讀 NC",exact=False)).to_be_visible()
             expect(page.get_by_text("因旋轉治具避讓保留了 1 個進給段的材料。",exact=False)).to_be_visible()
 
-            from test_fixture_routing import chuck_project
+            from test_fixture_routing import chuck_project, recovery_contour
+            recovered=recovery_contour()
+            recovered["tool_library_name"]="刀路重接驗收刀庫"
+            page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",recovered)
+            btn("場景物件與治具").click()
+            recover=page.get_by_label("保留可安全重接的切削段")
+            expect(recover).not_to_be_checked()
+            recover.check()
+            btn("套用避讓設定").click()
+            btn("預覽治具避讓刀路").click()
+            expect(page.get_by_text("黃色為旋轉治具避讓。",exact=False)).to_contain_text("已重接並保留 9 個進給段。")
+            btn("返回加工幾何").click()
+            page.get_by_role("tab",name="數位雙生模擬").click()
+            expect(page.get_by_text("資料來源：已回讀 NC",exact=False)).to_be_visible()
+            expect(page.get_by_text("Contour 已重接並保留 9 個進給段。")).to_be_visible()
+
             chuck=chuck_project("bolt",[0,-8,-3])
             chuck["tool_library_name"]="車銑避讓驗收刀庫"
             chuck["machine"]["fixture_clearance_bodies"]=["turret"]

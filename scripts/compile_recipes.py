@@ -112,6 +112,7 @@ def compile_library():
         "holder",
         "fixtures",
         "rotary_fixtures",
+        "fixture_recovery",
         "regions",
         "links",
         "replay_geometry",

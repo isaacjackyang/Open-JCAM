@@ -657,7 +657,7 @@ function operationPaths(part, result, op) {
   return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
 }
 function displayMoves(part, result, report) {
-  if (report?.plan?.voxel_rest?.mode !== "native_ball" && report?.plan?.fixture_routing?.mode !== "chuck") return report?.plan?.moves;
+  if (report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
   const setup = part.setups.find(s => s.id === report.setup);
   return result.trace.filter(move => move.op === report.id).map(move => ({
     kind: move.kind, xyz: rotaryToolTipInSetup(part, setup, move.q),

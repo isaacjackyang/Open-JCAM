@@ -75,8 +75,18 @@ function fixtureScene(stage,inspector){
   choices(strategy,chuck?{lift:"依裝夾方向沿 X 或 Z 退刀"}:{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},chuck?"lift":cfg.strategy);
   strategy.disabled=chuck;
   const margin=number(fields,"治具安全間距 mm",cfg.clearance_mm,0.01,1000),plane=number(fields,"避讓安全平面 Z（裝夾座標 mm）",cfg.safe_z_mm,-100000,100000);
+  let recover;
+  if (["xyza", "xyzac"].includes(part.machine.model)) {
+    recover=el("input");recover.type="checkbox";recover.checked=cfg.recover_cuts===true;
+    field(fields,"保留可安全重接的切削段",recover);
+  }
   const apply=el("button","套用避讓設定");settings.append(apply);
-  settings.onsubmit=e=>{e.preventDefault();part.fixture_avoidance={strategy:strategy.value,clearance_mm:+margin.value,safe_z_mm:+plane.value};partTicket++;note("已套用工件的避讓設定。");};
+  settings.onsubmit=e=>{
+    e.preventDefault();
+    part.fixture_avoidance={strategy:strategy.value,clearance_mm:+margin.value,safe_z_mm:+plane.value};
+    if (recover?.checked) part.fixture_avoidance.recover_cuts=true;
+    partTicket++;note("已套用工件的避讓設定。");
+  };
   inspector.append(settings,settingGuide("fixture"),el("p",chuck
     ? "XYZC 車銑會檢查卡盤治具，依裝夾方向沿機床 +X 或 +Z 退刀重接。自動重接需要圓柱毛坯設定。"
     : "固定 XYZ 刀路可提刀或側繞。旋轉台沿機床 +Z 提刀，重接前需有明訂或匯入的毛坯。受治具遮住的切削會保留材料。"));
@@ -221,6 +231,8 @@ function fixtureScene(stage,inspector){
             ? uiText("黃色為卡盤治具避讓。X 退刀 {x} 段，Z 退刀 {z} 段，保留材料 {skipped} 個進給段。",
                 {x:stats.radial_lifts,z:stats.axial_lifts,skipped:stats.skipped_cut_spans})
             : uiText("黃色為旋轉治具避讓。提刀 {lifts} 段，保留材料 {skipped} 個進給段。",{lifts:stats.lift_spans,skipped:stats.skipped_cut_spans});
+          if (stats.recovered_cut_spans > 0)
+            message.textContent += " " + uiText("已重接並保留 {count} 個進給段。",{count:stats.recovered_cut_spans});
         } else {
           if(r.plan.coordinates!=="XYZ")throw Error(uiText("這道工序沒有可預覽的治具避讓軌跡。"));
           const moves=r.plan.moves;

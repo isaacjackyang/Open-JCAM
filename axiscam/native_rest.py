@@ -47,6 +47,39 @@ def packed_stock_hit(ctx, stock, lo, hi):
     return False
 
 
+def rotary_voxel_vertical_clear(ctx, snapshot, setup, envelopes, a, b):
+    origin = setup["origin_mm"]
+    pivot = envelopes["pivot"]
+    q = [a[0]-origin[0],a[1]-origin[1],a[2]-origin[2],a[3],a[4]]
+    matrix = stock_transform(ctx,setup,snapshot,q,pivot)
+    dz = b[2]-a[2]
+    arm = hypot(hypot(a[0]-pivot[0],a[1]-pivot[1]),max(abs(a[2]-pivot[2]),abs(b[2]-pivot[2])))
+    bodies = envelopes["tool"]
+    for i in ctx.steps(len(bodies)):
+        body = bodies[i]
+        span = body["max_mm"]
+        reach = hypot(hypot(span[0],span[1]),span[2])
+        pad = 0.000001 + (arm+reach)*0.000000002
+        low = []
+        high = []
+        for j in ctx.steps(3):
+            row = matrix[j]
+            offset = dot3(row,q)+row[3]
+            drift = row[2]*dz
+            lo = offset+min(0,drift)-pad
+            hi = offset+max(0,drift)+pad
+            for k in ctx.steps(3):
+                left = row[k]*body["min_mm"][k]
+                right = row[k]*span[k]
+                lo = lo+min(left,right)
+                hi = hi+max(left,right)
+            low.append(lo)
+            high.append(hi)
+        if packed_stock_hit(ctx,snapshot,low,high):
+            return False
+    return True
+
+
 def native_stock_hit(ctx, snapshot, setup, tool, pivot, a, b):
     if len(snapshot["occupied"]) == 0:
         return False

@@ -11,6 +11,7 @@ from . import (
     ac_nc,
     feature_nc,
     feature_stock,
+    fixture_recovery,
     flow_recipes as flow,
     methods,
     native_rest,
@@ -76,6 +77,8 @@ class Context(methods.Context):
     voxel_rest_plan = staticmethod(milling_stock.clip_rest)
     native_rest_plan = native_rest.native_rest_plan
     verify_native_link_stock = native_rest.verify_native_link_stock
+    rotary_voxel_vertical_clear = native_rest.rotary_voxel_vertical_clear
+    recover_rotary_cuts = fixture_recovery.recover_rotary_cuts
 
     @staticmethod
     def milling_stock_before(project, reports, conservative):

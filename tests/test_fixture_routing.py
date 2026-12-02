@@ -1,7 +1,7 @@
 """The workpiece plans, stock simulation and NC share fixture-cleared moves."""
 import unittest
 from copy import deepcopy
-from math import cos, radians, sin
+from math import cos, floor, radians, sin
 
 from axiscam import ac_nc, methods, milling_stock, parts, stock_history
 from test_engine import fixture, rust
@@ -45,7 +45,106 @@ def chuck_project(operation, center):
     return part
 
 
+def recovery_contour():
+    part = fixture("fourth-axis.part.json")
+    tool = part["tools"][0]
+    tool.update(diameter_mm=2,flute_mm=5,stickout_mm=10,holder_diameter_mm=6,holder_length_mm=5)
+    job = methods.example("rotary_a")
+    job["parameters"].update(radius=10,safe=6,rot_path=[[-26,0,10],[-21,2,7],[-14,6,7],[-9,10,10],
+        [-5,13,10],[0,15,10],[5,18,10],[9,20,10],[14,24,7],[21,28,7],[26,32,10]])
+    part["machine"].update(bodies=[],collision_pairs=[])
+    part["operations"] = [dict(id="Contour",job=job,setup="top",tool=tool["id"])]
+    part["inspection_stock"] = dict(min_mm=[-24,-2,-2],max_mm=[24,2,8],pitch_mm=1)
+    part["scene_objects"] = [clamp("fixture",[-2,-2,6],[2,2,11])]
+    part["fixture_avoidance"] = dict(strategy="lift",safe_z_mm=5,clearance_mm=.3)
+    return part
+
+
+def recovery_trim():
+    part = recovery_contour()
+    part["machine"]["model"] = "xyzac"
+    operation = part["operations"][0]
+    contour = operation["job"]["parameters"]["rot_path"]
+    job = methods.example("trim5")
+    low = [[x,0,z] for x,_,z in contour]
+    high = []
+    for i,(x,a,z) in enumerate(contour):
+        a, c = radians(a+10), radians(25+3*i)
+        high.append([x+3*sin(a)*sin(c),3*sin(a)*cos(c),z+3*cos(a)])
+    job["parameters"].update(ruled_low=low,ruled_high=high,dia=2,flute=5,safe=4)
+    operation["job"] = job
+    return part
+
+
 class FixtureRouting(unittest.TestCase):
+    def test_rotary_recovers_clear_feeds_on_both_sides_of_the_clamp(self):
+        part = recovery_contour()
+        for engine in (parts.plan,lambda value:rust("plan",value)):
+            with self.assertRaisesRegex(ValueError,"blocks every cutting pass"):
+                engine(part)
+        original = deepcopy(part)
+        original.pop("scene_objects")
+        original = parts.plan(original)
+        part["fixture_avoidance"]["recover_cuts"] = True
+        for layout in ("moving_spindle","c_frame_table_xy"):
+            part["machine"]["layout"] = layout
+            plan = parts.plan(part)
+            near_tree(self,plan,rust("plan",part))
+            stats = plan["operations"][0]["plan"]["fixture_routing"]
+            self.assertEqual((stats["recovered_cut_spans"],stats["skipped_cut_spans"]),(9,2))
+            self.assertEqual(stats["skipped_ranges"],[dict(first_source=6,last_source=7,feed_spans=2)])
+            expected = [m for m in original["trace"] if m["kind"] in ("entry","cut") and m["source"] not in (6,7)]
+            self.assertEqual([m for m in plan["trace"] if m["kind"] in ("entry","cut")],expected)
+            nc = parts.post(part)["nc"]
+            self.assertEqual(nc,rust("post",part)["nc"])
+            replay = parts.replay_nc(part,nc)
+            self.assertTrue(any(m.get("link_role") == "fixture_avoidance" and m["nc_line"] for m in replay["plan"]["trace"]))
+            near_tree(self,replay["milling_replay"],rust("replay-nc",{"project":part,"nc":nc})["milling_replay"])
+            self.assertGreater(len(replay["milling_replay"]["events"]),1)
+
+        five_axis = recovery_trim()
+        five_axis["fixture_avoidance"]["recover_cuts"] = True
+        plan = parts.plan(five_axis)
+        near_tree(self,plan,rust("plan",five_axis))
+        stats = plan["operations"][0]["plan"]["fixture_routing"]
+        self.assertGreater(stats["recovered_cut_spans"],100)
+        self.assertGreater(stats["skipped_cut_spans"],0)
+        self.assertTrue(any(b["kind"] == "cut" and all(abs(b["q"][i]-a["q"][i])>1e-6 for i in (3,4))
+                            for a,b in zip(plan["trace"],plan["trace"][1:])))
+        code = parts.post(five_axis)["nc"]
+        self.assertEqual(code,rust("post",five_axis)["nc"])
+        replay = parts.replay_nc(five_axis,code)["plan"]["trace"]
+        near_tree(self,replay,rust("replay-nc",{"project":five_axis,"nc":code})["plan"]["trace"])
+
+    def test_rotary_recovery_checks_occupied_voxels_on_each_lift(self):
+        part = recovery_contour()
+        part.pop("inspection_stock")
+        part["fixture_avoidance"]["recover_cuts"] = True
+        for point in part["operations"][0]["job"]["parameters"]["rot_path"]:
+            point[2] = 7
+        lo, hi, shape = [-26,-3,4], [26,5,9], [104,16,20]
+
+        def index(x, angle):
+            tip, axis = ac_nc.forward([x,0,7,angle,0],[0,0,0])
+            center = [v+.6*n for v,n in zip(tip,axis)]
+            i,j,k = [floor((v-a)*n/(b-a)) for v,a,b,n in zip(center,lo,hi,shape)]
+            return (k*shape[1]+j)*shape[0]+i
+
+        packed = sorted(k for x,a in ((-21,2),(0,15),(21,28)) for k in range(index(x,a),index(x,a)+2))
+        stock = part["milling_stock"] = dict(kind="milling_voxel_stock",version=1,model_origin_mm=[0,0,0],
+            model_axes=[[1,0,0],[0,1,0],[0,0,1]],shape=shape,occupied=packed,bounds_mm=[lo,hi])
+        plan = parts.plan(part)
+        near_tree(self,plan,rust("plan",part))
+        self.assertEqual(plan["operations"][0]["plan"]["fixture_routing"]["recovered_cut_spans"],9)
+        replay = parts.replay_nc(part)["milling_replay"]
+        near_tree(self,replay,rust("replay-nc",part)["milling_replay"])
+        self.assertEqual(len(replay["events"]),2)
+        self.assertEqual(replay["remaining"]["occupied"],[index(0,15),index(0,15)+1])
+        stock["occupied"] = [0,104*16*20]
+        for post in (parts.post,lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"blocks every cutting pass"):
+                post(part)
+
     def test_chuck_indexed_routes_around_a_blocked_hole_and_keeps_stock(self):
         part = chuck_project("bolt",[0,-8,-3])
         previous = deepcopy(part)

@@ -188,7 +188,7 @@ def rotary_link(ctx, row, q, kind):
     return {"op":row["op"],"tool":row["tool"],"kind":kind,"q":q,"source":-1,"link_role":"fixture_avoidance"}
 
 
-def rotary_fixture_route(ctx, part, setup, envelopes, trace):
+def rotary_fixture_route(ctx, part, setup, report, envelopes, trace, recover):
     machine = part["machine"]
     limits = machine["limits"]
     park = machine["park"]
@@ -204,6 +204,7 @@ def rotary_fixture_route(ctx, part, setup, envelopes, trace):
         cuts.append(cuts[i]+(1 if rotary_cutting(row) else 0))
     lifts = 0
     skipped = 0
+    recovered = 0
     ranges = []
     result = trace
     if hits[-1] > 0:
@@ -228,33 +229,46 @@ def rotary_fixture_route(ctx, part, setup, envelopes, trace):
                 b = trace[stop]
                 require(rotary_anchor(ctx,a,stock,envelopes) and rotary_anchor(ctx,b,stock,envelopes),
                         "no verified safe rejoin around rotary fixture")
-                height = rotary_route_height(ctx,a["q"],b["q"],stock,envelopes,minimum)
-                require(height <= limits[2][1]-0.000001,"rotary fixture lift exceeds machine Z travel")
-                u = add_axis(a["q"],2,height)
-                v = add_axis(b["q"],2,height)
-                require(not rotary_fixture_hit(ctx,envelopes,a["q"],u) and not rotary_fixture_hit(ctx,envelopes,u,v)
-                        and not rotary_fixture_hit(ctx,envelopes,v,b["q"]),"no verified safe lift around rotary fixture")
-                if a["q"] != u:
-                    result.append(rotary_link(ctx,a,u,"retract"))
-                if u != v:
-                    result.append(rotary_link(ctx,b,v,"rapid"))
-                result.append(ctx.overlay(b,{"link_role":"fixture_avoidance"}))
-                lifts = lifts+1
                 count = cuts[stop]-cuts[start]
-                skipped = skipped+count
-                if count > 0:
-                    first = -1
-                    last_source = -1
-                    for j in ctx.steps(stop-start):
-                        row = trace[start+j+1]
-                        if rotary_cutting(row):
-                            if first == -1:
-                                first = row["source"]
-                            last_source = row["source"]
-                    ranges.append({"first_source":first,"last_source":last_source,"feed_spans":count})
+                salvaged = ctx.recover_rotary_cuts(part,setup,report,stock,envelopes,trace,hits,start,stop,minimum) if recover and count > 0 else None
+                if salvaged != None:
+                    for j in ctx.steps(len(salvaged["trace"])):
+                        result.append(salvaged["trace"][j])
+                    for j in ctx.steps(len(salvaged["skipped_ranges"])):
+                        ranges.append(salvaged["skipped_ranges"][j])
+                    lifts = lifts+salvaged["lifts"]
+                    skipped = skipped+count-salvaged["retained"]
+                    recovered = recovered+salvaged["retained"]
+                else:
+                    height = rotary_route_height(ctx,a["q"],b["q"],stock,envelopes,minimum)
+                    require(height <= limits[2][1]-0.000001,"rotary fixture lift exceeds machine Z travel")
+                    u = add_axis(a["q"],2,height)
+                    v = add_axis(b["q"],2,height)
+                    require(not rotary_fixture_hit(ctx,envelopes,a["q"],u) and not rotary_fixture_hit(ctx,envelopes,u,v)
+                            and not rotary_fixture_hit(ctx,envelopes,v,b["q"]),"no verified safe lift around rotary fixture")
+                    if a["q"] != u:
+                        result.append(rotary_link(ctx,a,u,"retract"))
+                    if u != v:
+                        result.append(rotary_link(ctx,b,v,"rapid"))
+                    result.append(ctx.overlay(b,{"link_role":"fixture_avoidance"}))
+                    lifts = lifts+1
+                    skipped = skipped+count
+                    if count > 0:
+                        first = -1
+                        last_source = -1
+                        for j in ctx.steps(stop-start):
+                            row = trace[start+j+1]
+                            if rotary_cutting(row):
+                                if first == -1:
+                                    first = row["source"]
+                                last_source = row["source"]
+                        ranges.append({"first_source":first,"last_source":last_source,"feed_spans":count})
         require(cuts[-1] == 0 or skipped < cuts[-1],"rotary fixture blocks every cutting pass")
-    return {"trace":result,"fixture_routing":{"mode":"rotary_z","lift_spans":lifts,"detours":0,
-                                                "skipped_cut_spans":skipped,"skipped_ranges":ranges}}
+    require(recovered == 0 or len(result) <= max(60000,len(trace)),"rotary fixture routing exceeds toolpath budget")
+    stats = {"mode":"rotary_z","lift_spans":lifts,"detours":0,"skipped_cut_spans":skipped,"skipped_ranges":ranges}
+    if recover:
+        stats = ctx.overlay(stats,{"recovered_cut_spans":recovered})
+    return {"trace":result,"fixture_routing":stats}
 
 
 def chuck_fixture_radius(ctx, body, pivot):
@@ -476,7 +490,10 @@ def route_fixture_chain(ctx, part, reports, trace):
                     require(not rotary_fixture_hit(ctx,envelopes,rows[j]["q"],rows[j+1]["q"]),
                             "native side exit route enters fixture or machine clearance")
             else:
-                routed = rotary_fixture_route(ctx,part,setup,envelopes,rows)
+                cfg = ctx.getv(part,"fixture_avoidance",{})
+                recover = (ctx.getv(cfg,"recover_cuts",False) and rep["job"]["method"] != "native_ball_uv"
+                           and (tool["role"] == "flat" or tool["role"] == "ball"))
+                routed = rotary_fixture_route(ctx,part,setup,rep,envelopes,rows,recover)
                 rows = routed["trace"]
                 rep = ctx.overlay(rep,{"plan":ctx.overlay(rep["plan"],{"fixture_routing":routed["fixture_routing"]})})
         elif len(ctx.getv(part["machine"],"fixture_clearance_bodies",[])) > 0:
