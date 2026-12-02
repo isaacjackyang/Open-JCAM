@@ -20,7 +20,7 @@ function checkWorkpieceFile(part){
   checkToolLibrary(part.tools);
 }
 async function validateWorkpieceFile(part){
-  if(part.scene_objects?.length)checkWorkpieceFile(part);
+  if(part.scene_objects?.length || cadRebindPending(part))checkWorkpieceFile(part);
   else await validateWorkpiece(part);
 }
 async function validateWorkpiece(part){

@@ -79,6 +79,7 @@ def native_travel_limits(ctx, travel, machine, setup):
 
 
 def resolve_cad(ctx, part, op, setup, p, method):
+    require(not ctx.getv(op,"geometry_rebind_required",False), "CAD reference belongs to another revision")
     faces = ctx.getv(op, "faces", [])
     eid = ctx.getv(op, "edge", "")
     boundary = ctx.getv(op, "boundary_edges", [])

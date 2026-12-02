@@ -83,6 +83,9 @@ fn main() {
         if command == "exact-stock" {
             return step::exact_stock(&project);
         }
+        if command == "compare-cad" {
+            return step::compare_cad(&project);
+        }
         axiscam::run(command, &project)
     })();
     match result {

@@ -52,7 +52,7 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library", "/project-revision", "/prepare-native-face")
+                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library", "/project-revision", "/prepare-native-face", "/compare-cad")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
@@ -61,11 +61,10 @@ def handler(html, python, lib, token):
                 return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if (
-                    not 0
-                    < size
-                    <= (2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision", "/prepare-native-face") else MAX_BYTES)
-                ):
+                limit = 2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision", "/prepare-native-face") else MAX_BYTES
+                if self.path == "/compare-cad":
+                    limit = 8 * ((MAX_BYTES + 2) // 3) + 1024 * 1024
+                if not 0 < size <= limit:
                     raise ValueError("STEP file exceeds size limit or is empty")
                 data = self.rfile.read(size)
                 if len(data) != size:
@@ -85,6 +84,10 @@ def handler(html, python, lib, token):
                     from axiscam.exact_stock import simulate
 
                     topology = simulate(json.loads(data), python=python, lib=lib)
+                elif self.path == "/compare-cad":
+                    from axiscam.cad_rebind import compare
+
+                    topology = compare(json.loads(data), python=python, lib=lib)
                 elif self.path == "/prepare-native-face":
                     from axiscam.step_import import prepare_native
 

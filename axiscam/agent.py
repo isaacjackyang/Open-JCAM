@@ -138,6 +138,13 @@ def prepare_native_face(request: dict) -> dict:
     return prepare_native(request)
 
 @server.tool()
+def compare_cad_geometry(request: dict) -> dict:
+    """Match selected face and edge IDs between original STEP or IGES revisions."""
+    from .cad_rebind import compare
+
+    return compare(request)
+
+@server.tool()
 def list_capabilities() -> dict:
     """List executable machining capabilities and post dialects."""
     return json.loads(files("axiscam").joinpath("capabilities.json").read_text())

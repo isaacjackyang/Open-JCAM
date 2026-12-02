@@ -233,7 +233,7 @@ class AgentIntegration(unittest.TestCase):
             ):
                 await session.initialize()
                 tools = await session.list_tools()
-                self.assertEqual(len(tools.tools), 33)
+                self.assertEqual(len(tools.tools), 34)
                 if Path("/usr/lib/freecad/lib").exists():
                     import base64
                     file=ROOT/"examples/sloped-plate.step"
@@ -245,6 +245,14 @@ class AgentIntegration(unittest.TestCase):
                     self.assertEqual(json.loads(r.content[0].text)["kind"],"iges_topology")
                     asset = await session.call_tool("store_asset", {"data_base64":base64.b64encode(iges.read_bytes()).decode()})
                     digest = json.loads(asset.content[0].text)["sha256"]
+                    comparison = await session.call_tool("compare_cad_geometry", {"request":{
+                        "previous":json.loads(r.content[0].text),
+                        "current":{"kind":"iges_topology","sha256":digest,"exchange_asset_sha256":digest},
+                        "faces":["Face1"],
+                    }})
+                    self.assertFalse(comparison.isError,comparison.content)
+                    self.assertEqual(json.loads(comparison.content[0].text)["faces"]["Face1"],
+                                     {"status":"matched","id":"Face1"})
                     c, s = math.cos(math.radians(12)), math.sin(math.radians(12))
                     prepared = await session.call_tool("prepare_native_face", {"request":{
                         "asset_sha256":digest, "source_name":iges.name, "face":"Face1", "step":1.5, "safe":1,

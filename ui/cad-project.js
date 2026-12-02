@@ -20,8 +20,8 @@ function cadIds(op, mode) {
   return mode === "edge" ? (op.edge ? [op.edge] : []) : op[mode] || [];
 }
 function staleCad(op, cad) {
-  return (
-    !!op.source_sha256 &&
+  return !!op?.geometry_rebind_required || (
+    !!op?.source_sha256 &&
     (op.source_sha256 !== cad?.sha256 ||
       (op.source_deflection_mm !== undefined &&
         op.source_deflection_mm !== cad?.deflection_mm))
@@ -34,6 +34,7 @@ function bindCad(op, mode, ids, cad) {
   } else if (ids.length) op[mode] = [...ids];
   else delete op[mode];
   op.source_sha256 = cad.sha256;
+  if (ids.length) delete op.geometry_rebind_required;
   if (op.job?.method !== "native_ball_uv") op.source_deflection_mm = cad.deflection_mm;
 }
 function modelBounds(cad) {
@@ -257,9 +258,7 @@ function cadWorkspace(host) {
   switcher.setAttribute("aria-pressed",String(sceneMode));
   cadActiveSetup=null;
   if(sceneMode){fixtureScene(stage,inspector);return;}
-  const matchingModel=!cadModel || (cadModel.sha256===partDraft.cad?.sha256 &&
-    JSON.stringify(cadModel.exchange_placement)===JSON.stringify(partDraft.cad?.exchange_placement) &&
-    cadModel.deflection_mm===partDraft.cad?.deflection_mm);
+  const matchingModel = !cadModel || sameCadModel(cadModel, partDraft.cad);
   const treePanel=el("aside",undefined,"cam-tree");
   layout.classList.add("with-tree");layout.prepend(treePanel);
   const treeItem=featureTree(treePanel,cadModel,matchingModel);
@@ -349,11 +348,7 @@ function cadWorkspace(host) {
         " mm",
     ),
   );
-  const revision = cadRevision,
-    matching =
-      cad.sha256 === partDraft.cad?.sha256 &&
-      JSON.stringify(cad.exchange_placement)===JSON.stringify(partDraft.cad?.exchange_placement) &&
-      cad.deflection_mm === partDraft.cad.deflection_mm;
+  const revision = cadRevision, matching = sameCadModel(cad, partDraft.cad);
   const target = el("select"),
     method = el("select"),
     toolbar = el("div", undefined, "row actions");
@@ -411,14 +406,20 @@ function cadWorkspace(host) {
   host.append(toolbar);
   if (!matching) {
     const replace = el("button", "以此版本更新目前零件模型");
-    replace.onclick = () => {
-      const draft = structuredClone(partDraft);
-      for (const op of draft.operations)
-        if (op.source_sha256 && draft.cad)
-          op.source_deflection_mm ??= draft.cad.deflection_mm;
-      draft.cad = cad;
-      openPart(draft, partSelected);
-      note("模型已更新，請重新綁定列有提示的工序。");
+    replace.onclick = async () => {
+      const ticket = partTicket;
+      replace.disabled = true;
+      note(uiText("正在比對新版 CAD 幾何…"));
+      try {
+        const update = await rebindCadRevision(partDraft, cad);
+        if (!replace.isConnected || revision !== cadRevision || ticket !== partTicket) return;
+        openPart(update.part, partSelected);
+        note(cadRebindSummary(update));
+      } catch (error) {
+        if (replace.isConnected) note(error.message, true);
+      } finally {
+        replace.disabled = false;
+      }
     };
     host.append(replace);
   }

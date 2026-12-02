@@ -231,7 +231,7 @@ function partPanel(host){
   part.operations.forEach((o,i)=>{
     const row=el('tr');row.append(el('td',String(i+1)));const cell=el('td');
     const b=button(cell,o.id,()=>openPart(part,i));b.setAttribute('aria-pressed',String(i===partSelected));if(i===partSelected)b.className='primary';
-    if(staleCad(o,part.cad)||(o.machining_region?.source_sha256&&staleCad(o.machining_region,part.cad))){const warning=el('span',' · 須重新選面／邊');warning.className='cad-stale';cell.append(warning);}
+    if(staleCad(o,part.cad)||staleCad(o.machining_region,part.cad)){const warning=el('span',' · 須重新選面／邊');warning.className='cad-stale';cell.append(warning);}
     row.append(cell,el('td',CAM_METHODS.methods[o.job.method]?.label||o.job.method),el('td',o.setup),el('td',o.tool));table.append(row);
   });
   const edits=el('div',undefined,'row actions');host.append(edits);

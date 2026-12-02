@@ -119,7 +119,8 @@ def prepare_region(ctx, part, op, setup):
     else:
         cad = ctx.getv(part, "cad", {})
         require(
-            len(points) == 0
+            not ctx.getv(region,"geometry_rebind_required",False)
+            and len(points) == 0
             and len(ids) > 0
             and ctx.getv(cad, "sha256", "missing")
             == ctx.getv(region, "source_sha256", "")

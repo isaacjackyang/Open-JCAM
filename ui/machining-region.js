@@ -21,9 +21,7 @@ function machiningRegionPanel(host, part, op, button, pending) {
       stale =
         saved &&
         saved.source !== "sketch" &&
-        (!cad ||
-          saved.source_sha256 !== cad.sha256 ||
-          saved.source_deflection_mm !== cad.deflection_mm);
+        (!cad || staleCad(saved,cad) || saved.source_sha256 !== cad.sha256 || saved.source_deflection_mm !== cad.deflection_mm);
     const setup = part.setups.find((s) => s.id === op.setup);
     const xy = (p) =>
       setup.model_axes
@@ -289,9 +287,14 @@ function machiningRegionPanel(host, part, op, button, pending) {
     side.onchange = reference.onchange = clearance.oninput = changed;
     function scopedProject(project) {
       const required = new Set([op.id]);
-      for (const item of [...project.operations].reverse())
-        if (required.has(item.id) && item.stock_from)
-          required.add(item.stock_from);
+      let through = -1;
+      for (let i = project.operations.length - 1; i >= 0; i--) {
+        const item = project.operations[i];
+        if (i > through && !required.has(item.id)) continue;
+        required.add(item.id);
+        if (item.stock_from) required.add(item.stock_from);
+        if (item.voxel_rest_source === "in_process") through = Math.max(through,i-1);
+      }
       return {
         ...project,
         operations: project.operations.filter((item) => required.has(item.id)),
@@ -300,6 +303,7 @@ function machiningRegionPanel(host, part, op, button, pending) {
     function spec() {
       if (clearance.value === "" || !clearance.validity.valid)
         throw Error("請填寫有效的邊界間距");
+      if (source.value !== "sketch" && !ids.length) throw Error(uiText("請選取新版 CAD 的限制範圍。"));
       const r = {
         source: source.value,
         side: side.value,
@@ -322,6 +326,12 @@ function machiningRegionPanel(host, part, op, button, pending) {
       draft.operations[idx].machining_region = spec();
       feedback.textContent = "正在裁切刀路…";
       try {
+        if (apply && cadRebindPending(part) && cadRebindPending(draft)) {
+          checkWorkpieceFile(draft);
+          openPart(draft, idx);
+          note(uiText("已套用選取，整件仍有待修正的 CAD 參照。"));
+          return;
+        }
         const report = await nativeCall("plan", scopedProject(draft));
         if (!details.isConnected || rev !== version) return;
         if (apply) {

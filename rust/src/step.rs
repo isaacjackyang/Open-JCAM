@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -91,6 +91,32 @@ pub fn exact_stock(request: &Value) -> Result<Value, String> {
     if let Some(exchange) = axiscam::asset_store::exchange_asset(&descriptor["cad"])? {
         descriptor["cad"]["exchange_base64"] = Value::String(exchange);
     }
+    run_occt(&descriptor, include_str!("../../axiscam/exact_worker.py"))
+}
+
+pub fn compare_cad(request: &Value) -> Result<Value, String> {
+    if !request.is_object() {
+        return Err("expected a CAD comparison request".into());
+    }
+    let mut descriptor = json!({"faces":request.get("faces").cloned().unwrap_or(json!([])),
+                               "edges":request.get("edges").cloned().unwrap_or(json!([]))});
+    for key in ["previous", "current"] {
+        let cad = request.get(key).filter(|value| value.is_object()).ok_or("provide both CAD revisions")?;
+        let mut revision = json!({});
+        for name in ["sha256", "kind", "exchange_base64", "exchange_placement"] {
+            if let Some(value) = cad.get(name) {
+                revision[name] = value.clone();
+            }
+        }
+        if let Some(exchange) = axiscam::asset_store::exchange_asset(cad)? {
+            revision["exchange_base64"] = Value::String(exchange);
+        }
+        descriptor[key] = revision;
+    }
+    run_occt(&descriptor, include_str!("../../axiscam/cad_rebind_worker.py"))
+}
+
+fn run_occt(descriptor: &Value, worker: &str) -> Result<Value, String> {
     let python = std::env::var("AXISCAM_FREECAD_PYTHON")
         .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
     let mut child = Command::new(python)
@@ -101,7 +127,7 @@ pub fn exact_stock(request: &Value) -> Result<Value, String> {
                 "\n",
                 include_str!("../../axiscam/exact_runner.py")
             ),
-            include_str!("../../axiscam/exact_worker.py"),
+            worker,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -110,7 +136,7 @@ pub fn exact_stock(request: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     serde_json::to_writer(
         child.stdin.take().ok_or("missing kernel input")?,
-        &descriptor,
+        descriptor,
     )
     .map_err(|e| e.to_string())?;
     let output = child.wait_with_output().map_err(|e| e.to_string())?;

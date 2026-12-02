@@ -10,7 +10,7 @@ try { treeAutoPath = localStorage.getItem("open-jcam.tree.autopath") === "1"; } 
 let treeSelection = null, toolpathSerial = 0, treeCollapsed = new Set(["tools"]);
 const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["xyz","xyz_ac","sim_ac"], xyzc:["xyzc"]};
 const treeToolRoles = {flat:"平刀", ball:"球刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
-const treeGeometryKeys = ["faces","boundary_edges","hole_edges","edge","island_edges","limit_to_faces","source_sha256","source_deflection_mm"];
+const treeGeometryKeys = ["faces","boundary_edges","hole_edges","edge","island_edges","limit_to_faces","source_sha256","source_deflection_mm","geometry_rebind_required"];
 // Parameters that the CAD binding derives from the picked faces or edges.
 const treeDerivedFields = new Set(["surface_mesh","seed_edges","pattern_center","mesh","mesh_origin","nx","ny","base","boundary","poly_islands","holes","width_path","path","native_contact_rows","native_clearance_z","native_source"]);
 
@@ -130,7 +130,7 @@ function addToolpath(cad, matching) {
   note(uiText("已新增 {id}，請在右側設定工法、刀具與加工幾何。", {id: draft.id}));
 }
 function treeStatus(part, op) {
-  if (staleCad(op, part.cad) || (op.machining_region?.source_sha256 && staleCad(op.machining_region, part.cad))) return ["stale", "須重選幾何"];
+  if (staleCad(op, part.cad) || staleCad(op.machining_region, part.cad)) return ["stale", "須重選幾何"];
   if (toolpathDirty.has(op)) return ["edited", "已修改"];
   return ["ok", "已計算"];
 }
@@ -777,15 +777,19 @@ async function computeToolpath(current, ticket, progress) {
   }
   if (isOp) part.operations[current.index] = op; else part.operations.push(op);
   const index = isOp ? current.index : part.operations.length - 1;
-  const result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
-  progress?.done("刀路計算完成");
+  const repairing = cadRebindPending(part);
+  let result;
+  if (repairing) checkWorkpieceFile(part);
+  else result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
+  progress?.done(repairing ? uiText("已套用選取，整件仍有待修正的 CAD 參照。") : "刀路計算完成");
   if (ticket !== partTicket) throw Error("專案已變更，請重新計算刀路。");
   if (!isOp) {
     const list = partToolpathDrafts(partDraft);
     list.splice(list.indexOf(item), 1);
   }
-  toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
+  if (result) toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
   treeSelection = {kind: "op", index};
   openPart(part, index, "cad");
-  note(uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length}));
+  note(result ? uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length})
+    : uiText("已套用選取，整件仍有待修正的 CAD 參照。"));
 }

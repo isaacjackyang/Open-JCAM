@@ -4,7 +4,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，內建 **Model Context Protocol（
 
 ## 用 AI Agent 做 CAM
 
-Python 與 Rust 版各提供相同的 32 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+Python 與 Rust 版各提供相同的 34 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -117,7 +117,9 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 
 **計算進度**　兩個核心規劃整件時都會回報階段：逐道工序（第 i／n 道）、組合機台軌跡、檢查治具遮蔽。CLI 加 `--progress` 或設定環境變數 `AXISCAM_PROGRESS=1`，會在 stderr 逐行輸出 `{"progress":{"stage":…,"done":…,"total":…}}`；工作台的 WebAssembly 透過 `env.progress` 匯入函式把同樣的階段顯示在進度列。
 
-「曲面離散弦差」以毫米表示。預設 0.05 mm，可先用於一般預覽；要檢查精修細節，可依圖面公差縮小並重算。按「依弦差重新讀取曲面」可由原始 STEP／IGES 重建。更新至既有零件時需重新確認舊工序綁定的面與邊。STL 已是三角網格，要改善原始弦差應從 CAD 重新輸出。刀路弦差、步距、刀位間距與殘脊高度由各工法設定。
+「曲面離散弦差」以毫米表示。預設 0.05 mm，可先用於一般預覽；要檢查精修細節，可依圖面公差縮小並重算。按「依弦差重新讀取曲面」可由原始 STEP／IGES 重建。相同原檔重新離散時可沿用拓樸識別。STL 已是三角網格，要改善原始弦差應從 CAD 重新輸出。刀路弦差、步距、刀位間距與殘脊高度由各工法設定。
+
+匯入新版後，在 CAD 工作區按「以此版本更新目前零件模型」。工作台會以原始 STEP／IGES 的實際位置、方向與完整幾何重疊比對面和邊，沿用唯一相符的工序選取與限制範圍。STL 以實際尺寸和相同的三角面及邊點比對。工序有待重選的參照時仍可儲存及重開，須完成重選才可驗證及輸出 NC。若已匯入舊版專屬的三維剩料，可使用原始毛坯或匯入新版剩料。[CAD 換版操作](docs/workbench-ui.zh-TW.md#更新-cad-版本)
 
 沒有模型時，在「零件專案」按「新建無模型零件」，即可從 60 × 30 × 10 mm 虛擬方料與一道可編輯的直槽工序開始。在「模擬毛坯」輸入長、寬、高、最小 X／Y 與頂面 Z，按「套用虛擬毛坯」即可執行選定模式。方料位置採用裝夾座標，兩種模擬共用這組設定，且會隨零件專案保存。
 
@@ -389,7 +391,7 @@ rust/target/release/open-jcam mcp
 | 加工任務 | MCP 工具 |
 | --- | --- |
 | 查詢能力、工法與專案格式 | `list_capabilities`、`machining_methods`、`project_schema`、`part_schema` |
-| 匯入幾何、選擇材料與切削條件 | `import_step`、`import_iges`、`machining_materials`、`recommend_cutting_data` |
+| 匯入或比對 CAD、取得切削條件 | `import_step`、`import_iges`、`compare_cad_geometry`、`machining_materials`、`recommend_cutting_data` |
 | 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face` |
 | 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
@@ -397,6 +399,8 @@ rust/target/release/open-jcam mcp
 | 讀寫本機工件修訂 | `project_revision` |
 | 登錄資產與讀取片段 | `store_asset`、`get_asset` |
 | 提交、查詢與取消長工作 | `start_job`、`get_job`、`cancel_job` |
+
+`compare_cad_geometry` 的 `request` 與 CLI `compare-cad` 共用 `previous`、`current`、`faces`、`edges`。前兩項帶 `kind`、`sha256` 和 `exchange_base64` 或 `exchange_asset_sha256`，可加上 `exchange_placement`。回傳逐一選取的 `matched`、`changed` 或 `ambiguous`，只有唯一匹配附新版 ID。
 
 規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
 

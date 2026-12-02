@@ -314,6 +314,7 @@
           "limit_to_faces": {
             "type": "boolean"
           },
+          "geometry_rebind_required": {"type": "boolean"},
           "source_deflection_mm": {
             "type": "number",
             "minimum": 1e-06,
@@ -327,6 +328,7 @@
             ],
             "additionalProperties": false,
             "properties": {
+              "geometry_rebind_required": {"type": "boolean"},
               "source": {
                 "enum": [
                   "sketch",

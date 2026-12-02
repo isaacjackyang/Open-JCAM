@@ -64,6 +64,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         Some("request"),
     ),
     (
+        "compare_cad_geometry",
+        "Match selected face and edge IDs between original STEP or IGES revisions.",
+        Some("request"),
+    ),
+    (
         "part_schema",
         "Get the ordered part and machine profile contract.",
         None,
@@ -186,6 +191,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "exact_stock" => crate::step::exact_stock(args),
         "import_iges" | "import_step" => exchange_topology(name, args),
         "prepare_native_face" => crate::step::prepare_native(&args["request"]),
+        "compare_cad_geometry" => crate::step::compare_cad(&args["request"]),
         "part_schema" => axiscam::run("part-schema", &Value::Null),
         "calibrate_pivot" => axiscam::run("calibrate", &args["measurements"]),
         "machining_methods" => match args.get("method") {
