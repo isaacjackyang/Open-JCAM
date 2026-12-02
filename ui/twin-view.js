@@ -381,6 +381,8 @@ function twinScene(host, part, cad, twin) {
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
     host.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
+  } else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") {
+    host.append(el("p", "已回讀控制器 RTCP · 三菱 M800V／M80V Type 1", "editor-hint"));
   }
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;

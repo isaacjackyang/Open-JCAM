@@ -403,4 +403,12 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 控制器參考環境為 LinuxCNC 2.9 的 `xyzac-trt-kins`，使用 `sparm=identityfirst` 與參考配置的 M428／M429 remap，將 `motion.tooloffset.z` 接至 `xyzac-trt-kins.tool-offset`。共同旋轉中心模型使用 `y-offset`、`z-offset` 為零，三個 `rot-point` 與工件偏置依機台和裝夾校正。軟體內的機械軸數值以刀尖為基準，控制器依 G43 H 的量測長度換算實際主軸關節。執行前對齊機台的軸向、刀具與停機基準。換刀後回到此基準的行為由實機設定驗收。 [LinuxCNC A／C 參考配置](https://github.com/LinuxCNC/linuxcnc/tree/v2.9.4/configs/sim/axis/vismach/5axis/table-rotary-tilting)
 
-其他控制器須分別核對系列、選件、旋轉軸方向、刀長表、切削進給與啟用／解除語法。實機的行程、伺服跟隨、OEM 換刀與第一件空跑列入配機驗收。待辦依序為控制器 RTCP 配對、其他刀型精確模擬、MCP 中斷復原與跨平台驗收。
+### 三菱 M800V／M80V Type 1 RTCP
+
+**A57 三菱 XYZAC Type 1 RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案使用 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動段以獨立的 G43.4 H P1 方塊啟用。P1 關閉 G00 暫時解除功能。旋轉軸指令使用 A／C 角，XYZ 刀尖位置以隨轉台旋轉的座標系給定。切回機械軸移動時先以獨立 G49 解除，再恢復目前刀具的 G43 H。G94 同動進給依刀尖位移估時，刀尖定點換姿只發 A／C 與角進給。NC 回讀使用相同模態，按補償後的機械軸核對行程、干涉、剩料和去料。 [雙引擎驗收](../tests/test_parts.py) · [設定檔驗收](../tests/browser_machine_profiles.py)
+
+**A57 驗收。** 160 項自動化案例與 4 項 Rust 單元測試通過。雙引擎驗證刀補號、模態、G94 估時、定點換姿的中途超程、原生 STEP 曲面避讓及指定刀位精確去料。兩版 MCP 與離線 WASM 輸出相同 NC，Chromium 驗證機台設定檔、匯出重開與雙生回讀。另用獨立的 `xyzac-trt-kins` 運動學模組對照 581 個指令端點，在 40 mm 與 75 mm 刀長的共同旋轉中心模型中，位置差小於 0.000001 mm。三菱韌體與實際機台仍須配機驗收。
+
+參考配置要求加工中心系統具有五軸同動與 Type 1 選件，校正為共同旋轉中心的外 A 內 C 轉台。程式座標依附轉台（`#7908=0`），旋轉以工件零度為基準（`#7911=0`），採關節插補（`#7910=0`）。G92 各軸偏移為零。常規刀長補償使用座標移位（`#1268 ext04/bit6=1`），獨立 G43 H／G49 設為不移動（`#1247 set19/bit0=1`，`#1292 ext28/bit3=0`）。這些設定應由機台製造商或配機人員核對。輸出的 G94 時間為指令運動估計，實機速度限制、加減速、旋轉預濾波及伺服跟隨仍需按機台驗證。 [三菱 M800V／M80V 加工中心程式設計手冊，第 7.6、12.2 與 19.3 節](https://dl.mitsubishielectric.com/dl/fa/document/manual/cnc/ib1501621%28eng%29/ib1501621-1501622engk.pdf)
+
+其他控制器須分別核對系列、選件、旋轉軸方向、刀長表、切削進給與啟用／解除語法。實機的行程、伺服跟隨、OEM 換刀與第一件空跑列入配機驗收。待辦依序為 FANUC 與 Siemens 的 RTCP 配對、其他刀型精確模擬、MCP 中斷復原與跨平台驗收。

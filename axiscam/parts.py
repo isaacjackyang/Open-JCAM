@@ -159,7 +159,7 @@ def simulate(project, progress=None):
 
 def controller_tcp(project):
     machine = project.get("machine") if isinstance(project, dict) else None
-    return isinstance(machine, dict) and machine.get("tcp") == "linuxcnc_xyzac_trt"
+    return isinstance(machine, dict) and machine.get("tcp", "cam_axes") != "cam_axes"
 
 
 def motion_plan(project, progress=None):
@@ -231,17 +231,15 @@ def program(groups):
                 checks.extend([None] * 3)
                 serial += 1
             else:
-                lines.append(
-                    " ".join(
-                        k
-                        + (
-                            str(int(v))
-                            if float(v).is_integer() and k in "GMSHTPLD"
-                            else f"{v:.7f}"
-                        )
-                        for k, v in row
-                    )
-                )
+                words = []
+                for key, value in row:
+                    if key == "G" and value == 43.4:
+                        words.append("G43.4")
+                    elif key in "GMSHTPLD" and float(value).is_integer():
+                        words.append(f"{key}{int(value)}")
+                    else:
+                        words.append(f"{key}{value:.7f}")
+                lines.append(" ".join(words))
                 checks.append(row)
         mapping.append(
             dict(
@@ -305,7 +303,7 @@ def post(project, progress=None):
     text = "\n".join(lines) + "\n"
     dialect = project["operations"][0]["job"]["post"]
     read = readback(groups, text)
-    if controller_tcp(project) and "M428" in lines:
+    if controller_tcp(project) and any(line == "M428" or line.startswith("G43.4 ") for line in lines):
         read["tcp"] = project["machine"]["tcp"]
     return dict(
         post=dialect,
@@ -337,7 +335,8 @@ def read_motion(ctx, project, report, text, *, groups=None, verify_access=True):
     if controller_tcp(project):
         if verify_access:
             native_rest.verify_native_rtcp_links(ctx, project, report["operations"], trace)
-        if any(row == [["M", 428]] for group in rotary_groups for row in group["rows"]):
+        if any(row == [["M", 428]] or row[0] == ["G", 43.4]
+               for group in rotary_groups for row in group["rows"]):
             verification["tcp"] = project["machine"]["tcp"]
     return verification, trace
 

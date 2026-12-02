@@ -604,7 +604,7 @@
           ]
         },
         "tcp": {
-          "enum": ["cam_axes", "linuxcnc_xyzac_trt"]
+          "enum": ["cam_axes", "linuxcnc_xyzac_trt", "mitsubishi_m800v_type1"]
         },
         "park": {
           "type": "array",

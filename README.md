@@ -344,7 +344,9 @@ python -m open_jcam volume motion.json
 
 在「機台設定檔」的「五軸刀尖點補償」選擇「控制器 RTCP · LinuxCNC XYZAC」。新建的 LinuxCNC 五軸同動設定檔會預選此模式。整件後處理使用工件座標的刀尖 XYZ 與 A／C 姿態，以 G43 H 使用控制器刀長表，在同動刀路啟用 M428，回到機械軸定位前以 M429 解除。數位雙生回讀補償中的機械軸軌跡，檢查行程、機件與治具干涉，並按同一軌跡計算去料。
 
-這個參考配置使用共同旋轉中心的 A／C 轉台、LinuxCNC `xyzac-trt-kins` 及對應的 M428／M429 remap。CLI 與 MCP 的整件專案使用 `machine.tcp: "linuxcnc_xyzac_trt"` 並選擇 `linuxcnc` 後處理。實機的軸向、旋轉中心、裝夾、刀長與停機位置仍須配機驗收。FANUC、Siemens 與三菱的 RTCP 配對列入後續。 [驗收與參考配置](docs/SDD.zh-TW.md#2026-12-03-五軸同動-rtcp-要求)
+這個參考配置使用共同旋轉中心的 A／C 轉台、LinuxCNC `xyzac-trt-kins` 及對應的 M428／M429 remap。CLI 與 MCP 的整件專案使用 `machine.tcp: "linuxcnc_xyzac_trt"` 並選擇 `linuxcnc` 後處理。實機的軸向、旋轉中心、裝夾、刀長與停機位置仍須配機驗收。 [LinuxCNC 參考配置](docs/SDD.zh-TW.md#2026-12-03-五軸同動-rtcp-要求)
+
+三菱 M800V／M80V 的整件專案可選「控制器 RTCP · 三菱 M800V／M80V Type 1」，對應 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動區段以 G43.4 選擇刀長補償，使用 G94，回到機械軸定位前以 G49 解除並恢復同一刀長。實機須核對轉台座標、旋轉插補和刀長切換參數。FANUC 與 Siemens 的 RTCP 配對列入後續。 [三菱參考配置與驗收](docs/SDD.zh-TW.md#三菱-m800vm80v-type-1-rtcp)
 
 ## LinuxCNC 五軸後處理與 NC 切削模擬
 

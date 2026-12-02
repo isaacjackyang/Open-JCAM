@@ -71,7 +71,7 @@ pub fn simulate(part: &Value) -> Result<Value> {
     twin(part, &motion_plan(part)?)
 }
 fn controller_tcp(part: &Value) -> bool {
-    part["machine"]["tcp"] == "linuxcnc_xyzac_trt"
+    part["machine"]["tcp"].as_str().is_some_and(|mode| mode != "cam_axes")
 }
 pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
     let mut planned = plan(part)?;
@@ -112,6 +112,11 @@ struct Program {
     mapping: Vec<Value>,
     trace_indices: Vec<Option<usize>>,
 }
+impl Program {
+    fn enables_rtcp(&self) -> bool {
+        self.lines.iter().any(|line| line == "M428" || line.starts_with("G43.4 "))
+    }
+}
 fn program(groups: Value) -> Result<Program> {
     let mut p = Program {
         lines: vec![],
@@ -147,7 +152,9 @@ fn program(groups: Value) -> Result<Program> {
                 for w in row.as_array().unwrap() {
                     let key = w[0].as_str().unwrap();
                     let v = w[1].as_f64().ok_or("invalid NC value")?;
-                    tokens.push(if "GMSHTPLD".contains(key) && v.fract() == 0. {
+                    tokens.push(if key == "G" && v == 43.4 {
+                        "G43.4".to_owned()
+                    } else if "GMSHTPLD".contains(key) && v.fract() == 0. {
                         format!("{key}{v:.0}")
                     } else {
                         format!("{key}{v:.7}")
@@ -239,7 +246,7 @@ pub fn post(part: &Value) -> Result<Value> {
     let dialect = &part["operations"][0]["job"]["post"];
     let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
     let mut read = readback(&p, &nc, None)?;
-    if controller_tcp(part) && p.lines.iter().any(|line| line == "M428") {
+    if controller_tcp(part) && p.enables_rtcp() {
         read["tcp"] = part["machine"]["tcp"].clone();
     }
     Ok(json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],
@@ -281,7 +288,7 @@ fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>
         if verify_access {
             call("verify_native_rtcp_links", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
         }
-        if p.lines.iter().any(|line| line == "M428") {
+        if p.enables_rtcp() {
             verification["tcp"] = part["machine"]["tcp"].clone();
         }
     }

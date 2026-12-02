@@ -259,6 +259,17 @@ def rtcp_machine_pose(pose, pivot, origin):
     return [q[0],q[1],q[2],pose[3],pose[4]]
 
 
+def programmed_xyz_distance(a, b):
+    return hypot(hypot(b[0]-a[0],b[1]-a[1]),b[2]-a[2])
+
+
+def nc_xyz_words(point):
+    # The part post serializes XYZ to seven decimal places.
+    return [floor(point[0]*10000000+.5)/10000000,
+            floor(point[1]*10000000+.5)/10000000,
+            floor(point[2]*10000000+.5)/10000000]
+
+
 def rtcp_machine_span(ctx, start, stop, pivot, origin):
     turn = radians(abs(stop[3]-start[3])+abs(stop[4]-start[4]))
     dx = stop[0]-start[0]
@@ -1410,13 +1421,18 @@ def part_blocks(ctx, part, reports, trace):
         "duplicate machine macro action or code",
     )
     dialect = reports[0]["job"]["post"]
-    controller_tcp = ctx.getv(machine,"tcp","cam_axes") == "linuxcnc_xyzac_trt"
-    if controller_tcp:
+    profile = ctx.getv(machine,"tcp","cam_axes")
+    linuxcnc_tcp = profile == "linuxcnc_xyzac_trt"
+    mitsubishi_tcp = profile == "mitsubishi_m800v_type1"
+    if linuxcnc_tcp:
         require(dialect == "linuxcnc" and machine["model"] == "xyzac",
                 "RTCP reference profile requires LinuxCNC and an XYZAC table")
         for i in ctx.steps(len(macros)):
             require(macros[i]["code"] != 428 and macros[i]["code"] != 429,
                     "RTCP profile reserves M428 and M429")
+    if mitsubishi_tcp:
+        require(dialect == "mitsubishi" and machine["model"] == "xyzac",
+                "Mitsubishi Type 1 RTCP requires the Mitsubishi post and an XYZAC table")
     if dialect == "linuxcnc":
         header = [
             [
@@ -1449,7 +1465,7 @@ def part_blocks(ctx, part, reports, trace):
             ],
         ]
     header.append([["M", 5]])
-    if controller_tcp:
+    if linuxcnc_tcp:
         header.append([["M", 429]])
     blocks = [{"op": "", "source": -1, "rows": header}]
     last = machine["park"]
@@ -1471,9 +1487,10 @@ def part_blocks(ctx, part, reports, trace):
             op = ctx.lookup(part["operations"], rec["op"])
             setup = ctx.lookup(part["setups"], op["setup"])
             tool = ctx.lookup(part["tools"], rep["tool"])
+            length_offset = ctx.getv(tool,"offset",tool["slot"])
             origin = setup["origin_mm"]
             mode = rep["plan"]["coordinates"]
-            tcp_operation = controller_tcp and mode == "tool_pose"
+            tcp_operation = (linuxcnc_tcp or mitsubishi_tcp) and mode == "tool_pose"
             native_arc = job["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False)
             if native_arc and dialect == "linuxcnc":
                 rows.append([["G", 91.1]])
@@ -1532,7 +1549,7 @@ def part_blocks(ctx, part, reports, trace):
                 else:
                     rows.append([["T", tool["slot"]], ["M", 6]])
                     rows.append(
-                        [["G", 43], ["H", ctx.getv(tool, "offset", tool["slot"])]]
+                        [["G", 43], ["H", length_offset]]
                     )
                 last_slot = tool["slot"]
             aux = user_blocks(ctx, macros, ctx.getv(op, "before", []))
@@ -1557,7 +1574,14 @@ def part_blocks(ctx, part, reports, trace):
             role = ctx.getv(rec,"link_role","")
             next_tcp = tcp_operation and rec["source"] >= 0 and role != "fixture_avoidance" and role != "rest_clearance"
             if next_tcp != tcp:
-                rows.append([["M",428 if next_tcp else 429]])
+                if linuxcnc_tcp:
+                    rows.append([["M",428 if next_tcp else 429]])
+                elif next_tcp:
+                    require(length_offset > 0,"Mitsubishi Type 1 RTCP requires a tool length offset")
+                    rows.append([["G",43.4],["H",length_offset],["P",1]])
+                else:
+                    rows.append([["G",49]])
+                    rows.append([["G",43],["H",length_offset]])
                 tcp = next_tcp
             dc = abs(q[4] - last[4])
             da = abs(q[3] - last[3])
@@ -1641,7 +1665,20 @@ def part_blocks(ctx, part, reports, trace):
                 coordinates = rtcp_workpiece_pose(q,machine["pivot_mm"],origin) if tcp else [
                     q[0]-origin[0],q[1]-origin[1],q[2]-origin[2]
                 ]
-                row = [["G", 1], ["X",coordinates[0]], ["Y",coordinates[1]], ["Z",coordinates[2]]]
+                row = [["G", 1]]
+                rotary_only = False
+                if tcp and mitsubishi_tcp:
+                    start = rtcp_workpiece_pose(last,machine["pivot_mm"],origin)
+                    words = nc_xyz_words(coordinates)
+                    commanded_travel = programmed_xyz_distance(nc_xyz_words(start),words)
+                    rotary_only = commanded_travel == 0 and da+dc > 0
+                    require(rotary_only or commanded_travel > 0,
+                            "Mitsubishi RTCP movement below NC resolution")
+                    coordinates = words
+                if not rotary_only:
+                    row.append(["X",coordinates[0]])
+                    row.append(["Y",coordinates[1]])
+                    row.append(["Z",coordinates[2]])
                 if mode == "tool_pose" or mode == "XYZA" or mode == "XYZAC":
                     row.append(["A", q[3]])
                 if mode == "tool_pose" or mode == "XYZAC" or live:
@@ -1660,19 +1697,34 @@ def part_blocks(ctx, part, reports, trace):
                         )
                         + tool["stickout_mm"]
                     )
-                    rate = feed
                     if tcp:
-                        start = rtcp_workpiece_pose(last,pivot,origin)
-                        travel = hypot(hypot(coordinates[0]-start[0],coordinates[1]-start[1]),coordinates[2]-start[2])
-                        rate = min(feed,machine["linear_rate"])
+                        if mitsubishi_tcp:
+                            travel = commanded_travel
+                        else:
+                            start = rtcp_workpiece_pose(last,pivot,origin)
+                            travel = programmed_xyz_distance(start,coordinates)
+                    rate = min(feed,machine["linear_rate"]) if tcp else feed
                     duration = max(
                         0.02 / 60,
                         (travel + arm * radians(da + dc)) / rate,
                         max(da, dc) / machine["rotary_rate"],
                     )
-                    rows.append([["G", 93]])
-                    seconds = 60 * duration
-                    row.append(["F", 1 / duration])
+                    if mitsubishi_tcp:
+                        # At G94, TCP translation is measured in the table
+                        # frame. Rotary-only blocks use degrees. Outside TCP,
+                        # Mitsubishi combines linear and angular command distance.
+                        angular_distance = hypot(da,dc)
+                        distance = hypot(travel,angular_distance)
+                        if tcp:
+                            distance = angular_distance if rotary_only else travel
+                        programmed_feed = floor(distance/duration*10000000)/10000000
+                        require(programmed_feed > 0,"Mitsubishi feed is below NC resolution")
+                        row.append(["F",programmed_feed])
+                        seconds = 60*distance/programmed_feed
+                    else:
+                        rows.append([["G", 93]])
+                        seconds = 60 * duration
+                        row.append(["F", 1 / duration])
                 else:
                     seconds = 60 * travel / feed
                     row.append(["F", feed])
@@ -1760,7 +1812,9 @@ def rotary_nc_trace(ctx, part, trace, groups):
     q = machine["park"]
     elapsed = 0
     inverse_time = False
-    controller_tcp = ctx.getv(machine,"tcp","cam_axes") == "linuxcnc_xyzac_trt"
+    profile = ctx.getv(machine,"tcp","cam_axes")
+    linuxcnc_tcp = profile == "linuxcnc_xyzac_trt"
+    mitsubishi_tcp = profile == "mitsubishi_m800v_type1"
     tcp = False
     spindle_rpm = 0
     spindle_direction = 0
@@ -1812,7 +1866,9 @@ def rotary_nc_trace(ctx, part, trace, groups):
             group_index = group_index + 1
             for j in ctx.steps(len(group["rows"])):
                 row = group["rows"][j]
-                has_auxiliary = False
+                mitsubishi_enable = mitsubishi_tcp and row[0][0] == "G" and row[0][1] == 43.4
+                mitsubishi_cancel = mitsubishi_tcp and tcp and row[0][0] == "G" and row[0][1] == 49
+                has_auxiliary = mitsubishi_enable or mitsubishi_cancel
                 for k in ctx.steps(len(row)):
                     key = row[k][0]
                     if key == "M" or key == "S" or key == "T":
@@ -1823,13 +1879,20 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         spindle_direction = 1 if row[k][1] == 3 else -1 if row[k][1] == 4 else 0
                 if has_auxiliary:
                     auxiliary.append({"line": group["line_numbers"][j], "words": row})
-                if controller_tcp and row[0][0] == "M":
+                if linuxcnc_tcp and row[0][0] == "M":
                     if row[0][1] == 428:
                         require(not tcp and rec["source"] >= 0 and line == 0,"invalid RTCP enable")
                         tcp = True
                     elif row[0][1] == 429:
                         require(tcp and line == 0,"invalid RTCP cancel")
                         tcp = False
+                if mitsubishi_enable:
+                    require(not tcp and not inverse_time and rec["source"] >= 0 and line == 0,
+                            "invalid Mitsubishi RTCP enable")
+                    tcp = True
+                elif mitsubishi_cancel:
+                    require(line == 0,"invalid Mitsubishi RTCP cancel")
+                    tcp = False
                 if row[0][0] == "G":
                     g = row[0][1]
                     if g == 93 or g == 94:
@@ -1843,21 +1906,26 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         coordinate_offset = origin
                         programmed_start = q
                         if tcp:
-                            require(g == 1 and inverse_time,"RTCP requires linear G93 interpolation")
+                            require(g == 1 and inverse_time == linuxcnc_tcp,
+                                    "RTCP requires the controller's linear interpolation feed mode")
                             programmed_start = rtcp_workpiece_pose(q,machine["pivot_mm"],origin)
                             q = programmed_start
                             coordinate_offset = [0,0,0]
                         feed = 0
                         lead = 0
+                        linear_command = False
                         for k in ctx.steps(len(row)):
                             key = row[k][0]
                             value = row[k][1]
                             if key == "X":
                                 q = add_axis(q, 0, value + coordinate_offset[0])
+                                linear_command = True
                             elif key == "Y":
                                 q = add_axis(q, 1, value + coordinate_offset[1])
+                                linear_command = True
                             elif key == "Z":
                                 q = add_axis(q, 2, value + coordinate_offset[2])
+                                linear_command = True
                             elif key == "A":
                                 q = add_axis(q, 3, value)
                             elif key == "C":
@@ -1868,12 +1936,19 @@ def rotary_nc_trace(ctx, part, trace, groups):
                                 lead = value
                                 feed = value * spindle_rpm
                         if tcp:
+                            tcp_travel = programmed_xyz_distance(programmed_start,q)
                             span = rtcp_machine_span(ctx,programmed_start,q,machine["pivot_mm"],origin)
                             tcp_samples = span["samples"]
                             tcp_pad = span["error_mm"]
                             q = rtcp_machine_pose(q,machine["pivot_mm"],origin)
                         require(feed > 0, "rotary NC replay requires positive feed")
-                        travel = hypot(hypot(q[0] - previous[0], q[1] - previous[1]), q[2] - previous[2])
+                        travel = programmed_xyz_distance(previous,q)
+                        if mitsubishi_tcp:
+                            turn = hypot(q[3]-previous[3],q[4]-previous[4])
+                            if tcp:
+                                travel = tcp_travel if linear_command else turn
+                            else:
+                                travel = hypot(travel,turn)
                         duration = 60 / feed if g == 1 and inverse_time else 60 * travel / feed
                         line = group["line_numbers"][j]
                         if g == 33 or g == 33.1:

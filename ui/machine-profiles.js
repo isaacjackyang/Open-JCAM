@@ -7,6 +7,10 @@ const machineTemplates = {
   sim_ac: CAM_INDEXED,
   xyzc: CAM_SLEEVE,
 };
+const tcpProfiles = {
+  linuxcnc: "linuxcnc_xyzac_trt",
+  mitsubishi: "mitsubishi_m800v_type1",
+};
 const libraryKey = "open-jcam.machine-library.v1";
 let machineLibrary = { revision: 0, profiles: [], defaultId: null };
 const pendingProfileEdits = new WeakMap();
@@ -68,9 +72,9 @@ function checkProfile(p) {
     );
   if (Object.hasOwn(p.machine, "turn_blank"))
     throw Error("車削毛坯屬於零件，請自機台設定檔移除。");
-  if (p.machine.tcp === "linuxcnc_xyzac_trt" &&
-      (p.machine.model !== "xyzac" || p.post !== "linuxcnc"))
-    throw Error(uiText("RTCP 參考設定需要 LinuxCNC 與 XYZAC 轉台。"));
+  if (p.machine.tcp && p.machine.tcp !== "cam_axes" &&
+      (p.machine.model !== "xyzac" || tcpProfiles[p.post] !== p.machine.tcp))
+    throw Error(uiText("RTCP 參考設定需要對應的控制器後處理與 XYZAC 轉台。"));
   for (const key of ["id", "code"]) {
     if (
       new Set(p.machine.macros.map((m) => m[key])).size !==
@@ -119,8 +123,8 @@ function newProfile(architecture, source) {
   );
   const same = !source && architecture === config.machine;
   const post = same ? config.post : "linuxcnc";
-  if (!source && architecture === "sim_ac" && post === "linuxcnc") {
-    machine.tcp = "linuxcnc_xyzac_trt";
+  if (!source && architecture === "sim_ac" && tcpProfiles[post]) {
+    machine.tcp = tcpProfiles[post];
   }
   return {
     kind: "machine_profile",
@@ -474,14 +478,15 @@ function machineManager(host) {
       p.machine.pivot_mm[i],
       (m, v) => (m.pivot_mm[i] = v),
     );
-  const tcp = p.machine.model === "xyzac" ? field(axes, "五軸刀尖點補償", el("select")) : null;
+  const tcp = p.machine.model === "xyzac" ? field(grid, "五軸刀尖點補償", el("select")) : null;
   if (tcp) {
     tcp.setAttribute("aria-label", "五軸刀尖點補償");
     choices(tcp, {
       cam_axes: "CAM 解算機械軸",
       linuxcnc_xyzac_trt: "控制器 RTCP · LinuxCNC XYZAC",
+      mitsubishi_m800v_type1: "控制器 RTCP · 三菱 M800V／M80V Type 1",
     }, p.machine.tcp ?? "cam_axes");
-    axes.append(el("p", "RTCP 參考設定使用 xyzac-trt-kins、M428／M429 及刀長表。", "editor-hint"));
+    grid.append(el("p", "RTCP 依控制器設定、旋轉中心及刀長表換算刀尖。", "editor-hint"));
   }
   const cap = field(axes, "刀庫容量（刀位數）", el("input"));
   cap.type = "number";
@@ -557,7 +562,7 @@ function machineManager(host) {
       set(q.machine, input.valueAsNumber);
     if (p.machine.layout || layout.value !== "moving_spindle")
       q.machine.layout = layout.value;
-    if (tcp?.value === "linuxcnc_xyzac_trt") q.machine.tcp = tcp.value;
+    if (tcp && tcp.value !== "cam_axes") q.machine.tcp = tcp.value;
     else delete q.machine.tcp;
     if (cap.value) q.machine.magazine_capacity = cap.valueAsNumber;
     else delete q.machine.magazine_capacity;

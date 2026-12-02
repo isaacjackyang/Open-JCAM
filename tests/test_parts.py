@@ -337,16 +337,61 @@ class PartProjects(unittest.TestCase):
         plan = {"operations":report,"trace":trace}
         ctx = parts.Context()
         self.assertFalse(flow_recipes.check_twin(ctx,project,report,trace)["issues"])
-        _, decoded = parts.read_motion(ctx,project,plan,None)
-        cuts = [row for row in decoded if row["kind"] == "cut"]
-        self.assertGreater(len(cuts),2)
-        self.assertGreater(max(row["q"][0] for row in cuts),9.999)
-        self.assertEqual(len({row["nc_line"] for row in cuts}),1)
-        for row in cuts:
-            self.assertAlmostEqual(math.hypot(*row["q"][:2]),10,places=6)
-            self.assertGreater(row["rtcp_tolerance_mm"],0)
-        with self.assertRaisesRegex(ValueError,"machine travel exceeded"):
-            flow_recipes.check_twin(ctx,project,report,decoded)
+        profiles = (("linuxcnc_xyzac_trt","linuxcnc"),("mitsubishi_m800v_type1","mitsubishi"))
+        for profile,dialect in profiles:
+            with self.subTest(profile=profile):
+                project["machine"]["tcp"] = profile
+                report[0]["job"]["post"] = dialect
+                groups = flow_recipes.part_blocks(ctx,project,report,trace)
+                lines = parts.program(groups)[0]
+                _, decoded = parts.read_motion(ctx,project,plan,None,groups=groups)
+                cuts = [row for row in decoded if row["kind"] == "cut"]
+                self.assertGreater(len(cuts),2)
+                self.assertGreater(max(row["q"][0] for row in cuts),9.999)
+                self.assertEqual(len({row["nc_line"] for row in cuts}),1)
+                for row in cuts:
+                    self.assertAlmostEqual(math.hypot(*row["q"][:2]),10,places=6)
+                    self.assertGreater(row["rtcp_tolerance_mm"],0)
+                if dialect == "mitsubishi":
+                    stationary = lines[cuts[0]["nc_line"]-1]
+                    self.assertRegex(stationary,r"^G1 A0\.0+ C30\.0+ F[0-9.]+$")
+                    feed = float(stationary.split(" F")[-1])
+                    self.assertAlmostEqual(sum(row["motion_s"] for row in cuts),3600/feed)
+                with self.assertRaisesRegex(ValueError,"machine travel exceeded"):
+                    flow_recipes.check_twin(ctx,project,report,decoded)
+
+    def test_mitsubishi_type1_rtcp_restores_offsets_and_times_g94(self):
+        project = rtcp_trim_project()
+        project["machine"]["tcp"] = "mitsubishi_m800v_type1"
+        project["operations"][0]["job"]["post"] = "mitsubishi"
+        project["tools"][0]["offset"] = 6
+        output = parts.post(project)
+        self.assertEqual(output,rust("post",project))
+        code = output["nc"]
+        lines = code.splitlines()
+        enable = lines.index("G43.4 H6 P1")
+        cancel = lines.index("G49")
+        self.assertLess(lines.index("G43 H6"),enable)
+        self.assertLess(enable,cancel)
+        self.assertEqual(lines[cancel+1],"G43 H6")
+        self.assertTrue(lines[cancel+2].startswith("G1 "))
+        self.assertNotIn("G93",lines)
+        replay = parts.replay_nc(project,code)
+        near_tree(self,replay,rust("replay-nc",{"project":project,"nc":code}))
+        self.assertEqual(parts.verify(project,code),output["readback"])
+        self.assertEqual(replay["readback"]["tcp"],project["machine"]["tcp"])
+        self.assertEqual(replay["plan"]["trace"][-1]["q"],project["machine"]["park"])
+        self.assertTrue(replay["milling_replay"]["events"])
+        self.assertAlmostEqual(replay["elapsed_motion_s"],parts.estimate_time(project)["programmed_motion_s"],places=5)
+        for read in (parts.replay_nc,lambda p,n:rust("replay-nc",{"project":p,"nc":n})):
+            for bad in (code.replace("G43.4 H6 P1","G43 H6 P1"),
+                        code.replace("G43.4 H6 P1","G43.4 H6 P2")):
+                with self.assertRaisesRegex(ValueError,"line"):
+                    read(project,bad)
+        project["operations"][0]["job"]["post"] = "linuxcnc"
+        for post in (parts.post,lambda p:rust("post",p)):
+            with self.assertRaisesRegex(ValueError,"Mitsubishi Type 1 RTCP requires the Mitsubishi post"):
+                post(project)
 
     def test_rotary_replay_of_virtual_controller_posts(self):
         for name in ("fourth-axis.part.json", "indexed-side.part.json"):

@@ -294,7 +294,7 @@ def exact_geometry(ctx, part, reports, trace):
         "last_step": data["last_step"],
         "setup": ctx.lookup(part["setups"], data["setup"]),
     }
-    if ctx.getv(part["machine"],"tcp","cam_axes") == "linuxcnc_xyzac_trt":
+    if ctx.getv(part["machine"],"tcp","cam_axes") != "cam_axes":
         margins = []
         for i in ctx.steps(len(trace)):
             margins.append(ctx.getv(trace[i],"rtcp_tolerance_mm",0))
