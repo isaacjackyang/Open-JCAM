@@ -907,6 +907,7 @@
   "同動實體掃掠公差 mm": "Simultaneous solid sweep tolerance (mm)",
   "切除範圍 {low}–{high} mm³，掃掠誤差界限 {error} mm": "Removal range {low}–{high} mm³, sweep error bound {error} mm",
   "顯示保守剩料上界": "Showing the conservative remaining stock",
+  "切除上界含掃掠外殼的保守體積": "Upper removal bound includes a conservative swept-shell volume",
   "寬 Y": "Width Y",
   "封閉帶島口袋": "Closed pocket with islands",
   "將基準點對齊目標點，或以鎖點為中心旋轉。": "Align the base point with the target, or rotate about a snapped pivot.",

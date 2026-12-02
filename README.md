@@ -133,14 +133,14 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 
 封閉 STEP／IGES 目標可計算成品外殘料、過切與成品缺料體積。開放曲面仍可產生刀路並檢查剩餘毛坯。舊專案若只有拓樸網格，可在精確模式補入符合原 SHA-256 的 CAD 檔以比較成品。定位轉動時先驗算旋轉中的毛坯淨空，無法確認即停止精確計算。
 
-虛擬四／五軸同動的平刀及球刀可在精確模式使用「同動實體掃掠公差」。預設 0.05 mm，可設 0.001～1 mm。沿規劃的 XYZAC 關節軌跡切分刀段，用內外兩組掃掠實體計算切除量範圍，畫面以內掃掠結果保留較多材料。若有封閉成品，同時顯示殘料、過切與缺料的體積範圍。鑽削時須維持固定 A／C 姿態。長刀路若超過實體計算預算，可提高掃掠公差、查看較早刀位，或在數位雙生改用三維體素回放。
+虛擬四／五軸同動的平刀及球刀可在精確模式使用「同動實體掃掠公差」。預設 0.05 mm，可設 0.001～1 mm。依 XYZAC 關節軌跡建立內外掃掠實體。高密度平刀段在公差內合併，實體只保留可能接觸毛坯的刀刃高度。畫面以內掃掠結果顯示保守剩料，外掃掠的布林結果無法驗證時，回報以掃掠外殼體積估得的保守切除上界。若有封閉成品，同時顯示殘料、過切與缺料的體積範圍。鑽削時須維持固定 A／C 姿態。長刀路若超過實體計算預算，可提高掃掠公差、查看較早刀位，或在數位雙生改用三維體素回放。
 
 ```sh
 python -m open_jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
 python -m open_jcam exact-stock examples/arc.part.json
 ```
 
-CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳實際使用的公差、誤差界限、體積範圍與細分數。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心。
+CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳公差、誤差界限、體積範圍、細分數與上界計算方式。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心。
 
 ### 原生曲面五軸球刀精修
 

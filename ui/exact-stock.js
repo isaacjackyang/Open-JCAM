@@ -169,6 +169,8 @@ function exactStockView(host, part) {
       if (envelope) {
         items.shift();
         status.textContent += " · " + uiText("顯示保守剩料上界");
+        if (envelope.bounds_method === "analytic_shell_volume")
+          status.textContent += " · " + uiText("切除上界含掃掠外殼的保守體積");
       }
       metrics.textContent = items
         .filter(([, v]) => v !== undefined)

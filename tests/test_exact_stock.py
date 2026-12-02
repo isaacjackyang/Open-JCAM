@@ -13,6 +13,7 @@ from axiscam.exact_runner import run
 from test_engine import ROOT, NATIVE, rust
 from test_cutting_conditions import simple
 from test_fixture_routing import rotary_project
+from test_parts import rtcp_trim_project
 
 
 def slot_part():
@@ -65,6 +66,30 @@ def five_axis_trim_part():
 
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_dense_rtcp_trim_preserves_bounds_and_rewinds(self):
+        project = rtcp_trim_project()
+        request = {"project": project, "sweep_mm": .05}
+        earlier = exact_stock.simulate(request | {"step": 12.5})
+        later = exact_stock.simulate(request | {"step": 18})
+        complete = exact_stock.simulate(request)
+        self.assertGreater(complete["last_step"], 500)
+        self.assertLess(earlier["removed_mm3"], later["removed_mm3"])
+        self.assertLess(later["removed_mm3"], complete["removed_mm3"])
+        for sample in (earlier, later, complete):
+            sweep = sample["rotary_sweep"]
+            low, high = sweep["removed_mm3_range"]
+            self.assertAlmostEqual(low, sample["removed_mm3"])
+            self.assertAlmostEqual(low + sample["remaining_mm3"], sample["stock_mm3"])
+            self.assertLess(low, high)
+            self.assertLessEqual(high, sample["stock_mm3"])
+            self.assertLessEqual(sweep["error_mm"], .05)
+            self.assertEqual({face["pass_index"] for face in sample["faces"]}, {-1, 0})
+        self.assertLess(complete["rotary_sweep"]["subdivisions"], 100)
+        rewound = rust("exact-stock", request | {"step": 12.5})
+        self.assertEqual(rewound["rotary_sweep"]["bounds_method"], earlier["rotary_sweep"]["bounds_method"])
+        for a, b in zip(rewound["rotary_sweep"]["removed_mm3_range"], earlier["rotary_sweep"]["removed_mm3_range"]):
+            self.assertAlmostEqual(a, b, places=6)
+
     def test_five_axis_sweeps_bracket_analytic_ball_cap(self):
         worker = (ROOT / "axiscam/exact_worker.py").read_text()
         # The ball center stays at the pivot during A/C interpolation. The

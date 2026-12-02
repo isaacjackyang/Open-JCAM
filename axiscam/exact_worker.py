@@ -41,6 +41,49 @@ def flat_sweep(a, b, r, h):
     return solids
 
 
+def closed_flat_sweep(a, b, radius, height):
+    # A single shell keeps the leading flank and end caps from becoming
+    # overlapping Boolean operands at every closely spaced rotary sample.
+    if b.z < a.z:
+        a, b = b, a
+    d = b - a
+    length = math.hypot(d.x, d.y)
+    if length < 1e-7:
+        return Part.makeCylinder(radius, height + d.z, a)
+    forward = V(d.x / length, d.y / length, 0) * radius
+    side = Z.cross(forward)
+    vertical = Z * height
+
+    def arcs(point):
+        return (Part.Arc(point - side, point + forward, point + side).toShape(),
+                Part.Arc(point + side, point - forward, point - side).toShape())
+
+    front, rear = arcs(a)
+    final_front, _ = arcs(b)
+    faces = [rear.extrude(vertical), final_front.extrude(vertical)]
+    for edge in (side, -side):
+        p, q = a + edge, b + edge
+        faces.append(Part.Face(Part.makePolygon([p, q, q + vertical, p + vertical, p])))
+    if d.z < 1e-7:
+        outline = Part.Wire([Part.makeLine(a - side, b - side), final_front,
+                             Part.makeLine(b + side, a + side), rear])
+        lower = Part.Face(outline)
+        upper = lower.copy()
+        upper.translate(vertical)
+        faces.extend((lower, upper))
+    else:
+        faces.extend((Part.Face(Part.Wire([front, rear])),
+                      Part.Face(Part.Wire(arcs(b + vertical))),
+                      front.extrude(d), arcs(a + vertical)[1].extrude(d)))
+    solid = Part.makeSolid(Part.makeShell(faces))
+    if solid.Volume < 0:
+        solid.reverse()
+    expected = cylinder_sweep_volume(a, b, radius, height)
+    if not solid.isClosed() or not solid.isValid() or abs(solid.Volume - expected) > max(1e-7, expected * 1e-7):
+        raise ValueError("invalid closed rotary cutter sweep")
+    return solid
+
+
 def arc_sweep(a, b, center, r, h):
     c = V(center[0], center[1], a.z)
     u = a - c
@@ -168,15 +211,70 @@ def preview(shape, tol):
     return out
 
 
-def trim_segments(descriptor, step):
+def rotary_batch_error(rows, tool, pivot, margins):
+    a, b = rows[0][3], rows[-1][4]
+    arm = max(math.dist(a[:3], pivot), math.dist(b[:3], pivot)) + math.hypot(tool["radius_mm"], tool["flute_mm"])
+    # On each original joint-linear move the deviation in joint space is
+    # linear, so the endpoint bounds also cover its intermediate positions.
+    error = 0.0
+    for j, (_, _, _, _, pose, _) in enumerate(rows, 1):
+        t = j / len(rows)
+        line = [u + (v - u) * t for u, v in zip(a, b)]
+        turn = math.radians(abs(pose[3] - line[3]) + abs(pose[4] - line[4]))
+        error = max(error, math.dist(pose[:3], line[:3]) + turn * arm)
+    if margins:
+        error += max(margins[int(r[0])] for r in rows)
+    return error
+
+
+def sweep_segments(descriptor, tolerance):
+    # Group only consecutive samples of the same flat-cutter pass. Form the
+    # groups before applying a playback checkpoint so earlier sweeps stay fixed.
+    margins = descriptor.get("path_tolerances_mm")
+    pending = []
+    error = 0.0
+    for row in descriptor["segments"]:
+        idx, n, _, a, _, cutting = row
+        tool = descriptor["tools"][int(n)]
+        rotary_flat = cutting and len(a) == 5 and tool["shape"] == "flat"
+        if pending:
+            last = pending[-1]
+            if (rotary_flat and idx == last[0] + 1 and last[1:3] == row[1:3]
+                    and last[4] == a and len(pending) < 32):
+                pivot = descriptor["rotary_axes"][int(n)]["pivot_mm"]
+                joined = rotary_batch_error(pending + [row], tool, pivot, margins)
+                if joined <= tolerance / 4:
+                    pending.append(row)
+                    error = joined
+                    continue
+            yield pending[0][0] - 1, [*last[:3], pending[0][3], *last[4:]], error
+            pending = []
+        margin = margins[int(idx)] if margins and len(a) == 5 else 0
+        if rotary_flat:
+            pending = [row]
+            error = margin
+        else:
+            yield idx - 1, row, margin
+    if pending:
+        last = pending[-1]
+        yield pending[0][0] - 1, [*last[:3], pending[0][3], *last[4:]], error
+
+
+def trim_segments(descriptor, step, tolerance):
     # Native NC arcs are sampled in the machine trace. Join samples from the
     # same pass back onto their actual circle before building the B-rep.
     pending = None
     sweep = 0.0
-    for idx, n, owner, a, b, cutting in descriptor["segments"]:
-        if idx > math.ceil(step):
+    for start, (idx, n, owner, a, b, cutting), margin in sweep_segments(descriptor, tolerance):
+        if start >= step:
             break
-        center = descriptor["tools"][int(n)].get("arc_center") if len(a) == 3 else None
+        if len(a) == 5:
+            if pending:
+                yield pending
+                pending = None
+            yield [idx, n, owner, a, b, cutting, min(1, (step - start) / (idx - start)), margin]
+            continue
+        center = descriptor["tools"][int(n)].get("arc_center")
         if idx > step:
             fraction = step - (idx - 1)
             if center and cutting and a[2] == b[2] and a[:2] != b[:2]:
@@ -201,13 +299,13 @@ def trim_segments(descriptor, step):
                 continue
             if pending:
                 yield pending
-            pending = [idx, n, owner, a, b, cutting]
+            pending = [idx, n, owner, a, b, cutting, 1, 0]
             sweep = angle
         else:
             if pending:
                 yield pending
             pending = None
-            yield [idx, n, owner, a, b, cutting]
+            yield [idx, n, owner, a, b, cutting, 1, 0]
     if pending:
         yield pending
 
@@ -258,7 +356,18 @@ def sphere_sweep(a, b, radius):
             Part.makeCylinder(radius, d.Length, a, d)]
 
 
-def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance):
+def cylinder_sweep_volume(a, b, r, h):
+    if r <= EPS or h <= EPS:
+        return 0
+    d = b - a
+    return math.pi * r**2 * (h + abs(d.z)) + 2 * r * h * math.hypot(d.x, d.y)
+
+
+def sphere_sweep_volume(a, b, r):
+    return math.pi * r**2 * (4 * r / 3 + (b - a).Length) if r > EPS else 0
+
+
+def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance, fraction, extra=0):
     """Enclose the moving cutter between two unions of analytic solids."""
     r, h = tool["radius_mm"], tool["flute_mm"]
     ball = tool["shape"] == "ball"
@@ -272,6 +381,20 @@ def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance
     da, dc = (math.radians(abs(value)) for value in delta[3:])
     turn = da + dc
     distance = V(*delta[:3]).Length
+    if not ball:
+        inverse_base = base.inverse()
+        corners = [inverse_base.multVec(V(x, y, z)) - pivot
+                   for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        ends = [(table_inverse(q).inverted(), q[2]) for q in (a, b)]
+        zmax = max(rotation.multVec(p).z + pivot.z - tip_z
+                   for rotation, tip_z in ends for p in corners)
+        # A projected stock corner can rise above its two endpoint heights
+        # by at most the chord bound. Keep one sweep tolerance above stock
+        # so the lower envelope can still cover its entire cutting height.
+        clipped = zmax + max(p.Length for p in corners) * turn**2 / 8 + path_tolerance + tolerance
+        if clipped <= 0:
+            return [], [], 0, 0, 0
+        height = min(height, clipped)
     offset = Z * r if ball else V()
     arm = max((V(*q[:3]) + offset - pivot).Length for q in (a, b))
     # The joint-linear inverse-rotation trajectory has second derivative at
@@ -282,13 +405,17 @@ def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance
     skew = math.hypot(height, r) * (da + dc * max_tilt) / 2
     numeric_pad = 1e-7 + path_tolerance
     budget = tolerance - numeric_pad
-    count = max(1, math.ceil(math.sqrt(2 * chord / budget)), math.ceil(2 * skew / budget))
-    if count > available:
+    if budget <= 0:
+        raise ValueError("rotary sweep tolerance must exceed the NC replay error")
+    count = max(1, math.ceil((skew + math.sqrt(skew**2 + 4 * budget * chord)) / (2 * budget)))
+    completed = math.ceil(fraction * count)
+    if completed > available:
         raise ValueError("rotary solid sweep exceeds subdivision budget; increase sweep tolerance or select an earlier step")
-    sphere_error = chord / count**2 + numeric_pad
+    sphere_error = chord / count**2 + numeric_pad + extra
     error = sphere_error + skew / count
     inner, outer = [], []
     seen_heads = set()
+    allowance = 0.0
 
     def joint(t):
         return [u + d * t for u, d in zip(a, delta)]
@@ -297,8 +424,10 @@ def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance
         return pivot + table_inverse(q).multVec(V(*q[:3]) + offset - pivot)
 
     p0 = center(a)
-    for j in range(count):
-        p1 = center(joint((j + 1) / count))
+    for j in range(completed):
+        full_end = center(joint((j + 1) / count))
+        progress = min(1, fraction * count - j)
+        p1 = full_end if progress == 1 else p0 + (full_end - p0) * progress
         q = joint((j + .5) / count)
         rotation = table_inverse(q)
         normal = rotation.multVec(Z)
@@ -311,20 +440,52 @@ def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance
             u, v = (local.multVec(p - pivot) + pivot for p in (p0, p1))
             placement = FC.Placement(pivot - rotation.multVec(pivot), rotation)
             matrix = base.multiply(placement.toMatrix())
+            allowance += cylinder_sweep_volume(u, v, r + error, height + 2 * error)
+            allowance -= cylinder_sweep_volume(u, v, r - error, height - 2 * error)
             for solids, pad in ((inner, -error), (outer, error)):
                 if r + pad > EPS and height + 2 * pad > EPS:
                     shift = Z * pad
-                    sweeps = flat_sweep(u - shift, v - shift, r + pad, height + 2 * pad)
+                    if ball:
+                        sweeps = flat_sweep(u - shift, v - shift, r + pad, height + 2 * pad)
+                    else:
+                        sweeps = [closed_flat_sweep(u - shift, v - shift, r + pad, height + 2 * pad)]
                     solids.extend(s.transformShape(matrix, True) or s for s in sweeps)
         if ball and crosses_blank(world, [r + sphere_error] * 3, lo, hi):
             key = tuple(tuple(p[i] for i in range(3)) for p in world)
             if key not in seen_heads:
                 seen_heads.add(key)
+                allowance += sphere_sweep_volume(*world, r + sphere_error)
+                allowance -= sphere_sweep_volume(*world, r - sphere_error)
                 for solids, pad in ((inner, -sphere_error), (outer, sphere_error)):
                     if r + pad > EPS:
                         solids.extend(sphere_sweep(*world, r + pad))
         p0 = p1
-    return inner, outer, error, count
+    return inner, outer, error, completed, max(0, allowance)
+
+
+def checked_cut(stock, tools, before, volume_tolerance):
+    try:
+        result = stock.cut(tuple(tools))
+        if not result.isNull() and result.isValid() and volume(result) <= before + volume_tolerance:
+            return result
+    except (ValueError, RuntimeError, Part.OCCError):
+        pass
+    return None
+
+
+def incremental_cut(stock, tools, before, volume_tolerance):
+    if not tools:
+        return stock
+    result = checked_cut(stock, tools, before, volume_tolerance)
+    if result is not None or len(tools) == 1:
+        return result
+    # The difference by a union also equals the sequence of differences.
+    # Retry one operand at a time if their mutual seams made the batch fail.
+    for tool in tools:
+        stock = checked_cut(stock, [tool], volume(stock), volume_tolerance)
+        if stock is None:
+            return None
+    return stock
 
 
 def run(d, tmp):
@@ -356,22 +517,34 @@ def run(d, tmp):
     owners = [-1] * len(stock.Faces)
     contacts = []
     prior_sweeps = []
-    stationary_sweeps = []
-    outer_sweeps = []
+    outer_batches = []
+    shell_volume = 0.0
     error = 0.0
     subdivisions = 0
     visited = set()
-    margins = d.get("path_tolerances_mm")
-    for idx, n, owner, a, b, cutting in trim_segments(d, step):
+    for idx, n, owner, a, b, cutting, fraction, margin in trim_segments(d, step, sweep_mm):
         tool = d["tools"][int(n)]
         r = tool["radius_mm"]
         h = tool["flute_mm"]
         rotary = len(a) == 5
+        before = volume(stock)
         if rotary:
             axes = d["rotary_axes"][int(n)]
-            path_tolerance = margins[int(idx)] if margins else 0
-            tools, outer, bound, count = rotary_sweeps(a, b, tool, axes, lo, hi, sweep_mm, 4096 - subdivisions, path_tolerance)
-            outer_sweeps.extend(outer)
+            args = (a, b, tool, axes, lo, hi, sweep_mm, 4096 - subdivisions, margin, fraction)
+            tools, outer, bound, count, allowance = rotary_sweeps(*args)
+            next_stock = incremental_cut(stock, tools, before, volume_tolerance)
+            if next_stock is None and bound + 1e-7 < sweep_mm:
+                # Move the two envelopes away from coincident seams while
+                # staying within the requested spatial error budget.
+                spare = sweep_mm - bound
+                for share in (0.25, 0.5, 0.9):
+                    tools, outer, bound, count, allowance = rotary_sweeps(*args, spare * share)
+                    next_stock = incremental_cut(stock, tools, before, volume_tolerance)
+                    if next_stock is not None:
+                        break
+            if outer:
+                outer_batches.append(outer)
+                shell_volume += allowance + volume_tolerance
             subdivisions += count
             error = max(error, bound)
         else:
@@ -392,14 +565,10 @@ def run(d, tmp):
             tools = cutter(V(*a), V(*b), tool, arc)
             if matrix is not None:
                 tools = [solid.transformShape(matrix, True) or solid for solid in tools]
+            next_stock = incremental_cut(stock, tools, before, volume_tolerance)
         if not tools:
             continue
-        before = volume(stock)
-        try:
-            next_stock = stock.cut(tuple(tools))
-            if next_stock.isNull() or not next_stock.isValid() or volume(next_stock) > before + volume_tolerance:
-                raise ValueError("invalid incremental cut")
-        except (ValueError, RuntimeError, Part.OCCError):
+        if next_stock is None:
             # Coincident seams can invalidate an incremental cut. Splitting the
             # original blank against all sweeps gives the same set difference.
             next_stock = blank.cut(tuple(prior_sweeps + tools))
@@ -414,19 +583,22 @@ def run(d, tmp):
             continue
         prior_sweeps.extend(tools)
         if not rotary:
-            stationary_sweeps.extend(tools)
+            outer_batches.append(tools)
         if not cutting:
             contacts.append(idx)
         previous = list(zip(stock.Faces, owners))
+        identities = {}
+        for face, tag in previous:
+            identities.setdefault(face.hashCode(), []).append((face, tag))
+        colored = [(face, tag, face.BoundBox) for face, tag in previous if tag != int(owner)]
         owners = []
         for f in next_stock.Faces:
-            old = next((tag for face, tag in previous if f.isSame(face)), None)
+            old = next((tag for face, tag in identities.get(f.hashCode(), ()) if f.isSame(face)), None)
             if old is None:
                 # A cut may trim an older face without changing its supporting surface.
-                for face, tag in previous:
-                    if face.BoundBox.intersect(f.BoundBox) and f.common(
-                        face
-                    ).Area >= f.Area * (1 - 1e-7):
+                bounds = f.BoundBox
+                for face, tag, box in colored:
+                    if box.intersect(bounds) and f.common(face).Area >= f.Area * (1 - 1e-7):
                         old = tag
                         break
             owners.append(int(owner) if old is None else old)
@@ -474,18 +646,29 @@ def run(d, tmp):
         faces=faces,
     )
     bound_stock = stock
+    extra_volume = 0
     if subdivisions or any(len(row[3]) == 5 for row in d["segments"]):
         lower = result["removed_mm3"]
         upper = lower
-        if outer_sweeps and stock.Solids:
-            bound_stock = blank.cut(tuple(stationary_sweeps + outer_sweeps))
-            if bound_stock.isNull() or not bound_stock.isValid():
-                raise ValueError("invalid outer rotary Boolean result")
-            upper = result["stock_mm3"] - volume(bound_stock)
-            if upper + volume_tolerance < lower:
-                raise ValueError("rotary Boolean volume bounds are inconsistent")
+        bounds_method = "solid_difference"
+        if shell_volume and stock.Solids:
+            bound_stock = blank
+            for batch in outer_batches:
+                bound_stock = incremental_cut(bound_stock, batch, volume(bound_stock), volume_tolerance)
+                if bound_stock is None or not bound_stock.Solids:
+                    break
+            if bound_stock is None or volume(bound_stock) > result["remaining_mm3"] + volume_tolerance:
+                # The excess of a union of outer sweeps over the paired inner
+                # union is bounded by the sum of the individual shell volumes.
+                bound_stock = stock
+                extra_volume = min(result["remaining_mm3"], shell_volume)
+                upper = lower + extra_volume
+                bounds_method = "analytic_shell_volume"
+            else:
+                upper = blank_volume - volume(bound_stock)
         result["rotary_sweep"] = dict(tolerance_mm=sweep_mm, error_mm=error,
-                                     removed_mm3_range=[lower, max(lower, upper)], subdivisions=subdivisions)
+                                     removed_mm3_range=[lower, max(lower, upper)], subdivisions=subdivisions,
+                                     bounds_method=bounds_method)
     if step == 0:
         # The viewer needs the sequence only once, including air cuts and repeats.
         samples = []
@@ -509,9 +692,14 @@ def run(d, tmp):
             missing_triangles=preview(missing, tol),
         )
         if "rotary_sweep" in result:
-            min_excess = volume(bound_stock.cut(target)) if bound_stock is not stock else result["residual_mm3"]
-            max_missing = volume(target.cut(bound_stock)) if bound_stock is not stock else result["missing_mm3"]
-            max_gouge = max(0, target_in_blank - volume(bound_stock.common(target))) if bound_stock is not stock else result["gouge_mm3"]
+            if extra_volume:
+                min_excess = max(0, result["residual_mm3"] - extra_volume)
+                max_missing = min(volume(target), result["missing_mm3"] + extra_volume)
+                max_gouge = min(target_in_blank, result["gouge_mm3"] + extra_volume)
+            else:
+                min_excess = volume(bound_stock.cut(target)) if bound_stock is not stock else result["residual_mm3"]
+                max_missing = volume(target.cut(bound_stock)) if bound_stock is not stock else result["missing_mm3"]
+                max_gouge = max(0, target_in_blank - volume(bound_stock.common(target))) if bound_stock is not stock else result["gouge_mm3"]
             result["rotary_sweep"].update(
                 residual_mm3_range=[min(min_excess, result["residual_mm3"]), result["residual_mm3"]],
                 missing_mm3_range=[result["missing_mm3"], max(max_missing, result["missing_mm3"])],

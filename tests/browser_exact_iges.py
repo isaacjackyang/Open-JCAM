@@ -139,8 +139,13 @@ try:
         expect(inspection).to_contain_text("切除範圍 0.0000–0.0000 mm³")
         page.get_by_label("同動實體掃掠公差 mm").fill("0.08")
         page.get_by_label("刀路播放方式").select_option("fast")
-        page.get_by_role("button", name="下一條刀路").click()
-        expect(inspection).to_contain_text("切除範圍 13.2792–14.6543 mm³")
+        with page.expect_response(lambda response: response.url.endswith("/exact-stock")
+                                  and response.request.post_data_json.get("step", 0) > 0) as finished:
+            page.get_by_role("button", name="下一條刀路").click()
+        envelope = finished.value.json()["rotary_sweep"]
+        low, high = envelope["removed_mm3_range"]
+        assert 13 < low < high < 15 and envelope["error_mm"] <= .08
+        expect(inspection).to_contain_text(f"切除範圍 {low:.4f}–{high:.4f} mm³")
         expect(inspection).to_contain_text("顯示保守剩料上界")
         page.get_by_role("button", name="回到毛坯").click()
         expect(inspection).to_contain_text("切除範圍 0.0000–0.0000 mm³")
