@@ -623,14 +623,23 @@ class AgentIntegration(unittest.TestCase):
                     self.assertEqual(started["state"], "running")
                     self.assertEqual(started["engine"], engine)
                 target = Path(directory) / "jobs" / f"{started['job_id']}.json"
-                # A worker must finish even while no MCP service is available.
-                await wait_for(target)
+                if sys.platform != "win32":
+                    # Detached workers can finish without a running MCP service.
+                    await wait_for(target)
+                # The Windows MCP client closes a Job Object that can terminate
+                # the worker too. The next service must recover the same request.
+                finished_before_reconnect = target.is_file()
                 async with stdio_client(second) as (read, write), ClientSession(read, write) as session:
                     await session.initialize()
                     retried = await call(session, "start_job", job_request)
                     self.assertEqual(retried["job_id"], started["job_id"])
+                    async with asyncio.timeout(30):
+                        while retried["state"] == "running":
+                            await asyncio.sleep(.05)
+                            retried = await call(session, "get_job", {"job_id": started["job_id"]})
                     self.assertEqual(retried["state"], "completed")
-                    self.assertEqual(retried["engine"], engine)
+                    if finished_before_reconnect:
+                        self.assertEqual(retried["engine"], engine)
                     self.assertEqual(retried["source_revision"], source)
                     self.assertEqual(len(retried["result"]["operations"]), 96)
                     conflict = await session.call_tool("start_job", job_request | {"command": "post"})
