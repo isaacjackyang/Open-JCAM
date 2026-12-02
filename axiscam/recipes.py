@@ -861,6 +861,11 @@ def native_ball_uv(ctx, p, method):
     radius = p["dia"] / 2
     clear_z = p["native_clearance_z"]
     rows = p["native_contact_rows"]
+    rest = ctx.getv(source, "rest_axial", None)
+    if rest != None:
+        require(len(rest["rows"]) == len(rows), "native rest clearance rows changed; prepare this face again")
+        for k in ctx.steps(3):
+            require(rest["bounds_mm"][0][k] <= rest["bounds_mm"][1][k], "invalid native rest model bounds")
     search = ctx.getv(source, "axis_search", False)
     require(search or not ctx.getv(source, "ball_center_interpolation", False), "native ball-center interpolation requires prepared axis search data")
     travel = ctx.getv(source, "machine_travel", None)
@@ -870,6 +875,7 @@ def native_ball_uv(ctx, p, method):
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]
+        require(rest == None or len(rest["rows"][j]) == len(row), "native rest clearance contacts changed; prepare this face again")
         for i in ctx.steps(len(row)):
             item = row[i]
             require(len(item) == (3 if search else 2), "native contact is missing its prepared tool-axis data")

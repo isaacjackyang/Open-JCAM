@@ -189,14 +189,15 @@ function nativeFaceError(message) {
 function nativeMachineTravel(machine, setup) {
   return {origin_mm:setup.origin_mm, pivot_mm:machine.pivot_mm, limits:machine.limits, park:machine.park};
 }
-async function prepareNativeFace(cad, setup, ids, job, tool, machine) {
+async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial = false) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
   const p = job.parameters;
   const token = document.querySelector('meta[name="axiscam-step"]').content;
   const request = {asset_sha256:cad.sha256, source_name:cad.source, face:ids[0], exchange_base64:cad.exchange_base64,
     exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
-    dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe, axis_search:p.native_source.axis_search ?? false};
+    dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe,
+    axis_search:p.native_source.axis_search ?? false, rest_axial:restAxial};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);
@@ -213,7 +214,7 @@ async function refreshNativeMachineTravel(part) {
     const current = nativeMachineTravel(part.machine, setup);
     const previous = op.job.parameters.native_source.machine_travel;
     if (!previous || Object.entries(current).some(([k,v]) => JSON.stringify(v) !== JSON.stringify(previous[k]))) {
-      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part.machine);
+      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part.machine, op.voxel_rest === true);
     }
   }
 }

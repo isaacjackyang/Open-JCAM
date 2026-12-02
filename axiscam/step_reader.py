@@ -176,17 +176,59 @@ def sample_face(part, shape, options):
         contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance)
     else:
         contacts, concave = radial_rows(part, face, geometry, transform, options, tool_offset)
+    if concave or options["axis_search"] or options["rest_axial"]:
+        model = in_setup(shape, transform)
     if concave or options["axis_search"]:
         tool = options.get("tool_assembly")
         if tool is None:
             raise ValueError("concave native finishing requires the selected tool assembly")
         clearance += tool["holder_diameter_mm"] / 2
-        contacts, seed = check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
+        contacts, seed = check_cavity_access(part, model, contacts, options, clearance)
         report["cavity_tool"] = tool
         report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
         if seed is not None:
             report["initial_ac_deg"] = seed
+    if options["rest_axial"]:
+        report["rest_axial"] = rest_axial_clearance(part, model, contacts, options, corners)
     return report | {"native_contact_rows": contacts, "native_clearance_z": clearance}
+
+
+def rest_axial_clearance(part, model, rows, options, corners):
+    from FreeCAD import Vector
+
+    tool = options["tool_assembly"]
+    r = options["dia"] / 2
+    allowance = options["allow"] + options["chord"] + options["nc_margin"]
+    margin = options["nc_margin"] + 1e-7
+    stickout = tool["stickout_mm"]
+    holder = tool["holder_diameter_mm"] / 2
+    solids = model.Solids
+    bounds = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
+    corners = [Vector(*q) for q in corners]
+    bands = [(r, r), (stickout, holder)]
+    # Sample longer jobs across their full length while capping the OCCT work.
+    stride = max(1, math.ceil(sum(map(len, rows)) / 1200))
+    certificates = []
+    for row in rows:
+        clear = [[] for _ in row]
+        for i in range(0, len(row), stride):
+            contact, normal, *axis = map(lambda q: Vector(*q), row[i])
+            axis = axis[0] if axis else normal
+            tip = contact + (r + allowance)*normal - r*axis
+            # End beyond the projection of the entire solid on the tool axis.
+            # Each complete ray is covered by the CAD test and the empty exterior.
+            top = max(0, max((q-tip).dot(axis) for q in corners)) + max(r, holder) + 0.1
+            for start, radius in bands:
+                a = tip + start*axis
+                b = tip + (top + stickout + tool["holder_length_mm"])*axis
+                if any(solid.isInside(a, 1e-7, False) for solid in solids):
+                    break
+                if part.makeLine(a,b).distToShape(model)[0] < radius + margin:
+                    break
+            else:
+                clear[i] = list(tip) + list(axis)
+        certificates.append(clear)
+    return {"tool":tool, "rows":certificates, "bounds_mm":bounds}
 
 
 def radial_rows(part, face, geometry, transform, options, tool_offset):

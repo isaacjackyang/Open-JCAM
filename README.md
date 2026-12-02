@@ -83,7 +83,7 @@ START_UI.cmd --check-freecad
 
 Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。
 
-在「前工序高度格殘料開粗」或「平面殘料清除」的「前刀剩料」面板，可將「剩料裁切來源」選成「本專案前序刀路」或「匯入的三維剩料」。前序刀路模式會從模擬毛坯、CAD 外框或已匯入的起始剩料計算前序 NC 的實際去料。重算清角時會按目前工序順序更新，沿用目標高度格與留量裁切定軸平刀的空走段。「原生曲面五軸球刀精修」也可選相同剩料來源。系統只略過全程避開剩料、且能在現有進退刀端點之間安全重接的整道空切。一般深腔、倒扣與任意曲面分段清角列於待辦。[清角設定](docs/machining-methods.zh-TW.md#依三維剩料裁切清角刀路)
+在「前工序高度格殘料開粗」或「平面殘料清除」的「前刀剩料」面板，可將「剩料裁切來源」選成「本專案前序刀路」或「匯入的三維剩料」。前序刀路模式會從模擬毛坯、CAD 外框或已匯入的起始剩料計算前序 NC 的實際去料。重算清角時會按目前工序順序更新，沿用目標高度格與留量裁切定軸平刀的空走段。「原生曲面五軸球刀精修」也可選相同剩料來源。系統可略過整道空切，也能在同一道內略過確認無料的區段。須通過原始 CAD、剩料、治具與機台行程的退刀及重接檢查。深腔與倒扣沿用原生精修可產生的刀路和可驗證的軸向出口。[清角設定](docs/machining-methods.zh-TW.md#依三維剩料裁切清角刀路)
 
 ### MTConnect 遙測對照
 
@@ -140,7 +140,7 @@ CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "st
 
 在本機工作台開啟原始 STEP／IGES，以連續五軸 A/C 機台新增刀路，選「原生曲面五軸球刀精修」和一個加工面。可選向裝夾 +Z 開放的凸／凹圓柱、球面裁片或修剪樣條面。凹面會用所選球刀的組件尺寸檢查切削、進刀與退刀間隙。遮擋或側向倒扣可在「加工策略」勾選「搜尋替代刀軸」。每道先檢查法線方向，再試固定傾角。固定方向受阻時，可在同一道內換姿，球心沿已驗證的切削線段前進。設定球刀、跨距、法向留量、刀路弦差、淨空，再按「計算刀路」。樣條面依裝夾 X 分道，跨距以裝夾 Y 計算。內孔將一條截線拆成多段，刀具會先退刀再接到下一段。若原始 CAD 的鄰面會與球刀干涉，會回報無法準備刀路。可在「數位雙生模擬」核對 NC 行號、旋轉軸與取樣去料。遇到旋轉奇異姿態時需調整裝夾。
 
-CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。可設 `axis_search: true` 以搜尋替代刀軸。凹面和啟用搜尋的工序須另傳 `tool_assembly`，含 `stickout_mm`、`holder_diameter_mm` 和 `holder_length_mm`。本機工作台會帶入所選刀具與機台行程。CLI／MCP 可在啟用搜尋時另傳 `machine_travel`，其中 `limits` 依 XYZAC 排列五組上下限，`park` 依 XYZAC 排列停機位置，`pivot_mm` 為機台旋轉中心，`origin_mm` 為所選裝夾的機台偏置。搜尋會重選符合行程的刀軸與 A／C 分支。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
+CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。可設 `axis_search: true` 以搜尋替代刀軸。凹面和啟用搜尋的工序須另傳 `tool_assembly`，含 `stickout_mm`、`holder_diameter_mm` 和 `holder_length_mm`。本機工作台會帶入所選刀具與機台行程。CLI／MCP 可傳 `rest_axial: true` 與相同的 `tool_assembly` 準備道內重接，並在整件工序設定 `voxel_rest: true` 啟用剩料清角。CLI／MCP 可在啟用搜尋時另傳 `machine_travel`，其中 `limits` 依 XYZAC 排列五組上下限，`park` 依 XYZAC 排列停機位置，`pivot_mm` 為機台旋轉中心，`origin_mm` 為所選裝夾的機台偏置。搜尋會重選符合行程的刀軸與 A／C 分支。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
 
 ## 選材料、設定進退刀與檢查清角
 

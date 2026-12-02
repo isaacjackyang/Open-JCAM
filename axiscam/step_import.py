@@ -160,9 +160,15 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
             raise ValueError("invalid native machine travel")
         travel = deepcopy(travel)
         options["machine_travel"] = travel
+    rest_axial = request.get("rest_axial", False)
+    if not isinstance(rest_axial, bool):
+        raise ValueError("native rest axial clearance must be a boolean")
+    options["rest_axial"] = rest_axial
     assembly = request.get("tool_assembly")
     if search and assembly is None:
         raise ValueError("native axis search requires the selected tool assembly")
+    if rest_axial and assembly is None:
+        raise ValueError("native rest clearance requires the selected tool assembly")
     if assembly is not None:
         keys = ("stickout_mm", "holder_diameter_mm", "holder_length_mm")
         if not isinstance(assembly, dict) or not all(number(assembly.get(k), .01, 10000) for k in keys):
@@ -197,6 +203,8 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
     if assembly is not None:
         source["cavity_tool"] = assembly
         source["cavity_bounds_mm"] = report.pop("cavity_bounds_mm")
+    if rest_axial:
+        source["rest_axial"] = report.pop("rest_axial")
     if search:
         source["axis_search"] = True
         source["ball_center_interpolation"] = True

@@ -399,7 +399,7 @@ function toolpathEditor(stage, inspector, current) {
     voxel.querySelector('[value="in_process"]').disabled = !earlier;
     voxel.onchange = () => { item.voxelSource = voxel.value; dirty(); render(); };
     propertyRow(stock, "剩料裁切來源", voxel, key === "native_ball_uv"
-      ? "有三維剩料時，只略過全程無料且能安全接回的完整刀道。"
+      ? "有三維剩料時，可略過完整空切刀道及可安全重接的道內空段。"
       : item.voxelSource === "in_process" ? "重算時回讀前序刀路並承接其三維剩料。"
         : "目標高度與留量由目前工序或指定的前刀高度格提供。");
     if (item.stockFrom) {
@@ -700,9 +700,13 @@ function toolpathPreview(host, part, plan, id) {
   const canDraw = trace.length >= 2 && moves?.[0]?.xyz;
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
-  if (trimming) section.append(el("p", uiText("依三維剩料保留 {kept}／{total} 段候選切削", {
-    kept: trimming.retained_passes, total: trimming.candidate_passes,
-  })));
+  if (trimming) {
+    const label = trimming.mode === "native_ball" ? "依三維剩料保留 {kept}／{total} 道候選刀路" : "依三維剩料保留 {kept}／{total} 段候選切削";
+    section.append(el("p", uiText(label, {kept:trimming.retained_passes, total:trimming.candidate_passes})));
+    if (trimming.omitted_spans?.length) {
+      section.append(el("p", uiText("已略過 {count} 段道內空切", {count:trimming.omitted_spans.length})));
+    }
+  }
   if (!canDraw) return;
   const canvas = el("canvas", undefined, "toolpath-preview");
   canvas.width = 480; canvas.height = 260;
@@ -744,7 +748,7 @@ async function computeToolpath(current, ticket, progress) {
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part.machine);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part.machine, !!item.voxelSource);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;

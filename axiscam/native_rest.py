@@ -1,4 +1,4 @@
-"""Omit native ball passes only when the stock and replacement link both clear."""
+"""Omit native ball cutting only when the stock and replacement link both clear."""
 
 from math import ceil, floor, hypot, radians, sqrt
 
@@ -78,7 +78,8 @@ def native_stock_hit(ctx, snapshot, setup, tool, pivot, a, b):
 def native_rest_cad_body(ctx, part, setup, report, envelopes):
     cad = part["cad"]
     source = report["job"]["parameters"]["native_source"]
-    bounds = ctx.getv(source,"cavity_bounds_mm",[])
+    rest = ctx.getv(source,"rest_axial",{})
+    bounds = ctx.getv(rest,"bounds_mm",ctx.getv(source,"cavity_bounds_mm",[]))
     margin = 0
     if len(bounds) == 0:
         lo = [1e20,1e20,1e20]
@@ -105,20 +106,65 @@ def rest_test_row(report, q, kind):
     return {"op":report["id"],"tool":report["tool"],"kind":kind,"q":q,"source":-1}
 
 
-def native_rest_link(ctx, part, setup, report, stock, envelopes, first, last):
+def axial_stock_hit(ctx, snapshot, tool, matrix, q, lift, margin):
+    if len(snapshot["occupied"]) == 0:
+        return False
+    r = tool["diameter_mm"]/2
+    stickout = tool["stickout_mm"]
+    bands = [[r,r,r], [r,stickout,r],
+             [stickout,stickout+tool["holder_length_mm"],tool["holder_diameter_mm"]/2]]
+    # Limit excess AABB around a lift oblique to the stock grid. Each piece
+    # encloses a continuous axial sweep, including the spherical cutter tip.
+    count = max(1,min(128,ceil(lift/max(0.5,r))))
+    for j in ctx.steps(count):
+        start = lift*j/count
+        end = lift*(j+1)/count
+        for i in ctx.steps(len(bands)):
+            band = bands[i]
+            lo = []
+            hi = []
+            for k in ctx.steps(3):
+                axis = matrix[k][2]
+                tip = dot3(matrix[k],q)+matrix[k][3]
+                a = tip+(band[0]+start)*axis
+                b = tip+(band[1]+end)*axis
+                radial = band[2] if i == 0 else band[2]*sqrt(max(0,1-axis*axis))
+                lo.append(min(a,b)-radial-margin)
+                hi.append(max(a,b)+radial+margin)
+            if packed_stock_hit(ctx,snapshot,lo,hi):
+                return True
+    return False
+
+
+def native_rest_link(ctx, part, setup, report, stock, envelopes, first, last, axial):
     origin = setup["origin_mm"]
     a = rest_absolute_q(first["xyzac"],origin)
     b = rest_absolute_q(last["xyzac"],origin)
     a_row = rest_test_row(report,a,"rapid")
     b_row = rest_test_row(report,b,"rapid")
-    if not rotary_anchor(ctx,a_row,stock,envelopes) or not rotary_anchor(ctx,b_row,stock,envelopes):
+    if axial == None and (not rotary_anchor(ctx,a_row,stock,envelopes) or not rotary_anchor(ctx,b_row,stock,envelopes)):
         return None
     height = rotary_route_height(ctx,a,b,stock,envelopes,max(a[2],b[2]))
     if height > part["machine"]["limits"][2][1]-0.000001:
         return None
     u = add_axis(a,2,height)
     v = add_axis(b,2,height)
-    if rotary_fixture_hit(ctx,envelopes,a,u) or rotary_fixture_hit(ctx,envelopes,u,v) or rotary_fixture_hit(ctx,envelopes,v,b):
+    vertical = envelopes
+    if axial != None:
+        vertical = axial["base"]
+        snapshot = axial["snapshot"]
+        tool = axial["tool"]
+        pivot = envelopes["pivot"]
+        dz = max(abs(a[2]-pivot[2]),abs(b[2]-pivot[2]),abs(height-pivot[2]))
+        arm = max(hypot(hypot(a[0]-pivot[0],a[1]-pivot[1]),dz),
+                  hypot(hypot(b[0]-pivot[0],b[1]-pivot[1]),dz))
+        margin = 0.000001 + (arm+tool["stickout_mm"]+tool["holder_length_mm"]+tool["holder_diameter_mm"])*0.000000002
+        at_first = stock_transform(ctx,setup,snapshot,first["xyzac"],pivot)
+        at_last = stock_transform(ctx,setup,snapshot,last["xyzac"],pivot)
+        if (axial_stock_hit(ctx,snapshot,tool,at_first,first["xyzac"],height-a[2],margin)
+                or axial_stock_hit(ctx,snapshot,tool,at_last,last["xyzac"],height-b[2],margin)):
+            return None
+    if rotary_fixture_hit(ctx,vertical,a,u) or rotary_fixture_hit(ctx,envelopes,u,v) or rotary_fixture_hit(ctx,vertical,v,b):
         return None
     audit = check_twin_from(ctx,part,[report],[rest_test_row(report,a,"begin"),rest_test_row(report,u,"retract"),
                               rest_test_row(report,v,"rapid"),b_row],a)
@@ -145,6 +191,60 @@ def native_rest_link(ctx, part, setup, report, stock, envelopes, first, last):
     return link
 
 
+def axial_contact_matches(ctx, setup, pivot, q, certificate):
+    if len(certificate) != 6:
+        return False
+    matrix = stock_transform(ctx,setup,setup,q,pivot)
+    for k in ctx.steps(3):
+        if (abs(matrix[k][2]-certificate[k+3]) > 0.0000000004
+                or abs(dot3(matrix[k],q)+matrix[k][3]-certificate[k]) > 0.00001):
+            return False
+    return True
+
+
+def native_rest_spans(ctx, part, setup, report, stock, envelopes, axial, certificates, path, start, stop):
+    result = []
+    skipped = []
+    plan = report["plan"]
+    samples = plan["samples"]
+    moves = plan["moves"]
+    first_pose = samples[start]["pose"]
+    cursor = start
+    copy_from = start
+    left = -1
+    right = -1
+    while cursor < stop:
+        pose = samples[cursor]["pose"]
+        contact = pose-first_pose
+        cutting = moves[pose]["kind"] == "entry" or moves[pose]["kind"] == "cut"
+        boundary = (cursor == start or not cutting or native_stock_hit(
+            ctx,axial["snapshot"],setup,axial["tool"],envelopes["pivot"],samples[cursor-1]["xyzac"],samples[cursor]["xyzac"]))
+        if boundary:
+            if right > left+1:
+                link = native_rest_link(ctx,part,setup,report,stock,envelopes,samples[left],samples[right],axial)
+                if link != None:
+                    for j in ctx.steps(left+1-copy_from):
+                        result.append(samples[copy_from+j])
+                    for j in ctx.steps(len(link)):
+                        result.append(link[j])
+                    skipped.append({"path":path,"from_pose":samples[left]["pose"],"to_pose":samples[right]["pose"],"cut_segments":right-left})
+                    copy_from = right+1
+            left = -1
+            right = -1
+        # The final sample of a pose is the exact prepared contact. An
+        # interpolated sample within that pose has no axial CAD clearance.
+        if (cutting and 0 <= contact < len(certificates) and cursor+1 < stop and samples[cursor+1]["pose"] != pose
+                and axial_contact_matches(ctx,setup,envelopes["pivot"],samples[cursor]["xyzac"],certificates[contact])):
+            if left < 0:
+                left = cursor
+            else:
+                right = cursor
+        cursor = cursor+1
+    for j in ctx.steps(stop-copy_from):
+        result.append(samples[copy_from+j])
+    return {"samples":result,"omitted_spans":skipped}
+
+
 def native_rest_plan(ctx, part, setup, tool, report, snapshot, source):
     plan = report["plan"]
     moves = plan["moves"]
@@ -152,8 +252,17 @@ def native_rest_plan(ctx, part, setup, tool, report, snapshot, source):
     pivot = part["machine"]["pivot_mm"]
     result = []
     skipped = []
+    spans = []
     candidates = 0
     envelopes = None
+    prepared = ctx.getv(report["job"]["parameters"]["native_source"],"rest_axial",None)
+    certificates = []
+    if prepared != None:
+        assembly = prepared["tool"]
+        if (tool["stickout_mm"] >= tool["diameter_mm"]/2 and assembly["stickout_mm"] == tool["stickout_mm"]
+                and assembly["holder_length_mm"] == tool["holder_length_mm"]
+                and assembly["holder_diameter_mm"] == tool["holder_diameter_mm"]):
+            certificates = prepared["rows"]
     i = 0
     while i < len(samples):
         path = moves[samples[i]["pose"]]["path"]
@@ -167,9 +276,12 @@ def native_rest_plan(ctx, part, setup, tool, report, snapshot, source):
             if not hits:
                 hits = native_stock_hit(ctx,snapshot,setup,tool,pivot,samples[stop-1]["xyzac"],samples[stop]["xyzac"])
             stop = stop+1
+        partial = candidates < len(certificates) and stop > i
+        path_index = candidates
         candidates = candidates+1
         link = None
-        if not hits and anchor >= 0 and stop > i and moves[samples[stop-1]["pose"]]["kind"] == "retract":
+        whole = not hits and anchor >= 0 and stop > i and moves[samples[stop-1]["pose"]]["kind"] == "retract"
+        if whole or partial:
             if envelopes == None:
                 base = rotary_envelopes(ctx,part,setup,tool)
                 cad_body = native_rest_cad_body(ctx,part,setup,report,base)
@@ -178,15 +290,23 @@ def native_rest_plan(ctx, part, setup, tool, report, snapshot, source):
                     bodies.append(base["fixtures"][j])
                 envelopes = ctx.overlay(base,{"fixtures":bodies})
                 stock = rotary_stock_body(ctx,ctx.overlay(part,{"milling_stock":snapshot}),setup,envelopes)
-            link = native_rest_link(ctx,part,setup,report,stock,envelopes,samples[anchor],samples[stop-1])
+                axial = {"base":base,"snapshot":snapshot,"tool":tool}
+        if whole:
+            link = native_rest_link(ctx,part,setup,report,stock,envelopes,samples[anchor],samples[stop-1],None)
         if link != None:
             for j in ctx.steps(len(link)):
                 result.append(link[j])
             skipped.append(path)
+        elif partial:
+            trimmed = native_rest_spans(ctx,part,setup,report,stock,envelopes,axial,certificates[path_index],path,i,stop)
+            for j in ctx.steps(len(trimmed["samples"])):
+                result.append(trimmed["samples"][j])
+            for j in ctx.steps(len(trimmed["omitted_spans"])):
+                spans.append(trimmed["omitted_spans"][j])
         else:
             for j in ctx.steps(stop-i):
                 result.append(samples[i+j])
         i = stop
     stats = {"mode":"native_ball","source":source,"candidate_passes":candidates,
-             "retained_passes":candidates-len(skipped),"omitted_paths":skipped}
+             "retained_passes":candidates-len(skipped),"omitted_paths":skipped,"omitted_spans":spans}
     return ctx.overlay(report,{"plan":ctx.overlay(plan,{"samples":result,"voxel_rest":stats})})

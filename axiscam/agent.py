@@ -131,7 +131,8 @@ def prepare_native_face(request: dict) -> dict:
 
     Supply asset_sha256 and face (for example Face1). Optional settings are source_name,
     model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe.
-    Use job in plan_toolpath or postprocess.
+    Set rest_axial=true with tool_assembly to prepare verified axial links for
+    use with voxel_rest on a part operation. Use job in plan_toolpath or postprocess.
     """
     from .step_import import prepare_native
 
