@@ -2,6 +2,7 @@
 
 import base64
 import colorsys
+from functools import cache
 import hashlib
 import json
 import math
@@ -208,6 +209,30 @@ def trim_segments(descriptor, step):
         yield pending
 
 
+def material_frames(descriptor, lo, hi):
+    frames = [tuple(tuple(row) for row in matrix) for matrix in descriptor.get("frames", [])]
+
+    @cache
+    def convert(key):
+        if not key:
+            return None, lo, hi
+        matrix = FC.Matrix()
+        for i, row in enumerate(key, 1):
+            for j, value in enumerate(row, 1):
+                setattr(matrix, f"A{i}{j}", value)
+        # Invert the rigid transform to cull against a box in cutter coordinates.
+        invert = matrix.inverse()
+        vertices = [invert.multVec(V(x, y, z))
+                    for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        return matrix, [min(v[i] for v in vertices) for i in range(3)], [max(v[i] for v in vertices) for i in range(3)]
+
+    def at(step):
+        key = frames[int(step)] if frames else ()
+        return key, *convert(key)
+
+    return at
+
+
 def run(d, tmp):
     last = int(d["last_step"])
     step = d["step"]
@@ -225,6 +250,7 @@ def run(d, tmp):
     ):
         raise ValueError("display chord tolerance must be between 0.001 and 2 mm")
     lo, hi = d["bounds_mm"]
+    frame_at = material_frames(d, lo, hi)
     blank = Part.makeBox(*(b - a for a, b in zip(lo, hi)), V(*lo))
     stock = blank
     owners = [-1] * len(stock.Faces)
@@ -235,11 +261,12 @@ def run(d, tmp):
         tool = d["tools"][int(n)]
         r = tool["radius_mm"]
         h = tool["flute_mm"]
-        if min(a[2], b[2]) >= hi[2] or max(a[2], b[2]) + h <= lo[2]:
+        frame, matrix, local_lo, local_hi = frame_at(idx)
+        if min(a[2], b[2]) >= local_hi[2] or max(a[2], b[2]) + h <= local_lo[2]:
             continue
         arc = cutting and "arc_center" in tool and a[2] == b[2] and a[:2] != b[:2]
         if not arc and any(
-            min(a[k], b[k]) - r >= hi[k] or max(a[k], b[k]) + r <= lo[k] for k in (0, 1)
+            min(a[k], b[k]) - r >= local_hi[k] or max(a[k], b[k]) + r <= local_lo[k] for k in (0, 1)
         ):
             continue
         key = (
@@ -248,12 +275,15 @@ def run(d, tmp):
             h,
             tool["angle_deg"],
             tuple(tool["arc_center"]) if arc else (),
+            frame,
             *sorted([tuple(a), tuple(b)]),
         )
         if key in visited:
             continue
         visited.add(key)
         tools = cutter(V(*a), V(*b), tool, arc)
+        if matrix is not None:
+            tools = [solid.transformShape(matrix, True) or solid for solid in tools]
         try:
             next_stock = stock.cut(tuple(tools))
             if next_stock.isNull() or not next_stock.isValid():
@@ -332,7 +362,7 @@ def run(d, tmp):
         # The viewer needs the sequence only once, including air cuts and repeats.
         samples = []
         for idx, n, owner, a, b, cutting in d["segments"]:
-            if not cutting or min(a[2], b[2]) >= hi[2]:
+            if not cutting or min(a[2], b[2]) >= frame_at(idx)[3][2]:
                 continue
             length = max(abs(q - p) for p, q in zip(a, b))
             count = min(8, max(1, math.ceil(length / max(1, d["tools"][int(n)]["radius_mm"]))))

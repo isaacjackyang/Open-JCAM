@@ -1,6 +1,7 @@
 """Analytic volume checks for OCCT solids, CAD precision and native CLI parity."""
 
 import base64
+from copy import deepcopy
 import json
 import math
 from pathlib import Path
@@ -11,6 +12,7 @@ from axiscam.step_import import import_file
 from axiscam.exact_runner import run
 from test_engine import ROOT, NATIVE, rust
 from test_cutting_conditions import simple
+from test_fixture_routing import rotary_project
 
 
 def slot_part():
@@ -24,8 +26,59 @@ def slot_part():
     return p
 
 
+def indexed_drill_part(c=0):
+    p = rotary_project(90,c)
+    p["operations"][0]["job"]["parameters"].update(holes=[[0,0]],depth=4)
+    low = [-5,-3,-3] if c else [-3,-5,-3]
+    high = [0,3,3] if c else [9,0,3]
+    p["inspection_stock"] = {"min_mm":low,"max_mm":high,"pitch_mm":0.25}
+    pivot = [3,-2,1]
+    p["machine"]["pivot_mm"] = pivot
+    p["setups"][0]["origin_mm"] = pivot
+    return p
+
+
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_indexed_drilling_in_one_material_frame(self):
+        volume = lambda depth: math.pi * 1.5**2 * (depth - 1 / math.tan(math.radians(59)))
+        for c in (0,90):
+            with self.subTest(c=c):
+                p = indexed_drill_part(c)
+                if c == 0:
+                    p["setups"].append(dict(p["setups"][0], id="second", wcs=55,
+                                           model_origin_mm=[6,0,0], model_axes=[[0,0,1],[0,1,0],[-1,0,0]]))
+                    p["operations"].append(dict(p["operations"][0], id="Second",setup="second"))
+                report = parts.plan(p)
+                code = parts.post(p)["nc"]
+                self.assertEqual(code, rust("post",p)["nc"])
+                entry = next(i for i,row in enumerate(report["trace"]) if row["kind"] == "entry")
+                start = exact_stock.simulate({"project":p,"step":0})
+                mid = exact_stock.simulate({"project":p,"step":entry-.25})
+                end = exact_stock.simulate(p)
+                native = rust("exact-stock",{"project":p,"display_mm":0.01})
+                self.assertEqual(start["removed_mm3"],0)
+                # The entry runs from 4 mm above the blank to a 4 mm depth.
+                self.assertAlmostEqual(mid["removed_mm3"],volume(2),places=6)
+                self.assertAlmostEqual(end["removed_mm3"],volume(4)*(2 if c == 0 else 1),places=6)
+                self.assertAlmostEqual(end["removed_mm3"],native["removed_mm3"],places=6)
+                self.assertEqual(end["positioning_contact_steps"],[])
+                self.assertEqual({f["pass_index"] for f in end["faces"] if f["pass_index"] >= 0},
+                                 {0,1} if c == 0 else {0})
+
+    def test_indexed_mode_rejects_unverified_rotation(self):
+        p = indexed_drill_part()
+        unverified = deepcopy(p)
+        unverified["inspection_stock"]["max_mm"] = [9,3,45]
+        changing = deepcopy(p)
+        changing["operations"][0] = dict(id="Wrap",tool=p["tools"][0]["id"],setup="top",
+                                         job=methods.example("rotary_a"))
+        for calculate in (exact_stock.simulate,lambda request:rust("exact-stock",request)):
+            with self.assertRaisesRegex(ValueError,"cannot verify stock clearance while indexing"):
+                calculate(unverified)
+            with self.assertRaisesRegex(ValueError,"fixed rotary angles during cutting"):
+                calculate(changing)
+
     def test_capsule_slot_checkpoint_colour_and_recut(self):
         p = slot_part()
         p["operations"].append(dict(p["operations"][0], id="repeat"))

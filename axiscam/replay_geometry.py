@@ -1,15 +1,53 @@
 """Describe the work-coordinate stock, reference surfaces and cutter sweeps for replay."""
 
-from .regions import local_point
+from .flow_recipes import linear_frame, swept_collision
+from .regions import dot3, local_point
 from .recipes import require
-from math import ceil
+from .rotary_fixtures import rotary_stock_body
+from math import ceil, cos, radians, sin
 
 
 def stock_geometry(ctx, part, reports, trace):
+    return replay_geometry(ctx, part, reports, trace, False)
+
+
+def stock_transform(ctx, setup, reference, q, pivot):
+    # Undo the table's outer A and inner C rotations, then change setups.
+    a = radians(q[3])
+    c = radians(q[4])
+    sa = sin(a)
+    ca = cos(a)
+    sc = sin(c)
+    cc = cos(c)
+    axes = setup["model_axes"]
+    columns = [[cc,-sc,0],[ca*sc,ca*cc,-sa],[sa*sc,sa*cc,ca]]
+    basis = []
+    for i in ctx.steps(3):
+        col = columns[i]
+        basis.append([col[0]*axes[0][0]+col[1]*axes[1][0]+col[2]*axes[2][0],
+                      col[0]*axes[0][1]+col[1]*axes[1][1]+col[2]*axes[2][1],
+                      col[0]*axes[0][2]+col[1]*axes[1][2]+col[2]*axes[2][2]])
+    origin = setup["origin_mm"]
+    dx = origin[0]-pivot[0]
+    dy = origin[1]-pivot[1]
+    dz = origin[2]-pivot[2]
+    ref_axes = reference["model_axes"]
+    offset = local_point(setup["model_origin_mm"],reference)
+    rows = []
+    for i in ctx.steps(3):
+        axis = ref_axes[i]
+        row = [dot3(axis,basis[0]),dot3(axis,basis[1]),dot3(axis,basis[2])]
+        base = [dot3(axis,axes[0]),dot3(axis,axes[1]),dot3(axis,axes[2])]
+        rows.append([row[0],row[1],row[2],offset[i]+dx*(row[0]-base[0])+dy*(row[1]-base[1])+dz*(row[2]-base[2])])
+    return rows
+
+
+def replay_geometry(ctx, part, reports, trace, indexed):
     require(ctx.getv(part, "milling_stock", None) == None, "imported voxel stock requires verified NC replay")
     setup = ctx.lookup(part["setups"], reports[0]["setup"])
     origin = setup["origin_mm"]
-    previous = part["machine"]["park"]
+    machine = part["machine"]
+    previous = machine["park"]
     segments = []
     target = []
     grid = []
@@ -20,7 +58,7 @@ def stock_geometry(ctx, part, reports, trace):
     for i in ctx.steps(len(reports)):
         rep = reports[i]
         require(
-            rep["setup"] == setup["id"] and rep["plan"]["coordinates"] == "XYZ",
+            indexed or (rep["setup"] == setup["id"] and rep["plan"]["coordinates"] == "XYZ"),
             "stock replay requires one setup and fixed XYZ tool axes",
         )
         tool = ctx.lookup(part["tools"], rep["tool"])
@@ -32,7 +70,8 @@ def stock_geometry(ctx, part, reports, trace):
             or (
                 role == "drill"
                 and (
-                    method == "drill"
+                    indexed
+                    or method == "drill"
                     or method == "spot"
                     or method == "peck"
                     or method == "chip_break"
@@ -41,7 +80,7 @@ def stock_geometry(ctx, part, reports, trace):
             "unsupported cutter shape in stock replay",
         )
         p = rep["job"]["parameters"]
-        if i == 0 and len(rep["target_grid"]) > 0:
+        if i == 0 and not indexed and len(rep["target_grid"]) > 0:
             grid = rep["target_grid"]
             grid_cell = p["cell"]
             low = -0.001
@@ -58,6 +97,7 @@ def stock_geometry(ctx, part, reports, trace):
                 "tool": tool["id"],
                 "shape": role,
                 "radius_mm": tool["diameter_mm"] / 2,
+                    "flute_mm": tool["flute_mm"],
                 "angle_deg": ctx.getv(
                     tool, "point_angle_deg", ctx.getv(p, "angle", 118)
                 ),
@@ -93,7 +133,25 @@ def stock_geometry(ctx, part, reports, trace):
             [cad_hi[0], cad_hi[1], max(0, cad_hi[2])],
         ]
         source = "cad_bounds"
+    cfg = ctx.getv(part, "inspection_stock", {})
+    if ctx.getv(cfg, "min_mm", None) != None or ctx.getv(cfg, "max_mm", None) != None:
+        require(
+            ctx.getv(cfg, "min_mm", None) != None and ctx.getv(cfg, "max_mm", None) != None,
+            "enter both stock corners",
+        )
+        bounds = [cfg["min_mm"], cfg["max_mm"]]
+        source = "explicit"
+    if indexed:
+        require(len(bounds)>0, "indexed exact stock requires a configured blank or CAD envelope")
+        blank_part = ctx.overlay(part,{"inspection_stock":{"min_mm":bounds[0],"max_mm":bounds[1]}})
+        layout = ctx.getv(machine,"layout","moving_spindle")
+        pivot = machine["pivot_mm"]
+        table = "table_a" if machine["model"] == "xyza" else "table_ac"
+        envelope = {"frame":table,"layout":layout,"pivot":pivot}
+        if machine["model"] == "xyza":
+            require(previous[4] == 0, "indexed exact stock requires zero C on an XYZA machine")
     labels = []
+    frames = []
     n = -1
     last_path = -2
     pass_id = -1
@@ -104,8 +162,17 @@ def stock_geometry(ctx, part, reports, trace):
             last_path = -2
             pass_id = -1
             moves = reports[n]["plan"]["moves"]
+            if indexed:
+                active = ctx.lookup(part["setups"],reports[n]["setup"])
+                origin = active["origin_mm"]
+                blank = rotary_stock_body(ctx,blank_part,active,envelope)
+                r = roles[n]["radius_mm"]
+                cutter = {"frame":"spindle","axis_factors":linear_frame("spindle",layout),
+                          "min_mm":[-r,-r,0],"max_mm":[r,r,roles[n]["flute_mm"]]}
+                transform = stock_transform(ctx,active,setup,previous,pivot)
         q = m["q"]
         src = m["source"]
+        cutting = m["kind"] == "entry" or m["kind"] == "cut"
         if src >= 0:
             path = moves[src]["path"]
             if path != last_path:
@@ -119,7 +186,14 @@ def stock_geometry(ctx, part, reports, trace):
                     }
                 )
                 last_path = path
-        if i > 0 and (
+        turning = indexed and (q[3] != previous[3] or q[4] != previous[4])
+        if turning:
+            require(not cutting, "exact stock supports fixed rotary angles during cutting")
+            require(machine["model"] == "xyzac" or q[4] == 0, "indexed exact stock requires zero C on an XYZA machine")
+            require(not swept_collision(ctx,cutter,blank,previous,q,pivot,0,blank["margin_mm"]),
+                    "cannot verify stock clearance while indexing in exact mode")
+            transform = stock_transform(ctx,active,setup,q,pivot)
+        elif i > 0 and (
             q[0] != previous[0] or q[1] != previous[1] or q[2] != previous[2]
         ):
             a = [
@@ -128,7 +202,6 @@ def stock_geometry(ctx, part, reports, trace):
                 previous[2] - origin[2],
             ]
             b = [q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]]
-            cutting = m["kind"] == "entry" or m["kind"] == "cut"
             segments.append([i, n, pass_id, a, b, cutting])
             if m["kind"] == "cut":
                 r = roles[n]["radius_mm"]
@@ -147,18 +220,11 @@ def stock_geometry(ctx, part, reports, trace):
                         max(path_hi[1], a[1] + r, b[1] + r),
                         max(path_hi[2], a[2], b[2]),
                     ]
+        if indexed:
+            frames.append(transform)
         previous = q
     if source == "inferred":
         bounds = [path_lo, path_hi]
-    cfg = ctx.getv(part, "inspection_stock", {})
-    if ctx.getv(cfg, "min_mm", None) != None or ctx.getv(cfg, "max_mm", None) != None:
-        require(
-            ctx.getv(cfg, "min_mm", None) != None
-            and ctx.getv(cfg, "max_mm", None) != None,
-            "enter both stock corners",
-        )
-        bounds = [cfg["min_mm"], cfg["max_mm"]]
-        source = "explicit"
     require(len(bounds) > 0, "set stock bounds for material replay")
     lo = bounds[0]
     hi = bounds[1]
@@ -183,6 +249,7 @@ def stock_geometry(ctx, part, reports, trace):
         "grid_cell": grid_cell,
         "shapes": roles,
         "passes": labels,
+        "frames": frames,
         "segments": segments,
         "last_step": len(trace) - 1,
     }
@@ -192,16 +259,14 @@ def exact_geometry(ctx, part, reports, trace):
     require(ctx.getv(part, "milling_stock", None) == None, "imported voxel stock requires verified NC replay")
     # Only the bounds and the machine trace are used; the display grid has no precision role.
     cfg = ctx.overlay(ctx.getv(part, "inspection_stock", {}), {"pitch_mm": 10000})
-    data = stock_geometry(
-        ctx, ctx.overlay(part, {"inspection_stock": cfg}), reports, trace
+    model = part["machine"]["model"]
+    data = replay_geometry(
+        ctx, ctx.overlay(part, {"inspection_stock": cfg}), reports, trace, model == "xyza" or model == "xyzac"
     )
     tools = []
     for i in ctx.steps(len(reports)):
         rep = reports[i]
-        t = ctx.lookup(part["tools"], rep["tool"])
-        shape = ctx.overlay(
-            data["shapes"][i], {"flute_mm": t["flute_mm"], "operation": rep["id"]}
-        )
+        shape = ctx.overlay(data["shapes"][i], {"operation": rep["id"]})
         if rep["job"]["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False):
             shape = ctx.overlay(
                 shape, {"arc_center": rep["job"]["parameters"]["arc_center"]}
@@ -211,6 +276,7 @@ def exact_geometry(ctx, part, reports, trace):
         "bounds_mm": data["bounds_mm"],
         "bounds_source": data["bounds_source"],
         "segments": data["segments"],
+        "frames": data["frames"],
         "tools": tools,
         "passes": data["passes"],
         "last_step": data["last_step"],
