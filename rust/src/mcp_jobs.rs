@@ -1,57 +1,15 @@
 //! Local MCP job processes. Files decouple large results from the stdio transport.
 
-use axiscam::project_store::{data_directory, publish_json};
+use crate::retained_jobs::{is_saved_id, RetainedJobs, COMMANDS};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{BufRead, BufReader, ErrorKind, Seek, SeekFrom},
+    io::{BufRead, BufReader, Seek, SeekFrom},
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
-
-pub const COMMANDS: &[&str] = &["plan", "simulate", "estimate-time", "post", "replay-nc"];
-const RESULT_KIND: &str = "open-jcam-job-result";
-
-fn is_saved_id(id: &str) -> bool {
-    let Some(suffix) = id.strip_prefix("saved-job-") else {
-        return false;
-    };
-    let mut fields = suffix.split('-');
-    [20, 39, 20].into_iter().all(|max| {
-        fields.next().is_some_and(|field| {
-            !field.is_empty() && field.len() <= max && field.bytes().all(|c| c.is_ascii_digit())
-        })
-    }) && fields.next().is_none()
-}
-
-fn archived_report(id: &str) -> Result<Value, String> {
-    let path = data_directory()?.join("jobs").join(format!("{id}.json"));
-    let bytes = fs::read(path).map_err(|error| {
-        if error.kind() == ErrorKind::NotFound {
-            "retained job result is not available".into()
-        } else {
-            error.to_string()
-        }
-    })?;
-    let mut data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let report = data
-        .get_mut("report")
-        .map(Value::take)
-        .ok_or("invalid retained job result")?;
-    if data["kind"] != RESULT_KIND
-        || data["version"] != 1
-        || report["job_id"] != id
-        || !matches!(
-            report["state"].as_str(),
-            Some("completed" | "failed" | "cancelled")
-        )
-    {
-        return Err("invalid retained job result".into());
-    }
-    Ok(report)
-}
 
 enum State {
     Running(Child),
@@ -65,8 +23,6 @@ struct Job {
     payload: Value,
     output: PathBuf,
     errors: PathBuf,
-    archive: Option<PathBuf>,
-    archived: bool,
     source_revision: Option<Value>,
     progress: Option<Value>,
     log_offset: u64,
@@ -147,17 +103,8 @@ impl Job {
         Ok(())
     }
 
-    fn saved_id(&self) -> Option<&str> {
-        self.archive.as_ref()?.file_stem()?.to_str()
-    }
-
-    fn report(&mut self, request_id: &str) -> Result<Value, String> {
-        let id = self.saved_id().unwrap_or(request_id);
-        let mut result = json!({"job_id": id, "command": self.command});
-        if self.archive.is_some() {
-            result["retain"] = json!(true);
-            result["engine"] = json!("rust");
-        }
+    fn report(&self, request_id: &str) -> Value {
+        let mut result = json!({"job_id": request_id, "command": self.command});
         if let Some(source) = &self.source_revision {
             result["source_revision"] = source.clone();
         }
@@ -176,43 +123,30 @@ impl Job {
             }
             State::Cancelled => "cancelled",
         });
-        if let Some(path) = &self.archive {
-            if !matches!(self.state, State::Running(_)) && !self.archived {
-                let archive = json!({"kind": RESULT_KIND, "version": 1, "report": &result});
-                publish_json(path, &archive).map_err(|e| e.to_string())?;
-                self.archived = true;
-            }
-        }
-        Ok(result)
+        result
     }
+}
+
+struct SavedJob {
+    id: String,
+    command: String,
+    source: Value,
 }
 
 #[derive(Default)]
 pub struct Jobs {
     directory: Option<PathBuf>,
     items: HashMap<String, Job>,
+    saved: HashMap<String, SavedJob>,
+    retained: RetainedJobs,
 }
 
 impl Jobs {
-    pub fn archive_finished_jobs(&mut self) {
-        for (id, job) in &mut self.items {
-            if job.archive.is_some()
-                && !job.archived
-                && job.refresh().is_ok()
-                && !matches!(job.state, State::Running(_))
-            {
-                // Querying the job still returns publication errors to the caller.
-                let _ = job.report(id);
-            }
-        }
-    }
-
     fn launch(
         &mut self,
         command: &str,
         project: &Value,
         source_revision: Option<Value>,
-        archive: Option<PathBuf>,
     ) -> std::io::Result<Job> {
         if self.directory.is_none() {
             let time = SystemTime::now()
@@ -250,8 +184,6 @@ impl Jobs {
             payload: project.clone(),
             output,
             errors,
-            archive,
-            archived: false,
             source_revision,
             progress: None,
             log_offset: 0,
@@ -308,76 +240,72 @@ impl Jobs {
             if job.command != command
                 || &job.payload != project
                 || job.source_revision.as_ref() != source
-                || job.archive.is_some() != retain
+                || retain
             {
                 return Err("JOB_REQUEST_CONFLICT: request_id already has another input".into());
             }
             job.refresh().map_err(|e| e.to_string())?;
-            return job.report(request_id);
+            return Ok(job.report(request_id));
+        }
+        if let Some(job) = self.saved.get(request_id) {
+            if job.command != command || Some(&job.source) != source || !retain {
+                return Err("JOB_REQUEST_CONFLICT: request_id already has another input".into());
+            }
+            return self.retained.lookup(&job.id, false);
         }
         let mut running = 0;
-        for (id, job) in &mut self.items {
+        for job in self.items.values_mut() {
             job.refresh().map_err(|e| e.to_string())?;
             if matches!(job.state, State::Running(_)) {
                 running += 1;
-            } else if job.archive.is_some() && !job.archived {
-                job.report(id)?;
+            }
+        }
+        for job in self.saved.values() {
+            if self.retained.lookup(&job.id, false)?["state"] == "running" {
+                running += 1;
             }
         }
         if running >= 2 {
             return Err("two CAM jobs are already running".into());
         }
-        let archive = if retain {
-            let time = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            let folder = data_directory()?.join("jobs");
-            fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-            Some(folder.join(format!(
-                "saved-job-{}-{}-{}.json",
-                std::process::id(),
-                time.as_nanos(),
-                self.items.len()
-            )))
-        } else {
-            None
-        };
-        let mut job = self
-            .launch(command, project, source.cloned(), archive)
+        if retain {
+            let source = source.unwrap();
+            let id = self.retained.submit(request_id, command, source)?;
+            self.saved.insert(
+                request_id.into(),
+                SavedJob {
+                    id: id.clone(),
+                    command: command.into(),
+                    source: source.clone(),
+                },
+            );
+            return self.retained.lookup(&id, false);
+        }
+        let job = self
+            .launch(command, project, source.cloned())
             .map_err(|e| e.to_string())?;
-        let summary = job.report(request_id)?;
+        let summary = job.report(request_id);
         self.items.insert(request_id.into(), job);
         Ok(summary)
     }
 
     pub fn lookup(&mut self, id: &Value, cancel: bool) -> Result<Value, String> {
         let id = id.as_str().ok_or("missing job_id")?;
-        let job = if is_saved_id(id) {
-            match self
-                .items
-                .values_mut()
-                .find(|job| job.saved_id() == Some(id))
-            {
-                Some(job) => job,
-                None => return archived_report(id),
-            }
-        } else {
-            self.items
-                .get_mut(id)
-                .filter(|job| job.archive.is_none())
-                .ok_or("unknown job_id in this MCP session")?
-        };
+        if is_saved_id(id) {
+            return self.retained.lookup(id, cancel);
+        }
+        let job = self
+            .items
+            .get_mut(id)
+            .ok_or("unknown job_id in this MCP session")?;
         if cancel { job.cancel() } else { job.refresh() }.map_err(|e| e.to_string())?;
-        job.report(id)
+        Ok(job.report(id))
     }
 }
 
 impl Drop for Jobs {
     fn drop(&mut self) {
-        for (id, job) in &mut self.items {
-            if job.archive.is_some() && job.cancel().is_ok() {
-                let _ = job.report(id);
-            }
+        for job in self.items.values_mut() {
             if let State::Running(child) = &mut job.state {
                 let _ = child.kill();
                 let _ = child.wait();

@@ -1,12 +1,9 @@
 use axiscam::asset_store;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
-use std::{
-    sync::{mpsc, Mutex},
-    thread,
-    time::Duration,
-};
-use crate::mcp_jobs::{Jobs, COMMANDS};
+use std::sync::Mutex;
+use crate::mcp_jobs::Jobs;
+use crate::retained_jobs::COMMANDS;
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
 const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
@@ -18,10 +15,10 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "start_job",
-        "Start CAM with an inline project or an explicit saved revision. Reuse request_id to retry the same input.",
+        "Start CAM from an inline project or a saved revision. Retained requests keep their job ID across MCP sessions.",
         None,
     ),
-    ("get_job", "Return a local CAM job's state, available engine progress, and its result once complete.", None),
+    ("get_job", "Read CAM progress and the final result. Reopen or restart a retained calculation using its job ID.", None),
     ("cancel_job", "Cancel a running local CAM job without publishing a partial result.", None),
     (
         "exact_stock",
@@ -434,18 +431,5 @@ fn serve_requests(jobs: &Mutex<Jobs>) -> io::Result<()> {
 }
 
 pub fn serve() -> io::Result<()> {
-    let jobs = Mutex::new(Jobs::default());
-    let (shutdown, timer) = mpsc::channel::<()>();
-    thread::scope(|scope| {
-        let registry = &jobs;
-        scope.spawn(move || {
-            while let Err(mpsc::RecvTimeoutError::Timeout) = timer.recv_timeout(Duration::from_millis(250)) {
-                let Ok(mut jobs) = registry.lock() else { break };
-                jobs.archive_finished_jobs();
-            }
-        });
-        let result = serve_requests(&jobs);
-        drop(shutdown);
-        result
-    })
+    serve_requests(&Mutex::new(Jobs::default()))
 }

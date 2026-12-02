@@ -1,5 +1,6 @@
 mod mcp;
 mod mcp_jobs;
+mod retained_jobs;
 mod step;
 use axiscam::asset_store;
 use serde_json::Value;
@@ -9,6 +10,15 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("mcp") {
         if let Err(e) = mcp::serve() {
             eprintln!("{e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("retained-worker") {
+        let result = args.get(2).ok_or_else(|| "missing retained job ID".to_owned())
+            .and_then(|id| retained_jobs::run_worker(id));
+        if let Err(error) = result {
+            eprintln!("{error}");
             std::process::exit(2);
         }
         return;

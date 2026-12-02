@@ -3,6 +3,7 @@ name = "open-jcam"
 version = "0.10.0"
 default-run = "open-jcam"
 edition = "2021"
+rust-version = "1.89"
 license = "Apache-2.0"
 
 [lib]

@@ -578,6 +578,80 @@ class AgentIntegration(unittest.TestCase):
             asyncio.run(exercise(directory))
             self.assertEqual(len(list((Path(directory) / "jobs").glob("saved-job-*.json"))), 3)
 
+    def test_running_retained_jobs_survive_restart_and_recover_a_lost_worker(self):
+        async def exercise(directory):
+            env = {"OPEN_JCAM_DATA_DIR": directory}
+            python = StdioServerParameters(command=sys.executable, args=["-m", "open_jcam", "mcp"], cwd=str(ROOT), env=env)
+            native = StdioServerParameters(command=str(NATIVE), args=["mcp"], cwd=str(ROOT), env=env)
+
+            async def call(session, name, args):
+                result = await session.call_tool(name, args)
+                self.assertFalse(result.isError, result.content)
+                return json.loads(result.content[0].text)
+
+            async def wait_for(path):
+                async with asyncio.timeout(30):
+                    while not path.is_file():
+                        await asyncio.sleep(.02)
+
+            project = fixture("sloped-plate.part.json")
+            drill = project["operations"][-1]
+            project["operations"] = [deepcopy(drill) | {"id": f"Hole-{i}"} for i in range(96)]
+            source = {"project_id": "session-restart", "revision_number": 1}
+            request = {"command": "plan", "retain": True, "revision": source}
+            for index, (first, second, engine) in enumerate(((python, native, "python"), (native, python, "rust"))):
+                job_request = request | {"request_id": f"restart-{index}"}
+                async with stdio_client(first) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    if index == 0:
+                        await call(session, "project_revision", {
+                            "project_id": source["project_id"], "expected_revision": 0, "project": project,
+                        })
+                    started = await call(session, "start_job", job_request)
+                    self.assertEqual(started["state"], "running")
+                    self.assertEqual(started["engine"], engine)
+                target = Path(directory) / "jobs" / f"{started['job_id']}.json"
+                # A worker must finish even while no MCP service is available.
+                await wait_for(target)
+                async with stdio_client(second) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    retried = await call(session, "start_job", job_request)
+                    self.assertEqual(retried["job_id"], started["job_id"])
+                    self.assertEqual(retried["state"], "completed")
+                    self.assertEqual(retried["engine"], engine)
+                    self.assertEqual(retried["source_revision"], source)
+                    self.assertEqual(len(retried["result"]["operations"]), 96)
+                    conflict = await session.call_tool("start_job", job_request | {"command": "post"})
+                    self.assertTrue(conflict.isError)
+                    self.assertIn("JOB_REQUEST_CONFLICT", conflict.content[0].text)
+
+            if sys.platform == "win32":
+                return
+            import signal
+            async with stdio_client(python) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                started = await call(session, "start_job", request | {"request_id": "lost-worker"})
+                handle = {"job_id": started["job_id"]}
+                jobs = Path(directory) / "jobs"
+                attempt = jobs / "pending" / started["job_id"] / "attempt.json"
+                await wait_for(attempt)
+                # The test owns this detached process group and its calculation process.
+                worker_pid = int(json.loads(attempt.read_bytes())["log"].split("-")[1])
+                os.killpg(worker_pid, signal.SIGKILL)
+                self.assertFalse((jobs / f"{started['job_id']}.json").exists())
+            async with stdio_client(native) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                async with asyncio.timeout(30):
+                    while (recovered := await call(session, "get_job", handle))["state"] == "running":
+                        await asyncio.sleep(.1)
+                self.assertEqual(recovered["state"], "completed")
+                self.assertEqual(recovered["engine"], "rust")
+                self.assertEqual(recovered["source_revision"], source)
+                self.assertEqual(len(recovered["result"]["operations"]), 96)
+
+        with TemporaryDirectory() as directory:
+            asyncio.run(exercise(directory))
+
     def test_project_revision_shared_by_native_and_python(self):
         with TemporaryDirectory() as directory:
             env = {**os.environ, "OPEN_JCAM_DATA_DIR": directory}

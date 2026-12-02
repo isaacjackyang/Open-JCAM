@@ -42,13 +42,13 @@ def start_job(
     request_id: str, command: Command, project: dict | None = None,
     revision: JobRevision | None = None, retain: StrictBool = False,
 ) -> dict:
-    """Start CAM with an inline project or an explicit saved revision. Reuse request_id to retry the same input."""
+    """Start CAM from an inline project or a saved revision. Retained requests keep their job ID across MCP sessions."""
     return jobs.start(request_id, command, project, revision.model_dump() if revision else None, retain)
 
 
 @server.tool()
 def get_job(job_id: str) -> dict:
-    """Return a local CAM job's state, available engine progress, and its result once complete."""
+    """Read CAM progress and the final result. Reopen or restart a retained calculation using its job ID."""
     return jobs.lookup(job_id)
 
 
