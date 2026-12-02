@@ -863,6 +863,10 @@ def native_ball_uv(ctx, p, method):
     rows = p["native_contact_rows"]
     search = ctx.getv(source, "axis_search", False)
     require(search or not ctx.getv(source, "ball_center_interpolation", False), "native ball-center interpolation requires prepared axis search data")
+    travel = ctx.getv(source, "machine_travel", None)
+    initial = ctx.getv(source, "initial_ac_deg", None)
+    require((travel == None and initial == None) or (search and travel != None and initial != None),
+            "native machine travel requires prepared branch data")
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]

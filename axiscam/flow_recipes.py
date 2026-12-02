@@ -59,6 +59,25 @@ def check_cavity_tool_and_park(ctx, machine, setup, tool, source, plan):
             "native cavity park height must clear the rotating workpiece and axial approach")
 
 
+def native_travel_limits(ctx, travel, machine, setup):
+    origin = setup["origin_mm"]
+    require(machine["model"] == "xyzac", "native machine travel requires an A/C table")
+    for i in ctx.steps(3):
+        require(abs(origin[i] - travel["origin_mm"][i]) < 1e-9
+                and abs(machine["pivot_mm"][i] - travel["pivot_mm"][i]) < 1e-9,
+                "machine travel changed; prepare this native face again")
+    limits = []
+    for i in ctx.steps(5):
+        lo = machine["limits"][i][0]
+        hi = machine["limits"][i][1]
+        require(abs(lo - travel["limits"][i][0]) < 1e-9 and abs(hi - travel["limits"][i][1]) < 1e-9
+                and abs(machine["park"][i] - travel["park"][i]) < 1e-9,
+                "machine travel changed; prepare this native face again")
+        shift = origin[i] if i < 3 else 0
+        limits.append([lo-shift, hi-shift])
+    return {"X":limits[0], "Y":limits[1], "Z":limits[2], "A":limits[3], "C":limits[4]}
+
+
 def resolve_cad(ctx, part, op, setup, p, method):
     faces = ctx.getv(op, "faces", [])
     eid = ctx.getv(op, "edge", "")
@@ -557,6 +576,10 @@ def prepare_part(ctx, part):
                     ]
                 },
             )
+        if method == "native_ball_uv":
+            travel = ctx.getv(p["native_source"], "machine_travel", None)
+            if travel != None:
+                final = ctx.overlay(final, {"limits":native_travel_limits(ctx, travel, machine, setup)})
         options = ctx.getv(op, "indexed_ac_options", [])
         if len(options) > 0:
             selected = choose_index(ctx, part, op, setup, final, options)

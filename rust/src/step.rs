@@ -58,7 +58,8 @@ pub fn prepare_native(request: &Value) -> Result<Value, String> {
 
     let digest = request["asset_sha256"].as_str().ok_or("invalid CAD asset sha256")?;
     let encoded = asset_store::encode(&asset_store::read_asset(digest)?);
-    let mut prepared = run_reader(None, &json!({"encoded":encoded,"request":request}), true)?;
+    let mut prepared = run_reader(None, &json!({"encoded":encoded,"request":request,
+        "kinematics_reader":include_str!("../../axiscam/ac_kinematics.py")}), true)?;
     let parameters = prepared.as_object_mut().and_then(|result| result.remove("parameters"))
         .ok_or("native CAD kernel returned no contact paths")?;
     let catalog: Value = serde_json::from_str(methods::CATALOG).map_err(|e| e.to_string())?;
@@ -67,6 +68,17 @@ pub fn prepare_native(request: &Value) -> Result<Value, String> {
     job["method"] = json!("native_ball_uv");
     job["post"] = json!("linuxcnc");
     job["parameters"] = parameters;
+    if let Some(travel) = prepared["source"].get("machine_travel") {
+        let origin = &travel["origin_mm"];
+        for (i, axis) in ["X", "Y", "Z", "A", "C"].iter().enumerate() {
+            let offset = origin[i].as_f64().unwrap_or(0.0);
+            job["limits"][axis] = json!(travel["limits"][i].as_array().unwrap().iter()
+                .map(|edge| edge.as_f64().unwrap() - offset).collect::<Vec<_>>());
+            if i < 3 {
+                job["pivot_mm"][i] = json!(travel["pivot_mm"][i].as_f64().unwrap() - offset);
+            }
+        }
+    }
     for key in ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"] {
         job[key] = catalog["common"][key]["default"].clone();
     }

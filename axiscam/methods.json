@@ -4189,6 +4189,21 @@
         },
         "axis_search": {"type": "boolean"},
         "ball_center_interpolation": {"type": "boolean"},
+        "initial_ac_deg": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "number", "minimum": -10000, "maximum": 10000}
+        },
+        "machine_travel": {
+          "type": "object", "additionalProperties": false,
+          "required": ["origin_mm", "pivot_mm", "limits", "park"],
+          "properties": {
+            "origin_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number"}},
+            "pivot_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number"}},
+            "park": {"type":"array", "minItems":5, "maxItems":5, "items":{"type":"number"}},
+            "limits": {"type":"array", "minItems":5, "maxItems":5,
+              "items":{"type":"array", "minItems":2, "maxItems":2, "items":{"type":"number"}}}
+          }
+        },
         "cavity_tool": {
           "type": "object",
           "required": ["stickout_mm", "holder_diameter_mm", "holder_length_mm"],

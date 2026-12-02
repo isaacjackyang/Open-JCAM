@@ -721,7 +721,7 @@ async function computeToolpath(current, ticket, progress) {
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part.machine);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;

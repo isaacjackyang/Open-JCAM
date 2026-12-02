@@ -113,7 +113,10 @@ def main():
         import Part
 
         try:
-            result = sample_face(Part, Part.read(str(a.source)), json.loads(a.native_face.read_bytes()))
+            options = json.loads(a.native_face.read_bytes())
+            if "machine_travel" in options:
+                sys.path.insert(0, str(a.native_face.parent))
+            result = sample_face(Part, Part.read(str(a.source)), options)
         except ValueError as error:
             sys.exit(str(error))
     else:
@@ -178,9 +181,11 @@ def sample_face(part, shape, options):
         if tool is None:
             raise ValueError("concave native finishing requires the selected tool assembly")
         clearance += tool["holder_diameter_mm"] / 2
-        contacts = check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
+        contacts, seed = check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
         report["cavity_tool"] = tool
         report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
+        if seed is not None:
+            report["initial_ac_deg"] = seed
     return report | {"native_contact_rows": contacts, "native_clearance_z": clearance}
 
 
@@ -246,7 +251,7 @@ def tool_axis_angle(a, b):
     return math.atan2(a.cross(b).Length, a.dot(b))
 
 
-def continuous_row_axes(points, normals, candidates, check_span, axial_link):
+def continuous_row_axes(points, normals, candidates, check_span, axial_link, follow):
     # A state is a contact and a candidate axis. Geometry is evaluated for the
     # incoming span only when that state is reached in increasing cost order.
     choices = []
@@ -285,35 +290,41 @@ def continuous_row_axes(points, normals, candidates, check_span, axial_link):
         heappush(frontier, (estimate, cost, i, j, parent))
 
     for j, (_, alignment) in enumerate(choices[0]):
-        enqueue(0, j, 0.15 * (1-alignment), -1)
+        enqueue(0, j, 0.15 * (1-alignment), ())
     parents = [{} for _ in points]
     normal_turns = [tool_axis_angle(a,b) for a,b in zip(normals, normals[1:])]
     while frontier:
         _, cost, i, j, parent = heappop(frontier)
-        if j in parents[i]:
+        if (j, ()) in parents[i]:
             continue
         axis, alignment = choices[i][j]
         pose = (points[i], axis)
-        start = (points[i-1], choices[i-1][parent][0]) if i else axial_link(pose)
+        start = (points[i-1], choices[i-1][parent[0]][0]) if i else axial_link(pose)
+        incoming = parents[i-1][parent][1] if i else None
         try:
-            check_span(start, pose)
+            states = follow(start, pose, incoming, "cut" if i else "entry")
+            key = (j, tuple(sorted(states)) if states else ())
+            if key in parents[i]:
+                continue
+            if i == len(points) - 1:
+                states = follow(pose, axial_link(pose), states, "exit")
         except ToolClearanceBlocked:
             continue
-        parents[i][j] = parent
+        parents[i][key] = (parent, states)
         if i == len(points) - 1:
             path = []
             for k in range(i, -1, -1):
-                path.append(choices[k][j][0])
-                j = parents[k][j]
-            return path[::-1]
+                path.append(choices[k][key[0]][0])
+                key = parents[k][key][0]
+            return path[::-1], states
         for next_j, (next_axis, score) in enumerate(choices[i+1]):
-            if next_j in parents[i+1] or (i+2 == len(points) and next_j not in ends):
+            if (next_j, ()) in parents[i+1] or (i+2 == len(points) and next_j not in ends):
                 continue
             turn = tool_axis_angle(axis, next_axis)
             # Bound the loss of alignment between the sampled normals and
             # axes over their two arcs. Keep the contact on the ball end.
             if turn <= math.radians(30) and min(alignment, score) > (turn+normal_turns[i])/2:
-                enqueue(i+1, next_j, cost + turn + 0.15 * (1-score), j)
+                enqueue(i+1, next_j, cost + turn + 0.15 * (1-score), key)
     return None
 
 
@@ -329,6 +340,11 @@ def check_cavity_access(part, model, rows, options, clearance):
     solids = model.Solids
     search = options["axis_search"]
     offset = r if search else 0
+    travel = None
+    if "machine_travel" in options:
+        from ac_kinematics import NativeTravel
+
+        travel = NativeTravel(options["machine_travel"], r)
     budget = 60000 if search else 20000
 
     def gap(points):
@@ -383,19 +399,44 @@ def check_cavity_access(part, model, rows, options, clearance):
         check(a, b, d, e, r-offset, end-offset, r + margin, "cutter and shank")
         check(a, b, d, e, end-offset, end-offset + tool["holder_length_mm"], tool["holder_diameter_mm"] / 2 + margin, "holder")
 
+    previous_clearance = None
+    previous_states = None
+    last_row = False
+
+    def follow(start, stop, states, phase):
+        if travel is not None:
+            if phase == "entry":
+                states = (travel.start(start) if previous_clearance is None
+                          else travel.advance(previous_clearance, start, previous_states))
+            if states:
+                states = travel.advance(start, stop, states)
+            if states and last_row and phase == "exit":
+                states = travel.finish(stop, states)
+            if not states:
+                raise ToolClearanceBlocked("native tool axis exceeds machine travel or crosses a rotary branch")
+        check_span(start, stop)
+        return states
+
     def check_row(poses):
         start, stop = poses[0], poses[-1]
         # Reject a blocked axial approach before evaluating all cutting spans.
-        check_span(axial_link(start), start)
+        states = follow(axial_link(start), start, None, "entry")
         check_span(stop, axial_link(stop))
         for a, b in zip(poses, poses[1:]):
-            check_span(a, b)
+            states = follow(a, b, states, "cut")
+        if travel is not None:
+            states = travel.advance(stop, axial_link(stop), states)
+            if states and last_row:
+                states = travel.finish(axial_link(stop), states)
+            if not states:
+                raise ToolClearanceBlocked("native retract exceeds machine travel or crosses a rotary branch")
+        return states
 
     if not search:
         for row in rows:
             poses = [(Vector(*point) + allowance*Vector(*n), Vector(*n)) for point, n in row]
             check_row(poses)
-        return rows
+        return rows, None
 
     candidates = [Vector(0, 0, 1)]
     for tilt in map(math.radians, (15, 30, 45, 60, 75)):
@@ -406,16 +447,18 @@ def check_cavity_access(part, model, rows, options, clearance):
     prepared = []
     previous = None
     for i, row in enumerate(rows, 1):
+        last_row = i == len(rows)
         normals = [Vector(*normal) for _, normal in row]
         centers = [Vector(*point) + (r+allowance)*n for (point, _), n in zip(row, normals)]
         if all(n.z >= 0.1 for n in normals):
             try:
-                check_row(list(zip(centers, normals)))
+                states = check_row(list(zip(centers, normals)))
             except ToolClearanceBlocked:
                 pass
             else:
                 prepared.append([[point, normal, normal] for point, normal in row])
                 previous = None
+                previous_clearance, previous_states = axial_link((centers[-1], normals[-1])), states
                 continue
         feasible = [(min(axis.dot(n) for n in normals), axis) for axis in candidates]
         ranked = [axis for score, axis in sorted(feasible, key=lambda item: -item[0]) if score >= 0.2]
@@ -424,19 +467,23 @@ def check_cavity_access(part, model, rows, options, clearance):
             ranked.insert(0, previous)
         for axis in ranked:
             try:
-                check_row([(center, axis) for center in centers])
+                states = check_row([(center, axis) for center in centers])
             except ToolClearanceBlocked:
                 continue
             prepared.append([[point, normal, list(axis)] for point, normal in row])
             previous = axis
+            previous_clearance, previous_states = axial_link((centers[-1], axis)), states
             break
         else:
-            path = continuous_row_axes(centers, normals, candidates, check_span, axial_link)
-            if path is None:
+            outcome = continuous_row_axes(centers, normals, candidates, check_span, axial_link, follow)
+            if outcome is None:
                 raise ValueError(f"native axis search found no safe direction for row {i}")
+            path, states = outcome
             prepared.append([[point, normal, list(axis)] for (point, normal), axis in zip(row, path)])
+            previous_clearance, previous_states = axial_link((centers[-1], path[-1])), states
             previous = None
-    return prepared
+    seed = min(previous_states.values(), key=travel.seed_cost) if travel is not None else None
+    return prepared, seed
 
 
 def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):

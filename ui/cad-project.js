@@ -177,14 +177,18 @@ const nativeCavityErrors = {
   "native ball finishing requires an exterior approach toward setup +Z across the patch": "這個曲面無法沿法線朝裝夾 +Z 進退刀。",
   "native tool axis must face setup +Z": "刀軸需朝裝夾 +Z 進退刀。",
   "native axis search requires the selected tool assembly": "搜尋替代刀軸需要指定刀具組件。",
+  "machine travel changed; prepare this native face again": "機台行程、旋轉中心或停機位置已變更，請重新計算原生刀路。",
   "native axis search requires a verified tool assembly": "請重新計算並驗證搜尋替代刀軸的刀具組件。",
   "native tool axis does not keep contact on the ball end": "所選刀軸無法讓球頭保持切削接觸。",
 };
 function nativeFaceError(message) {
   const blocked = /^native axis search found no safe direction for row (\d+)$/.exec(message);
-  return blocked ? uiText("第 {row} 道刀路找不到有足夠間隙的刀軸。", {row:blocked[1]}) : uiText(nativeCavityErrors[message] ?? message);
+  return blocked ? uiText("第 {row} 道刀路找不到符合間隙與機台行程的刀軸。", {row:blocked[1]}) : uiText(nativeCavityErrors[message] ?? message);
 }
-async function prepareNativeFace(cad, setup, ids, job, tool) {
+function nativeMachineTravel(machine, setup) {
+  return {origin_mm:setup.origin_mm, pivot_mm:machine.pivot_mm, limits:machine.limits, park:machine.park};
+}
+async function prepareNativeFace(cad, setup, ids, job, tool, machine) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
   const p = job.parameters;
@@ -194,10 +198,23 @@ async function prepareNativeFace(cad, setup, ids, job, tool) {
     dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe, axis_search:p.native_source.axis_search ?? false};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
+  if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);
   const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
   const result = await response.json();
   if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
+}
+async function refreshNativeMachineTravel(part) {
+  if (part.machine.model !== "xyzac") return;
+  for (const op of part.operations) {
+    if (op.job.method !== "native_ball_uv" || !op.job.parameters.native_source.axis_search) continue;
+    const setup = part.setups.find(s => s.id === op.setup), tool = part.tools.find(t => t.id === op.tool);
+    const current = nativeMachineTravel(part.machine, setup);
+    const previous = op.job.parameters.native_source.machine_travel;
+    if (!previous || Object.entries(current).some(([k,v]) => JSON.stringify(v) !== JSON.stringify(previous[k]))) {
+      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part.machine);
+    }
+  }
 }
 // STL topology is built by the Python core (local workbench) or the Rust core
 // (WebAssembly in the offline page); the page only transfers the file bytes.
@@ -547,7 +564,7 @@ function cadWorkspace(host) {
       }
       if (key === "native_ball_uv") {
         if (search.checked) p.native_source.axis_search = true;
-        await prepareNativeFace(cad, s, ids, job, tool);
+        await prepareNativeFace(cad, s, ids, job, tool, part.machine);
       }
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;

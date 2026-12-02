@@ -318,6 +318,8 @@ def plan(project):
         }
         if method == "native_ball_uv" and project["parameters"]["native_source"].get("ball_center_interpolation"):
             motion["ball_center_offset_mm"] = project["parameters"]["dia"] / 2
+        if method == "native_ball_uv" and "initial_ac_deg" in project["parameters"]["native_source"]:
+            motion["initial_ac_deg"] = project["parameters"]["native_source"]["initial_ac_deg"]
         result.update(motion=motion, samples=table.solve(motion)["samples"])
     elif "limits" in project:
         if any(lo > hi for lo, hi in project["limits"].values()):

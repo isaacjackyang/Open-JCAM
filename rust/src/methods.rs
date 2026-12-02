@@ -697,6 +697,11 @@ pub fn plan(job: &Value) -> Result<Value> {
         if method == "native_ball_uv" && job["parameters"]["native_source"]["ball_center_interpolation"] == true {
             motion["ball_center_offset_mm"] = json!(number(&job["parameters"]["dia"])? / 2.0);
         }
+        if method == "native_ball_uv" {
+            if let Some(initial) = job["parameters"]["native_source"].get("initial_ac_deg") {
+                motion["initial_ac_deg"] = initial.clone();
+            }
+        }
         result["samples"] = table::solve(&motion)?["samples"].take();
         result["motion"] = motion;
     } else if let Some(limits) = job.get("limits") {

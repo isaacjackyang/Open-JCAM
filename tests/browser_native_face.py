@@ -97,6 +97,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
 
         part["setups"][0]["model_axes"] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        part["machine"]["limits"][-2:] = [[-62,60],[-110,5]]
         page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}", part)
         page.locator("#file").set_input_files(Path(tmp) / "search-undercut.step")
         expect(page.locator("#status")).to_contain_text("已載入 search-undercut.step")
@@ -106,6 +107,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         page.get_by_label("跨距 (mm)").fill("2")
         page.get_by_label("弦差 (mm)").fill("0.035")
         page.get_by_label("淨空距離 (mm)").fill("1")
+        page.get_by_label("首道刀路模型原點").select_option("setup")
         search = page.get_by_role("checkbox", name="搜尋替代刀軸")
         expect(search).not_to_be_checked()
         calculate = page.get_by_role("button", name="計算刀路", exact=True)
@@ -116,12 +118,23 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路", timeout=30000)
         op = page.evaluate("partDraft.operations[0].job.parameters")
         assert op["native_source"]["axis_search"]
+        assert op["native_source"]["machine_travel"]["limits"][-2:] == [[-62,60],[-110,5]]
+        assert math.dist(op["native_source"]["initial_ac_deg"], [-60,-90]) < 1e-7
         assert op["native_contact_rows"][0][0][1][2] < 0 < op["native_contact_rows"][0][0][2][2]
+        refreshed = page.evaluate("""async () => {
+          const draft = structuredClone(partDraft);
+          draft.machine.limits[4] = [-5,110];
+          await refreshNativeMachineTravel(draft);
+          const planned = await nativeCall('plan', draft);
+          return planned.operations[0].plan.samples[0].xyzac.slice(3);
+        }""")
+        assert math.dist(refreshed, [60,90]) < 1e-7
         expect(page.get_by_role("checkbox", name="搜尋替代刀軸")).to_be_checked()
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
 
         part["tools"][2].update(diameter_mm=1.2, flute_mm=1.8, stickout_mm=3, holder_diameter_mm=1.6, holder_length_mm=1)
+        part["machine"]["limits"][-2:] = [[-65,65],[-90,90]]
         page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}", part)
         page.locator("#file").set_input_files(Path(tmp) / "search-continuous.step")
         expect(page.locator("#status")).to_contain_text("已載入 search-continuous.step")

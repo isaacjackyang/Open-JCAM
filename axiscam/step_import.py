@@ -1,6 +1,7 @@
 """Shared native STEP exchange used by the workbench, both CLIs and their MCP tools."""
 
 import base64
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -89,7 +90,7 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
     return report
 
 
-def sample_native(data, request, reader=None, *, python=None, lib=None):
+def sample_native(data, request, reader=None, *, python=None, lib=None, kinematics_reader=None):
     if not isinstance(request, dict):
         raise ValueError("expected native face options")
     source_name = request.get("source_name", "model.step")
@@ -138,6 +139,27 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
     if not isinstance(search, bool):
         raise ValueError("native axis search must be a boolean")
     options["axis_search"] = search
+    travel = request.get("machine_travel")
+    if travel is not None:
+        if not search:
+            raise ValueError("native machine travel requires enabled axis search")
+        if (not isinstance(travel, dict) or set(travel) != {"limits", "origin_mm", "pivot_mm", "park"}
+                or not vector(travel["origin_mm"], -100000, 100000)
+                or not vector(travel["pivot_mm"], -100000, 100000)
+                or not isinstance(travel["park"], list) or len(travel["park"]) != 5
+                or not isinstance(travel["limits"], list) or len(travel["limits"]) != 5):
+            raise ValueError("invalid native machine travel")
+        shifts = travel["origin_mm"] + [0, 0]
+        for i, (limit, park, shift) in enumerate(zip(travel["limits"], travel["park"], shifts)):
+            if (not isinstance(limit, list) or len(limit) != 2
+                    or not all(number(v, -100000, 100000) and abs(v-shift) <= 10000 for v in limit)
+                    or not number(park, limit[0], limit[1])
+                    or (i >= 3 and limit[1]-limit[0] > 1440)):
+                raise ValueError("invalid native machine travel")
+        if any(abs(p-o) > 10000 for p, o in zip(travel["pivot_mm"], travel["origin_mm"])):
+            raise ValueError("invalid native machine travel")
+        travel = deepcopy(travel)
+        options["machine_travel"] = travel
     assembly = request.get("tool_assembly")
     if search and assembly is None:
         raise ValueError("native axis search requires the selected tool assembly")
@@ -153,6 +175,10 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
         source, dest, spec = (Path(tmp) / name for name in ("model" + suffix, "result.json", "request.json"))
         source.write_bytes(data)
         spec.write_text(json.dumps(options), encoding="utf-8")
+        if travel is not None:
+            if kinematics_reader is None:
+                kinematics_reader = Path(__file__).with_name("ac_kinematics.py").read_text(encoding="utf-8")
+            (Path(tmp) / "ac_kinematics.py").write_text(kinematics_reader, encoding="utf-8")
         try:
             result = subprocess.run(kernel_command(python, lib, reader, str(source), str(dest),
                                                    "--freecad-lib", lib, "--native-face", str(spec)),
@@ -174,6 +200,9 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
     if search:
         source["axis_search"] = True
         source["ball_center_interpolation"] = True
+    if travel is not None:
+        source["machine_travel"] = travel
+        source["initial_ac_deg"] = report.pop("initial_ac_deg")
     parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
     parameters.update(native_source=source, native_step_mm=options["step"])
     return {"source": source, "parameters": parameters}
@@ -194,6 +223,11 @@ def prepare_native(request, *, inline=None, python=None, lib=None):
     prepared = sample_native(data, request, python=python, lib=lib)
     job = methods.example("native_ball_uv")
     job["parameters"] = prepared.pop("parameters")
+    travel = prepared["source"].get("machine_travel")
+    if travel is not None:
+        origin = travel["origin_mm"]
+        job["pivot_mm"] = [p - o for p, o in zip(travel["pivot_mm"], origin)]
+        job["limits"] = {k: [a-o, b-o] for k, (a, b), o in zip("XYZAC", travel["limits"], origin + [0, 0])}
     return prepared | {"job": job}
 
 
@@ -226,7 +260,8 @@ if __name__ == "__main__":
         reader_source = json.loads(stream.readline())
         if sys.argv[1:] == ["--native-face"]:
             args = json.load(stream)
-            result = sample_native(base64.b64decode(args["encoded"], validate=True), args["request"], reader_source)
+            result = sample_native(base64.b64decode(args["encoded"], validate=True), args["request"], reader_source,
+                                   kinematics_reader=args.get("kinematics_reader"))
         elif len(sys.argv) > 1:
             result = import_file(
                 sys.argv[1],

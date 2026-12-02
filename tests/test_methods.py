@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts
+from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts, table
+from axiscam.ac_kinematics import NativeTravel, forward_vector
 from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
 from test_engine import ROOT, fixture, rust
@@ -37,6 +38,81 @@ def segment_distance(p, a, b):
 
 class Methods(unittest.TestCase):
     @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_search_replans_for_travel_and_uses_available_ac_branch(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            generate_axis_search_cases(tmp)
+            source = Path(tmp) / "search-undercut.step"
+            cad = import_file(source)
+            tool = dict(stickout_mm=10, holder_diameter_mm=4, holder_length_mm=5)
+            project = fixture("indexed-side.part.json")
+            project["cad"] = cad
+            machine = project["machine"]
+            machine.update(bodies=[], collision_pairs=[], park=[0,0,65,0,0], pivot_mm=[-2,1,0],
+                           limits=[[-80,80],[-70,70],[-35,90],[-62,60],[-110,5]])
+            project["setups"][0]["origin_mm"] = [-5,3,2]
+            project["tools"][2].update(tool, diameter_mm=2, flute_mm=5)
+            travel = {k:machine[k] for k in ("park", "pivot_mm", "limits")} | {"origin_mm":[-5,3,2]}
+            request = dict(asset_sha256=asset_store.store_file(source)["sha256"], source_name=source.name,
+                           face="Face1", dia=2, step=2, chord=.035, allow=.05, safe=1,
+                           axis_search=True, tool_assembly=tool)
+            job = prepare_native(request)["job"]
+            project["operations"] = [dict(id="limited", setup="top", tool="T3", faces=["Face1"],
+                                          source_sha256=cad["sha256"], job=job)]
+            with self.assertRaisesRegex(ValueError, "machine travel exceeded"):
+                parts.post(project)
+
+            request["machine_travel"] = travel
+            prepared = prepare_native(request)
+            near_tree(self, prepared, rust("prepare-native-face", request))
+            near_tree(self, prepared["source"]["initial_ac_deg"], [-60,-90])
+            self.assertEqual(prepared["job"]["limits"]["X"], [-75,85])
+            self.assertEqual(prepared["job"]["pivot_mm"], [3,-2,-2])
+            project["operations"][0]["job"] = prepared["job"]
+            code = parts.post(project)["nc"]
+            trace = parts.replay_nc(project, code)["plan"]["trace"]
+            near_tree(self, trace, rust("replay-nc", {"project":project,"nc":code})["plan"]["trace"])
+            for move in trace:
+                for coordinate, (lo, hi) in zip(move["q"], machine["limits"]):
+                    self.assertLessEqual(lo, coordinate)
+                    self.assertLessEqual(coordinate, hi)
+                if move["kind"] == "cut":
+                    near_tree(self, move["q"][3:], [-60,-90])
+
+            stale = deepcopy(project)
+            stale["machine"]["limits"][4][0] = -115
+            for plan in (parts.plan, lambda p: rust("plan", p)):
+                with self.assertRaisesRegex(ValueError, "machine travel changed"):
+                    plan(stale)
+            for index, constrained in ((0,[0,0]), (3,[-10,10])):
+                blocked = deepcopy(request)
+                blocked["machine_travel"]["limits"][index] = constrained
+                for prepare in (prepare_native, lambda spec: rust("prepare-native-face", spec)):
+                    with self.assertRaisesRegex(ValueError, "no safe direction for row 1"):
+                        prepare(blocked)
+
+        # C170 is closer to park, but only C-190 can continue across the seam
+        # without exceeding the upper stop at C185.
+        limits = [[-100,100]]*3 + [[0,80],[-200,185]]
+        machine = dict(origin_mm=[0,0,0], pivot_mm=[0,0,0], park=[0,0,65,0,0], limits=limits)
+        travel = NativeTravel(machine, 1)
+        start = ([0,0,0], forward_vector(math.radians(45), math.radians(170)))
+        end = ([4,0,0], forward_vector(math.radians(45), math.radians(200)))
+        initial = travel.start(start)
+        self.assertEqual({round(c) for _,c in initial}, {-190,170})
+        reachable = travel.advance(start, end, initial)
+        seed = list(min(reachable.values(), key=travel.seed_cost))
+        near_tree(self, seed, [45,-190])
+        motion = dict(machine="sim_ac", operation="sim5", pivot_mm=[0,0,0], limits=dict(zip("XYZAC", limits)),
+                      ball_center_offset_mm=1, initial_ac_deg=seed,
+                      poses=[dict(kind="cut", tip_mm=travel.tip_pose(p)[0], axis=p[1]) for p in (start,end)])
+        result = table.solve(motion)
+        near_tree(self, result, rust("solve", motion))
+        near_tree(self, result["samples"][-1]["xyzac"][3:], [45,-160])
+
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
     def test_native_axis_search_changes_direction_midpass_on_center_chord(self):
         from unittest.mock import patch
 
@@ -46,9 +122,14 @@ class Methods(unittest.TestCase):
             cad = import_file(source, deflection_mm=.12)
             face = next(f["id"] for f in cad["faces"] if f["surface"] == "Part::GeomCylinder")
             tool = dict(stickout_mm=3, holder_diameter_mm=1.6, holder_length_mm=1)
+            project = fixture("indexed-side.part.json")
+            project["cad"] = cad
+            machine = project["machine"]
+            machine.update(bodies=[], collision_pairs=[], limits=machine["limits"][:3] + [[-65,65],[-90,90]])
+            travel = {k:machine[k] for k in ("park", "pivot_mm", "limits")} | {"origin_mm":[0,0,0]}
             request = dict(asset_sha256=asset_store.store_file(source)["sha256"], source_name=source.name,
                            face=face, dia=1.2, step=1.2, chord=.04, allow=.03, safe=1,
-                           axis_search=True, tool_assembly=tool)
+                           axis_search=True, tool_assembly=tool, machine_travel=travel)
             outcome = prepare_native(request)
             near_tree(self, outcome, rust("prepare-native-face", request))
             job = outcome["job"]
@@ -77,9 +158,6 @@ class Methods(unittest.TestCase):
                 tilted_cut |= t < 1 and math.dist(plan["moves"][pose-1]["axis"], sample["axis"]) > 1e-5
             self.assertTrue(tilted_cut)
 
-            project = fixture("indexed-side.part.json")
-            project["cad"] = cad
-            project["machine"].update(bodies=[], collision_pairs=[])
             project["tools"][2].update(tool, diameter_mm=1.2, flute_mm=1.8)
             project["operations"] = [dict(id="continuous", setup="top", tool="T3", faces=[face],
                                           source_sha256=cad["sha256"], job=job)]

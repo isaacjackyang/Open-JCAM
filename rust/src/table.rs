@@ -18,6 +18,8 @@ struct Motion {
     poses: Vec<Pose>,
     #[serde(default)]
     ball_center_offset_mm: f64,
+    #[serde(default)]
+    initial_ac_deg: [f64; 2],
 }
 fn equivalents(a: f64, [lo, hi]: [f64; 2]) -> impl Iterator<Item = f64> {
     let k0 = ((lo - a - 1e-8) / 360.0).ceil() as i32;
@@ -54,7 +56,7 @@ pub(crate) fn solve_refined(input: &Value, min_counts: Option<&[usize]>) -> Resu
         return Err("rotary span exceeds virtual model".into());
     }
     let mut samples = Vec::new();
-    let mut prev = [0.0, 0.0];
+    let mut prev = m.initial_ac_deg;
     let pivot = m.pivot_mm;
     for (i, p) in m.poses.iter().enumerate() {
         if (distance(p.axis, [0.0; 3]) - 1.0).abs() > 1e-8 {

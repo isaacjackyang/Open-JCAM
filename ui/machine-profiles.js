@@ -624,6 +624,7 @@ function machineManager(host) {
     const ticket = partTicket,
       draft = structuredClone(partDraft);
     assignMachine(draft, saved);
+    await refreshNativeMachineTravel(draft);
     await validateWorkpiece(draft);
     if (!editor.isConnected || ticket !== partTicket) return;
     openPart(draft, partSelected);
