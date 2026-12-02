@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +35,88 @@ def single(project, method, tool):
 
 
 class PartProjects(unittest.TestCase):
+    def test_rotary_readback_replay(self):
+        projects = (fixture("indexed-side.part.json"), fixture("fourth-axis.part.json"),
+                    single(plate(), "swarf", "T1"))
+        for project in projects:
+            if project["operations"][0]["id"] == "swarf":
+                project.pop("cad")
+                project["machine"].update(model="xyzac", bodies=[], collision_pairs=[])
+                project["tools"][0].update(flute_mm=12, stickout_mm=28)
+                project["operations"][0]["job"]["spindle_rpm"] = 200
+            with self.subTest(method=project["operations"][0]["job"]["method"]):
+                nc = "\n" + parts.post(project)["nc"]
+                replay = parts.replay_nc(project, nc)
+                request = {"project": project, "nc": nc}
+                near_tree(self, replay, rust("replay-nc", request))
+                trace = replay["plan"]["trace"]
+                self.assertTrue(any(abs(row["q"][3]) > 1 for row in trace))
+                self.assertEqual(trace[-1]["q"], project["machine"]["park"])
+                self.assertAlmostEqual(
+                    replay["elapsed_motion_s"], parts.estimate_time(project)["programmed_motion_s"],
+                    delta=0.00001,
+                )
+                inverse_time = False
+                by_line = {row["nc_line"]: row for row in trace if row["nc_line"]}
+                for line, text in enumerate(nc.splitlines(), 1):
+                    if text == "G93":
+                        inverse_time = True
+                    elif text == "G94":
+                        inverse_time = False
+                    if line in by_line:
+                        self.assertTrue(text.startswith("G1 "))
+                        row = by_line[line]
+                        words = {token[0]: float(token[1:]) for token in text.split()}
+                        for i, axis in enumerate("XYZAC"):
+                            if axis in words:
+                                self.assertAlmostEqual(row["q"][i], words[axis])
+                        if inverse_time:
+                            self.assertAlmostEqual(row["motion_s"], 60 / words["F"])
+                bad = nc.replace("G93\n", "G94\n", 1)
+                self.assertNotEqual(nc, bad)
+                for read in (parts.replay_nc, lambda p, n: rust("replay-nc", {"project": p, "nc": n})):
+                    with self.assertRaisesRegex(ValueError, "line"):
+                        read(project, bad)
+
+    def test_rotary_replay_of_virtual_controller_posts(self):
+        for name in ("fourth-axis.part.json", "indexed-side.part.json"):
+            project = fixture(name)
+            for dialect in ("fanuc", "mitsubishi", "siemens"):
+                with self.subTest(part=name, post=dialect):
+                    for op in project["operations"]:
+                        op["job"]["post"] = dialect
+                    code = parts.post(project)["nc"]
+                    python = parts.replay_nc(project, code)
+                    request = {"project": project, "nc": code}
+                    near_tree(self, python, rust("replay-nc", request))
+                    steps = [row for row in python["plan"]["trace"] if row["nc_line"]]
+                    self.assertTrue(any(abs(row["q"][3]) > 1 for row in steps))
+                    self.assertTrue(all(code.splitlines()[row["nc_line"] - 1].startswith("G1 ")
+                                        for row in steps))
+
+    @unittest.skipUnless(os.getenv("RS274"), "requires independent LinuxCNC interpreter")
+    def test_rotary_replay_against_linuxcnc(self):
+        project = fixture("indexed-side.part.json")
+        code = parts.post(project)["nc"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            table, source = folder / "tool.tbl", folder / "indexed.ngc"
+            table.write_text("T3 P3 Z0 D4\n")
+            source.write_text(code)
+            result = subprocess.run(
+                [os.environ["RS274"], "-g", "-t", str(table), "-v", "sim.var", str(source)],
+                cwd=folder, capture_output=True, text=True, timeout=25,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        feed = re.findall(r"STRAIGHT_FEED\(([^)]+)\)", result.stdout)
+        trace = parts.replay_nc(project, code)["plan"]["trace"]
+        motions = [row for row in trace if row["nc_line"]]
+        self.assertEqual(len(feed), len(motions))
+        for coordinates, motion in zip(feed, motions):
+            x, y, z, a, _, c = map(float, coordinates.split(","))
+            for expected, actual in zip([x, y, z, a, c], motion["q"]):
+                self.assertAlmostEqual(expected, actual, delta=0.000051)
+
     def test_machine_profile_keeps_indexing_distinct_from_simultaneous_motion(self):
         project = fixture("fourth-axis.part.json")
         project["machine_profile_architecture"] = "xyz_a"
@@ -73,6 +156,46 @@ class PartProjects(unittest.TestCase):
         wrong["operations"][1]["job"]["parameters"]["cell"] = 2
         with self.assertRaisesRegex(ValueError, "spacing"):
             parts.plan(wrong)
+
+    def test_rest_stock_transfer_between_perpendicular_xy_frames(self):
+        project = plate()
+        project["operations"] = project["operations"][:2]
+        original = parts.plan(project)["operations"][0]
+        prior = original["stock_grid"]
+        width = len(prior[0])
+        height = len(prior)
+        pitch = original["job"]["parameters"]["cell"]
+        shift_z = 0.5
+        destination = project["setups"][0] | {
+            "id": "reclamp",
+            "wcs": 55,
+            "model_origin_mm": [width * pitch, 0, shift_z],
+            "model_axes": [[0, 1, 0], [-1, 0, 0], [0, 0, 1]],
+        }
+        project["setups"].append(destination)
+        project["operations"][1]["setup"] = destination["id"]
+        report = parts.plan(project)
+        near_tree(self, report, rust("plan", project))
+        rest = report["operations"][1]
+
+        def rotate(grid):
+            return [[grid[x][width - 1 - y] - shift_z for x in range(height)] for y in range(width)]
+
+        self.assertEqual(rest["job"]["parameters"]["top"], rotate(original["target_grid"]))
+        self.assertEqual(rest["job"]["parameters"]["stock_grid"], rotate(prior))
+        self.assertTrue(any(move["kind"] == "cut" for move in rest["plan"]["moves"]))
+        cases = (
+            ({"model_origin_mm": [width * pitch + pitch / 2, 0, 0]}, "whole-cell"),
+            ({"model_origin_mm": [0, 0, 0]}, "destination grid corner"),
+            ({"model_origin_mm": [width * pitch, 0, -1]}, "above setup Z zero"),
+            ({"model_axes": [[1, 0, 0], [0, -1, 0], [0, 0, -1]]}, "same-direction"),
+        )
+        for patch, message in cases:
+            with self.subTest(message=message):
+                project["setups"][1] = destination | patch
+                for plan in (parts.plan, lambda part: rust("plan", part)):
+                    with self.assertRaisesRegex(ValueError, message):
+                        plan(project)
 
     def test_intermediate_rotation_and_assembly_reach(self):
         moving = {

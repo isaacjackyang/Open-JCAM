@@ -333,6 +333,7 @@ impl Machine<'_> {
                 Ok(json!(a))
             }
             "ceil" => finite(x(0)?.ceil()),
+            "floor" => finite(x(0)?.floor()),
             "abs" => finite(x(0)?.abs()),
             "hypot" => finite(x(0)?.hypot(x(1)?)),
             "sqrt" => finite(x(0)?.sqrt()),

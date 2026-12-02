@@ -20,6 +20,8 @@ def main():
             "simulate",
             "post",
             "verify",
+            "replay-nc",
+            "project-revision",
             "simulate-nc",
             "mcp",
             "solve",
@@ -66,7 +68,15 @@ def main():
         )
         if not isinstance(project, dict):
             raise ValueError("expected a project object")
-        if args.command in ("verify", "simulate-nc"):
+        if args.command == "project-revision":
+            from .project_store import revision
+
+            result = revision(project)
+        elif args.command == "replay-nc":
+            result = parts.replay_nc(
+                project, args.nc.read_text(encoding="utf-8") if args.nc else None
+            )
+        elif args.command in ("verify", "simulate-nc"):
             if not args.nc:
                 parser.error(f"{args.command} requires --nc FILE")
             reader = parts.verify if project.get("kind")=="part" and args.command=="verify" else nc.verify if args.command == "verify" else ac_nc.simulate

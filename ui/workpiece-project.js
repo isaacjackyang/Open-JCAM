@@ -64,6 +64,8 @@ function projectToolbar(host){
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
+  const bridge = document.querySelector('meta[name="axiscam-step"]');
+  if (bridge) projectButton(actions, "本機工件修訂", () => projectRevisionDialog(host, bridge.content));
   if(page===12)projectButton(actions,"儲存工件專案",async()=>{
     const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
   });
@@ -74,6 +76,75 @@ function projectToolbar(host){
     b.disabled=!p.operations.length && (stage==="simulation"||stage==="nc");
   }
 }
+
+let lastProjectRevision = {id: "", number: 0};
+function projectRevisionDialog(host, key) {
+  const dialog = el("dialog"), title = el("h2", "本機工件修訂");
+  const id = el("input"), revision = el("input"), status = el("p"), actions = el("div", undefined, "row");
+  dialog.setAttribute("aria-label", "本機工件修訂");
+  status.setAttribute("role", "status");
+  id.value = lastProjectRevision.id;
+  id.pattern = "[a-z0-9_\\x2d]{1,64}";
+  id.required = true;
+  revision.type = "number"; revision.min = 0; revision.max = 2147483647; revision.step = 1;
+  revision.value = lastProjectRevision.number;
+  revision.required = true;
+  const label = (text, input) => { const node = el("label", text); node.append(input); return node; };
+  dialog.append(title, el("p", "工件 ID 使用小寫英數、連字號或底線。新工件的基準修訂填 0。", "editor-hint"),
+    label("工件 ID", id), label("修訂號碼", revision), status, actions);
+  host.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+
+  async function run(mode) {
+    if (!id.reportValidity() || (mode !== "latest" && !revision.reportValidity())) return;
+    const request = {project_id: id.value}, ticket = partTicket;
+    const project = partDraft;
+    if (mode === "save") {
+      checkWorkpieceFile(project);
+      request.expected_revision = revision.valueAsNumber;
+      request.project = project;
+    } else if (mode === "historical") request.revision_number = revision.valueAsNumber;
+
+    const controls = [...actions.querySelectorAll("button")];
+    controls.forEach(button => { button.disabled = true; });
+    try {
+      const response = await fetch("/project-revision", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-AxisCAM-Key": key},
+        body: JSON.stringify(request),
+      });
+      const saved = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) throw Error(uiText("基準修訂已過期，請先開啟最新修訂。"));
+        throw Error(saved.error);
+      }
+      if (!dialog.isConnected || ticket !== partTicket) return;
+      if (mode !== "save") {
+        checkWorkpieceFile(saved.project);
+        if (!canReplaceProject()) return;
+        savedProjectText = JSON.stringify(saved.project);
+        lastProjectRevision = {id: saved.project_id, number: saved.revision};
+        dialog.close();
+        openPart(saved.project, 0, "cad");
+      } else {
+        lastProjectRevision = {id: saved.project_id, number: saved.revision};
+        savedProjectText = JSON.stringify(project);
+        revision.value = saved.revision;
+        status.textContent = uiText("已儲存工件修訂 {revision}", {revision: saved.revision});
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      controls.forEach(button => { button.disabled = false; });
+    }
+  }
+  projectButton(actions, "開啟最新修訂", () => run("latest"));
+  projectButton(actions, "開啟指定修訂", () => run("historical"));
+  projectButton(actions, "儲存為新修訂", () => run("save"));
+  projectButton(actions, "關閉", () => dialog.close());
+  dialog.showModal();
+}
+
 let savedProjectText="";
 function canReplaceProject(){
   return !savedProjectText || JSON.stringify(partDraft)===savedProjectText || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));

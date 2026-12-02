@@ -4,7 +4,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，內建 **Model Context Protocol（
 
 ## 用 AI Agent 做 CAM
 
-Python 與 Rust 版各提供相同的 25 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+Python 與 Rust 版各提供相同的 30 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -54,6 +54,18 @@ START_UI.cmd --check-freecad
 2. 在 CAD 畫面選面或邊、裝夾、工法及刀具，或從工法庫加入參數式工序。在「加工工序」調整順序與加工條件。要重用這組刀庫，可在「整件刀庫」命名後匯出。
 3. 在「切削模擬」檢查這件工件的逐刀材料移除。XYZC 工件預設顯示車銑驗證與剩料截面。
 4. 在「輸出 G code」驗證整件後，按「回讀並匯出整件 NC」取得加工檔。用「開啟工件專案」讀取 `.part.json` 可回到這件工件的 CAD 畫面。
+
+### 本機工件修訂
+
+從 `START_UI.cmd` 開啟的工作台按「本機工件修訂」。輸入工件 ID，初次儲存時將修訂號碼填 0。後續儲存以讀取的修訂號碼為基準，也可開啟指定歷史版本。另一個工作台或工具接續儲存時，過期基準會收到衝突訊息。
+
+本機工作台、兩個 CLI 的 `project-revision` 和兩個 MCP 的 `project_revision` 共用 `OPEN_JCAM_DATA_DIR/projects`。使用預設設定時，資料位於使用者家目錄的 `.open-jcam/projects`。寫入需要支援硬連結的檔案系統，例如 NTFS 或 ext4。以 `{"project_id":"shaft","expected_revision":0,"project":…}` 儲存完整工件 JSON。只傳 `project_id` 可讀取最新快照，另加 `revision_number` 可讀歷史版本。
+
+### 從 NC 播放虛擬旋轉台雙生
+
+以虛擬 XYZA 或 XYZAC 銑削工件開啟 CAD 的「數位雙生模擬」。可回讀目前工件的 NC，或載入由相同工件產生的 NC。畫面顯示回讀軸值、行號及 G93／G94 指令時間，並帶動虛擬轉台與刀具。可選擇刀路、調速、逐步或直接顯示該條切完的結果。平刀、球刀及軸向鑽頭的體素去料以毛坯或 CAD 外框為原料，畫面標示取樣格距。工作台亦保留規劃圖供檢查被阻擋的工序。
+
+`python -m open_jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
 
 ## 多物件與治具自動避讓
 
@@ -160,7 +172,7 @@ MCP 的 `estimate_machining_time(project)` 回傳秒數。斜面定位板四道�
 | 開發區塊 | 可驗收的流程 | 適用範圍 |
 |---|---|---|
 | 加工工法 | 用任意簡單多邊形與島準備自適應口袋；對球刀精加工逐面檢驗給定的法向殘脊上限；對側壁依候選 A/C 角試算刀位，選第一個通過的角度。 | 自適應刀路由 FreeCAD Adaptive2d 準備。殘脊上限針對輸入三角面與球刀，無法證明時會回報。固定分度檢查整片選面。曲面五軸另有逐刀位的有限候選方向搜尋，會核對相鄰方向、工件和夾具包絡，再送交 A/C 運動學及行程檢查。 |
-| CAD 與整件工序 | 選原生 STEP 面、刻字邊、封閉輪廓及島，設定 G54–G59、模型座標基底、刀位、伸出量與依序執行的工法。前一道網格剩料可傳給後刀。 | STEP 由 Open CASCADE 讀取，刀路與干涉計算依指定弦差的網格及離散曲線進行。幾何關聯保留模型 SHA-256，換版須重選。剩料交接要求相同裝夾與格距。 |
+| CAD 與整件工序 | 選原生 STEP 面、刻字邊、封閉輪廓及島，設定 G54–G59、模型座標基底、刀位、伸出量與依序執行的工法。前一道網格剩料可傳給後刀。 | STEP 由 Open CASCADE 讀取，刀路與干涉計算依指定弦差的網格及離散曲線進行。幾何關聯保留模型 SHA-256，換版須重選。剩料交接需要相同格距。定軸工序可跨裝夾傳遞完整高度網格，條件為兩個裝夾的 +Z 同向、XY 相差 90° 的倍數，且新原點對齊網格角落。 |
 | 數位雙生與切削模擬 | 行程及指定構件對的段內掃掠、刀桿／刀柄接觸、旋轉台定位、車削半徑剖面、銑削接續車削的三維餘料；可用 A 與 C 各一組量測點擬合共用旋轉中心。 | 機台構件使用隨動包圍盒；有 convex_vertices_mm 的構件會再以凸包支撐平面檢驗整段間距。凹形機件可拆成多個凸構件。軸套以初始夾持的毛坯座標與單主軸為基準，依切削點在旋轉座標內移除體素；重新裝夾透過模型基底映回同一體素毛坯。V 形螺紋依導程、旋向、頭數及刀尖夾角取樣，輪廓與移除體積的解析度由格距決定。 |
 | NC、刀庫及機台動作 | 三軸整件可選五種控制器；虛擬 LinuxCNC 可混排換刀、剛性攻牙、同步車螺紋、分度／同動及八種 XYZC 動力刀工序，逐行回讀軸、進給、刀號、M 碼與等待條件。 | Siemens、FANUC、三菱及 LinuxCNC 有虛擬銑床分度與同動樣板，整件 XY 圓弧支援 G2/G3。原版 GRBL 使用單把預調刀具，多刀整件會拒絕輸出。範例 M101–M107 與輸入信號僅代表隨附的虛擬 XYZC 機。 |
 
@@ -343,9 +355,13 @@ rust/target/release/open-jcam mcp
 | 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion` |
 | 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
-| 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock` |
+| 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |
+| 讀寫本機工件修訂 | `project_revision` |
+| 提交、查詢與取消長工作 | `start_job`、`get_job`、`cancel_job` |
 
 規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
+
+長工作可先用 `project_revision` 讀取指定工件快照，再呼叫 `start_job`。傳入 `request_id`、完整 `project` 與 `command`，命令可選 `plan`、`simulate`、`estimate-time`、`post` 或 `replay-nc`。以回傳的 `job_id` 查詢或取消。結果在工作完成後由 `get_job` 取得。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和內容重試時沿用原工作。
 
 ## 模型與限制
 

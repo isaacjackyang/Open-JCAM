@@ -4,14 +4,16 @@ import asyncio
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from axiscam import core, nc, table, turn, volume
+from axiscam import core, nc, parts, table, turn, volume
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = (
@@ -218,15 +220,18 @@ class Kinematics(unittest.TestCase):
 
 class AgentIntegration(unittest.TestCase):
     def test_stdio_servers_with_real_client(self):
-        async def exercise(command, args):
-            params = StdioServerParameters(command=command, args=args, cwd=str(ROOT))
+        async def exercise(command, args, directory):
+            params = StdioServerParameters(
+                command=command, args=args, cwd=str(ROOT),
+                env={"OPEN_JCAM_DATA_DIR": directory},
+            )
             async with (
                 stdio_client(params) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
                 tools = await session.list_tools()
-                self.assertEqual(len(tools.tools), 25)
+                self.assertEqual(len(tools.tools), 30)
                 if Path("/usr/lib/freecad/lib").exists():
                     import base64
                     file=ROOT/"examples/sloped-plate.step"
@@ -244,8 +249,10 @@ class AgentIntegration(unittest.TestCase):
                 self.assertTrue(collision.isError)
                 data = fixture("slot.project.json")
                 ac = fixture("freeform.orientation.json")
+                indexed = fixture("indexed-side.part.json")
                 g93 = nc.post(ac)["nc"]
                 for name, params in [
+                    ("replay_rotary_nc", {"project": indexed, "nc": parts.post(indexed)["nc"]}),
                     ("postprocess", {"project": ac}),
                     ("verify_nc", {"project":ac,"nc":g93}),
                     ("simulate_nc_stock", {"project":ac,"nc":g93}),
@@ -300,5 +307,78 @@ class AgentIntegration(unittest.TestCase):
                 bad = await session.call_tool("simulate", {"project": {}})
                 self.assertTrue(bad.isError)
 
-        asyncio.run(exercise(sys.executable, ["-m", "axiscam", "mcp"]))
-        asyncio.run(exercise(str(NATIVE), ["mcp"]))
+                async def tool(name, params):
+                    response = await session.call_tool(name, params)
+                    self.assertFalse(response.isError, response.content)
+                    return json.loads(response.content[0].text)
+
+                request = {"request_id": "slot-test", "command": "simulate", "project": data}
+                job = await tool("start_job", request)
+                self.assertEqual((await tool("start_job", request))["job_id"], job["job_id"])
+                conflict = await session.call_tool("start_job", request | {"command": "plan"})
+                self.assertTrue(conflict.isError)
+                self.assertIn("JOB_REQUEST_CONFLICT", conflict.content[0].text)
+                handle = {"job_id": job["job_id"]}
+                async with asyncio.timeout(20):
+                    while job["state"] == "running":
+                        await asyncio.sleep(0.02)
+                        job = await tool("get_job", handle)
+                self.assertEqual(job["state"], "completed", job)
+                self.assertAlmostEqual(job["result"]["removed_mm3"], 536.56, 5)
+                self.assertEqual(await tool("cancel_job", handle), job)
+
+                large = fixture("sloped-plate.part.json")
+                large["operations"] = [
+                    deepcopy(large["operations"][-1]) | {"id": f"drill-{i}"}
+                    for i in range(64)
+                ]
+                await tool("start_job", {"request_id": "cancel-test", "command": "plan", "project": large})
+                handle = {"job_id": "cancel-test"}
+                cancelled = await tool("cancel_job", handle)
+                self.assertEqual(cancelled["state"], "cancelled", cancelled)
+                self.assertNotIn("result", cancelled)
+                self.assertEqual(await tool("get_job", handle), cancelled)
+
+                saved = await tool("project_revision", {
+                    "project_id": "fixture-part", "expected_revision": 0, "project": indexed,
+                })
+                self.assertEqual(saved["revision"], 1)
+                self.assertEqual(await tool("project_revision", {"project_id": "fixture-part"}), saved)
+                self.assertEqual(await tool("project_revision", {
+                    "project_id": "fixture-part", "revision_number": 1,
+                }), saved)
+
+        for command, args in ((sys.executable, ["-m", "axiscam", "mcp"]), (str(NATIVE), ["mcp"])):
+            with TemporaryDirectory() as directory:
+                asyncio.run(exercise(command, args, directory))
+
+    def test_project_revision_shared_by_native_and_python(self):
+        with TemporaryDirectory() as directory:
+            env = {**os.environ, "OPEN_JCAM_DATA_DIR": directory}
+            python = [sys.executable, "-m", "open_jcam", "project-revision"]
+            native = [str(NATIVE), "project-revision"]
+            project_id = "workpiece-a"
+            project = fixture("indexed-side.part.json")
+
+            def invoke(caller, request):
+                return subprocess.run(caller, input=json.dumps({"project_id": project_id} | request),
+                                      env=env, text=True, capture_output=True)
+
+            initial = invoke(python, {"expected_revision": 0, "project": project})
+            self.assertEqual(initial.returncode, 0, initial.stderr)
+            self.assertEqual(json.loads(invoke(native, {}).stdout), json.loads(initial.stdout))
+
+            # Concurrent saves based on the same revision must have one winner.
+            requests = [project | {"name": "Python snapshot"}, project | {"name": "Rust snapshot"}]
+            children = [subprocess.Popen(caller, env=env, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                        for caller in (python, native)]
+            for child, snapshot in zip(children, requests):
+                child.stdin.write(json.dumps({"project_id": project_id, "project": snapshot, "expected_revision": 1}))
+                child.stdin.close()
+                child.stdin = None
+            results = [child.communicate(timeout=20) for child in children]
+            self.assertEqual(sorted(child.returncode for child in children), [0, 2])
+            self.assertTrue(any("REVISION_CONFLICT" in error for _, error in results))
+            self.assertEqual(json.loads(invoke(python, {"revision_number": 1}).stdout)["project"], project)
+            self.assertEqual(json.loads(invoke(native, {}).stdout)["revision"], 2)

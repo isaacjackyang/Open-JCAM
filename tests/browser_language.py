@@ -36,7 +36,7 @@ try:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"http://127.0.0.1:{server.server_port}/Open-JCAM-Setup.html")
         selector = page.locator("#ui-language")
-        button = lambda text: page.get_by_role("button", name=text, exact=True)
+        button = lambda text: page.get_by_role("button", name=text, exact=True).first
         expect(page.get_by_role("heading", name="CAD 加工工作區")).to_be_visible()
         expect(selector).to_have_value("zh-TW")
         part = json.loads((root / "examples/sloped-plate.part.json").read_text())
@@ -55,7 +55,7 @@ try:
         expect(page.locator("html")).to_have_attribute("lang", "en")
         expect(page.get_by_label("Displacement X mm")).to_have_value("12.5")
         expect(page.get_by_role("heading", name=part["name"], exact=True)).to_be_visible()
-        expect(page.get_by_text("Operation tree · 移動物件", exact=True)).to_be_visible()
+        expect(button("Return to machining geometry")).to_be_visible()
         button("Preview placement").click()
         selector.select_option("zh-TW")
         expect(page.get_by_label("位移 X mm")).to_have_value("12.5")
@@ -66,16 +66,20 @@ try:
         expect(page.get_by_label("Machine library", exact=True)).to_be_visible()
         button("Machining options").click()
         page.get_by_placeholder("Search options or setting keys").fill("allowance")
-        expect(page.locator(".option").first).to_be_visible()
+        expect(page.locator(".orca-row").first).to_be_visible()
         page.reload()
         expect(selector).to_have_value("en")
         expect(page.get_by_role("heading", name="CAD machining workspace")).to_be_visible()
         expect(page.get_by_role("img", name="Coordinate axes: X, Y, Z")).to_be_visible()
         # Verify the entire navigation tree and newly rendered pages in English.
-        pages = page.locator("#nav details:not(.workpiece-tree) button").all_text_contents()
-        assert len(pages) == 14
-        for title in pages:
-            page.get_by_role("navigation").get_by_role("button", name=title, exact=True).click()
+        workspace = page.locator("#workspace")
+        tabs = workspace.locator("button").all_text_contents()
+        advanced = workspace.locator(".ws-menu button").all_text_contents()
+        assert len(tabs) == 14
+        for title in tabs:
+            if title in advanced:
+                workspace.locator(".ws-more summary").click()
+            workspace.get_by_role("button", name=title, exact=True).click()
             expect(page.locator("#content h1")).to_be_visible()
             assert page.locator("#content h1").evaluate(r"n => !/\p{Script=Han}/u.test(n.textContent)")
         with TemporaryDirectory() as directory:

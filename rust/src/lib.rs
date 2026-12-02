@@ -373,6 +373,12 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     if command == "verify" && input["project"]["kind"] == "part" {
         return parts::verify(&input["project"], input["nc"].as_str().ok_or("missing NC")?);
     }
+    if command == "replay-nc" {
+        if let Some(project) = input.get("project") {
+            return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
+        }
+        return parts::replay_nc(input, None);
+    }
     if command == "stock-history" {
         return stock_history::history(input);
     }
@@ -629,3 +635,5 @@ mod progress_tests {
         assert_eq!(planned, crate::run("plan", &part).unwrap());
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub mod project_store;

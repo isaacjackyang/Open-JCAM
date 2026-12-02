@@ -76,6 +76,7 @@ struct Program {
     numeric: Vec<Value>,
     is_word: Vec<bool>,
     mapping: Vec<Value>,
+    trace_indices: Vec<Option<usize>>,
 }
 fn program(groups: Value) -> Result<Program> {
     let mut p = Program {
@@ -83,6 +84,7 @@ fn program(groups: Value) -> Result<Program> {
         numeric: vec![],
         is_word: vec![],
         mapping: vec![],
+        trace_indices: vec![],
     };
     let mut serial = 100;
     for g in groups.as_array().unwrap() {
@@ -125,10 +127,11 @@ fn program(groups: Value) -> Result<Program> {
         p.mapping.push(
             json!({"op":g["op"],"source":g["source"],"first_line":first,"last_line":p.lines.len()}),
         );
+        p.trace_indices.push(g["trace_index"].as_f64().map(|i| i as usize));
     }
     Ok(p)
 }
-fn readback(p: &Program, nc: &str) -> Result<Value> {
+fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Result<Value> {
     let lines: Vec<_> = nc
         .lines()
         .map(str::trim)
@@ -150,10 +153,11 @@ fn readback(p: &Program, nc: &str) -> Result<Value> {
         }
     }
     let mut words = p.numeric.iter();
+    let mut decoded = rotary_groups.as_ref().map(|_| vec![vec![]; lines.len()]);
     for (i, &line) in lines.iter().enumerate() {
         let no = positions[i];
         let result = if p.is_word[i] {
-            feature_nc::verify_row(words.next().unwrap(), line, no)
+            feature_nc::decode_row(words.next().unwrap(), line, no, decoded.as_mut().map(|rows| &mut rows[i]))
         } else if line.eq_ignore_ascii_case(&p.lines[i])
             || (p.lines[i] == "(abort,Open-JCAM input timeout)"
                 && line.eq_ignore_ascii_case("(abort,AxisCAM input timeout)"))
@@ -177,6 +181,20 @@ fn readback(p: &Program, nc: &str) -> Result<Value> {
             ));
         }
     }
+    if let (Some(out), Some(decoded)) = (rotary_groups, decoded) {
+        for (group, trace_index) in p.mapping.iter().zip(&p.trace_indices) {
+            if let Some(trace_index) = trace_index {
+                let start = group["first_line"].as_u64().unwrap() as usize - 1;
+                let end = group["last_line"].as_u64().unwrap() as usize;
+                let rows: Vec<_> = (start..end).filter(|&i| !decoded[i].is_empty()).collect();
+                out.push(json!({
+                    "trace_index": trace_index,
+                    "rows": rows.iter().map(|&i| &decoded[i]).collect::<Vec<_>>(),
+                    "line_numbers": rows.iter().map(|&i| positions[i]).collect::<Vec<_>>(),
+                }));
+            }
+        }
+    }
     Ok(
         json!({"verification":"part_machine_word_readback","lines":nc.lines().count(),"source_map":mapping}),
     )
@@ -187,11 +205,42 @@ pub fn post(part: &Value) -> Result<Value> {
     let dialect = &part["operations"][0]["job"]["post"];
     let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
     Ok(
-        json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],"verification":"virtual_part_program","readback":readback(&p,&nc)?,"nc":nc}),
+        json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],"verification":"virtual_part_program","readback":readback(&p,&nc,None)?,"nc":nc}),
     )
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
-    readback(&program(blocks(part)?)?, nc)
+    readback(&program(blocks(part)?)?, nc, None)
+}
+pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
+    let mut plan = plan(part)?;
+    if !matches!(part["machine"]["model"].as_str(), Some("xyza" | "xyzac"))
+        || plan["operations"].as_array().unwrap().iter()
+        .any(|op| !matches!(op["job"]["post"].as_str(), Some("linuxcnc" | "fanuc" | "mitsubishi" | "siemens")))
+    {
+        return Err("rotary NC replay requires a supported virtual XYZA or XYZAC mill post".into());
+    }
+    let simulation = twin(part, &plan)?;
+    if let Some(hit) = simulation["issues"].get(0) {
+        return Err(format!("machine enclosure collision: {hit}"));
+    }
+    let p = program(call(
+        "part_blocks", &[part.clone(), plan["operations"].clone(), plan["trace"].clone()],
+    )?)?;
+    let generated;
+    let nc = match nc {
+        Some(text) => text,
+        None => {
+            generated = p.lines.join("\n") + "\n";
+            &generated
+        }
+    };
+    let mut groups = Vec::new();
+    let verification = readback(&p, nc, Some(&mut groups))?;
+    let trace = call("rotary_nc_trace", &[part.clone(), plan["trace"].clone(), json!(groups)])?;
+    let duration = trace.as_array().and_then(|rows| rows.last())
+        .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
+    plan["trace"] = trace;
+    Ok(json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration}))
 }
 pub fn calibrate(data: &Value) -> Result<Value> {
     validate(

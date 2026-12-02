@@ -8,6 +8,11 @@ fn words(job: &Value) -> Result<Value> {
     methods::machine_program(job, p)
 }
 pub(crate) fn verify_row(row: &Value, line: &str, number: usize) -> Result<()> {
+    decode_row(row, line, number, None)
+}
+pub(crate) fn decode_row(
+    row: &Value, line: &str, number: usize, mut values: Option<&mut Vec<Value>>,
+) -> Result<()> {
     let raw = line
         .split_whitespace()
         .collect::<String>()
@@ -42,6 +47,9 @@ pub(crate) fn verify_row(row: &Value, line: &str, number: usize) -> Result<()> {
         };
         if !v.is_finite() || (v - w[1].as_f64().unwrap()).abs() > tol {
             return Err(fail());
+        }
+        if let Some(out) = &mut values {
+            out.push(json!([key, v]));
         }
     }
     if j != raw.len() {

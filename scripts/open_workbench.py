@@ -12,6 +12,7 @@ import webbrowser
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from axiscam.machine_library import library, RevisionConflict
+from axiscam.project_store import revision
 from axiscam.step_import import MAX_BYTES, import_bytes
 from axiscam import stl_import
 from urllib.parse import unquote
@@ -51,7 +52,7 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library")
+                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library", "/project-revision")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
@@ -63,17 +64,17 @@ def handler(html, python, lib, token):
                 if (
                     not 0
                     < size
-                    <= (2 * MAX_BYTES if self.path == "/exact-stock" else MAX_BYTES)
+                    <= (2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision") else MAX_BYTES)
                 ):
                     raise ValueError("STEP file exceeds size limit or is empty")
                 data = self.rfile.read(size)
                 if len(data) != size:
                     raise ValueError("incomplete STEP upload")
-                if self.path == "/machine-library":
+                if self.path in ("/machine-library", "/project-revision"):
                     update = json.loads(data)
                     if not isinstance(update, dict):
-                        raise ValueError("無效的機台庫資料")
-                    topology = library(update)
+                        raise ValueError("Invalid local workbench request")
+                    topology = library(update) if self.path == "/machine-library" else revision(update)
                 elif self.path == "/stl":
                     topology = stl_import.import_bytes(
                         data,

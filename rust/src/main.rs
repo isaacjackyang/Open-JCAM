@@ -1,4 +1,5 @@
 mod mcp;
+mod mcp_jobs;
 mod step;
 use serde_json::Value;
 use std::io::{self, Read};
@@ -20,7 +21,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-stl|post|verify|replay-nc|simulate-nc|project-revision|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "import-step" || command == "import-iges" {
             return step::import(
@@ -52,7 +53,10 @@ fn main() {
             text
         };
         let project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        if matches!(command.as_str(), "verify" | "simulate-nc")
+        if command == "project-revision" {
+            return axiscam::project_store::revision(&project);
+        }
+        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc")
             && args.get(3).map(String::as_str) == Some("--nc")
         {
             let code = std::fs::read_to_string(args.get(4).ok_or("missing NC file")?)

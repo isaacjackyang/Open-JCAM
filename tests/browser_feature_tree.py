@@ -62,5 +62,42 @@ with sync_playwright() as pw:
     tabs = page.get_by_role("tablist", name="選項分類")
     tabs.get_by_role("tab", name="進退刀與連接").click()
     expect(tabs.get_by_role("tab", name="進退刀與連接")).to_have_attribute("aria-selected", "true")
+    indexed = json.loads((root / "examples/indexed-side.part.json").read_text())
+    indexed["inspection_stock"] = {
+        "min_mm": [-1, 0, -10], "max_mm": [33, 27, 0], "pitch_mm": 0.75,
+    }
+    page.evaluate("p => {cadTwinMode = true; openPart(p, 0, 'cad')}", indexed)
+    expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+    expect(page.get_by_text("取樣體素去料", exact=False)).to_be_visible()
+    readout = page.locator(".twin-readout")
+    seek = page.get_by_label("模擬刀位")
+    seek.fill("1")
+    expect(readout).to_contain_text("A90.000")
+    expect(readout).to_contain_text("NC 8")
+    seek.fill("0")
+    expect(readout).to_contain_text("A0.000")
+    page.get_by_role("tab", name="逐條細節").click()
+    expect(page.get_by_role("button", name="直接顯示此條刀路完成結果")).to_be_visible()
+    removed = page.evaluate("""async () => {
+      const replay = await nativeCall('replay-nc', partDraft);
+      return rotaryStock(partDraft, partDraft.cad, replay.plan.trace).frames.length;
+    }""")
+    assert removed > 0, "the virtual side-wall pass should remove stock"
+    nc = page.evaluate("async () => (await nativeCall('post', partDraft)).nc").replace("G93\n", "G94\n", 1)
+    page.locator("input[accept='.ngc,.nc,.mpf,.tap,.txt']").set_input_files(
+        {"name": "bad.ngc", "mimeType": "text/plain", "buffer": nc.encode()}
+    )
+    expect(page.locator(".twin-body .error")).to_contain_text("line")
+    expect(readout).to_have_count(0)
+    page.get_by_role("button", name="回讀目前工件的 NC").click()
+    expect(readout).to_be_visible(timeout=30000)
+    fourth = json.loads((root / "examples/fourth-axis.part.json").read_text())
+    for operation in fourth["operations"]:
+        operation["job"]["post"] = "fanuc"
+    page.evaluate("p => {cadTwinMode = true; openPart(p, 0, 'cad')}", fourth)
+    expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+    page.get_by_label("模擬刀位").fill("1")
+    expect(readout).to_contain_text("A")
+    expect(readout).not_to_contain_text("C0.000")
     assert not errors, errors
     browser.close()

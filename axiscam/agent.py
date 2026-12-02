@@ -5,11 +5,48 @@ import json
 
 from mcp.server.fastmcp import FastMCP
 from . import core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
+from .jobs import Command, Jobs
+from .project_store import revision
 
 server = FastMCP(
     "Open-JCAM",
     instructions="All coordinates and lengths are in mm. Use project_schema to discover inputs.",
 )
+jobs = Jobs()
+
+
+@server.tool()
+def project_revision(
+    project_id: str, revision_number: int | None = None,
+    expected_revision: int | None = None, project: dict | None = None,
+) -> dict:
+    """Read the latest or a specified workpiece revision, or save a new revision with an expected base."""
+    request = {"project_id": project_id}
+    if revision_number is not None:
+        request["revision_number"] = revision_number
+    if expected_revision is not None:
+        request["expected_revision"] = expected_revision
+    if project is not None:
+        request["project"] = project
+    return revision(request)
+
+
+@server.tool()
+def start_job(request_id: str, command: Command, project: dict) -> dict:
+    """Start a local CAM calculation with an immutable project snapshot. Reuse request_id to retry the same request."""
+    return jobs.start(request_id, command, project)
+
+
+@server.tool()
+def get_job(job_id: str) -> dict:
+    """Return a local CAM job's state and its result once complete."""
+    return jobs.lookup(job_id)
+
+
+@server.tool()
+def cancel_job(job_id: str) -> dict:
+    """Cancel a running local CAM job without publishing a partial result."""
+    return jobs.lookup(job_id, cancel=True)
 
 
 @server.tool()
@@ -147,6 +184,14 @@ def verify_nc(project: dict, nc: str) -> dict:
     from .nc import verify
 
     return parts.verify(project,nc) if project.get("kind")=="part" else verify(project, nc)
+
+
+@server.tool()
+def replay_rotary_nc(project: dict, nc: str) -> dict:
+    """Verify a virtual XYZA or XYZAC mill program and return axes, source lines and programmed motion time."""
+    report = parts.replay_nc(project, nc)
+    report["trace"] = report.pop("plan")["trace"]
+    return report
 
 
 @server.tool()

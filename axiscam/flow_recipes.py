@@ -1,6 +1,6 @@
 """Portable part planning, kinematics and virtual controller recipes."""
 
-from math import atan2, acos, tan, sin, cos, pi, radians, sqrt, hypot, ceil
+from math import atan2, acos, tan, sin, cos, pi, radians, sqrt, hypot, ceil, floor
 from .recipes import require
 
 
@@ -269,6 +269,54 @@ def holder_body(ctx, start, end, radius, radial, rings):
     return ctx.overlay(body, {"convex_vertices_mm": points})
 
 
+def transfer_stock_grid(ctx, source, destination, stock, target, pitch):
+    # A heightfield survives fixture changes that preserve the material's up
+    # direction and map complete cells onto one another without interpolation.
+    u = source["model_axes"]
+    v = destination["model_axes"]
+    require(abs(dot3(u[2], v[2]) - 1) < 1e-9,
+            "previous stock requires parallel, same-direction setup Z axes")
+    origin = local_point(destination["model_origin_mm"], source)
+    ox = floor(origin[0] / pitch + 0.5)
+    oy = floor(origin[1] / pitch + 0.5)
+    require(abs(origin[0] / pitch - ox) < 1e-8 and abs(origin[1] / pitch - oy) < 1e-8,
+            "previous stock needs a whole-cell setup origin")
+    x0 = dot3(v[0], u[0])
+    x1 = dot3(v[0], u[1])
+    y0 = dot3(v[1], u[0])
+    y1 = dot3(v[1], u[1])
+    a = floor(x0 + 0.5)
+    b = floor(x1 + 0.5)
+    c = floor(y0 + 0.5)
+    d = floor(y1 + 0.5)
+    require(max(abs(x0 - a), abs(x1 - b), abs(y0 - c), abs(y1 - d)) < 1e-9
+            and a * d - b * c == 1 and abs(a) + abs(b) == 1 and abs(c) + abs(d) == 1,
+            "previous stock requires a multiple of 90 degrees around setup Z")
+    width = len(stock[0])
+    height = len(stock)
+    require(ox == (width if a + c < 0 else 0) and oy == (height if b + d < 0 else 0),
+            "previous stock must start at the destination grid corner")
+    nx = width if a != 0 else height
+    ny = height if d != 0 else width
+    base_x = ox + min(0, a + c)
+    base_y = oy + min(0, b + d)
+    new_stock = []
+    new_target = []
+    for j in ctx.steps(ny):
+        stock_row = []
+        target_row = []
+        for i in ctx.steps(nx):
+            x = base_x + a * i + c * j
+            y = base_y + b * i + d * j
+            z = stock[y][x] - origin[2]
+            require(z <= 1e-9, "destination stock top is above setup Z zero")
+            stock_row.append(min(0, z))
+            target_row.append(min(0, target[y][x] - origin[2]))
+        new_stock.append(stock_row)
+        new_target.append(target_row)
+    return {"top": new_target, "stock_grid": new_stock}
+
+
 def prepare_part(ctx, part):
     tools = part["tools"]
     setups = part["setups"]
@@ -388,17 +436,27 @@ def prepare_part(ctx, part):
             )
             parent = ctx.lookup(reports, previous)
             require(
-                parent["setup"] == op["setup"] and len(parent["stock_grid"]) > 0,
-                "incompatible previous stock setup or type",
+                len(parent["stock_grid"]) > 0,
+                "incompatible previous stock type",
             )
             prior = parent["job"]["parameters"]
             require(
                 abs(prior["cell"] - p["cell"]) < 0.000001,
                 "incompatible stock grid spacing",
             )
-            p = ctx.overlay(
-                p, {"top": parent["target_grid"], "stock_grid": parent["stock_grid"]}
-            )
+            grids = {"top": parent["target_grid"], "stock_grid": parent["stock_grid"]}
+            if parent["setup"] != op["setup"]:
+                require(
+                    parent["plan"]["coordinates"] == "XYZ"
+                    and len(ctx.getv(parent["plan"], "indexed_ac", [])) == 0
+                    and len(ctx.getv(op, "indexed_ac_options", [])) == 0,
+                    "previous stock transfer requires fixed-axis source and destination",
+                )
+                grids = transfer_stock_grid(
+                    ctx, ctx.lookup(setups, parent["setup"]), setup,
+                    parent["stock_grid"], parent["target_grid"], p["cell"],
+                )
+            p = ctx.overlay(p, grids)
         final = ctx.overlay(job, {"parameters": p})
         if ctx.getv(job, "pivot_mm", None) != None:
             origin = setup["origin_mm"]
@@ -1401,6 +1459,7 @@ def part_blocks(ctx, part, reports, trace):
                 {
                     "op": rec["op"],
                     "source": rec["source"],
+                    "trace_index": i,
                     "rows": rows,
                     "motion_kind": kind,
                     "programmed_s": seconds,
@@ -1412,6 +1471,60 @@ def part_blocks(ctx, part, reports, trace):
         footer.append([["percent", 0]])
     blocks.append({"op": "", "source": -1, "rows": footer})
     return blocks
+
+
+def rotary_nc_trace(ctx, part, trace, groups):
+    machine = part["machine"]
+    q = machine["park"]
+    elapsed = 0
+    inverse_time = False
+    result = []
+    group_index = 0
+    for i in ctx.steps(len(trace)):
+        rec = trace[i]
+        line = 0
+        duration = 0
+        if group_index < len(groups) and groups[group_index]["trace_index"] == i:
+            group = groups[group_index]
+            group_index = group_index + 1
+            for j in ctx.steps(len(group["rows"])):
+                row = group["rows"][j]
+                if row[0][0] == "G":
+                    g = row[0][1]
+                    if g == 93 or g == 94:
+                        inverse_time = g == 93
+                    require(g != 2 and g != 3 and g != 33 and g != 33.1,
+                            "rotary NC replay only supports linear motion")
+                    if g == 1:
+                        require(line == 0, "multiple NC moves for one trace sample")
+                        origin = ctx.lookup(part["setups"], ctx.lookup(part["operations"], rec["op"])["setup"])["origin_mm"]
+                        previous = q
+                        feed = 0
+                        for k in ctx.steps(len(row)):
+                            key = row[k][0]
+                            value = row[k][1]
+                            if key == "X":
+                                q = add_axis(q, 0, value + origin[0])
+                            elif key == "Y":
+                                q = add_axis(q, 1, value + origin[1])
+                            elif key == "Z":
+                                q = add_axis(q, 2, value + origin[2])
+                            elif key == "A":
+                                q = add_axis(q, 3, value)
+                            elif key == "C":
+                                q = add_axis(q, 4, value)
+                            elif key == "F":
+                                feed = value
+                        require(feed > 0, "rotary NC replay requires positive feed")
+                        travel = hypot(hypot(q[0] - previous[0], q[1] - previous[1]), q[2] - previous[2])
+                        duration = 60 / feed if inverse_time else 60 * travel / feed
+                        line = group["line_numbers"][j]
+        for k in ctx.steps(5):
+            require(abs(q[k] - rec["q"][k]) < 0.000001,
+                    "rotary NC endpoint differs from the virtual machine trace")
+        elapsed = elapsed + duration
+        result.append(ctx.overlay(rec, {"q": q, "nc_line": line, "motion_s": duration, "elapsed_motion_s": elapsed}))
+    return result
 
 
 def swept_axis_box(ctx, u, v, d, e, lo, hi, r, pad):

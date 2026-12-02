@@ -1,7 +1,20 @@
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
+use crate::mcp_jobs::{Jobs, COMMANDS};
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
-const TOOLS: [(&str, &str, Option<&str>); 25] = [
+const TOOLS: [(&str, &str, Option<&str>); 30] = [
+    (
+        "project_revision",
+        "Read the latest or a specified workpiece revision, or save a new revision with an expected base.",
+        None,
+    ),
+    (
+        "start_job",
+        "Start a local CAM calculation with an immutable project snapshot. Reuse request_id to retry the same request.",
+        None,
+    ),
+    ("get_job", "Return a local CAM job's state and its result once complete.", None),
+    ("cancel_job", "Cancel a running local CAM job without publishing a partial result.", None),
     (
         "exact_stock",
         "Inspect remaining B-rep stock at a tool position.",
@@ -71,6 +84,11 @@ const TOOLS: [(&str, &str, Option<&str>); 25] = [
     (
         "verify_nc",
         "Read back linear NC from a project and NC text.",
+        Some("project"),
+    ),
+    (
+        "replay_rotary_nc",
+        "Verify a virtual XYZA or XYZAC mill program and return axes, source lines and programmed motion time.",
         Some("project"),
     ),
     (
@@ -179,6 +197,13 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             Ok(r)
         }
         "verify_nc" => axiscam::run("verify", args),
+        "replay_rotary_nc" => {
+            let mut report = axiscam::run("replay-nc", args)?;
+            let data = report.as_object_mut().unwrap();
+            let mut plan = data.remove("plan").unwrap();
+            data.insert("trace".into(), plan["trace"].take());
+            Ok(report)
+        }
         "solve_table_motion" => axiscam::run("solve", &args["motion"]),
         "simulate" => {
             let mut v = axiscam::run("simulate", &args["project"])?;
@@ -202,7 +227,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         _ => Err("unknown tool".into()),
     }
 }
-fn response(req: Value, ready: &mut bool) -> Option<Value> {
+fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
     let id = req.get("id")?;
     let result = match req["method"].as_str() {
         Some("initialize") => {
@@ -225,14 +250,52 @@ fn response(req: Value, ready: &mut bool) -> Option<Value> {
         Some("tools/list") => {
             let list:Vec<_>=TOOLS.iter().map(|(name,desc,arg)|{
                 let schema=match arg{Some(k)=>json!({"type":"object","properties":{(*k):{"type":"object"}},"required":[k],"additionalProperties":false}),None=>json!({"type":"object","properties":{},"additionalProperties":false})};
-                let schema=if *name=="exact_stock"{json!({"type":"object","properties":{"project":{"type":"object"},"step":{"type":"integer","minimum":0},"display_mm":{"type":"number","default":0.05}},"required":["project"],"additionalProperties":false})}else if *name=="import_iges"{json!({"type":"object","properties":{"iges_base64":{"type":"string"},"source_name":{"type":"string","default":"model.igs"},"deflection_mm":{"type":"number","default":0.05}},"required":["iges_base64"],"additionalProperties":false})}else if *name=="import_step"{json!({"type":"object","properties":{"step_base64":{"type":"string"},"source_name":{"type":"string","default":"model.step"},"deflection_mm":{"type":"number","default":0.05}},"required":["step_base64"],"additionalProperties":false})}else if *name=="machining_methods"{json!({"type":"object","properties":{"method":{"type":"string","default":""}},"additionalProperties":false})}else if matches!(*name,"verify_nc"|"simulate_nc_stock"){json!({"type":"object","properties":{"project":{"type":"object"},"nc":{"type":"string"}},"required":["project","nc"],"additionalProperties":false})}else{schema};
+                let schema=if *name=="exact_stock"{json!({"type":"object","properties":{"project":{"type":"object"},"step":{"type":"integer","minimum":0},"display_mm":{"type":"number","default":0.05}},"required":["project"],"additionalProperties":false})}else if *name=="import_iges"{json!({"type":"object","properties":{"iges_base64":{"type":"string"},"source_name":{"type":"string","default":"model.igs"},"deflection_mm":{"type":"number","default":0.05}},"required":["iges_base64"],"additionalProperties":false})}else if *name=="import_step"{json!({"type":"object","properties":{"step_base64":{"type":"string"},"source_name":{"type":"string","default":"model.step"},"deflection_mm":{"type":"number","default":0.05}},"required":["step_base64"],"additionalProperties":false})}else if *name=="machining_methods"{json!({"type":"object","properties":{"method":{"type":"string","default":""}},"additionalProperties":false})}else if matches!(*name,"verify_nc"|"simulate_nc_stock"|"replay_rotary_nc"){json!({"type":"object","properties":{"project":{"type":"object"},"nc":{"type":"string"}},"required":["project","nc"],"additionalProperties":false})}else{schema};
+                let schema = match *name {
+                    "start_job" => json!({
+                        "type":"object",
+                        "properties":{
+                            "request_id":{"type":"string"},
+                            "command":{"type":"string","enum":COMMANDS},
+                            "project":{"type":"object"},
+                        },
+                        "required":["request_id","command","project"],
+                        "additionalProperties":false,
+                    }),
+                    "get_job" | "cancel_job" => json!({
+                        "type":"object","properties":{"job_id":{"type":"string"}},
+                        "required":["job_id"],"additionalProperties":false,
+                    }),
+                    "project_revision" => json!({
+                        "type":"object","properties":{
+                            "project_id":{"type":"string"},
+                            "revision_number":{"type":["integer","null"]},
+                            "expected_revision":{"type":["integer","null"]},
+                            "project":{"type":["object","null"]},
+                        },"required":["project_id"],"additionalProperties":false,
+                    }),
+                    _ => schema,
+                };
                 json!({"name":name,"description":desc,"inputSchema":schema})
             }).collect();
             json!({"tools":list})
         }
         Some("tools/call") => {
             let name = req["params"]["name"].as_str().unwrap_or("");
-            match call(name, &req["params"]["arguments"]) {
+            let args = &req["params"]["arguments"];
+            let result = match name {
+                "start_job" => jobs.start(args),
+                "get_job" | "cancel_job" => jobs.lookup(&args["job_id"], name == "cancel_job"),
+                "project_revision" => {
+                    let mut request = args.clone();
+                    if let Some(fields) = request.as_object_mut() {
+                        fields.retain(|_, value| !value.is_null());
+                    }
+                    axiscam::project_store::revision(&request)
+                }
+                _ => call(name, args),
+            };
+            match result {
                 Ok(value) => {
                     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
                 }
@@ -249,10 +312,11 @@ fn response(req: Value, ready: &mut bool) -> Option<Value> {
 }
 pub fn serve() -> io::Result<()> {
     let mut ready = false;
+    let mut jobs = Jobs::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let reply = match serde_json::from_str(&line?) {
-            Ok(v) => response(v, &mut ready),
+            Ok(v) => response(v, &mut ready, &mut jobs),
             Err(_) => Some(
                 json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}),
             ),

@@ -34,7 +34,7 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("dialog", lambda dialog: dialog.accept())
-    btn = lambda name: page.get_by_role("button", name=name, exact=True)
+    btn = lambda name: page.get_by_role("button", name=name, exact=True).first
     status = page.locator("#status")
 
     def download(label):
@@ -45,7 +45,7 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
     with server(directory) as url:
         page.goto(url)
         expect(page.get_by_role("heading", name="CAD 加工工作區")).to_be_visible()
-        expect(page.locator("nav details summary")).to_have_count(5)
+        expect(page.locator("#workspace > .ws-group")).to_have_count(3)
         page.get_by_label("工序目的地").select_option("new")
         page.get_by_label("STEP 原生面").select_option("Face3")
         page.get_by_label("STEP 視角").select_option("top")
@@ -68,7 +68,7 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
             body: JSON.stringify({revision:0,profiles:[],defaultId:null})
         })).status""")
         assert stale_status == 409
-        btn("STEP / IGES 模型").click()
+        btn("工件與模型").click()
         expect(page.get_by_label("STEP 原生面")).to_have_values(["Face3"])
         expect(page.get_by_label("STEP 視角")).to_have_value("top")
         btn("從選取幾何建立工序").click()
@@ -84,7 +84,7 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
         page.get_by_label("主軸上限 rpm", exact=True).fill("2800")
         btn("儲存機台設定檔").click()
         expect(status).to_contain_text("已儲存「精修銑床」")
-        btn("零件專案").click()
+        btn("加工工序").click()
         assert download("儲存零件專案") == part
         btn("機台設定檔").click()
         btn("套用已存機台至目前零件").click()

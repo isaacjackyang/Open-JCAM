@@ -198,17 +198,21 @@ def program(groups):
     return lines, mapping, checks
 
 
-def readback(groups, text):
+def readback(groups, text, *, rotary_groups=None):
     lines, mapping, checks = program(groups)
     physical = text.splitlines()
     positions = [i for i, line in enumerate(physical, 1) if line.strip()]
     actual = [physical[n - 1].strip() for n in positions]
     if len(actual) != len(lines):
         raise ValueError("part NC length mismatch")
+    words_by_line = {} if rotary_groups is not None else None
     for i, (line, expected, row) in enumerate(zip(actual, lines, checks)):
         try:
             if row is not None:
-                feature_nc.verify_row(row, line, positions[i])
+                words = [] if words_by_line is not None else None
+                feature_nc.verify_row(row, line, positions[i], values=words)
+                if words_by_line is not None:
+                    words_by_line[i] = words
             elif line.lower() != expected.lower() and not (
                 expected == "(abort,Open-JCAM input timeout)"
                 and line.lower() == "(abort,axiscam input timeout)"
@@ -219,7 +223,17 @@ def readback(groups, text):
             raise ValueError(
                 f"{exc} (operation {group['op'] or 'program'}, source {group['source']})"
             ) from exc
-    for item in mapping:
+    for group, item in zip(groups, mapping):
+        if rotary_groups is not None and "trace_index" in group:
+            indices = [
+                n for n in range(item["first_line"] - 1, item["last_line"])
+                if n in words_by_line
+            ]
+            rotary_groups.append(dict(
+                trace_index=group["trace_index"],
+                rows=[words_by_line[n] for n in indices],
+                line_numbers=[positions[n] for n in indices],
+            ))
         item["first_line"] = positions[item["first_line"] - 1]
         item["last_line"] = positions[item["last_line"] - 1]
     return dict(
@@ -245,6 +259,31 @@ def post(project):
 
 def verify(project, text):
     return readback(blocks(project), text)
+
+
+def replay_nc(project, text=None):
+    report = plan(project)
+    replay_posts = ("linuxcnc", "fanuc", "mitsubishi", "siemens")
+    if project["machine"]["model"] not in ("xyza", "xyzac") or any(
+        op["job"]["post"] not in replay_posts for op in report["operations"]
+    ):
+        raise ValueError("rotary NC replay requires a supported virtual XYZA or XYZAC mill post")
+    simulation = audit(project, report)
+    if simulation["issues"]:
+        raise ValueError("machine enclosure collision: " + str(simulation["issues"][0]))
+    ctx = Context()
+    groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
+    if text is None:
+        text = "\n".join(program(groups)[0]) + "\n"
+    rotary_groups = []
+    verification = readback(groups, text, rotary_groups=rotary_groups)
+    trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
+    return dict(
+        plan=report | {"trace": trace},
+        simulation=simulation,
+        readback=verification,
+        elapsed_motion_s=trace[-1]["elapsed_motion_s"],
+    )
 
 
 def calibrate(data):

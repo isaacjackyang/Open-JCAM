@@ -25,7 +25,7 @@ def expected(job):
     )
 
 
-def verify_row(row, line, i):
+def verify_row(row, line, i, *, values=None):
     # Only explicit words from this subset are accepted. Keep group order
     # and reject additional axes, phase, spindle, feed or mode changes.
     raw = "".join(line.upper().split())
@@ -33,13 +33,16 @@ def verify_row(row, line, i):
     if "".join(m.group() for m in words) != raw or len(words) != len(row):
         raise ValueError(f"line {i}: invalid NC words")
     for m, (key, n) in zip(words, row):
-        diff = abs(float(m[2]) - n)
+        value = float(m[2])
+        diff = abs(value - n)
         if (
             m[1] != key
             or not math.isfinite(diff)
             or diff > (0 if key in ("G", "M", "S") else 5.01e-8)
         ):
             raise ValueError(f"line {i}: incorrect machine word")
+        if values is not None:
+            values.append([key, value])
 
 
 def verify_words(rows, nc):
