@@ -29,6 +29,11 @@
       "minItems": 3,
       "maxItems": 3
     },
+    "ball_center_offset_mm": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5000
+    },
     "limits": {
       "type": "object",
       "properties": {

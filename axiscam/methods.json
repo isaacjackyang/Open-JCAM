@@ -4188,6 +4188,7 @@
           "maxLength": 128
         },
         "axis_search": {"type": "boolean"},
+        "ball_center_interpolation": {"type": "boolean"},
         "cavity_tool": {
           "type": "object",
           "required": ["stickout_mm", "holder_diameter_mm", "holder_length_mm"],

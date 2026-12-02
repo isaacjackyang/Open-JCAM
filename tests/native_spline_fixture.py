@@ -73,4 +73,11 @@ start, mid, end = [V(10*math.cos(math.radians(d)),0,10*math.sin(math.radians(d))
 under = extrude_arc(start, mid, end, V(0,0,end.z), V(0,0,start.z))
 under.exportStep(str(folder / 'search-undercut.step'))
 under.exportIges(str(folder / 'search-undercut.igs'))
+x = 50*math.sin(math.radians(21))
+z = 40-50*math.cos(math.radians(21))
+start, mid, end = V(-x,0,z), V(0,0,-10), V(x,0,z)
+# Each outside end is sheltered; the center stays open while the holder tilts.
+bottom = extrude_arc(start, mid, end, V(x,0,-13), V(-x,0,-13)).common(Part.makeBox(45,1,24,V(-22,0,-14)))
+covers = [Part.makeBox(10.3,42,.7,V(x,-20,-3.6)) for x in (-18.3,8)]
+Part.Compound([bottom,*covers]).exportStep(str(folder / 'search-continuous.step'))
 """, str(directory)], check=True, capture_output=True)

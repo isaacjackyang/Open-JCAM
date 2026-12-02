@@ -536,7 +536,7 @@ function toolpathEditor(stage, inspector, current) {
     search.setAttribute("aria-label", "搜尋替代刀軸");
     search.checked = p.native_source.axis_search === true;
     search.onchange = () => { p.native_source.axis_search = search.checked; dirty(); };
-    propertyRow(strategy, "搜尋替代刀軸", search, "沿法線無法進出時，逐道嘗試其他刀軸，並檢查刀具組件與原始模型的間隙。");
+    propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
   }
   for (const k of spec.fields) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;

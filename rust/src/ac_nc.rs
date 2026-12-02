@@ -72,6 +72,8 @@ fn bound(a: &Sample, b: &Sample, qa: Joints, qb: Joints, pivot: Point, extent: f
     let tip_curve = (turn.powi(2) * arm + 2. * turn * distance(xyz(qa), xyz(qb))) / 8.;
     let sum = std::array::from_fn(|k| a.axis[k] + b.axis[k]);
     let theta = 2. * distance(a.axis, b.axis).atan2(norm(sum));
+    // An intended point at axial distance h has sphere interpolation curvature
+    // at h or h minus the ball radius. The tool extent bounds both cases.
     let axis_curve = (turn.powi(2) + theta.powi(2)) / 8.;
     let (ta, aa) = endpoint(a, qa, pivot);
     let (tb, ab) = endpoint(b, qb, pivot);

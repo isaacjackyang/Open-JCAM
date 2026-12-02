@@ -693,7 +693,10 @@ pub fn plan(job: &Value) -> Result<Value> {
     }
     if axes == "tool_pose" {
         let poses:Vec<_>=ctx.moves.iter().map(|m|json!({"kind":if m["kind"]=="rapid"||m["kind"]=="retract"{"position"}else{"cut"},"tip_mm":m["xyz"],"axis":m["axis"]})).collect();
-        let motion = json!({"machine":"sim_ac","operation":"sim5","poses":poses,"pivot_mm":job["pivot_mm"],"limits":job["limits"]});
+        let mut motion = json!({"machine":"sim_ac","operation":"sim5","poses":poses,"pivot_mm":job["pivot_mm"],"limits":job["limits"]});
+        if method == "native_ball_uv" && job["parameters"]["native_source"]["ball_center_interpolation"] == true {
+            motion["ball_center_offset_mm"] = json!(number(&job["parameters"]["dia"])? / 2.0);
+        }
         result["samples"] = table::solve(&motion)?["samples"].take();
         result["motion"] = motion;
     } else if let Some(limits) = job.get("limits") {

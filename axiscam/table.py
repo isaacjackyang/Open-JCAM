@@ -46,6 +46,7 @@ def solve(motion, min_counts=None):
         if limits[name][1] - limits[name][0] > 1440:
             raise ValueError("rotary span exceeds virtual model")
     pivot = motion["pivot_mm"]
+    center_offset = motion.get("ball_center_offset_mm", 0)
     result = []
     prev = (0.0, 0.0)
     for i, pose in enumerate(motion["poses"]):
@@ -88,6 +89,9 @@ def solve(motion, min_counts=None):
                     math.sin(t * angle) / math.sin(angle),
                 )
                 direction = [left * u + right * v for u, v in zip(d0, axis)]
+            if center_offset:
+                tip = [v + center_offset * (u + (w-u)*t - d)
+                       for v, u, w, d in zip(tip, d0, axis, direction)]
             x, y, z = direction
             if mode == "mill":
                 pairs = [(0.0, 0.0)]

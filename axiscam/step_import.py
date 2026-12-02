@@ -173,6 +173,7 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
         source["cavity_bounds_mm"] = report.pop("cavity_bounds_mm")
     if search:
         source["axis_search"] = True
+        source["ball_center_interpolation"] = True
     parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
     parameters.update(native_source=source, native_step_mm=options["step"])
     return {"source": source, "parameters": parameters}

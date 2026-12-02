@@ -862,6 +862,7 @@ def native_ball_uv(ctx, p, method):
     clear_z = p["native_clearance_z"]
     rows = p["native_contact_rows"]
     search = ctx.getv(source, "axis_search", False)
+    require(search or not ctx.getv(source, "ball_center_interpolation", False), "native ball-center interpolation requires prepared axis search data")
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]

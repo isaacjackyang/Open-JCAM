@@ -16,6 +16,8 @@ struct Motion {
     pivot_mm: [f64; 3],
     limits: BTreeMap<String, [f64; 2]>,
     poses: Vec<Pose>,
+    #[serde(default)]
+    ball_center_offset_mm: f64,
 }
 fn equivalents(a: f64, [lo, hi]: [f64; 2]) -> impl Iterator<Item = f64> {
     let k0 = ((lo - a - 1e-8) / 360.0).ceil() as i32;
@@ -84,7 +86,7 @@ pub(crate) fn solve_refined(input: &Value, min_counts: Option<&[usize]>) -> Resu
         }
         for j in 1..=count {
             let t = j as f64 / count as f64;
-            let tip: [f64; 3] =
+            let mut tip: [f64; 3] =
                 std::array::from_fn(|k| start.tip_mm[k] + (p.tip_mm[k] - start.tip_mm[k]) * t);
             let axis = if theta < 1e-7 {
                 let blended =
@@ -98,6 +100,12 @@ pub(crate) fn solve_refined(input: &Value, min_counts: Option<&[usize]>) -> Resu
                 );
                 std::array::from_fn(|k| l * start.axis[k] + r * p.axis[k])
             };
+            if m.ball_center_offset_mm > 0.0 {
+                for k in 0..3 {
+                    let axis_chord = start.axis[k] + (p.axis[k] - start.axis[k]) * t;
+                    tip[k] += m.ball_center_offset_mm * (axis_chord - axis[k]);
+                }
+            }
             let [x, y, z] = axis;
             let mut pairs = Vec::new();
             if mode == "mill" {

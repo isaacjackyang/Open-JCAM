@@ -37,6 +37,68 @@ def segment_distance(p, a, b):
 
 class Methods(unittest.TestCase):
     @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_axis_search_changes_direction_midpass_on_center_chord(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            generate_axis_search_cases(tmp)
+            source = Path(tmp) / "search-continuous.step"
+            cad = import_file(source, deflection_mm=.12)
+            face = next(f["id"] for f in cad["faces"] if f["surface"] == "Part::GeomCylinder")
+            tool = dict(stickout_mm=3, holder_diameter_mm=1.6, holder_length_mm=1)
+            request = dict(asset_sha256=asset_store.store_file(source)["sha256"], source_name=source.name,
+                           face=face, dia=1.2, step=1.2, chord=.04, allow=.03, safe=1,
+                           axis_search=True, tool_assembly=tool)
+            outcome = prepare_native(request)
+            near_tree(self, outcome, rust("prepare-native-face", request))
+            job = outcome["job"]
+            r = request["dia"] / 2
+            self.assertTrue(job["parameters"]["native_source"]["ball_center_interpolation"])
+            rows = job["parameters"]["native_contact_rows"]
+            for row in rows:
+                self.assertGreater(len({tuple(axis) for _, _, axis in row}), 1)
+                self.assertGreater(row[0][2][0] * row[0][0][0], 0)
+                self.assertGreater(row[-1][2][0] * row[-1][0][0], 0)
+                self.assertLess(row[0][2][0] * row[-1][2][0], 0)
+
+            plan = methods.plan(job)
+            near_tree(self, plan, rust("plan", job))
+            self.assertEqual(plan["motion"]["ball_center_offset_mm"], r)
+            centers = [[x + r*d for x,d in zip(move["xyz"], move["axis"])] for move in plan["moves"]]
+            tilted_cut = False
+            for sample in plan["samples"]:
+                pose, t = sample["pose"], sample["t"]
+                if pose == 0 or plan["moves"][pose]["kind"] != "cut":
+                    continue
+                a, b = centers[pose-1], centers[pose]
+                expected = [x + (y-x)*t for x,y in zip(a,b)]
+                actual = [x + r*d for x,d in zip(sample["tip_mm"], sample["axis"])]
+                near_tree(self, expected, actual)
+                tilted_cut |= t < 1 and math.dist(plan["moves"][pose-1]["axis"], sample["axis"]) > 1e-5
+            self.assertTrue(tilted_cut)
+
+            project = fixture("indexed-side.part.json")
+            project["cad"] = cad
+            project["machine"].update(bodies=[], collision_pairs=[])
+            project["tools"][2].update(tool, diameter_mm=1.2, flute_mm=1.8)
+            project["operations"] = [dict(id="continuous", setup="top", tool="T3", faces=[face],
+                                          source_sha256=cad["sha256"], job=job)]
+            code = parts.post(project)["nc"]
+            replay = parts.replay_nc(project, code)
+            trace = replay["plan"]["trace"]
+            near_tree(self, trace, rust("replay-nc", {"project":project,"nc":code})["plan"]["trace"])
+            self.assertTrue(any(b["kind"] == "cut" and min(abs(b["q"][i] - a["q"][i]) for i in (3,4)) > 1e-6
+                                for a,b in zip(trace, trace[1:])))
+            expected_radius = 50 - r - request["allow"] - request["chord"] - .00045
+            for a, b in zip(trace, trace[1:]):
+                if b["kind"] != "cut":
+                    continue
+                tip, axis = ac_nc.forward([(x+y)/2 for x,y in zip(a["q"], b["q"])], [0,0,0])
+                radial = math.hypot(tip[0] + r*axis[0], tip[2] + r*axis[2] - 40)
+                self.assertLessEqual(radial, expected_radius + .00045)
+                self.assertGreaterEqual(radial, expected_radius - request["chord"] - .00045)
+
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
     def test_native_axis_search_preserves_ball_center_and_rejects_closed_approach(self):
         from unittest.mock import patch
 

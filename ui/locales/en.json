@@ -637,7 +637,7 @@
   "這個曲面無法沿法線朝裝夾 +Z 進退刀。": "The face cannot be approached and retracted along its normal toward setup +Z.",
   "刀軸需朝裝夾 +Z 進退刀。": "The tool axis must approach and retract toward setup +Z.",
   "搜尋替代刀軸": "Search alternative tool axes",
-  "沿法線無法進出時，逐道嘗試其他刀軸，並檢查刀具組件與原始模型的間隙。": "If the normal direction is blocked, try a different tool axis for each pass and check tool assembly clearance against the source model.",
+  "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。": "If the normal direction is blocked, try a fixed tilt or vary the tool axis within the pass. Cutting, entry and retract are checked for tool assembly clearance against the source model.",
   "搜尋替代刀軸需要指定刀具組件。": "Assign a tool assembly for alternative axis search.",
   "請重新計算並驗證搜尋替代刀軸的刀具組件。": "Recompute the toolpath to verify the tool assembly for alternative axis search.",
   "所選刀軸無法讓球頭保持切削接觸。": "The selected axis cannot keep the cut on the ball end.",

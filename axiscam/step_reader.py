@@ -1,6 +1,7 @@
 """Export named native STEP faces and edges for an Open-JCAM part project."""
 
 import argparse, base64, hashlib, json, math, sys, tempfile
+from heapq import heappop, heappush
 from pathlib import Path
 
 
@@ -241,6 +242,81 @@ class ToolClearanceBlocked(ValueError):
     pass
 
 
+def tool_axis_angle(a, b):
+    return math.atan2(a.cross(b).Length, a.dot(b))
+
+
+def continuous_row_axes(points, normals, candidates, check_span, axial_link):
+    # A state is a contact and a candidate axis. Geometry is evaluated for the
+    # incoming span only when that state is reached in increasing cost order.
+    choices = []
+    for normal in normals:
+        axes = [(axis, axis.dot(normal)) for axis in candidates if axis.dot(normal) >= 0.2]
+        if normal.z >= 0.1 and normal not in candidates:
+            axes.append((normal, 1.0))
+        if not axes:
+            return None
+        choices.append(axes)
+
+    ends = {}
+    for j, (axis, _) in enumerate(choices[-1]):
+        pose = (points[-1], axis)
+        try:
+            check_span(pose, axial_link(pose))
+        except ToolClearanceBlocked:
+            continue
+        ends[j] = axis
+    if not ends:
+        return None
+
+    # Remaining orientation change and the least possible contact penalty
+    # give lower bounds on the rest of a path.
+    suffix = [0.0] * len(points)
+    for i in range(len(points) - 2, -1, -1):
+        suffix[i] = suffix[i + 1] + 0.15 * (1 - max(score for _, score in choices[i + 1]))
+    frontier = []
+    remaining_turns = [{} for _ in points]
+
+    def enqueue(i, j, cost, parent):
+        if j not in remaining_turns[i]:
+            axis = choices[i][j][0]
+            remaining_turns[i][j] = min(tool_axis_angle(axis, end) for end in ends.values())
+        estimate = cost + suffix[i] + remaining_turns[i][j]
+        heappush(frontier, (estimate, cost, i, j, parent))
+
+    for j, (_, alignment) in enumerate(choices[0]):
+        enqueue(0, j, 0.15 * (1-alignment), -1)
+    parents = [{} for _ in points]
+    normal_turns = [tool_axis_angle(a,b) for a,b in zip(normals, normals[1:])]
+    while frontier:
+        _, cost, i, j, parent = heappop(frontier)
+        if j in parents[i]:
+            continue
+        axis, alignment = choices[i][j]
+        pose = (points[i], axis)
+        start = (points[i-1], choices[i-1][parent][0]) if i else axial_link(pose)
+        try:
+            check_span(start, pose)
+        except ToolClearanceBlocked:
+            continue
+        parents[i][j] = parent
+        if i == len(points) - 1:
+            path = []
+            for k in range(i, -1, -1):
+                path.append(choices[k][j][0])
+                j = parents[k][j]
+            return path[::-1]
+        for next_j, (next_axis, score) in enumerate(choices[i+1]):
+            if next_j in parents[i+1] or (i+2 == len(points) and next_j not in ends):
+                continue
+            turn = tool_axis_angle(axis, next_axis)
+            # Bound the loss of alignment between the sampled normals and
+            # axes over their two arcs. Keep the contact on the ball end.
+            if turn <= math.radians(30) and min(alignment, score) > (turn+normal_turns[i])/2:
+                enqueue(i+1, next_j, cost + turn + 0.15 * (1-score), j)
+    return None
+
+
 def check_cavity_access(part, model, rows, options, clearance):
     from FreeCAD import Vector
 
@@ -252,6 +328,7 @@ def check_cavity_access(part, model, rows, options, clearance):
     margin = options["nc_margin"] + 1e-7
     solids = model.Solids
     search = options["axis_search"]
+    offset = r if search else 0
     budget = 60000 if search else 20000
 
     def gap(points):
@@ -280,7 +357,7 @@ def check_cavity_access(part, model, rows, options, clearance):
     def check(a, b, d, e, lo, hi, reach, name, depth=0):
         first, second = a + lo*d, a + hi*d
         third, fourth = b + lo*e, b + hi*e
-        angle = math.atan2(d.cross(e).Length, d.dot(e))
+        angle = tool_axis_angle(d, e)
         # The axis segment sweep differs from its two bounding triangles by
         # the spherical chord error plus the bilinear interpolation error.
         error = hi * angle**2 / 8 + (hi-lo) * (d-e).Length / 4
@@ -294,22 +371,30 @@ def check_cavity_access(part, model, rows, options, clearance):
         check(a, mid, d, axis, lo, hi, reach, name, depth + 1)
         check(mid, b, axis, e, lo, hi, reach, name, depth + 1)
 
-    def check_row(points, normals, directions):
-        poses = [(p + allowance*n + r*(n-axis), axis) for p, n, axis in zip(points, normals, directions)]
+    def axial_link(pose):
+        a, axis = pose
+        tip_z = a.z - offset*axis.z
+        return a + (clearance-tip_z)/axis.z * axis, axis
+
+    def check_span(start, stop):
+        a, d = start
+        b, e = stop
+        check(a, b, d, e, r-offset, r-offset, r + margin + options["allow"], "ball")
+        check(a, b, d, e, r-offset, end-offset, r + margin, "cutter and shank")
+        check(a, b, d, e, end-offset, end-offset + tool["holder_length_mm"], tool["holder_diameter_mm"] / 2 + margin, "holder")
+
+    def check_row(poses):
         start, stop = poses[0], poses[-1]
-        at_clearance = [(a + (clearance-a.z)/axis.z * axis, axis) for a, axis in (start, stop)]
         # Reject a blocked axial approach before evaluating all cutting spans.
-        spans = [(at_clearance[0], start), (stop, at_clearance[1])]
-        spans.extend(zip(poses, poses[1:]))
-        for (a, d), (b, e) in spans:
-            check(a, b, d, e, r, r, r + margin + options["allow"], "ball")
-            check(a, b, d, e, r, end, r + margin, "cutter and shank")
-            check(a, b, d, e, end, end + tool["holder_length_mm"], tool["holder_diameter_mm"] / 2 + margin, "holder")
+        check_span(axial_link(start), start)
+        check_span(stop, axial_link(stop))
+        for a, b in zip(poses, poses[1:]):
+            check_span(a, b)
 
     if not search:
         for row in rows:
-            points, normals = zip(*[(Vector(*point), Vector(*normal)) for point, normal in row])
-            check_row(points, normals, normals)
+            poses = [(Vector(*point) + allowance*Vector(*n), Vector(*n)) for point, n in row]
+            check_row(poses)
         return rows
 
     candidates = [Vector(0, 0, 1)]
@@ -321,10 +406,11 @@ def check_cavity_access(part, model, rows, options, clearance):
     prepared = []
     previous = None
     for i, row in enumerate(rows, 1):
-        points, normals = zip(*[(Vector(*point), Vector(*normal)) for point, normal in row])
+        normals = [Vector(*normal) for _, normal in row]
+        centers = [Vector(*point) + (r+allowance)*n for (point, _), n in zip(row, normals)]
         if all(n.z >= 0.1 for n in normals):
             try:
-                check_row(points, normals, normals)
+                check_row(list(zip(centers, normals)))
             except ToolClearanceBlocked:
                 pass
             else:
@@ -338,14 +424,18 @@ def check_cavity_access(part, model, rows, options, clearance):
             ranked.insert(0, previous)
         for axis in ranked:
             try:
-                check_row(points, normals, [axis] * len(row))
+                check_row([(center, axis) for center in centers])
             except ToolClearanceBlocked:
                 continue
             prepared.append([[point, normal, list(axis)] for point, normal in row])
             previous = axis
             break
         else:
-            raise ValueError(f"native axis search found no safe direction for row {i}")
+            path = continuous_row_axes(centers, normals, candidates, check_span, axial_link)
+            if path is None:
+                raise ValueError(f"native axis search found no safe direction for row {i}")
+            prepared.append([[point, normal, list(axis)] for (point, normal), axis in zip(row, path)])
+            previous = None
     return prepared
 
 

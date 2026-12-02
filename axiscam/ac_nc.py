@@ -42,6 +42,8 @@ def endpoint(s, q, pivot):
 def bound(a, b, qa, qb, pivot, extent):
     # The joint-linear FK second derivative bounds the deviation from its
     # endpoint chord. The intended direction also has slerp curvature theta².
+    # For center-anchored ball motion the intended curvature acts at h - radius
+    # rather than h from the tip. Both distances are bounded by the tool extent.
     turn = sum(math.radians(abs(v - u)) for u, v in zip(qa[3:], qb[3:]))
     arm = max(math.dist(q[:3], pivot) for q in (qa, qb))
     tip_curve = (turn**2 * arm + 2 * turn * math.dist(qa[:3], qb[:3])) / 8

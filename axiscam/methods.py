@@ -316,6 +316,8 @@ def plan(project):
             "pivot_mm": project["pivot_mm"],
             "limits": project["limits"],
         }
+        if method == "native_ball_uv" and project["parameters"]["native_source"].get("ball_center_interpolation"):
+            motion["ball_center_offset_mm"] = project["parameters"]["dia"] / 2
         result.update(motion=motion, samples=table.solve(motion)["samples"])
     elif "limits" in project:
         if any(lo > hi for lo, hi in project["limits"].values()):
