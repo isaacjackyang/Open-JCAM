@@ -667,6 +667,13 @@ function twinScene(host, part, cad, twin) {
     const setup = setupAt(m), unrotate = twinFrame(part.machine, rotaryTableFrame(part), m.q, true);
     return setupToModel(setup, unrotate(tips[i]).map((v, k) => v - setup.origin_mm[k]));
   }) : [];
+  const axisIndices = millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] :
+    rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
+  const showTelemetry = telemetryPanel(host, trace, axisIndices, (q, move) => {
+    const setup = setupAt(move);
+    const machinePoint = rotary ? twinFrame(part.machine, rotaryTableFrame(part), q, true)(machineTip({q})) : q;
+    return setup.origin_mm.map((origin, i) => machinePoint[i] - origin);
+  });
 
   function paint() {
     const n = Number(slider.value), m = trace[n];
@@ -709,11 +716,11 @@ function twinScene(host, part, cad, twin) {
       }
     } else read.setPaths([]);
     if (twinDetail && m) showDetails(n);
+    showTelemetry(n);
     const hits = issuesAt.get(n);
     readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(h => h.pair.join("/")).join("、") : "");
     if (rotary || twin.replay) {
-      const indices = millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] : rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
-      readout.textContent += " · " + indices.map(i => "XYZAC"[i] + m.q[i].toFixed(3)).join(" ");
+      readout.textContent += " · " + axisIndices.map(i => "XYZAC"[i] + m.q[i].toFixed(3)).join(" ");
       if (twin.replay) readout.textContent += (m.nc_line ? " · NC " + m.nc_line : "") + " · " + m.elapsed_motion_s.toFixed(3) + " s";
     }
     readout.classList.toggle("hit", !!hits);

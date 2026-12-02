@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectStreams xmlns="urn:mtconnect.org:MTConnectStreams:2.0">
+  <Header instanceId="24" creationTime="2026-12-02T08:00:01Z" sender="Open-JCAM virtual example" version="2.0.0" bufferSize="64" firstSequence="1" lastSequence="5" nextSequence="6"/>
+  <Streams>
+    <DeviceStream name="VirtualMill" uuid="virtual-mill">
+      <ComponentStream component="Linear" name="X" componentId="x">
+        <Samples>
+          <Position dataItemId="x-act" sequence="1" subType="ACTUAL" timestamp="2026-12-02T08:00:00Z">-2</Position>
+          <Position dataItemId="x-cmd" sequence="2" subType="COMMANDED" timestamp="2026-12-02T08:00:00Z">80</Position>
+          <Position dataItemId="x-act" sequence="5" subType="ACTUAL" timestamp="2026-12-02T08:00:00.500Z">UNAVAILABLE</Position>
+        </Samples>
+      </ComponentStream>
+      <ComponentStream component="Linear" name="Y" componentId="y">
+        <Samples>
+          <Position dataItemId="y-act" sequence="3" subType="ACTUAL" timestamp="2026-12-02T08:00:00Z">4</Position>
+        </Samples>
+      </ComponentStream>
+      <ComponentStream component="Linear" name="Z" componentId="z">
+        <Samples>
+          <Position dataItemId="z-act" sequence="4" subType="ACTUAL" timestamp="2026-12-02T08:00:00Z">1.5</Position>
+        </Samples>
+      </ComponentStream>
+    </DeviceStream>
+  </Streams>
+</MTConnectStreams>
