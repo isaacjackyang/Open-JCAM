@@ -9,6 +9,7 @@ def history(request):
     part = request.get("project", request)
     plan = parts.plan(part)
     d = stock_geometry(parts.Context(), part, plan["operations"], plan["trace"])
+    d.pop("rotary_axes")
     lo, hi = d["bounds_mm"]
     nx, ny = d["nx"], d["ny"]
     dx, dy = d["cell_mm"]

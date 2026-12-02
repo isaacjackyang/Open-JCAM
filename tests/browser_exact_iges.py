@@ -3,7 +3,7 @@
 import json, os, subprocess, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from test_exact_stock import indexed_drill_part, slot_part, ROOT
+from test_exact_stock import indexed_drill_part, rotary_slot_part, slot_part, ROOT
 
 server = subprocess.Popen(
     [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
@@ -127,9 +127,26 @@ try:
         expect(inspection).to_contain_text("切除 24.0271 mm³")
         page.get_by_role("button", name="回到毛坯").click()
         expect(inspection).to_contain_text("切除 0.0000 mm³")
+        p = rotary_slot_part()
+        p["name"] = "旋轉同動實體測試"
+        page.locator("#file").set_input_files({
+            "name": "rotary-exact.part.json", "mimeType": "application/json",
+            "buffer": json.dumps(p).encode(),
+        })
+        expect(page.get_by_label("零件名稱")).to_have_value(p["name"])
+        page.get_by_label("切削模擬模式", exact=True).select_option("exact")
+        page.get_by_role("button", name="逐刀去料與清角檢查").click()
+        expect(inspection).to_contain_text("切除範圍 0.0000–0.0000 mm³")
+        page.get_by_label("同動實體掃掠公差 mm").fill("0.08")
+        page.get_by_label("刀路播放方式").select_option("fast")
+        page.get_by_role("button", name="下一條刀路").click()
+        expect(inspection).to_contain_text("切除範圍 13.2792–14.6543 mm³")
+        expect(inspection).to_contain_text("顯示保守剩料上界")
+        page.get_by_role("button", name="回到毛坯").click()
+        expect(inspection).to_contain_text("切除範圍 0.0000–0.0000 mm³")
         assert not errors, errors
         browser.close()
 finally:
     server.terminate()
     server.wait(timeout=10)
-print("IGES selection, CAD re-tessellation and CAD-free XYZ and indexed stock playback passed.")
+print("IGES selection, CAD re-tessellation and solid stock playback in XYZ, indexed and simultaneous modes passed.")

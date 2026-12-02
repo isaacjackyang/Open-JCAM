@@ -38,8 +38,88 @@ def indexed_drill_part(c=0):
     return p
 
 
+def rotary_slot_part():
+    p = indexed_drill_part()
+    job = methods.example("rotary_a")
+    job["parameters"].update(rot_path=[[0, 0, 14], [2, .4, 13.8]])
+    p["operations"] = [dict(id="Wrap", tool="T1", setup="top", job=job)]
+    p["inspection_stock"].update(min_mm=[-3, -3, 12], max_mm=[5, 3, 14.5])
+    return p
+
+
+def five_axis_trim_part():
+    def tool_axis(a, c):
+        a, c = math.radians(a), math.radians(c)
+        return [math.sin(a)*math.sin(c), math.sin(a)*math.cos(c), math.cos(a)]
+
+    p = indexed_drill_part(90)
+    job = methods.example("trim5")
+    low = [[0, 0, -.4], [2, 0, -.7]]
+    high = [[x + 4*v for x, v in zip(tip, tool_axis(a,c))]
+            for tip, a, c in zip(low, [5, 5.25], [10, 10.25])]
+    job["parameters"].update(ruled_low=low, ruled_high=high, dia=4, flute=8, safe=4)
+    p["operations"] = [dict(id="Five", setup="top", tool="T1", job=job)]
+    p["inspection_stock"].update(min_mm=[-3, -4, -1.5], max_mm=[6, 0, 0])
+    return p
+
+
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_five_axis_sweeps_bracket_analytic_ball_cap(self):
+        worker = (ROOT / "axiscam/exact_worker.py").read_text()
+        # The ball center stays at the pivot during A/C interpolation. The
+        # cylinder stays above the blank, leaving an analytic spherical cap.
+        expected = math.pi * .4**2 * (1 - .4 / 3)
+        for c in (0, 24):
+            with self.subTest(c=c):
+                request = dict(
+                    bounds_mm=[[-2, -2, -2], [2, 2, -.6]], bounds_source="explicit",
+                    tools=[dict(shape="ball",radius_mm=1,flute_mm=2,angle_deg=118)],
+                    rotary_axes=[dict(base=[[1,0,0,0], [0,1,0,0], [0,0,1,0]],pivot_mm=[0,0,0])],
+                    segments=[[1,0,0,[0,0,-1,0,0],[0,0,-1,25,c],True]],
+                    passes=[], setup={}, last_step=1, step=1, display_mm=.1,
+                )
+                coarse = run(request | {"sweep_mm":.1}, worker)["rotary_sweep"]
+                fine = run(request | {"sweep_mm":.025}, worker)["rotary_sweep"]
+                for envelope in (coarse, fine):
+                    low, high = envelope["removed_mm3_range"]
+                    self.assertLessEqual(low,expected)
+                    self.assertGreaterEqual(high,expected)
+                    self.assertLessEqual(envelope["error_mm"],envelope["tolerance_mm"])
+                self.assertGreater(fine["subdivisions"],coarse["subdivisions"])
+                self.assertLess(fine["error_mm"], coarse["error_mm"])
+
+    def test_rotary_flat_sweep_fractional_steps_and_engine_parity(self):
+        p = rotary_slot_part()
+        self.assertEqual(parts.post(p)["nc"], rust("post", p)["nc"])
+        before = exact_stock.simulate({"project":p,"step":3,"sweep_mm":.08})
+        midway = exact_stock.simulate({"project":p,"step":3.5,"sweep_mm":.08})
+        end = exact_stock.simulate({"project":p,"sweep_mm":.08})
+        native = rust("exact-stock",{"project":p,"sweep_mm":.08})
+        self.assertAlmostEqual(before["removed_mm3"],2 * math.pi,places=6)
+        self.assertLess(before["removed_mm3"],midway["removed_mm3"])
+        self.assertLess(midway["removed_mm3"],end["removed_mm3"])
+        self.assertLess(end["removed_mm3"],end["rotary_sweep"]["removed_mm3_range"][1])
+        for actual, expected in zip(native["rotary_sweep"]["removed_mm3_range"], end["rotary_sweep"]["removed_mm3_range"]):
+            self.assertAlmostEqual(actual,expected,places=6)
+        for calculate in (exact_stock.simulate,lambda req:rust("exact-stock",req)):
+            with self.assertRaisesRegex(ValueError,"rotary sweep tolerance"):
+                calculate({"project":p,"sweep_mm":.0001})
+
+    def test_five_axis_trim_tracks_xyzac_and_sweeps_to_completion(self):
+        p = five_axis_trim_part()
+        trace = parts.plan(p)["trace"]
+        self.assertTrue(any(b["kind"] == "cut" and all(x != y for x,y in zip(a["q"],b["q"]))
+                            for a,b in zip(trace,trace[1:])))
+        request = {"project":p,"sweep_mm":.08}
+        end = exact_stock.simulate(request)
+        native = rust("exact-stock",request)
+        interval = end["rotary_sweep"]["removed_mm3_range"]
+        self.assertGreater(interval[0],0)
+        self.assertGreater(interval[1],interval[0])
+        for actual, expected in zip(native["rotary_sweep"]["removed_mm3_range"],interval):
+            self.assertAlmostEqual(actual,expected,places=6)
+
     def test_indexed_drilling_in_one_material_frame(self):
         volume = lambda depth: math.pi * 1.5**2 * (depth - 1 / math.tan(math.radians(59)))
         for c in (0,90):
@@ -70,14 +150,9 @@ class ExactStock(unittest.TestCase):
         p = indexed_drill_part()
         unverified = deepcopy(p)
         unverified["inspection_stock"]["max_mm"] = [9,3,45]
-        changing = deepcopy(p)
-        changing["operations"][0] = dict(id="Wrap",tool=p["tools"][0]["id"],setup="top",
-                                         job=methods.example("rotary_a"))
         for calculate in (exact_stock.simulate,lambda request:rust("exact-stock",request)):
             with self.assertRaisesRegex(ValueError,"cannot verify stock clearance while indexing"):
                 calculate(unverified)
-            with self.assertRaisesRegex(ValueError,"fixed rotary angles during cutting"):
-                calculate(changing)
 
     def test_capsule_slot_checkpoint_colour_and_recut(self):
         p = slot_part()

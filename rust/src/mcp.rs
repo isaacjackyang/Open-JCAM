@@ -330,8 +330,9 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                     }),
                     "exact_stock" => json!({
                         "type":"object","properties":{
-                            "project":{"type":"object"},"step":{"type":"integer","minimum":0},
+                            "project":{"type":"object"},"step":{"type":"number","minimum":0},
                             "display_mm":{"type":"number","default":0.05},
+                            "sweep_mm":{"type":"number","minimum":0.001,"maximum":1,"default":0.05},
                         },"required":["project"],"additionalProperties":false,
                     }),
                     "machining_methods" => json!({

@@ -360,6 +360,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
         d["cad"] = cad;
         d["step"] = input.get("step").unwrap_or(&d["last_step"]).clone();
         d["display_mm"] = input.get("display_mm").cloned().unwrap_or(json!(0.05));
+        d["sweep_mm"] = input.get("sweep_mm").cloned().unwrap_or(json!(0.05));
         return Ok(d);
     }
     if command == "materials" {

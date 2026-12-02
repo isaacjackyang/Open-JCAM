@@ -80,10 +80,10 @@ def estimate_machining_time(project:dict)->dict:
     return parts.estimate_time(project)
 
 @server.tool()
-def exact_stock(project:dict,step:int|None=None,display_mm:float=.05)->dict:
+def exact_stock(project:dict,step:int|float|None=None,display_mm:float=.05,sweep_mm:float=.05)->dict:
     """Subtract cutter swept solids from a stock B-rep using native OCCT."""
     from .exact_stock import simulate
-    request={"project":project,"display_mm":display_mm}
+    request={"project":project,"display_mm":display_mm,"sweep_mm":sweep_mm}
     if step is not None:request["step"]=step
     return simulate(request)
 

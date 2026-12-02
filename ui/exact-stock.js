@@ -15,8 +15,9 @@ function exactStockView(host, part) {
     status = el("p"),
     view = el("div"),
     metrics = el("p");
-  const playbackHost = el("section"), tol = el("input"), mode = el("select"),
+  const playbackHost = el("section"), tol = el("input"), sweep = el("input"), mode = el("select"),
     run = el("button", "重算目前刀位");
+  const rotary = ["xyza", "xyzac"].includes(part.machine.model);
   let playback, readCamera;
   function field(text, c) {
     const l = el("label", text);
@@ -31,6 +32,15 @@ function exactStockView(host, part) {
   tol.value = 0.05;
   tol.required = true;
   field("實體顯示弦差 mm", tol);
+  if (rotary) {
+    sweep.type = "number";
+    sweep.min = 0.001;
+    sweep.max = 1;
+    sweep.step = "any";
+    sweep.value = 0.05;
+    sweep.required = true;
+    field("同動實體掃掠公差 mm", sweep);
+  }
   choices(
     mode,
     {
@@ -117,7 +127,7 @@ function exactStockView(host, part) {
     );
   }
   async function calculate(n) {
-    if (!tol.reportValidity()) return false;
+    if (!tol.reportValidity() || (rotary && !sweep.reportValidity())) return false;
     const id = ++epoch;
     run.disabled = true;
     status.textContent = "Open CASCADE 正在計算刀具掃掠體與毛坯差集…";
@@ -132,6 +142,7 @@ function exactStockView(host, part) {
           project: part,
           step: n,
           display_mm: +tol.value,
+          ...(rotary ? {sweep_mm: +sweep.value} : {}),
         }),
       });
       const result = await res.json();
@@ -150,14 +161,25 @@ function exactStockView(host, part) {
       const items = [
         ["切除", data.removed_mm3],
         ["剩餘毛坯", data.remaining_mm3],
-        ["成品外殘料", data.residual_mm3],
-        ["過切", data.gouge_mm3],
-        ["成品缺料（含原始缺料）", data.missing_mm3],
+        ["成品外殘料", data.residual_mm3, "residual_mm3_range"],
+        ["過切", data.gouge_mm3, "gouge_mm3_range"],
+        ["成品缺料（含原始缺料）", data.missing_mm3, "missing_mm3_range"],
       ];
+      const envelope = data.rotary_sweep;
+      if (envelope) {
+        items.shift();
+        status.textContent += " · " + uiText("顯示保守剩料上界");
+      }
       metrics.textContent = items
         .filter(([, v]) => v !== undefined)
-        .map(([k, v]) => k + " " + v.toFixed(4) + " mm³")
+        .map(([k, v, range]) => k + " " + (envelope?.[range] ?? [v]).map(value => value.toFixed(4)).join("–") + " mm³")
         .join(" · ");
+      if (envelope) {
+        const [low, high] = envelope.removed_mm3_range.map(value => value.toFixed(4));
+        metrics.textContent = uiText("切除範圍 {low}–{high} mm³，掃掠誤差界限 {error} mm", {
+          low, high, error: envelope.error_mm.toPrecision(3),
+        }) + " · " + metrics.textContent;
+      }
       const source={explicit:"自訂方料",cad_bounds:"CAD 包圍盒方料",operation_grid:"工序方料",inferred:"刀路推估方料"};
       metrics.textContent+=" · "+source[data.bounds_source]+" "+data.bounds_mm[1].map((v,i)=>(v-data.bounds_mm[0][i]).toFixed(2)).join(" × ")+" mm";
       if (data.target_status !== "solid")
