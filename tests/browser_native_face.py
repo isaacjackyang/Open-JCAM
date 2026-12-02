@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
 from test_native_rest import cylinder_rest_project
+from test_native_side_exit import side_exit_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -158,6 +159,30 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         assert any(b["kind"] == "cut" and math.dist(a["axis"], b["axis"]) > .1 for a,b in zip(plan["moves"], plan["moves"][1:]))
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+
+        side, _ = side_exit_fixture(Path(tmp) / "search-side-exit.step")
+        side["tool_library_name"] = "Side exit test tools"
+        page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",side)
+        page.get_by_role("button", name="＋ 新增刀路").click()
+        page.get_by_label("刀路加工工法").select_option("native_ball_uv")
+        face = page.evaluate("cadModel.faces.find(f => f.surface === 'Part::GeomCylinder').id")
+        page.get_by_label("STEP 原生面").select_option([face])
+        page.get_by_label("首道刀路模型原點").select_option("setup")
+        page.get_by_label("跨距 (mm)").fill("1.2")
+        page.get_by_label("弦差 (mm)").fill("0.04")
+        page.get_by_label("淨空距離 (mm)").fill("1")
+        escape = page.get_by_role("checkbox", name="搜尋側移進退刀")
+        expect(escape).to_be_disabled()
+        page.get_by_role("checkbox", name="搜尋替代刀軸").check()
+        escape.check()
+        expect(page.get_by_label("側移上限 (mm)")).to_have_value("20")
+        page.get_by_role("button", name="計算刀路", exact=True).click()
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=30000)
+        expect(page.get_by_text(re.compile(r"已驗證 [1-9]\d* 段側移進退刀"))).to_be_visible()
+        assert page.evaluate("partDraft.operations[0].job.parameters.native_source.access_links.length") > 0
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+
         rest = cylinder_rest_project()
         rest["tool_library_name"] = "Native rest tools"
         page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",rest)

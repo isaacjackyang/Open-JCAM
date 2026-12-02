@@ -303,7 +303,7 @@ def plan(project):
     if axes == "tool_pose":
         poses = [
             {
-                "kind": "position" if m["kind"] in ("rapid", "retract") else "cut",
+                "kind": "position" if m["kind"] in ("rapid", "approach", "retract") else "cut",
                 "tip_mm": m["xyz"],
                 "axis": m["axis"],
             }

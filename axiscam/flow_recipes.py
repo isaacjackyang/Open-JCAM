@@ -680,9 +680,14 @@ def prepare_part(ctx, part):
         }
         if stock_bottom != None:
             report = ctx.overlay(report, {"stock_bottom_mm": stock_bottom})
-        if native_rest:
-            material = ctx.milling_stock_before(part,reports,True) if voxel_source == "in_process" else part["milling_stock"]
-            report = ctx.native_rest_plan(part,setup,tool,report,material,voxel_source)
+        if method == "native_ball_uv":
+            side_exit = len(ctx.getv(p["native_source"],"access_links",[])) > 0
+            if native_rest or side_exit:
+                material = ctx.milling_stock_before(part,reports,True) if voxel_source == "in_process" else ctx.getv(part,"milling_stock",None)
+                if side_exit:
+                    ctx.verify_native_link_stock(part,setup,tool,plan,material)
+                if native_rest:
+                    report = ctx.native_rest_plan(part,setup,tool,report,material,voxel_source)
         reports.append(report)
     ctx.progress("operation", len(ops), len(ops))
     return reserve_tools(ctx, part, reports)

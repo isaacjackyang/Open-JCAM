@@ -9,6 +9,11 @@ try {
 } catch { /* Session preference still applies. */ }
 const paramGuides = {
   safe: ["刀具在工件頂面上方多高開始下刀，也是快速移動的高度。", g => { g.body("M8 40H112V56H8Z"); g.tool(60, 8, 22); g.dim("M86 22V40"); g.text(90, 33, "淨空"); }],
+  link_side_mm: ["從切削刀位到轉折點的裝夾 XY 距離上限。", g => {
+    g.body("M8 14H74V23H8Z M8 46H110V51H8Z");
+    g.cut("M34 40H96V9m-4 5l4-5l4 5");
+    g.dim("M34 56H96");
+  }],
   dia: ["實際切削直徑。指定刀庫刀具時會自動帶入刀具直徑。", g => { g.tool(60, 6, 34, 14); g.dim("M46 50H74"); g.text(48, 58, "Ø"); }],
   depth: ["從頂面（Z0）往下量到加工底部的深度。", g => { g.body("M8 14H40V52H80V14H112V56H8Z"); g.dim("M92 14V52"); g.line("M80 52H96", true); g.text(96, 36, "深度"); }],
   down: ["每一層最多往下切多深；總深度會自動分成幾層。", g => { g.body("M8 14H112V56H8Z"); for (const y of [24, 34, 44]) g.cut("M24 " + y + "H96"); g.dim("M104 24V34"); g.text(104, 20, "層深"); }],

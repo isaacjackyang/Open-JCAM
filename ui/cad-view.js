@@ -18,7 +18,7 @@ function saveToolpathStyle() { try { localStorage.setItem(toolpathStyleKey, JSON
 function toolpathCategories(moves) {
   return moves.map((m, i) => {
     if (!i) return null;
-    if (m.kind === "rapid") return "rapid";
+    if (m.kind === "rapid" || m.kind === "approach") return "rapid";
     if (m.kind === "retract") return "retract";
     if (m.kind !== "entry") return "cut";
     const a = moves[i - 1].xyz, b = m.xyz, dz = b[2] - a[2], dxy = Math.hypot(b[0] - a[0], b[1] - a[1]);

@@ -160,6 +160,13 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
             raise ValueError("invalid native machine travel")
         travel = deepcopy(travel)
         options["machine_travel"] = travel
+    link_search = request.get("link_search", False)
+    link_side = request.get("link_side_mm", 20)
+    if not isinstance(link_search, bool) or not number(link_side, .1, 500):
+        raise ValueError("invalid native side exit search settings")
+    if link_search and (not search or travel is None):
+        raise ValueError("native side exit search requires alternate axes and machine travel")
+    options.update(link_search=link_search, link_side_mm=link_side)
     rest_axial = request.get("rest_axial", False)
     if not isinstance(rest_axial, bool):
         raise ValueError("native rest axial clearance must be a boolean")
@@ -208,6 +215,11 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
     if search:
         source["axis_search"] = True
         source["ball_center_interpolation"] = True
+    if link_search:
+        source.update(link_search=True, link_side_mm=link_side)
+        links = report.pop("access_links", [])
+        if links:
+            source["access_links"] = links
     if travel is not None:
         source["machine_travel"] = travel
         source["initial_ac_deg"] = report.pop("initial_ac_deg")

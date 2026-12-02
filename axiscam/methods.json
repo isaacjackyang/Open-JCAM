@@ -4188,6 +4188,15 @@
           "maxLength": 128
         },
         "axis_search": {"type": "boolean"},
+        "link_search": {"type": "boolean"},
+        "link_side_mm": {"type":"number", "minimum":0.1, "maximum":500},
+        "access_links": {
+          "type":"array", "minItems":1, "maxItems":341,
+          "items":{"type":"array", "minItems":2, "maxItems":2,
+            "items":{"type":"array", "maxItems":2,
+              "items":{"type":"array", "minItems":3, "maxItems":3,
+                "items":{"type":"number", "minimum":-100000, "maximum":100000}}}}
+        },
         "ball_center_interpolation": {"type": "boolean"},
         "initial_ac_deg": {
           "type": "array", "minItems": 2, "maxItems": 2,

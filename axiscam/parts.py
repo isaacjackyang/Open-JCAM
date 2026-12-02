@@ -75,6 +75,7 @@ class Context(methods.Context):
     child_stock = staticmethod(feature_stock.simulate)
     voxel_rest_plan = staticmethod(milling_stock.clip_rest)
     native_rest_plan = native_rest.native_rest_plan
+    verify_native_link_stock = native_rest.verify_native_link_stock
 
     @staticmethod
     def milling_stock_before(project, reports, conservative):

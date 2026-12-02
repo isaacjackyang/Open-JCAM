@@ -1,0 +1,105 @@
+"""The native planner can leave a roofed groove through a cleared side channel."""
+
+from copy import deepcopy
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from axiscam import ac_nc, asset_store, methods, parts
+from axiscam.step_import import import_file, prepare_native
+from native_spline_fixture import generate_axis_search_cases
+from test_engine import fixture, rust
+from test_fixture_routing import clamp
+from test_methods import near_tree
+
+
+def side_exit_fixture(source):
+    part = fixture("indexed-side.part.json")
+    part["cad"] = import_file(source)
+    machine = part["machine"]
+    machine.update(bodies=[], collision_pairs=[])
+    machine["limits"][3:] = [[-5,5],[-180,180]]
+    tool = part["tools"][2]
+    tool.update(diameter_mm=1.2, flute_mm=1.8, stickout_mm=2.5, holder_diameter_mm=1.6, holder_length_mm=1)
+    face = next(f["id"] for f in part["cad"]["faces"] if f["surface"] == "Part::GeomCylinder")
+    digest = part["cad"]["sha256"]
+    part["milling_stock"] = dict(kind="milling_voxel_stock", version=1, model_origin_mm=[0,0,0],
+        model_axes=[[1,0,0],[0,1,0],[0,0,1]], shape=[3,3,3], occupied=[],
+        bounds_mm=[[-8,-5,-12],[8,12,0]], cad_sha256=digest)
+    part["operations"] = []
+    request = dict(asset_sha256=digest, source_name=source.name, face=face,
+        dia=1.2, step=1.2, chord=.04, allow=0, safe=1, axis_search=True,
+        tool_assembly={k:tool[k] for k in ("stickout_mm","holder_diameter_mm","holder_length_mm")},
+        machine_travel={k:machine[k] for k in ("park","pivot_mm","limits")} | {"origin_mm":[0,0,0]})
+    return part, request
+
+
+@unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+class SideExit(unittest.TestCase):
+    def test_roof_blocks_direct_axis_and_stock_gates_prepared_links(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
+            generate_axis_search_cases(directory)
+            path = Path(directory) / "search-side-exit.step"
+            part, request = side_exit_fixture(path)
+            asset_store.store_file(path)
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(request)
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(request | {"link_search":True,"link_side_mm":2})
+            request.update(link_search=True,link_side_mm=20)
+            result = prepare_native(request)
+            near_tree(self,result,rust("prepare-native-face",request))
+
+        source = result["source"]
+        self.assertTrue(all(len(entry) == len(retract) == 2 for entry,retract in source["access_links"]))
+        job = result["job"]
+        for post in (ac_nc.post, lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"require part stock verification"):
+                post(job)
+
+        cutter = methods.plan(job)
+        self.assertEqual(sum(move["kind"] == "approach" for move in cutter["moves"]),len(source["access_links"]))
+        for row in cutter["moves"]:
+            self.assertEqual(row["axis"],[0,0,1])
+        part["operations"] = [dict(id="Finish",tool="T3",setup="top",job=job,
+                                  faces=[source["face"]],source_sha256=source["sha256"])]
+        plan = parts.plan(part)
+        near_tree(self,plan,rust("plan",part))
+        nc = parts.post(part)["nc"]
+        self.assertEqual(nc,rust("post",part)["nc"])
+        replay = parts.replay_nc(part,nc)["plan"]["trace"]
+        near_tree(self,replay,rust("replay-nc",{"project":part,"nc":nc})["plan"]["trace"])
+        self.assertTrue(any(row["kind"] == "approach" and row["source"] >= 0 and row["nc_line"] for row in replay))
+
+        no_stock = deepcopy(part)
+        no_stock.pop("milling_stock")
+        blocked = deepcopy(part)
+        clamped = deepcopy(part)
+        approach = next(row for row in replay if row["kind"] == "approach" and row["source"] >= 0)
+        tip, axis = ac_nc.forward(approach["q"],part["machine"]["pivot_mm"])
+        center = [x+.6*d for x,d in zip(tip,axis)]
+        blocked["milling_stock"].update(occupied=[13,14],bounds_mm=[[x-.3 for x in center],[x+.3 for x in center]])
+        clamped["scene_objects"] = [clamp("channel",[x-.3 for x in center],[x+.3 for x in center])]
+        for post in (parts.post,lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"require verified remaining stock"):
+                post(no_stock)
+            with self.assertRaisesRegex(ValueError,"intersects remaining stock"):
+                post(blocked)
+            with self.assertRaisesRegex(ValueError,"enters fixture or machine clearance"):
+                post(clamped)
+
+        cut = next(row for row in replay if row["kind"] == "cut" and 1.2 < row["q"][0] < 1.8 and row["q"][1] == 6)
+        tip, axis = ac_nc.forward(cut["q"],part["machine"]["pivot_mm"])
+        center = [x+.6*d for x,d in zip(tip,axis)]
+        part["milling_stock"].update(occupied=[13,14],bounds_mm=[[x-.15 for x in center],[x+.15 for x in center]])
+        simulated = parts.replay_nc(part)["milling_replay"]
+        self.assertEqual(simulated["remaining"]["occupied"],[])
+        self.assertTrue(simulated["events"])
+        part["operations"].append(deepcopy(part["operations"][0]) | {
+            "id":"Cleanup", "voxel_rest":True, "voxel_rest_source":"in_process",
+        })
+        with_prefix = parts.plan(part)
+        near_tree(self,with_prefix,rust("plan",part))
+        self.assertEqual(with_prefix["operations"][1]["plan"]["voxel_rest"]["source"],"in_process")

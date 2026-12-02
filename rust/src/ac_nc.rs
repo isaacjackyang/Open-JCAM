@@ -105,6 +105,9 @@ fn prepare_mode(project: &Value, part_kinematics: bool) -> Result<Plan> {
     } else {
         orient::plan_with_margin(project, 0.00045)?
     };
+    if !part_kinematics && job["parameters"]["native_source"]["access_links"].as_array().is_some_and(|links| !links.is_empty()) {
+        return Err("native side exits require part stock verification".into());
+    }
     if !part_kinematics && job["post"] != "linuxcnc" {
         return Err("virtual XYZAC post requires LinuxCNC".into());
     }

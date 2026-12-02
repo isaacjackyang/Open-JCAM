@@ -67,6 +67,8 @@ x, z = 10*math.sin(math.radians(20)), -10*math.cos(math.radians(20))
 groove = extrude_arc(V(-x,0,z), V(0,0,-10), V(x,0,z), V(x,0,-12), V(-x,0,-12))
 roof = Part.makeBox(8,12,.8,V(-4,-3,-4.5))
 Part.Compound([groove,roof]).exportStep(str(folder / 'search-roof.step'))
+canopy = Part.makeBox(16,17,.8,V(-8,-5,-4.5))
+Part.Compound([groove,canopy]).exportStep(str(folder / 'search-side-exit.step'))
 ceiling = Part.makeBox(150,150,.8,V(-75,-75,-4.5))
 Part.Compound([groove,ceiling]).exportStep(str(folder / 'search-closed.step'))
 start, mid, end = [V(10*math.cos(math.radians(d)),0,10*math.sin(math.radians(d))) for d in (-40,-25,-10)]

@@ -545,8 +545,37 @@ function toolpathEditor(stage, inspector, current) {
     search.type = "checkbox";
     search.setAttribute("aria-label", "搜尋替代刀軸");
     search.checked = p.native_source.axis_search === true;
-    search.onchange = () => { p.native_source.axis_search = search.checked; dirty(); };
+    const side = el("input"), distance = el("input");
+    side.type = "checkbox";
+    side.setAttribute("aria-label", "搜尋側移進退刀");
+    side.checked = p.native_source.link_search === true;
+    distance.type = "number";
+    distance.min = .1; distance.max = 500; distance.step = "any"; distance.required = true;
+    distance.value = p.native_source.link_side_mm ?? 20;
+    distance.setAttribute("aria-label", "側移上限 (mm)");
+    function linkFields() {
+      side.disabled = !search.checked;
+      distance.disabled = !side.checked;
+      if (!side.checked) item.errors.delete("nativeSideDistance");
+      else if (!distance.checkValidity()) item.errors.set("nativeSideDistance", "側移上限需介於 0.1 與 500 mm。");
+    }
+    search.onchange = () => {
+      p.native_source.axis_search = search.checked;
+      if (!search.checked) side.checked = p.native_source.link_search = false;
+      linkFields(); dirty();
+    };
+    side.onchange = () => { p.native_source.link_search = side.checked; linkFields(); dirty(); };
+    distance.oninput = () => {
+      if (distance.checkValidity()) {
+        p.native_source.link_side_mm = distance.valueAsNumber;
+        item.errors.delete("nativeSideDistance");
+      }
+      linkFields(); dirty();
+    };
+    linkFields();
     propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
+    propertyRow(strategy, "搜尋側移進退刀", side, "軸向路徑受阻時，可先側移再抬升。須匯入三維剩料或承接本專案前序刀路。");
+    propertyRow(strategy, "側移上限 (mm)", distance, undefined, "link_side_mm", "側移上限 (mm)");
   }
   for (const k of spec.fields) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
@@ -700,6 +729,8 @@ function toolpathPreview(host, part, plan, id) {
   const canDraw = trace.length >= 2 && moves?.[0]?.xyz;
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
+  const sides = report?.job?.parameters?.native_source?.access_links?.flat(1).filter(link => link.length).length;
+  if (sides) section.append(el("p", uiText("已驗證 {count} 段側移進退刀", {count:sides})));
   if (trimming) {
     const label = trimming.mode === "native_ball" ? "依三維剩料保留 {kept}／{total} 道候選刀路" : "依三維剩料保留 {kept}／{total} 段候選切削";
     section.append(el("p", uiText(label, {kept:trimming.retained_passes, total:trimming.candidate_passes})));

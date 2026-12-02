@@ -4,6 +4,7 @@ from math import ceil, floor, hypot, radians, sqrt
 
 from .fixtures import envelope_corners
 from .flow_recipes import add_axis, check_twin_from
+from .recipes import require
 from .regions import dot3, local_point
 from .replay_geometry import stock_transform
 from .rotary_fixtures import (
@@ -136,6 +137,52 @@ def axial_stock_hit(ctx, snapshot, tool, matrix, q, lift, margin):
     return False
 
 
+def native_link_stock_hit(ctx, snapshot, setup, tool, pivot, a, b):
+    origin = setup["origin_mm"]
+    reach = tool["stickout_mm"]+tool["holder_length_mm"]+tool["holder_diameter_mm"]/2
+    arm = 0
+    mid = []
+    for k in ctx.steps(3):
+        arm = arm+max(abs(a[k]+origin[k]-pivot[k]),abs(b[k]+origin[k]-pivot[k]))**2
+    for k in ctx.steps(5):
+        mid.append((a[k]+b[k])/2)
+    arm = sqrt(arm)+reach
+    linear = hypot(hypot(b[0]-a[0],b[1]-a[1]),b[2]-a[2])
+    turn = radians(abs(b[3]-a[3])+abs(b[4]-a[4]))
+    # The cutter assembly at the midpoint, padded to cover the whole joint span.
+    margin = (linear+arm*turn)/2+0.000001+arm*0.000000002
+    return axial_stock_hit(ctx,snapshot,tool,stock_transform(ctx,setup,snapshot,mid,pivot),mid,0,margin)
+
+
+def verify_native_link_stock(ctx, part, setup, tool, plan, snapshot):
+    require(snapshot != None,"native side exits require verified remaining stock or imported milling stock")
+    if len(snapshot["occupied"]) == 0:
+        return True
+    machine = part["machine"]
+    p = machine["park"]
+    origin = setup["origin_mm"]
+    parked = [p[0]-origin[0],p[1]-origin[1],p[2]-origin[2],p[3],p[4]]
+    pivot = machine["pivot_mm"]
+    samples = plan["samples"]
+    last = parked
+    for i in ctx.steps(len(samples)+3):
+        check = True
+        if i == 0 or i == len(samples)+1:
+            path_point = samples[0]["xyzac"] if i == 0 else samples[len(samples)-1]["xyzac"]
+            q = add_axis(path_point,2,parked[2])
+        elif i == len(samples)+2:
+            q = parked
+        else:
+            sample = samples[i-1]
+            q = sample["xyzac"]
+            check = plan["moves"][sample["pose"]]["kind"] != "cut"
+        if check:
+            require(not native_link_stock_hit(ctx,snapshot,setup,tool,pivot,last,q),
+                    "native side exit intersects remaining stock; clear the access channel first")
+        last = q
+    return True
+
+
 def native_rest_link(ctx, part, setup, report, stock, envelopes, first, last, axial):
     origin = setup["origin_mm"]
     a = rest_absolute_q(first["xyzac"],origin)
@@ -209,6 +256,8 @@ def native_rest_spans(ctx, part, setup, report, stock, envelopes, axial, certifi
     samples = plan["samples"]
     moves = plan["moves"]
     first_pose = samples[start]["pose"]
+    while moves[first_pose]["kind"] == "approach":
+        first_pose = first_pose+1
     cursor = start
     copy_from = start
     left = -1

@@ -850,6 +850,21 @@ def undercut_ball(ctx, p, method):
                 ctx.pose("retract", clear, axis)
 
 
+def checked_native_side_link(ctx, link, tip, axis, clear_z, maximum):
+    require(len(link) == 2, "native side exit requires two prepared waypoints")
+    mid = link[0]
+    high = link[1]
+    dz = high[2]-mid[2]
+    lateral = hypot(mid[0]-tip[0],mid[1]-tip[1])
+    require(abs(high[2]-clear_z) < 1e-7 and dz > 0 and mid[2] >= tip[2]-1e-7
+            and lateral > 0.000001 and lateral <= maximum+1e-7,
+            "invalid native side exit waypoints; prepare this face again")
+    for k in ctx.steps(2):
+        require(abs((high[k]-mid[k])-dz*axis[k]/axis[2]) < 1e-7,
+                "native side exit does not follow the prepared lift axis")
+    return high
+
+
 def native_ball_uv(ctx, p, method):
     source = p["native_source"]
     settings = source["settings"]
@@ -870,11 +885,18 @@ def native_ball_uv(ctx, p, method):
     require(search or not ctx.getv(source, "ball_center_interpolation", False), "native ball-center interpolation requires prepared axis search data")
     travel = ctx.getv(source, "machine_travel", None)
     initial = ctx.getv(source, "initial_ac_deg", None)
+    links = ctx.getv(source,"access_links",[])
+    side_search = ctx.getv(source,"link_search",False)
+    require(not side_search or (search and travel != None and ctx.getv(source,"link_side_mm",0) >= 0.1),
+            "native side exit search requires alternate axes and machine travel")
+    require(len(links) == 0 or (side_search and len(links) == len(rows)),
+            "native side exit rows changed; prepare this face again")
     require((travel == None and initial == None) or (search and travel != None and initial != None),
             "native machine travel requires prepared branch data")
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]
+        access = links[j] if len(links)>0 else [[],[]]
         require(rest == None or len(rest["rows"][j]) == len(row), "native rest clearance contacts changed; prepare this face again")
         for i in ctx.steps(len(row)):
             item = row[i]
@@ -895,9 +917,16 @@ def native_ball_uv(ctx, p, method):
                 lift = (clear_z - tip[2]) / axis[2]
                 clear = [tip[0] + lift * axis[0], tip[1] + lift * axis[1], clear_z]
             if i == 0:
+                if len(access[0]) > 0:
+                    clear = checked_native_side_link(ctx,access[0],tip,axis,clear_z,source["link_side_mm"])
                 ctx.pose("rapid", clear, axis)
+                if len(access[0]) > 0:
+                    ctx.pose("approach", access[0][0], axis)
             ctx.pose("entry" if i == 0 else "cut", tip, axis)
             if i == len(row) - 1:
+                if len(access[1]) > 0:
+                    clear = checked_native_side_link(ctx,access[1],tip,axis,clear_z,source["link_side_mm"])
+                    ctx.pose("retract", access[1][0], axis)
                 ctx.pose("retract", clear, axis)
 
 

@@ -468,9 +468,17 @@ def route_fixture_chain(ctx, part, reports, trace):
             require(setup["escape"] == "Z" and (mode != "XYZA" or part["machine"]["park"][4] == 0),
                     "rotary fixture routing requires Z escape and the programmed rotary axes")
             tool = ctx.lookup(part["tools"],rep["tool"])
-            routed = rotary_fixture_route(ctx,part,setup,rotary_envelopes(ctx,part,setup,tool),rows)
-            rows = routed["trace"]
-            rep = ctx.overlay(rep,{"plan":ctx.overlay(rep["plan"],{"fixture_routing":routed["fixture_routing"]})})
+            envelopes = rotary_envelopes(ctx,part,setup,tool)
+            native = ctx.getv(rep["job"]["parameters"],"native_source",{})
+            if len(ctx.getv(native,"access_links",[])) > 0:
+                # Low waypoints in a verified cavity path have no general Z exit.
+                for j in ctx.steps(len(rows)-1):
+                    require(not rotary_fixture_hit(ctx,envelopes,rows[j]["q"],rows[j+1]["q"]),
+                            "native side exit route enters fixture or machine clearance")
+            else:
+                routed = rotary_fixture_route(ctx,part,setup,envelopes,rows)
+                rows = routed["trace"]
+                rep = ctx.overlay(rep,{"plan":ctx.overlay(rep["plan"],{"fixture_routing":routed["fixture_routing"]})})
         elif len(ctx.getv(part["machine"],"fixture_clearance_bodies",[])) > 0:
             setup = ctx.lookup(part["setups"],rep["setup"])
             tool = ctx.lookup(part["tools"],rep["tool"])

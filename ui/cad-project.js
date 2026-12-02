@@ -181,6 +181,10 @@ const nativeCavityErrors = {
   "machine travel changed; prepare this native face again": "機台行程、旋轉中心或停機位置已變更，請重新計算原生刀路。",
   "native axis search requires a verified tool assembly": "請重新計算並驗證搜尋替代刀軸的刀具組件。",
   "native tool axis does not keep contact on the ball end": "所選刀軸無法讓球頭保持切削接觸。",
+  "native side exits require verified remaining stock or imported milling stock": "側移進退刀需要匯入三維剩料或承接已驗證的前序刀路。",
+  "native side exit intersects remaining stock; clear the access channel first": "側移進退刀與剩料相交，請先清除通道的材料。",
+  "native side exit search requires alternate axes and machine travel": "側移進退刀需要啟用替代刀軸搜尋並設定機台行程。",
+  "native side exit route enters fixture or machine clearance": "側移刀路進入治具或機件的安全間距。",
 };
 function nativeFaceError(message) {
   const blocked = /^native axis search found no safe direction for row (\d+)$/.exec(message);
@@ -197,7 +201,8 @@ async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial 
   const request = {asset_sha256:cad.sha256, source_name:cad.source, face:ids[0], exchange_base64:cad.exchange_base64,
     exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
     dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe,
-    axis_search:p.native_source.axis_search ?? false, rest_axial:restAxial};
+    axis_search:p.native_source.axis_search ?? false, rest_axial:restAxial,
+    link_search:p.native_source.link_search ?? false, link_side_mm:p.native_source.link_side_mm ?? 20};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);

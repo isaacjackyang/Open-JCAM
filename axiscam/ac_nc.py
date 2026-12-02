@@ -62,6 +62,8 @@ def prepare(project, *, part_kinematics=False):
     else:
         result = orient.plan(project, fixture_margin=MAX_ERROR)
         job = project["surface"]
+    if not part_kinematics and job.get("parameters", {}).get("native_source", {}).get("access_links"):
+        raise ValueError("native side exits require part stock verification")
     if not part_kinematics and job["post"] != "linuxcnc":
         raise ValueError("virtual XYZAC post requires LinuxCNC")
     motion = result["motion"]
