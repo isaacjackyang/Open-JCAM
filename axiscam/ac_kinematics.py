@@ -76,10 +76,22 @@ class NativeTravel:
         center, axis = pose
         return ([p - self.radius * d for p, d in zip(center, axis)], list(axis))
 
-    def start(self, pose):
+    def start(self, pose, departure=None):
         tip, axis = self.tip_pose(pose)
-        return {tuple(q[3:]): tuple(q[3:]) for q in inverse_joints(tip, axis, self.park_ac[1], self.pivot, self.limits)
-                if q[2] <= self.park_z}
+        spins = {self.park_ac[1]}
+        if departure is not None and math.hypot(*axis[:2]) < 1e-10:
+            # At A=0 the vertical axis leaves C free. Seed C for the coming
+            # tilt so the post can establish that branch at machine park.
+            spins.update(q[4] for q in self.rotary_branches(departure))
+        return {tuple(q[3:]): tuple(q[3:]) for spin in sorted(spins)
+                for q in inverse_joints(tip, axis, spin, self.pivot, self.limits) if q[2] <= self.park_z}
+
+    def rotary_branches(self, axis):
+        limits = [(-math.inf,math.inf)]*3 + self.limits[3:]
+        return inverse_joints(self.pivot, list(axis), self.park_ac[1], self.pivot, limits)
+
+    def supports_axis(self, axis):
+        return next(self.rotary_branches(axis), None) is not None
 
     def advance(self, start, stop, states):
         a, b = self.tip_pose(start), self.tip_pose(stop)

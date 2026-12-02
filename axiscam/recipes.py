@@ -850,23 +850,53 @@ def undercut_ball(ctx, p, method):
                 ctx.pose("retract", clear, axis)
 
 
-def checked_native_side_link(ctx, link, tip, axis, clear_z, maximum, turns):
-    require(2 <= len(link) <= turns+1, "native side exit exceeds the prepared turn allowance")
+def access_axis(axes, index, fallback):
+    return axes[index] if len(axes) > 0 else fallback
+
+
+def checked_native_side_link(ctx, link, axes, tip, axis, radius, clear_z, maximum, turns):
+    oriented = len(axes) > 0
+    require(not oriented or len(axes) == len(link), "native side exit axes changed; prepare this face again")
+    require(2 <= len(link) <= turns+1+(1 if oriented else 0), "native side exit exceeds the prepared turn allowance")
     previous = tip
+    previous_axis = axis
+    lateral_legs = 0
+    swivels = 0
     for i in ctx.steps(len(link)-1):
         point = link[i]
+        direction = access_axis(axes,i,axis)
+        dx = direction[0]-previous_axis[0]
+        dy = direction[1]-previous_axis[1]
+        dz = direction[2]-previous_axis[2]
+        swiveling = hypot(hypot(dx,dy),dz) > 1e-7
+        if swiveling:
+            require(direction[2] > previous_axis[2]+1e-7
+                    and abs(hypot(hypot(direction[0],direction[1]),direction[2])-1) < 1e-7
+                    and direction[0]*previous_axis[0]+direction[1]*previous_axis[1]+direction[2]*previous_axis[2] >= 0.8660254037844386-1e-8,
+                    "invalid native side exit axis change; prepare this face again")
+            swivels = swivels+1
+        moving = hypot(point[0]-previous[0]+radius*dx,point[1]-previous[1]+radius*dy) > 1e-6
+        if moving:
+            lateral_legs = lateral_legs+1
         lateral = hypot(point[0]-tip[0],point[1]-tip[1])
-        require(lateral <= maximum+1e-7 and point[2] >= previous[2]-1e-7
-                and hypot(point[0]-previous[0],point[1]-previous[1]) > 0.000001,
+        require(lateral <= maximum+1e-7 and point[2]-previous[2]+radius*dz >= -1e-7
+                and (moving or swiveling),
                 "invalid native side exit waypoints; prepare this face again")
         previous = point
+        previous_axis = direction
+    require(1 <= lateral_legs <= turns, "native side exit exceeds the prepared turn allowance")
+    require(swivels == (1 if oriented else 0), "invalid native side exit axis change; prepare this face again")
     mid = previous
     high = link[len(link)-1]
+    high_axis = access_axis(axes,len(link)-1,axis)
     dz = high[2]-mid[2]
     require(abs(high[2]-clear_z) < 1e-7 and dz > 0,
             "invalid native side exit waypoints; prepare this face again")
+    for k in ctx.steps(3):
+        require(abs(high_axis[k]-previous_axis[k]) < 1e-7,
+                "native side exit does not follow the prepared lift axis")
     for k in ctx.steps(2):
-        require(abs((high[k]-mid[k])-dz*axis[k]/axis[2]) < 1e-7,
+        require(abs((high[k]-mid[k])-dz*high_axis[k]/high_axis[2]) < 1e-7,
                 "native side exit does not follow the prepared lift axis")
     return high
 
@@ -892,18 +922,27 @@ def native_ball_uv(ctx, p, method):
     travel = ctx.getv(source, "machine_travel", None)
     initial = ctx.getv(source, "initial_ac_deg", None)
     links = ctx.getv(source,"access_links",[])
+    link_axes = ctx.getv(source,"access_axes",[])
     side_search = ctx.getv(source,"link_search",False)
+    link_axis_search = ctx.getv(source,"link_axis_search",False)
     turns = ctx.getv(source,"link_max_turns",1)
     require(not side_search or (search and travel != None and ctx.getv(source,"link_side_mm",0) >= 0.1),
             "native side exit search requires alternate axes and machine travel")
     require(len(links) == 0 or (side_search and len(links) == len(rows)),
             "native side exit rows changed; prepare this face again")
+    require(not link_axis_search or (side_search and ctx.getv(source,"ball_center_interpolation",False)),
+            "native link axis search requires enabled side exit search")
+    require(len(link_axes) == 0 or (link_axis_search and len(link_axes) == len(links)),
+            "native side exit axes changed; prepare this face again")
     require((travel == None and initial == None) or (search and travel != None and initial != None),
             "native machine travel requires prepared branch data")
     require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]
         access = links[j] if len(links)>0 else [[],[]]
+        axes = link_axes[j] if len(link_axes)>0 else [[],[]]
+        require((len(access[0]) > 0 or len(axes[0]) == 0) and (len(access[1]) > 0 or len(axes[1]) == 0),
+                "native side exit axes changed; prepare this face again")
         require(rest == None or len(rest["rows"][j]) == len(row), "native rest clearance contacts changed; prepare this face again")
         for i in ctx.steps(len(row)):
             item = row[i]
@@ -924,19 +963,24 @@ def native_ball_uv(ctx, p, method):
                 lift = (clear_z - tip[2]) / axis[2]
                 clear = [tip[0] + lift * axis[0], tip[1] + lift * axis[1], clear_z]
             if i == 0:
+                clear_axis = axis
                 if len(access[0]) > 0:
-                    clear = checked_native_side_link(ctx,access[0],tip,axis,clear_z,source["link_side_mm"],turns)
-                ctx.pose("rapid", clear, axis)
+                    clear = checked_native_side_link(ctx,access[0],axes[0],tip,axis,radius,clear_z,source["link_side_mm"],turns)
+                    clear_axis = access_axis(axes[0],len(access[0])-1,axis)
+                ctx.pose("rapid", clear, clear_axis)
                 if len(access[0]) > 0:
                     for k in ctx.steps(len(access[0])-1):
-                        ctx.pose("approach", access[0][len(access[0])-2-k], axis)
+                        index = len(access[0])-2-k
+                        ctx.pose("approach", access[0][index], access_axis(axes[0],index,axis))
             ctx.pose("entry" if i == 0 else "cut", tip, axis)
             if i == len(row) - 1:
+                clear_axis = axis
                 if len(access[1]) > 0:
-                    clear = checked_native_side_link(ctx,access[1],tip,axis,clear_z,source["link_side_mm"],turns)
+                    clear = checked_native_side_link(ctx,access[1],axes[1],tip,axis,radius,clear_z,source["link_side_mm"],turns)
+                    clear_axis = access_axis(axes[1],len(access[1])-1,axis)
                     for k in ctx.steps(len(access[1])-1):
-                        ctx.pose("retract", access[1][k], axis)
-                ctx.pose("retract", clear, axis)
+                        ctx.pose("retract", access[1][k], access_axis(axes[1],k,axis))
+                ctx.pose("retract", clear, clear_axis)
 
 
 def cross2(a, b, c):

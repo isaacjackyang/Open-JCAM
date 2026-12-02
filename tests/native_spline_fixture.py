@@ -81,6 +81,12 @@ start, mid, end = [V(10*math.cos(math.radians(d)),0,10*math.sin(math.radians(d))
 under = extrude_arc(start, mid, end, V(0,0,end.z), V(0,0,start.z))
 under.exportStep(str(folder / 'search-undercut.step'))
 under.exportIges(str(folder / 'search-undercut.igs'))
+start, mid, end = [V(10*math.cos(math.radians(d)),0,10*math.sin(math.radians(d))) for d in (-3,-1.25,.5)]
+side = extrude_arc(start, mid, end, V(0,0,end.z), V(0,0,start.z))
+side = side.common(Part.makeBox(25,1,20,V(-1,0,-14)))
+slot = [Part.makeBox(40.5,40,.8,V(-30,-20,10)),Part.makeBox(17.7,40,.8,V(12.3,-20,10))]
+wall = Part.makeBox(39.9,40,13,V(-30,-20,-13))
+Part.Compound([side,*slot,wall]).exportStep(str(folder / 'search-swivel.step'))
 x = 50*math.sin(math.radians(21))
 z = 40-50*math.cos(math.radians(21))
 start, mid, end = V(-x,0,z), V(0,0,-10), V(x,0,z)

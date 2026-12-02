@@ -148,7 +148,7 @@ CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "st
 
 CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。可設 `axis_search: true` 以搜尋替代刀軸。凹面和啟用搜尋的工序須另傳 `tool_assembly`，含 `stickout_mm`、`holder_diameter_mm` 和 `holder_length_mm`。本機工作台會帶入所選刀具與機台行程。CLI／MCP 可傳 `rest_axial: true` 與相同的 `tool_assembly` 準備道內重接，並在整件工序設定 `voxel_rest: true` 啟用剩料清角。CLI／MCP 可在啟用搜尋時另傳 `machine_travel`，其中 `limits` 依 XYZAC 排列五組上下限，`park` 依 XYZAC 排列停機位置，`pivot_mm` 為機台旋轉中心，`origin_mm` 為所選裝夾的機台偏置。搜尋會重選符合行程的刀軸與 A／C 分支。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
 
-直線進退刀被頂板或倒扣遮擋時，可在原生精修的「加工策略」同時啟用「搜尋替代刀軸」與「搜尋側移進退刀」，並設定裝夾 XY 的側移上限，預設 20 mm。規劃器可沿安全通道側移，再沿該刀軸抬升。通道有隔板或需要轉彎時，可將「側移轉折上限」從預設 1 調到最多 6。輸出前會檢查原始 CAD、三維剩料、治具和行程。先匯入已清出通道的三維剩料，或選擇「本專案前序刀路」承接剩料。CLI／MCP 準備資料用 `link_search: true`、選填的 `link_side_mm` 與 `link_max_turns`，帶入 `axis_search: true`、`machine_travel` 及刀具組件後，把回傳的 `job` 放進整件工序。[深腔進退刀](docs/machining-methods.zh-TW.md#側移進退刀)
+直線進退刀被頂板或倒扣遮擋時，可在原生精修的「加工策略」同時啟用「搜尋替代刀軸」與「搜尋側移進退刀」，並設定裝夾 XY 的側移上限，預設 20 mm。規劃器可沿安全通道側移，再沿該刀軸抬升。通道有隔板或需要轉彎時，可將「側移轉折上限」從預設 1 調到最多 6。單段側移受阻時，可勾選「允許進退刀途中換姿」，在抬升前嘗試一次最多 30° 的換姿，切削刀軸保持原樣。輸出前會檢查原始 CAD、三維剩料、治具和行程。先匯入已清出通道的三維剩料，或選擇「本專案前序刀路」承接剩料。CLI／MCP 準備資料用 `link_search: true`、選填的 `link_side_mm`、`link_max_turns` 與 `link_axis_search`，帶入 `axis_search: true`、`machine_travel` 及刀具組件後，把回傳的 `job` 放進整件工序。[深腔進退刀](docs/machining-methods.zh-TW.md#側移進退刀)
 
 ## 選材料、設定進退刀與檢查清角
 

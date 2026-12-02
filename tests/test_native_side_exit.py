@@ -1,6 +1,7 @@
 """The native planner can leave a roofed groove through a cleared side channel."""
 
 from copy import deepcopy
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -42,8 +43,68 @@ def baffled_exit_fixture(source):
     return part, request
 
 
+def swivel_exit_fixture(source):
+    part, request = side_exit_fixture(source)
+    part["machine"]["limits"][3] = [-20,20]
+    part["milling_stock"]["bounds_mm"] = [[-30,-20,-13],[30,20,11]]
+    return part, request | {"link_search":True, "link_side_mm":3}
+
+
 @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
 class SideExit(unittest.TestCase):
+    def test_narrow_slot_requires_a_change_of_axis_before_lifting(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
+            generate_axis_search_cases(directory)
+            path = Path(directory) / "search-swivel.step"
+            part, request = swivel_exit_fixture(path)
+            asset_store.store_file(path)
+            with self.assertRaisesRegex(ValueError,"requires enabled side exit search"):
+                prepare_native(request | {"link_search":False, "link_axis_search":True})
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(request)
+            request["link_axis_search"] = True
+            prepared = prepare_native(request)
+            near_tree(self,prepared,rust("prepare-native-face",request))
+            narrow = deepcopy(request)
+            narrow["machine_travel"]["limits"][4] = [-5,5]
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(narrow)
+
+        source = prepared["source"]
+        self.assertEqual(len(source["access_links"]),2)
+        self.assertAlmostEqual(abs(source["initial_ac_deg"][1]),90)
+        self.assertTrue(all(axes == [[0,0,1],[0,0,1]] for row in source["access_axes"] for axes in row))
+        job = prepared["job"]
+        moves = methods.plan(job)["moves"]
+        self.assertTrue(all(move["axis"][-1] < 1 for move in moves if move["kind"] in ("entry","cut")))
+        self.assertTrue(all(move["axis"] == [0,0,1] for move in moves if move["kind"] in ("rapid","approach","retract")))
+        part["operations"] = [dict(id="Swivel",tool="T3",setup="top",job=job,
+                                   faces=[source["face"]],source_sha256=source["sha256"])]
+        code = parts.post(part)["nc"]
+        self.assertEqual(code,rust("post",part)["nc"])
+        trace = parts.replay_nc(part,code)["plan"]["trace"]
+        near_tree(self,trace,rust("replay-nc",{"project":part,"nc":code})["plan"]["trace"])
+        swivel = next(row for row in trace if row["kind"] == "retract" and 5 < abs(row["q"][3]) < 10)
+        self.assertTrue(swivel["nc_line"])
+        tip, axis = ac_nc.forward(swivel["q"],part["machine"]["pivot_mm"])
+        self.assertTrue(math.isclose(math.hypot(*axis),1))
+        center = [x+.6*d for x,d in zip(tip,axis)]
+        low, high = ([x+offset for x in center] for offset in (-.1,.1))
+        blocked = deepcopy(part)
+        blocked["milling_stock"].update(occupied=[13,14],bounds_mm=[low,high])
+        clamped = deepcopy(part)
+        clamped["scene_objects"] = [clamp("slot",low,high)]
+        invalid = deepcopy(part)
+        axes = invalid["operations"][0]["job"]["parameters"]["native_source"]["access_axes"]
+        axes[0][0].pop()
+        for post in (parts.post,lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"intersects remaining stock"):
+                post(blocked)
+            with self.assertRaisesRegex(ValueError,"enters fixture or machine clearance"):
+                post(clamped)
+            with self.assertRaisesRegex(ValueError,"side exit axes changed"):
+                post(invalid)
+
     def test_baffles_need_multiple_verified_turns(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
             generate_axis_search_cases(directory)

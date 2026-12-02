@@ -184,6 +184,7 @@ const nativeCavityErrors = {
   "native side exits require verified remaining stock or imported milling stock": "側移進退刀需要匯入三維剩料或承接已驗證的前序刀路。",
   "native side exit intersects remaining stock; clear the access channel first": "側移進退刀與剩料相交，請先清除通道的材料。",
   "native side exit search requires alternate axes and machine travel": "側移進退刀需要啟用替代刀軸搜尋並設定機台行程。",
+  "native link axis search requires enabled side exit search": "進退刀途中換姿需要啟用側移進退刀搜尋。",
   "native side exit route enters fixture or machine clearance": "側移刀路進入治具或機件的安全間距。",
 };
 function nativeFaceError(message) {
@@ -203,7 +204,7 @@ async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial 
     dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe,
     axis_search:p.native_source.axis_search ?? false, rest_axial:restAxial,
     link_search:p.native_source.link_search ?? false, link_side_mm:p.native_source.link_side_mm ?? 20,
-    link_max_turns:p.native_source.link_max_turns ?? 1};
+    link_max_turns:p.native_source.link_max_turns ?? 1, link_axis_search:p.native_source.link_axis_search ?? false};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);

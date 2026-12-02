@@ -183,13 +183,15 @@ def sample_face(part, shape, options):
         if tool is None:
             raise ValueError("concave native finishing requires the selected tool assembly")
         clearance += tool["holder_diameter_mm"] / 2
-        contacts, seed, links = check_cavity_access(part, model, contacts, options, clearance)
+        contacts, seed, links, axes = check_cavity_access(part, model, contacts, options, clearance)
         report["cavity_tool"] = tool
         report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
         if seed is not None:
             report["initial_ac_deg"] = seed
         if links:
             report["access_links"] = links
+        if axes:
+            report["access_axes"] = axes
     if options["rest_axial"]:
         report["rest_axial"] = rest_axial_clearance(part, model, contacts, options, corners)
     return report | {"native_contact_rows": contacts, "native_clearance_z": clearance}
@@ -441,7 +443,7 @@ def check_cavity_access(part, model, rows, options, clearance):
         travel = NativeTravel(options["machine_travel"], r)
     budget = 60000 if search else 20000
     link_boxes = []
-    if options["link_max_turns"] > 1:
+    if options["link_max_turns"] > 1 or options["link_axis_search"]:
         bodies = model.childShapes() if model.ShapeType == "Compound" else [model]
         for body in bodies:
             box = body.BoundBox
@@ -547,7 +549,8 @@ def check_cavity_access(part, model, rows, options, clearance):
             start = order[0]
             arrived = states
             if entry:
-                arrived = (travel.start(start) if previous_clearance is None
+                departure = pose[1] if options["link_axis_search"] else None
+                arrived = (travel.start(start, departure) if previous_clearance is None
                            else travel.advance(previous_clearance, start, previous_states))
             for a, b in zip(order, order[1:]):
                 if not arrived:
@@ -569,6 +572,7 @@ def check_cavity_access(part, model, rows, options, clearance):
 
         center, axis = pose
         maximum = options["link_side_mm"]
+        waypoints = []
         for fraction in (.25, .5, .75, 1):
             for lift in (0, min(r, options["safe"])/2):
                 for j in range(8):
@@ -577,6 +581,7 @@ def check_cavity_access(part, model, rows, options, clearance):
                     sideways = (center + Vector(math.cos(heading)*distance, math.sin(heading)*distance, lift), axis)
                     if sideways[0].z - r*axis.z >= clearance:
                         continue
+                    waypoints.append(sideways)
                     route = [pose, sideways, axial_link(sideways)]
                     try:
                         arrived = validate(route)
@@ -584,6 +589,25 @@ def check_cavity_access(part, model, rows, options, clearance):
                         continue
                     if arrived:
                         return arrived, route
+        if options["link_axis_search"]:
+            alternatives = sorted((other for other in candidates if other != axis and other.z > axis.z+1e-7
+                                   and tool_axis_angle(axis,other) <= math.radians(30)+1e-9
+                                   and travel.supports_axis(other)), key=lambda a: -a.z)[:9]
+            for other in alternatives:
+                start_tip = center-r*axis
+                for sideways in waypoints:
+                    rotated = sideways[0],other
+                    tip = rotated[0]-r*other
+                    if math.hypot(tip.x-start_tip.x,tip.y-start_tip.y) > maximum+1e-7:
+                        continue
+                    high = axial_link(rotated)
+                    for route in ([pose,rotated,high], [pose,sideways,rotated,high]):
+                        try:
+                            arrived = validate(route)
+                        except ToolClearanceBlocked:
+                            continue
+                        if arrived:
+                            return arrived,route
         turns = options["link_max_turns"]
         if turns > 1:
             spacing = max(r,maximum/10,0.1)
@@ -605,13 +629,15 @@ def check_cavity_access(part, model, rows, options, clearance):
         states, retract = check_side_link(poses[-1], states, False)
         links = [[list(center-r*axis) for center, axis in route[1:]] if len(route) > 2 else []
                  for route in (entry, retract)]
-        return states, retract[-1], links
+        axes = [[list(axis) for _,axis in route[1:]] if any(axis != route[0][1] for _,axis in route[1:]) else []
+                for route in (entry,retract)]
+        return states, retract[-1], links, axes
 
     if not search:
         for row in rows:
             poses = [(Vector(*point) + allowance*Vector(*n), Vector(*n)) for point, n in row]
             check_row(poses)
-        return rows, None, []
+        return rows, None, [], []
 
     candidates = [Vector(0, 0, 1)]
     for tilt in map(math.radians, (15, 30, 45, 60, 75)):
@@ -621,6 +647,7 @@ def check_cavity_access(part, model, rows, options, clearance):
 
     prepared = []
     access_links = []
+    access_axes = []
     previous = None
     for i, row in enumerate(rows, 1):
         last_row = i == len(rows)
@@ -634,6 +661,7 @@ def check_cavity_access(part, model, rows, options, clearance):
             else:
                 prepared.append([[point, normal, normal] for point, normal in row])
                 access_links.append([[], []])
+                access_axes.append([[], []])
                 previous = None
                 previous_clearance, previous_states = clear_end, states
                 continue
@@ -649,6 +677,7 @@ def check_cavity_access(part, model, rows, options, clearance):
                 continue
             prepared.append([[point, normal, list(axis)] for point, normal in row])
             access_links.append([[], []])
+            access_axes.append([[], []])
             previous = axis
             previous_clearance, previous_states = clear_end, states
             break
@@ -658,7 +687,10 @@ def check_cavity_access(part, model, rows, options, clearance):
                 # Prefer a small inclination below the obstacle. Reject axes
                 # outside the active rotary travel before querying OCCT.
                 fixed = sorted(ranked, key=lambda axis: (-axis.z, -min(axis.dot(n) for n in normals)))
-                viable = [axis for axis in fixed if travel.start(axial_link((centers[0], axis)))][:12]
+                if options["link_axis_search"]:
+                    viable = [axis for axis in fixed if travel.supports_axis(axis)][:12]
+                else:
+                    viable = [axis for axis in fixed if travel.start(axial_link((centers[0], axis)))][:12]
                 for axis in viable:
                     try:
                         side = check_side_row([(center, axis) for center in centers])
@@ -666,9 +698,10 @@ def check_cavity_access(part, model, rows, options, clearance):
                         continue
                     break
             if side is not None:
-                states, clear_end, links = side
+                states, clear_end, links, axes = side
                 prepared.append([[point, normal, list(axis)] for point, normal in row])
                 access_links.append(links)
+                access_axes.append(axes)
                 previous, previous_clearance, previous_states = axis, clear_end, states
                 continue
             outcome = continuous_row_axes(centers, normals, candidates, check_span, axial_link, follow)
@@ -677,10 +710,12 @@ def check_cavity_access(part, model, rows, options, clearance):
             path, states = outcome
             prepared.append([[point, normal, list(axis)] for (point, normal), axis in zip(row, path)])
             access_links.append([[], []])
+            access_axes.append([[], []])
             previous_clearance, previous_states = axial_link((centers[-1], path[-1])), states
             previous = None
     seed = min(previous_states.values(), key=travel.seed_cost) if travel is not None else None
-    return prepared, seed, access_links if any(entry or exit for entry, exit in access_links) else []
+    return (prepared,seed,access_links if any(entry or exit for entry,exit in access_links) else [],
+            access_axes if any(entry or exit for entry,exit in access_axes) else [])
 
 
 def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):

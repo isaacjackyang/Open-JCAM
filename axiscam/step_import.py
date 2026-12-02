@@ -163,13 +163,16 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
     link_search = request.get("link_search", False)
     link_side = request.get("link_side_mm", 20)
     link_turns = request.get("link_max_turns", 1)
-    if (not isinstance(link_search, bool) or not number(link_side, .1, 500)
+    link_axis = request.get("link_axis_search", False)
+    if (not isinstance(link_search, bool) or not isinstance(link_axis, bool) or not number(link_side, .1, 500)
             or not number(link_turns, 1, 6) or not float(link_turns).is_integer()):
         raise ValueError("invalid native side exit search settings")
     link_turns = int(link_turns)
     if link_search and (not search or travel is None):
         raise ValueError("native side exit search requires alternate axes and machine travel")
-    options.update(link_search=link_search, link_side_mm=link_side, link_max_turns=link_turns)
+    if link_axis and not link_search:
+        raise ValueError("native link axis search requires enabled side exit search")
+    options.update(link_search=link_search, link_side_mm=link_side, link_max_turns=link_turns, link_axis_search=link_axis)
     rest_axial = request.get("rest_axial", False)
     if not isinstance(rest_axial, bool):
         raise ValueError("native rest axial clearance must be a boolean")
@@ -225,6 +228,11 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
         links = report.pop("access_links", [])
         if links:
             source["access_links"] = links
+        if link_axis:
+            source["link_axis_search"] = True
+            axes = report.pop("access_axes", [])
+            if axes:
+                source["access_axes"] = axes
     if travel is not None:
         source["machine_travel"] = travel
         source["initial_ac_deg"] = report.pop("initial_ac_deg")

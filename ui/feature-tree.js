@@ -545,10 +545,13 @@ function toolpathEditor(stage, inspector, current) {
     search.type = "checkbox";
     search.setAttribute("aria-label", "搜尋替代刀軸");
     search.checked = p.native_source.axis_search === true;
-    const side = el("input"), distance = el("input"), turns = el("input");
+    const side = el("input"), swivel = el("input"), distance = el("input"), turns = el("input");
     side.type = "checkbox";
     side.setAttribute("aria-label", "搜尋側移進退刀");
     side.checked = p.native_source.link_search === true;
+    swivel.type = "checkbox";
+    swivel.setAttribute("aria-label", "允許進退刀途中換姿");
+    swivel.checked = p.native_source.link_axis_search === true;
     distance.type = "number";
     distance.min = .1; distance.max = 500; distance.step = "any"; distance.required = true;
     distance.value = p.native_source.link_side_mm ?? 20;
@@ -559,6 +562,7 @@ function toolpathEditor(stage, inspector, current) {
     turns.setAttribute("aria-label", "側移轉折上限");
     function linkFields() {
       side.disabled = !search.checked;
+      swivel.disabled = !side.checked;
       distance.disabled = !side.checked;
       turns.disabled = !side.checked;
       if (distance.checkValidity()) item.errors.delete("nativeSideDistance");
@@ -568,10 +572,18 @@ function toolpathEditor(stage, inspector, current) {
     }
     search.onchange = () => {
       p.native_source.axis_search = search.checked;
-      if (!search.checked) side.checked = p.native_source.link_search = false;
+      if (!search.checked) {
+        side.checked = p.native_source.link_search = false;
+        swivel.checked = p.native_source.link_axis_search = false;
+      }
       linkFields(); dirty();
     };
-    side.onchange = () => { p.native_source.link_search = side.checked; linkFields(); dirty(); };
+    side.onchange = () => {
+      p.native_source.link_search = side.checked;
+      if (!side.checked) swivel.checked = p.native_source.link_axis_search = false;
+      linkFields(); dirty();
+    };
+    swivel.onchange = () => { p.native_source.link_axis_search = swivel.checked; dirty(); };
     distance.oninput = () => {
       if (distance.checkValidity()) {
         p.native_source.link_side_mm = distance.valueAsNumber;
@@ -586,6 +598,7 @@ function toolpathEditor(stage, inspector, current) {
     linkFields();
     propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
     propertyRow(strategy, "搜尋側移進退刀", side, "軸向路徑受阻時，可先側移再抬升。須匯入三維剩料或承接本專案前序刀路。");
+    propertyRow(strategy, "允許進退刀途中換姿", swivel, undefined, "link_axis_search", "允許進退刀途中換姿");
     propertyRow(strategy, "側移上限 (mm)", distance, undefined, "link_side_mm", "側移上限 (mm)");
     propertyRow(strategy, "側移轉折上限", turns, undefined, "link_max_turns", "側移轉折上限");
   }
@@ -741,11 +754,26 @@ function toolpathPreview(host, part, plan, id) {
   const canDraw = trace.length >= 2 && moves?.[0]?.xyz;
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
-  const sides = report?.job?.parameters?.native_source?.access_links?.flat(1).filter(link => link.length) ?? [];
+  const source = report?.job?.parameters?.native_source;
+  const sides = source?.access_links?.flat(1) ?? [];
+  const axes = source?.access_axes?.flat(1) ?? [];
   if (sides.length) {
-    section.append(el("p", uiText("已驗證 {count} 段側移進退刀", {count:sides.length})));
-    const turns = Math.max(...sides.map(link => link.length-1));
+    section.append(el("p", uiText("已驗證 {count} 段側移進退刀", {count:sides.filter(link => link.length).length})));
+    const radius = report.job.parameters.dia / 2;
+    const turns = Math.max(...sides.map((link, side) => {
+      if (!axes[side]?.length) return link.length - 1;
+      // The first low point is sideways from contact. A later point can
+      // share its predecessor's ball center and rotate in place.
+      return 1 + link.slice(1, -1).filter((point, i) => {
+        const before = axes[side][i], after = axes[side][i+1];
+        const dx = point[0] - link[i][0] + radius*(after[0]-before[0]);
+        const dy = point[1] - link[i][1] + radius*(after[1]-before[1]);
+        return Math.hypot(dx,dy) > 1e-6;
+      }).length;
+    }));
     if (turns > 1) section.append(el("p", uiText("單條進退刀最多 {count} 個轉折", {count:turns})));
+    const swivels = axes.filter(link => link.length).length;
+    if (swivels) section.append(el("p", uiText("已驗證 {count} 段進退刀途中換姿", {count:swivels})));
   }
   if (trimming) {
     const label = trimming.mode === "native_ball" ? "依三維剩料保留 {kept}／{total} 道候選刀路" : "依三維剩料保留 {kept}／{total} 段候選切削";
