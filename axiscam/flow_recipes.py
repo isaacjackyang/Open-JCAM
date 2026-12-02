@@ -737,6 +737,7 @@ def build_trace(ctx, reports, setups, machine):
             )
         q = park
         trace.append({"op": op, "tool": tool, "kind": "park", "q": q, "source": -1})
+    ctx.progress("trace", 1, 1)
     return trace
 
 
@@ -1193,6 +1194,7 @@ def user_blocks(ctx, macros, names):
 
 
 def part_blocks(ctx, part, reports, trace):
+    ctx.progress("postprocess", 0, 1)
     machine = part["machine"]
     macros = machine["macros"]
     cut_limit = cutting_feed_limit(ctx, machine)
@@ -1470,6 +1472,7 @@ def part_blocks(ctx, part, reports, trace):
     if dialect == "fanuc" or dialect == "mitsubishi":
         footer.append([["percent", 0]])
     blocks.append({"op": "", "source": -1, "rows": footer})
+    ctx.progress("postprocess", 1, 1)
     return blocks
 
 
@@ -1521,6 +1524,7 @@ def nc_arc_samples(ctx, q, row, origin, count):
 
 
 def rotary_nc_trace(ctx, part, trace, groups):
+    ctx.progress("readback", 0, 1)
     machine = part["machine"]
     q = machine["park"]
     elapsed = 0
@@ -1623,6 +1627,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
             "motion_s": duration, "elapsed_motion_s": elapsed,
         }))
     require(return_line == 0 and len(arc) == 0, "incomplete rotary NC motion")
+    ctx.progress("readback", 1, 1)
     return result
 
 

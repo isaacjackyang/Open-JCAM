@@ -68,13 +68,14 @@ def main():
         )
         if not isinstance(project, dict):
             raise ValueError("expected a project object")
+        progress = report_progress if args.progress or os.environ.get("AXISCAM_PROGRESS") == "1" else None
         if args.command == "project-revision":
             from .project_store import revision
 
             result = revision(project)
         elif args.command == "replay-nc":
             result = parts.replay_nc(
-                project, args.nc.read_text(encoding="utf-8") if args.nc else None
+                project, args.nc.read_text(encoding="utf-8") if args.nc else None, progress
             )
         elif args.command in ("verify", "simulate-nc"):
             if not args.nc:
@@ -87,15 +88,15 @@ def main():
                 "cutting-data":parts.cutting_report,
                 "exact-stock":exact_stock.simulate,
                 "stock-history":stock_history.history,
-                "estimate-time":parts.estimate_time,
+                "estimate-time":lambda j: parts.estimate_time(j, progress),
                 "calibrate":parts.calibrate,
-                "plan": (lambda j:parts.plan(j,progress=report_progress if (args.progress or os.environ.get("AXISCAM_PROGRESS")=="1") else None)) if project.get("kind")=="part" else methods.plan if "method" in project else surface.plan
+                "plan": (lambda j:parts.plan(j, progress)) if project.get("kind")=="part" else methods.plan if "method" in project else surface.plan
                 if project.get("strategy") == "ball_parallel"
                 else core.plan,
-                "simulate": parts.simulate if project.get("kind")=="part" else feature_stock.simulate if "method" in project else surface_stock.simulate
+                "simulate": (lambda j:parts.simulate(j, progress)) if project.get("kind")=="part" else feature_stock.simulate if "method" in project else surface_stock.simulate
                 if project.get("strategy") == "ball_parallel"
                 else core.simulate,
-                "post": parts.post if project.get("kind")=="part" else nc.post,
+                "post": (lambda j:parts.post(j, progress)) if project.get("kind")=="part" else nc.post,
                 "solve": table.solve,
                 "audit": turn.audit,
                 "volume": volume.simulate,

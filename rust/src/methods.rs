@@ -15,7 +15,7 @@ thread_local! {static PROGRESS: std::cell::RefCell<Option<ProgressSink>> = const
 pub fn set_progress(sink: Option<ProgressSink>) {
     PROGRESS.with_borrow_mut(|p| *p = sink);
 }
-fn report_progress(stage: &str, done: f64, total: f64) {
+pub(crate) fn report_progress(stage: &str, done: f64, total: f64) {
     PROGRESS.with_borrow(|p| {
         if let Some(sink) = p {
             sink(stage, done, total)

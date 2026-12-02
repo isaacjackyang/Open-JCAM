@@ -10,10 +10,10 @@ const TOOLS: [(&str, &str, Option<&str>); 30] = [
     ),
     (
         "start_job",
-        "Start a local CAM calculation with an immutable project snapshot. Reuse request_id to retry the same request.",
+        "Start CAM with an inline project or an explicit saved revision. Reuse request_id to retry the same input.",
         None,
     ),
-    ("get_job", "Return a local CAM job's state and its result once complete.", None),
+    ("get_job", "Return a local CAM job's state, available engine progress, and its result once complete.", None),
     ("cancel_job", "Cancel a running local CAM job without publishing a partial result.", None),
     (
         "exact_stock",
@@ -257,9 +257,13 @@ fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
                         "properties":{
                             "request_id":{"type":"string"},
                             "command":{"type":"string","enum":COMMANDS},
-                            "project":{"type":"object"},
+                            "project":{"type":["object","null"]},
+                            "revision":{"type":["object","null"],"properties":{
+                                "project_id":{"type":"string"},
+                                "revision_number":{"type":"integer","minimum":1,"maximum":2147483647},
+                            },"required":["project_id","revision_number"],"additionalProperties":false},
                         },
-                        "required":["request_id","command","project"],
+                        "required":["request_id","command"],
                         "additionalProperties":false,
                     }),
                     "get_job" | "cancel_job" => json!({

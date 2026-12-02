@@ -32,7 +32,7 @@ class PlanningProgress(unittest.TestCase):
     def test_python_cli_writes_json_lines(self):
         out = subprocess.run([sys.executable, "-m", "axiscam", "plan", str(PART), "--progress"],
                              cwd=ROOT, capture_output=True, text=True, check=True)
-        self.assertEqual(stages(out.stderr)[-1], {"stage": "trace", "done": 0, "total": 1})
+        self.assertEqual(stages(out.stderr)[-1], {"stage": "trace", "done": 1, "total": 1})
         json.loads(out.stdout)
 
     @unittest.skipUnless(RUST.exists(), "build rust/target/release/open-jcam for the parity check")
@@ -42,6 +42,26 @@ class PlanningProgress(unittest.TestCase):
         py = subprocess.run([sys.executable, "-m", "axiscam", "plan", str(PART)], cwd=ROOT,
                             capture_output=True, text=True, check=True, env=env)
         self.assertEqual(stages(rust.stderr), stages(py.stderr))
+
+    @unittest.skipUnless(RUST.exists(), "build rust/target/release/open-jcam for the parity check")
+    def test_machining_commands_report_their_real_stages(self):
+        project = ROOT / "examples/indexed-side.part.json"
+        commands = {
+            "simulate": "audit", "estimate-time": "postprocess",
+            "post": "postprocess", "replay-nc": "readback",
+        }
+        for command, last_stage in commands.items():
+            with self.subTest(command=command):
+                subprocesses = ([sys.executable, "-m", "axiscam"], [str(RUST)])
+                logs = []
+                for runner in subprocesses:
+                    out = subprocess.run(
+                        [*runner, command, str(project), "--progress"],
+                        cwd=ROOT, capture_output=True, text=True, check=True,
+                    )
+                    logs.append(stages(out.stderr))
+                self.assertEqual(logs[0], logs[1])
+                self.assertEqual(logs[0][-1], {"stage": last_stage, "done": 1, "total": 1})
 
 
 if __name__ == "__main__":

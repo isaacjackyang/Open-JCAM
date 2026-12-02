@@ -4,15 +4,21 @@ from importlib.resources import files
 import json
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import BaseModel, ConfigDict, Field
 from . import core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
 from .jobs import Command, Jobs
-from .project_store import revision
+from .project_store import MAX_REVISION, revision
 
 server = FastMCP(
     "Open-JCAM",
     instructions="All coordinates and lengths are in mm. Use project_schema to discover inputs.",
 )
 jobs = Jobs()
+
+class JobRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: str
+    revision_number: int = Field(strict=True, ge=1, le=MAX_REVISION)
 
 
 @server.tool()
@@ -32,14 +38,17 @@ def project_revision(
 
 
 @server.tool()
-def start_job(request_id: str, command: Command, project: dict) -> dict:
-    """Start a local CAM calculation with an immutable project snapshot. Reuse request_id to retry the same request."""
-    return jobs.start(request_id, command, project)
+def start_job(
+    request_id: str, command: Command, project: dict | None = None,
+    revision: JobRevision | None = None,
+) -> dict:
+    """Start CAM with an inline project or an explicit saved revision. Reuse request_id to retry the same input."""
+    return jobs.start(request_id, command, project, revision.model_dump() if revision else None)
 
 
 @server.tool()
 def get_job(job_id: str) -> dict:
-    """Return a local CAM job's state and its result once complete."""
+    """Return a local CAM job's state, available engine progress, and its result once complete."""
     return jobs.lookup(job_id)
 
 

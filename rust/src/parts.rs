@@ -42,6 +42,7 @@ pub fn estimate_time(part: &Value) -> Result<Value> {
     call("estimate_cycle", &[part.clone(), groups])
 }
 fn twin(part: &Value, p: &Value) -> Result<Value> {
+    methods::report_progress("audit", 0., 1.);
     let mut report = call(
         "check_twin",
         &[part.clone(), p["operations"].clone(), p["trace"].clone()],
@@ -55,6 +56,7 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
         .as_array_mut()
         .unwrap()
         .extend(crate::access::check(part, &p["operations"], &p["trace"])?);
+    methods::report_progress("audit", 1., 1.);
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {

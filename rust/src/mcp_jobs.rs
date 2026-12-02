@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs::{self, File},
+    io::{BufRead, BufReader, Seek, SeekFrom},
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
@@ -23,15 +24,49 @@ struct Job {
     payload: Value,
     output: PathBuf,
     errors: PathBuf,
+    source_revision: Option<Value>,
+    progress: Option<Value>,
+    log_offset: u64,
+    diagnostics: Vec<String>,
     state: State,
 }
 
 impl Job {
+    fn read_updates(&mut self, final_read: bool) -> std::io::Result<()> {
+        let mut log = BufReader::new(File::open(&self.errors)?);
+        log.seek(SeekFrom::Start(self.log_offset))?;
+        let mut line = Vec::new();
+        while log.read_until(b'\n', &mut line)? != 0 {
+            if !final_read && !line.ends_with(b"\n") {
+                break;
+            }
+            self.log_offset += line.len() as u64;
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim();
+            let progress = if text.starts_with("{\"progress\"") {
+                serde_json::from_str::<Value>(text)
+                    .ok()
+                    .and_then(|value| value.get("progress").cloned())
+            } else {
+                None
+            };
+            if let Some(progress) = progress {
+                self.progress = Some(progress);
+            } else if !text.is_empty() {
+                self.diagnostics.push(text.into());
+            }
+            line.clear();
+        }
+        Ok(())
+    }
+
     fn refresh(&mut self) -> std::io::Result<()> {
         let State::Running(child) = &mut self.state else {
             return Ok(());
         };
-        let Some(status) = child.try_wait()? else {
+        let status = child.try_wait()?;
+        self.read_updates(status.is_some())?;
+        let Some(status) = status else {
             return Ok(());
         };
         self.state = if status.success() {
@@ -43,13 +78,10 @@ impl Job {
                     State::Failed("CAM process returned an unreadable result".into())
                 })
         } else {
-            let bytes = fs::read(&self.errors).unwrap_or_default();
-            let error = String::from_utf8_lossy(&bytes);
-            let error = error.trim();
-            State::Failed(if error.is_empty() {
+            State::Failed(if self.diagnostics.is_empty() {
                 "CAM process failed".into()
             } else {
-                error.into()
+                self.diagnostics.join("\n")
             })
         };
         Ok(())
@@ -66,6 +98,7 @@ impl Job {
                 }
             }
             child.wait()?;
+            self.read_updates(true)?;
             self.state = State::Cancelled;
         }
         Ok(())
@@ -73,6 +106,12 @@ impl Job {
 
     fn report(&self, id: &str) -> Value {
         let mut result = json!({"job_id": id, "command": self.command});
+        if let Some(source) = &self.source_revision {
+            result["source_revision"] = source.clone();
+        }
+        if let Some(progress) = &self.progress {
+            result["progress"] = progress.clone();
+        }
         result["state"] = json!(match &self.state {
             State::Running(_) => "running",
             State::Completed(value) => {
@@ -96,7 +135,12 @@ pub struct Jobs {
 }
 
 impl Jobs {
-    fn launch(&mut self, command: &str, project: &Value) -> std::io::Result<Job> {
+    fn launch(
+        &mut self,
+        command: &str,
+        project: &Value,
+        source_revision: Option<Value>,
+    ) -> std::io::Result<Job> {
         if self.directory.is_none() {
             let time = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -123,6 +167,7 @@ impl Jobs {
         fs::write(&input, project.to_string())?;
         let process = Command::new(std::env::current_exe()?)
             .arg(command)
+            .arg("--progress")
             .stdin(Stdio::from(File::open(&input)?))
             .stdout(Stdio::from(File::create(&output)?))
             .stderr(Stdio::from(File::create(&errors)?))
@@ -132,6 +177,10 @@ impl Jobs {
             payload: project.clone(),
             output,
             errors,
+            source_revision,
+            progress: None,
+            log_offset: 0,
+            diagnostics: Vec::new(),
             state: State::Running(process),
         })
     }
@@ -145,12 +194,35 @@ impl Jobs {
             .as_str()
             .filter(|name| COMMANDS.contains(name))
             .ok_or("unsupported CAM job command")?;
-        let project = &args["project"];
+        let source = args.get("revision").filter(|value| !value.is_null());
+        let inline = args.get("project").filter(|value| !value.is_null());
+        if inline.is_some() == source.is_some() {
+            return Err("provide exactly one of project or revision".into());
+        }
+        let stored;
+        let project = if let Some(reference) = source {
+            let fields = reference.as_object().ok_or("invalid revision reference")?;
+            if fields.len() != 2
+                || !reference["project_id"].is_string()
+                || !reference["revision_number"]
+                    .as_u64()
+                    .is_some_and(|revision| revision > 0)
+            {
+                return Err("revision requires project_id and a positive revision_number".into());
+            }
+            stored = axiscam::project_store::revision(reference)?;
+            &stored["project"]
+        } else {
+            inline.unwrap()
+        };
         if !project.is_object() {
             return Err("expected a project object".into());
         }
         if let Some(job) = self.items.get_mut(request_id) {
-            if job.command != command || &job.payload != project {
+            if job.command != command
+                || &job.payload != project
+                || job.source_revision.as_ref() != source
+            {
                 return Err("JOB_REQUEST_CONFLICT: request_id already has another input".into());
             }
             job.refresh().map_err(|e| e.to_string())?;
@@ -166,7 +238,9 @@ impl Jobs {
         if running >= 2 {
             return Err("two CAM jobs are already running".into());
         }
-        let job = self.launch(command, project).map_err(|e| e.to_string())?;
+        let job = self
+            .launch(command, project, source.cloned())
+            .map_err(|e| e.to_string())?;
         let summary = job.report(request_id);
         self.items.insert(request_id.into(), job);
         Ok(summary)

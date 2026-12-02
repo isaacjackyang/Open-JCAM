@@ -347,6 +347,39 @@ class AgentIntegration(unittest.TestCase):
                 self.assertEqual(await tool("project_revision", {
                     "project_id": "fixture-part", "revision_number": 1,
                 }), saved)
+                pinned = {"project_id": "fixture-part", "revision_number": 1}
+                request = {"request_id": "pinned-post", "command": "post", "revision": pinned}
+                job = await tool("start_job", request)
+                self.assertEqual(job["source_revision"], pinned)
+                updated = deepcopy(indexed)
+                updated["operations"][0]["id"] = "changed-id"
+                await tool("project_revision", {
+                    "project_id": "fixture-part", "expected_revision": 1, "project": updated,
+                })
+                handle = {"job_id": job["job_id"]}
+                async with asyncio.timeout(20):
+                    while job["state"] == "running":
+                        await asyncio.sleep(0.02)
+                        job = await tool("get_job", handle)
+                self.assertEqual(job["state"], "completed", job)
+                self.assertEqual(job["source_revision"], pinned)
+                self.assertEqual(job["progress"], {"stage": "postprocess", "done": 1, "total": 1})
+                mapping = job["result"]["readback"]["source_map"]
+                self.assertTrue(any(entry["op"] == indexed["operations"][0]["id"] for entry in mapping))
+                self.assertFalse(any(entry["op"] == "changed-id" for entry in mapping))
+                self.assertEqual(await tool("start_job", request), job)
+                changed = await session.call_tool("start_job", request | {
+                    "revision": pinned | {"revision_number": 2},
+                })
+                self.assertTrue(changed.isError)
+                self.assertIn("JOB_REQUEST_CONFLICT", changed.content[0].text)
+                for invalid in (
+                    request | {"project": indexed},
+                    request | {"revision": {"project_id": "fixture-part"}},
+                    request | {"revision": pinned | {"revision_number": 999}},
+                ):
+                    response = await session.call_tool("start_job", invalid)
+                    self.assertTrue(response.isError)
 
         for command, args in ((sys.executable, ["-m", "axiscam", "mcp"]), (str(NATIVE), ["mcp"])):
             with TemporaryDirectory() as directory:

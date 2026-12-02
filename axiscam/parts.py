@@ -121,35 +121,42 @@ def plan(project, progress=None):
     return dict(operations=reports, trace=trace, verification="part_operation_chain")
 
 
-def estimate_time(project):
-    report=plan(project)
+def estimate_time(project, progress=None):
+    report=plan(project, progress)
     ctx=Context()
+    ctx.on_progress = progress
     groups=flow.part_blocks(ctx,project,report["operations"],report["trace"])
     return flow.estimate_cycle(ctx,project,groups)
 
 
-def simulate(project):
-    report = plan(project)
-    return audit(project, report)
+def simulate(project, progress=None):
+    report = plan(project, progress)
+    return audit(project, report, progress)
 
 
-def audit(project, report):
-    twin = flow.check_twin(Context(), project, report["operations"], report["trace"])
+def audit(project, report, progress=None):
+    ctx = Context()
+    ctx.on_progress = progress
+    ctx.progress("audit", 0, 1)
+    twin = flow.check_twin(ctx, project, report["operations"], report["trace"])
     stock = live_stock.simulate(
-        project, report["operations"], twin["turning"], Context()
+        project, report["operations"], twin["turning"], ctx
     )
     if stock:
         twin["chuck_stock"] = stock
     twin["issues"].extend(access.check(project, report["operations"], report["trace"]))
+    ctx.progress("audit", 1, 1)
     return twin
 
 
-def blocks(project):
-    report = plan(project)
-    twin = audit(project, report)
+def blocks(project, progress=None):
+    report = plan(project, progress)
+    twin = audit(project, report, progress)
     if twin["issues"]:
         raise ValueError("machine enclosure collision: " + str(twin["issues"][0]))
-    return flow.part_blocks(Context(), project, report["operations"], report["trace"])
+    ctx = Context()
+    ctx.on_progress = progress
+    return flow.part_blocks(ctx, project, report["operations"], report["trace"])
 
 
 def guard(n):
@@ -243,8 +250,8 @@ def readback(groups, text, *, rotary_groups=None):
     )
 
 
-def post(project):
-    groups = blocks(project)
+def post(project, progress=None):
+    groups = blocks(project, progress)
     lines, mapping, _ = program(groups)
     text = "\n".join(lines) + "\n"
     dialect = project["operations"][0]["job"]["post"]
@@ -261,8 +268,8 @@ def verify(project, text):
     return readback(blocks(project), text)
 
 
-def replay_nc(project, text=None):
-    report = plan(project)
+def replay_nc(project, text=None, progress=None):
+    report = plan(project, progress)
     model = project["machine"]["model"]
     replay_posts = ("linuxcnc",) if model == "xyzc" else ("linuxcnc", "fanuc", "mitsubishi", "siemens")
     if model == "xyz":
@@ -271,10 +278,11 @@ def replay_nc(project, text=None):
         op["job"]["post"] not in replay_posts for op in report["operations"]
     ):
         raise ValueError("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post")
-    simulation = audit(project, report)
+    simulation = audit(project, report, progress)
     if simulation["issues"]:
         raise ValueError("machine enclosure collision: " + str(simulation["issues"][0]))
     ctx = Context()
+    ctx.on_progress = progress
     groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
     if text is None:
         text = "\n".join(program(groups)[0]) + "\n"

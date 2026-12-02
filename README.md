@@ -371,7 +371,13 @@ rust/target/release/open-jcam mcp
 
 規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
 
-長工作可先用 `project_revision` 讀取指定工件快照，再呼叫 `start_job`。傳入 `request_id`、完整 `project` 與 `command`，命令可選 `plan`、`simulate`、`estimate-time`、`post` 或 `replay-nc`。以回傳的 `job_id` 查詢或取消。結果在工作完成後由 `get_job` 取得。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和內容重試時沿用原工作。
+呼叫 `start_job` 時傳入 `request_id`、`command` 與完整的 `project` 或指定的 `revision`，兩種來源擇一。命令可選 `plan`、`simulate`、`estimate-time`、`post` 或 `replay-nc`。以下是在既有工件 `shaft` 的第 2 修訂產生 NC 的參數。
+
+```json
+{"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}
+```
+
+使用回傳的 `job_id` 查詢或取消。若傳入指定修訂，狀態與結果都會帶 `source_revision`。工件另存新版時，該工作仍使用原本的修訂。引擎有回報時，`get_job` 會附上最新的 `progress.stage`、`done`、`total`。其中計數對應目前階段，工作完成以 `state` 為準。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和來源重試時沿用原工作。
 
 ## 模型與限制
 
