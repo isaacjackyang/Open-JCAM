@@ -27,6 +27,18 @@ def slot_part():
     return p
 
 
+def v_cutter_part(method="engrave"):
+    p = simple(method)
+    params = p["operations"][0]["job"]["parameters"]
+    p["inspection_stock"] = {"min_mm": [-4, -4, -5], "max_mm": [12, 4, 0], "pitch_mm": .5}
+    if method == "engrave":
+        params["width_path"] = [[0, 0, 1], [8, 0, 1]]
+    else:
+        params["path"] = [[0, 0], [8, 0]]
+        p["inspection_stock"]["min_mm"][1] = 0
+    return p
+
+
 def indexed_drill_part(c=0):
     p = rotary_project(90,c)
     p["operations"][0]["job"]["parameters"].update(holes=[[0,0]],depth=4)
@@ -66,6 +78,78 @@ def five_axis_trim_part():
 
 @unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
 class ExactStock(unittest.TestCase):
+    def test_tapered_cutter_removes_analytic_grooves_and_edge_bevels(self):
+        for method in ("engrave", "chamfer", "deburr"):
+            with self.subTest(method=method):
+                p = v_cutter_part(method)
+                expected = 2 + math.pi / 24
+                if method != "engrave":
+                    expected /= 2
+                for simulate in (exact_stock.simulate, lambda part: rust("exact-stock", part)):
+                    stock = simulate(p)
+                    self.assertAlmostEqual(stock["removed_mm3"], expected, places=6)
+                    self.assertTrue(any(f["surface"] == "Part::GeomCone" and f["pass_index"] == 0 for f in stock["faces"]))
+
+        p = v_cutter_part()
+        p["tools"][0]["point_angle_deg"] = 60
+        slope = math.tan(math.radians(30))
+        expected = 2 * slope + math.pi * slope**2 / 24
+        self.assertAlmostEqual(exact_stock.simulate(p)["removed_mm3"], expected, places=6)
+        p["tools"][0]["point_angle_deg"] = 180
+        for simulate in (exact_stock.simulate, lambda part: rust("exact-stock", part)):
+            with self.assertRaisesRegex(ValueError, "tool angle below 180"):
+                simulate(p)
+
+    def test_sloped_engraving_preserves_partial_sweeps_and_direction(self):
+        p = v_cutter_part()
+        path = p["operations"][0]["job"]["parameters"]["width_path"]
+        path[-1][2] = 2
+        cut = next(i for i, m in enumerate(parts.plan(p)["trace"]) if m["kind"] == "cut")
+        for fraction in (.5, 1):
+            with self.subTest(fraction=fraction):
+                length, depth, rise = 8 * fraction, .5 + .5 * fraction, .5 * fraction
+                half = math.acos(rise / length)
+                # The cap is above stock. Integrate the leading conical flank
+                # only up to the stock plane over the linear move.
+                expected = (math.pi * depth**3 / 3 + (length * math.sin(half) - rise * half)
+                            * (depth**2 - depth * rise + rise**2 / 3))
+                request = {"project": p, "step": cut - 1 + fraction}
+                self.assertAlmostEqual(exact_stock.simulate(request)["removed_mm3"], expected, places=6)
+                self.assertAlmostEqual(rust("exact-stock", request)["removed_mm3"], expected, places=6)
+        path.reverse()
+        self.assertAlmostEqual(exact_stock.simulate(p)["removed_mm3"], expected, places=6)
+
+    def test_form_tools_reuse_prepared_slots_and_pilot_holes(self):
+        for method in ("t_slot", "dovetail", "countersink"):
+            with self.subTest(method=method):
+                axial = method == "countersink"
+                p = simple("drill" if axial else "slot")
+                first = p["operations"][0]["job"]["parameters"]
+                p["tools"][1].update(role="drill" if axial else "form", diameter_mm=4)
+                job = methods.example(method)
+                p["operations"].append(dict(id="finish", tool="T2", setup="top", job=job))
+                if axial:
+                    p["tools"][0]["diameter_mm"] = 1.5
+                    first.update(holes=[[0, 0]], depth=3)
+                    job["parameters"].update(holes=[[0, 0]], hole_dia=3, pilot=1.5, angle=90)
+                    p["inspection_stock"] = {"min_mm": [-4,-4,-5], "max_mm": [8,4,0], "pitch_mm": .5}
+                    expected = math.pi * ((1.5**3 - .75**3) / 3 - .75**2 * (1.5 - .75))
+                else:
+                    p["tools"][0]["diameter_mm"] = 3
+                    first.update(length=8, channel=3, depth=4, down=4)
+                    job["parameters"]["length"] = 8
+                    p["inspection_stock"] = {"min_mm": [0,-4,-6], "max_mm": [8,4,0], "pitch_mm": .5}
+                    slope = math.tan(math.radians(15)) if method == "dovetail" else 0
+                    height = min(2, 1 / (2 * slope)) if slope else 2
+                    expected = 8 * (height - slope * height**2)
+                step = next(i for i, m in enumerate(parts.plan(p)["trace"])
+                            if m["kind"] == "begin" and m["op"] == "finish")
+                initial = exact_stock.simulate({"project": p, "step": step})["removed_mm3"]
+                for simulate in (exact_stock.simulate, lambda part: rust("exact-stock", part)):
+                    stock = simulate(p)
+                    self.assertAlmostEqual(stock["removed_mm3"] - initial, expected, places=6)
+                    self.assertEqual({f["pass_index"] for f in stock["faces"]}, {-1, 0, 1})
+
     def test_dense_rtcp_trim_preserves_bounds_and_rewinds(self):
         project = rtcp_trim_project()
         request = {"project": project, "sweep_mm": .05}

@@ -4,11 +4,11 @@ from .flow_recipes import linear_frame, swept_collision
 from .regions import dot3, local_point
 from .recipes import require
 from .rotary_fixtures import rotary_stock_body
-from math import ceil, cos, radians, sin
+from math import ceil, cos, radians, sin, tan
 
 
 def stock_geometry(ctx, part, reports, trace):
-    return replay_geometry(ctx, part, reports, trace, False)
+    return replay_geometry(ctx, part, reports, trace, False, False)
 
 
 def stock_transform(ctx, setup, reference, q, pivot):
@@ -46,7 +46,39 @@ def stock_joint(q, origin):
     return [q[0] - origin[0], q[1] - origin[1], q[2] - origin[2], q[3], q[4]]
 
 
-def replay_geometry(ctx, part, reports, trace, rotary):
+def replay_tool(ctx, tool, job, rotary, exact):
+    role = tool["role"]
+    method = job["method"]
+    p = job["parameters"]
+    radius = tool["diameter_mm"] / 2
+    flute = tool["flute_mm"]
+    angle = ctx.getv(tool, "point_angle_deg", ctx.getv(p, "angle", 118))
+    shape = {"tool": tool["id"], "shape": role, "radius_mm": radius,
+             "flute_mm": flute, "angle_deg": angle}
+    if exact and (method == "engrave" or method == "chamfer" or method == "deburr" or method == "countersink"):
+        require(0 < angle < 180, "pointed taper requires a tool angle below 180 degrees")
+        slope = tan(radians(angle / 2))
+        end_radius = min(radius, flute * slope)
+        return ctx.overlay(shape, {"shape": "taper", "flute_mm": min(flute, radius / slope),
+                                   "radius_mm": end_radius, "tip_radius_mm": 0, "end_radius_mm": end_radius})
+    if exact and (method == "t_slot" or method == "dovetail"):
+        head = p["head_h"]
+        require(head <= flute, "form cutter head height exceeds the cutting length in its tool record")
+        if method == "t_slot":
+            return ctx.overlay(shape, {"shape": "flat", "flute_mm": head})
+        top_radius = radius - head * tan(radians(p["flank"]))
+        return ctx.overlay(shape, {"shape": "taper", "flute_mm": head,
+                                   "tip_radius_mm": radius, "end_radius_mm": top_radius})
+    require(
+        role == "flat" or role == "ball"
+        or (role == "drill" and (rotary or method == "drill" or method == "spot"
+                                 or method == "peck" or method == "chip_break")),
+        "unsupported cutter shape in stock replay",
+    )
+    return shape
+
+
+def replay_geometry(ctx, part, reports, trace, rotary, exact):
     require(ctx.getv(part, "milling_stock", None) == None, "imported voxel stock requires verified NC replay")
     setup = ctx.lookup(part["setups"], reports[0]["setup"])
     origin = setup["origin_mm"]
@@ -66,23 +98,6 @@ def replay_geometry(ctx, part, reports, trace, rotary):
             "stock replay requires one setup and fixed XYZ tool axes",
         )
         tool = ctx.lookup(part["tools"], rep["tool"])
-        role = tool["role"]
-        method = rep["job"]["method"]
-        require(
-            role == "flat"
-            or role == "ball"
-            or (
-                role == "drill"
-                and (
-                    rotary
-                    or method == "drill"
-                    or method == "spot"
-                    or method == "peck"
-                    or method == "chip_break"
-                )
-            ),
-            "unsupported cutter shape in stock replay",
-        )
         p = rep["job"]["parameters"]
         if i == 0 and not rotary and len(rep["target_grid"]) > 0:
             grid = rep["target_grid"]
@@ -96,17 +111,7 @@ def replay_geometry(ctx, part, reports, trace, rotary):
                 [len(grid[0]) * grid_cell, len(grid) * grid_cell, 0],
             ]
             source = "operation_grid"
-        roles.append(
-            {
-                "tool": tool["id"],
-                "shape": role,
-                "radius_mm": tool["diameter_mm"] / 2,
-                "flute_mm": tool["flute_mm"],
-                "angle_deg": ctx.getv(
-                    tool, "point_angle_deg", ctx.getv(p, "angle", 118)
-                ),
-            }
-        )
+        roles.append(replay_tool(ctx, tool, rep["job"], rotary, exact))
     records = ctx.getv(ctx.getv(part, "cad", {}), "faces", [])
     have_cad = False
     for i in ctx.steps(len(records)):
@@ -198,6 +203,7 @@ def replay_geometry(ctx, part, reports, trace, rotary):
             require(machine["model"] == "xyzac" or q[4] == 0, "indexed exact stock requires zero C on an XYZA machine")
             if cutting:
                 require(roles[n]["shape"] != "drill", "exact drill sweep requires fixed rotary angles during cutting")
+                require(roles[n]["shape"] != "taper", "exact taper sweep requires fixed rotary angles during cutting")
                 segments.append([i,n,pass_id,stock_joint(previous,origin),stock_joint(q,origin),True])
             else:
                 require(not swept_collision(ctx,cutter,blank,previous,q,pivot,0,blank["margin_mm"]+ctx.getv(m,"rtcp_tolerance_mm",0)),
@@ -272,7 +278,7 @@ def exact_geometry(ctx, part, reports, trace):
     cfg = ctx.overlay(ctx.getv(part, "inspection_stock", {}), {"pitch_mm": 10000})
     model = part["machine"]["model"]
     data = replay_geometry(
-        ctx, ctx.overlay(part, {"inspection_stock": cfg}), reports, trace, model == "xyza" or model == "xyzac"
+        ctx, ctx.overlay(part, {"inspection_stock": cfg}), reports, trace, model == "xyza" or model == "xyzac", True
     )
     tools = []
     for i in ctx.steps(len(reports)):

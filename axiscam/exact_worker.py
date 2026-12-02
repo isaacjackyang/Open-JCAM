@@ -119,6 +119,29 @@ def arc_sweep(a, b, center, r, h):
     return [outer, Part.makeCylinder(r, h, a), Part.makeCylinder(r, h, b)]
 
 
+def tapered_sweep(a, b, tip_radius, end_radius, height):
+    slope = (end_radius - tip_radius) / height
+    if slope * (b.z - a.z) < 0:
+        a, b = b, a
+    d = b - a
+    travel = math.hypot(d.x, d.y)
+    solids = [Part.makeCone(tip_radius, end_radius, height, a)]
+    # A translating convex solid is swept by its leading faces. On the
+    # taper the normal dotted with the move is travel*cos(theta)-slope*d.z.
+    axial = slope * d.z
+    if travel - axial > 1e-7:
+        half = math.acos(axial / travel)
+        sector = Part.makeCone(tip_radius, end_radius, height, a, Z, math.degrees(2 * half))
+        sector.rotate(a, Z, math.degrees(math.atan2(d.y, d.x) - half))
+        flank = next(face for face in sector.Faces if isinstance(face.Surface, Part.Cone))
+        solids.append(flank.extrude(d))
+    if d.z > 1e-7:
+        solids.append(disk(end_radius, a + Z * height).extrude(d))
+    elif d.z < -1e-7:
+        solids.append(disk(tip_radius, a).extrude(d))
+    return solids
+
+
 def cutter(a, b, tool, arc):
     r = tool["radius_mm"]
     h = tool["flute_mm"]
@@ -127,6 +150,8 @@ def cutter(a, b, tool, arc):
         return arc_sweep(a, b, tool["arc_center"], r, h)
     if tool["shape"] == "flat":
         return flat_sweep(a, b, r, h)
+    if tool["shape"] == "taper":
+        return tapered_sweep(a, b, tool["tip_radius_mm"], tool["end_radius_mm"], h)
     if tool["shape"] == "ball":
         if h < 2 * r:
             raise ValueError(
@@ -556,7 +581,7 @@ def run(d, tmp):
                 min(a[k], b[k]) - r >= local_hi[k] or max(a[k], b[k]) + r <= local_lo[k] for k in (0, 1)
             ):
                 continue
-            key = (tool["shape"], r, h, tool["angle_deg"],
+            key = (tool["shape"], r, h, tool["angle_deg"], tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
                    tuple(tool["arc_center"]) if arc else (), frame,
                    *sorted([tuple(a), tuple(b)]))
             if key in visited:
