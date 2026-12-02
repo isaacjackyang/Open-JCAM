@@ -1937,5 +1937,8 @@
   "已儲存工件修訂 {revision}": "Saved workpiece revision {revision}",
   "本機工件修訂": "Local workpiece revisions",
   "開啟指定修訂": "Open specified revision",
-  "開啟最新修訂": "Open latest revision"
+  "開啟最新修訂": "Open latest revision",
+  "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。": "The 3D view shows the initial blank and commanded C-axis angles. See the cross-section for finished stock.",
+  "NC 程式動作": "NC program actions",
+  "車銑機台構件": "Mill-turn machine components"
 }

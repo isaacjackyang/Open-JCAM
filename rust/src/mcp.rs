@@ -88,7 +88,7 @@ const TOOLS: [(&str, &str, Option<&str>); 30] = [
     ),
     (
         "replay_rotary_nc",
-        "Verify a virtual XYZA or XYZAC mill program and return axes, source lines and programmed motion time.",
+        "Verify a virtual milling or LinuxCNC XYZC program and return axes, source lines and programmed motion time.",
         Some("project"),
     ),
     (

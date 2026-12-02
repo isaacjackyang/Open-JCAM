@@ -94,6 +94,83 @@ class PartProjects(unittest.TestCase):
                     self.assertTrue(all(code.splitlines()[row["nc_line"] - 1].startswith("G1 ")
                                         for row in steps))
 
+    def test_xyzc_replay_and_auxiliary_nc_lines(self):
+        project = sleeve()
+        code = parts.post(project)["nc"]
+        replay = parts.replay_nc(project, code)
+        near_tree(self, replay, rust("replay-nc", {"project": project, "nc": code}))
+        trace = replay["plan"]["trace"]
+        self.assertTrue(any(row["op"] == "wrap" and abs(row["q"][4]) > 1 for row in trace))
+        self.assertEqual(trace[-1]["q"], project["machine"]["park"])
+        actions = [action for row in trace for action in row["nc_auxiliary"]]
+        code_lines = code.splitlines()
+        self.assertTrue(any(["M", 66] in action["words"] for action in actions))
+        self.assertTrue(any(["M", 6] in action["words"] for action in actions))
+        for action in actions:
+            self.assertEqual(
+                [(word[0], float(word[1:])) for word in code_lines[action["line"] - 1].split()],
+                [(letter, value) for letter, value in action["words"]],
+            )
+        self.assertTrue(replay["simulation"]["chuck_stock"]["rows"])
+
+        def native_replay(part, nc=None):
+            request = part if nc is None else {"project": part, "nc": nc}
+            return rust("replay-nc", request)
+
+        for load in (parts.replay_nc, native_replay):
+            with self.assertRaisesRegex(ValueError, "incorrect machine word|invalid machine word"):
+                load(project, code.replace("M66", "M67", 1))
+            with self.assertRaisesRegex(ValueError, "collision"):
+                load(fixture("sleeve-collision.part.json"))
+
+    def test_synchronized_replay_counts_threading_and_tap_return(self):
+        tap = single(plate(), "tap", "T4")
+        tap["machine"]["model"] = "xyzac"
+        tap["operations"][0]["job"]["spindle_rpm"] = 250
+        for project, gcode in ((fixture("reclamp-thread.part.json"), "G33 "), (tap, "G33.1000000 ")):
+            with self.subTest(gcode=gcode):
+                code = parts.post(project)["nc"]
+                replay = parts.replay_nc(project, code)
+                near_tree(self, replay, rust("replay-nc", {"project": project, "nc": code}))
+                self.assertAlmostEqual(replay["elapsed_motion_s"],
+                                       parts.estimate_time(project)["programmed_motion_s"], delta=0.0001)
+                source = code.splitlines()
+                steps = [row for row in replay["plan"]["trace"]
+                         if row["nc_line"] and source[row["nc_line"] - 1].startswith(gcode)]
+                self.assertTrue(steps)
+                if gcode == "G33 ":
+                    self.assertTrue(all(s["op"] == "back-thread" and s["motion_s"] > 0 for s in steps))
+                else:
+                    for down, up in zip(steps[::2], steps[1::2]):
+                        self.assertEqual((down["kind"], up["kind"]), ("cut", "sync_reverse"))
+                        self.assertEqual(down["nc_line"], up["nc_line"])
+                        self.assertAlmostEqual(down["motion_s"], up["motion_s"])
+                        self.assertEqual(up["q"][2], 0)
+
+    def test_native_arcs_replay_each_sample_with_one_nc_line_per_quadrant(self):
+        project = fixture("arc.part.json")
+        project["setups"][0]["origin_mm"] = [3, -4, 2]
+        job = project["operations"][0]["job"]
+        cases = ((360, "linuxcnc", "xyzac", "G3"), (-281.33, "siemens", "xyzac", "G2"),
+                 (360, "grbl", "xyz", "G3"))
+        for sweep, post, machine, g in cases:
+            with self.subTest(sweep=sweep, post=post, machine=machine):
+                project["machine"]["model"] = machine
+                job["parameters"]["sweep_deg"] = sweep
+                job["post"] = post
+                nc = parts.post(project)["nc"]
+                result = parts.replay_nc(project, nc)
+                near_tree(self, result, rust("replay-nc", {"project": project, "nc": nc}))
+                cut = [row for row in result["plan"]["trace"] if row["kind"] == "cut"]
+                self.assertGreater(len(cut), 4)
+                code_lines = nc.splitlines()
+                lines = {row["nc_line"] for row in cut}
+                levels = math.ceil(job["parameters"]["depth"] / job["parameters"]["down"])
+                self.assertEqual(len(lines), 4 * levels)
+                self.assertTrue(all(code_lines[number - 1].startswith(g + " ") for number in lines))
+                expected_s = 60 * levels * math.radians(abs(sweep)) * job["parameters"]["radius"] / job["feed_mm_min"]
+                self.assertAlmostEqual(sum(row["motion_s"] for row in cut), expected_s, delta=1e-5)
+
     @unittest.skipUnless(os.getenv("RS274"), "requires independent LinuxCNC interpreter")
     def test_rotary_replay_against_linuxcnc(self):
         project = fixture("indexed-side.part.json")

@@ -188,7 +188,7 @@ def verify_nc(project: dict, nc: str) -> dict:
 
 @server.tool()
 def replay_rotary_nc(project: dict, nc: str) -> dict:
-    """Verify a virtual XYZA or XYZAC mill program and return axes, source lines and programmed motion time."""
+    """Verify a virtual milling or LinuxCNC XYZC program and return axes, source lines and programmed motion time."""
     report = parts.replay_nc(project, nc)
     report["trace"] = report.pop("plan")["trace"]
     return report

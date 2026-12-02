@@ -213,11 +213,16 @@ pub fn verify(part: &Value, nc: &str) -> Result<Value> {
 }
 pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let mut plan = plan(part)?;
-    if !matches!(part["machine"]["model"].as_str(), Some("xyza" | "xyzac"))
-        || plan["operations"].as_array().unwrap().iter()
-        .any(|op| !matches!(op["job"]["post"].as_str(), Some("linuxcnc" | "fanuc" | "mitsubishi" | "siemens")))
+    let posts: &[&str] = match part["machine"]["model"].as_str() {
+        Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
+        Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
+        Some("xyzc") => &["linuxcnc"],
+        _ => &[],
+    };
+    if !plan["operations"].as_array().unwrap().iter()
+        .all(|op| op["job"]["post"].as_str().is_some_and(|post| posts.contains(&post)))
     {
-        return Err("rotary NC replay requires a supported virtual XYZA or XYZAC mill post".into());
+        return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
     let simulation = twin(part, &plan)?;
     if let Some(hit) = simulation["issues"].get(0) {

@@ -321,16 +321,7 @@ function partPanel(host){
       }
     }slider.oninput=views.onchange=draw;draw();
     for(const hit of twin.issues.slice(0,30))button(plot,hit.op+' · '+hit.pair.join(' / ')+' · 刀位 '+hit.source,()=>{slider.value=hit.sample;draw()});
-    if(twin.chuck_stock){
-      const stock=twin.chuck_stock,[nx,ny,nz]=stock.shape;
-      const slice=el('input');slice.type='range';slice.min=0;slice.max=nz-1;slice.value=0;slice.setAttribute('aria-label','車銑剩料 Z 截面');
-      const c=el('canvas',undefined,'axis-canvas');c.width=nx;c.height=ny;c.style.cssText='width:240px;height:240px;image-rendering:pixelated';
-      const label=el('output');plot.append(el('h3','車銑後的工件截面'),slice,label,c);
-      function section(){const z=Number(slice.value),g=c.getContext('2d');g.clearRect(0,0,nx,ny);g.fillStyle='#96c3ae';
-        for(let y=0;y<ny;y++){const intervals=stock.rows[z*ny+y];for(let i=0;i<intervals.length;i+=2)g.fillRect(intervals[i],ny-y-1,intervals[i+1]-intervals[i],1);}
-        label.textContent='Z = '+(-(z+.5)*stock.z_pitch_mm).toFixed(3)+' mm';
-      }slice.oninput=section;section();
-    }
+    if(twin.chuck_stock)chuckStockSection(plot,twin.chuck_stock);
     for(const t of twin.turning){if(t.state==='sampled_chuck_voxels'){plot.append(el('p',t.id+' · 移除 '+t.removed_mm3.toFixed(2)+' mm³'));continue;}if(!t.occupied){plot.append(el('p',t.id+' · 已進入非軸對稱加工或重新裝夾。'));continue;}
       plot.append(el('p',t.id+' · 車削移除 '+t.removed_mm3.toFixed(2)+' mm³'));
       const c=el('canvas',undefined,'axis-canvas');c.width=t.occupied.length;c.height=t.occupied[0].length;const g=c.getContext('2d');g.fillStyle='#96c3ae';t.occupied.forEach((row,x)=>row.forEach((v,y)=>{if(v)g.fillRect(x,c.height-1-y,1,1)}));plot.append(c);}
@@ -372,4 +363,27 @@ function partPanel(host){
   button(examples,'載入 3+2 側壁',()=>openPart(structuredClone(CAM_INDEXED)));
   button(examples,'載入 XYZC 干涉試件',()=>openPart(structuredClone(CAM_COLLISION)));
   button(examples,'載入 XYZC 軸套',()=>openPart(structuredClone(CAM_SLEEVE)));
+}
+
+function chuckStockSection(host, stock) {
+  const [nx, ny, nz] = stock.shape;
+  const slice = el("input"), canvas = el("canvas", undefined, "axis-canvas"), label = el("output");
+  slice.type = "range"; slice.min = 0; slice.max = nz - 1; slice.value = 0;
+  slice.setAttribute("aria-label", uiText("車銑剩料 Z 截面"));
+  canvas.width = nx; canvas.height = ny;
+  canvas.style.cssText = "width:240px;height:240px;image-rendering:pixelated";
+  host.append(el("h3", "車銑後的工件截面"), slice, label, canvas);
+  function draw() {
+    const z = slice.valueAsNumber, ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, nx, ny);
+    ctx.fillStyle = "#96c3ae";
+    for (let y = 0; y < ny; y++) {
+      const intervals = stock.rows[z * ny + y];
+      for (let i = 0; i < intervals.length; i += 2)
+        ctx.fillRect(intervals[i], ny - y - 1, intervals[i + 1] - intervals[i], 1);
+    }
+    label.textContent = "Z = " + (-(z + .5) * stock.z_pitch_mm).toFixed(3) + " mm";
+  }
+  slice.oninput = draw;
+  draw();
 }

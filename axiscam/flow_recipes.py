@@ -1473,31 +1473,120 @@ def part_blocks(ctx, part, reports, trace):
     return blocks
 
 
+def nc_setup(ctx, part, operation):
+    return ctx.lookup(part["setups"], ctx.lookup(part["operations"], operation)["setup"])
+
+
+def nc_arc_samples(ctx, q, row, origin, count):
+    x = q[0]
+    y = q[1]
+    ox = 0
+    oy = 0
+    feed = 0
+    for j in ctx.steps(len(row)):
+        key = row[j][0]
+        value = row[j][1]
+        if key == "X":
+            x = value + origin[0]
+        elif key == "Y":
+            y = value + origin[1]
+        elif key == "I":
+            ox = value
+        elif key == "J":
+            oy = value
+        elif key == "F":
+            feed = value
+    cx = q[0] + ox
+    cy = q[1] + oy
+    dx = x - cx
+    dy = y - cy
+    radius = hypot(ox, oy)
+    angle = atan2(-ox * dy + oy * dx, -ox * dx - oy * dy)
+    direction = 1 if row[0][1] == 3 else -1
+    require(
+        count > 0 and feed > 0 and radius > 0 and abs(radius - hypot(dx, dy)) < 0.000001
+        and direction * angle > 0 and abs(angle) <= pi / 2 + 0.000001,
+        "invalid rotary replay XY arc",
+    )
+    duration = 60 * radius * abs(angle) / feed / count
+    samples = []
+    start = atan2(-oy, -ox)
+    for j in ctx.steps(count):
+        a = start + angle * (j + 1) / count
+        samples.append(
+            [x if j + 1 == count else cx + radius * cos(a),
+             y if j + 1 == count else cy + radius * sin(a), q[2], q[3], q[4]]
+        )
+    return {"samples": samples, "motion_s": duration}
+
+
 def rotary_nc_trace(ctx, part, trace, groups):
     machine = part["machine"]
     q = machine["park"]
     elapsed = 0
     inverse_time = False
+    spindle_rpm = 0
+    return_line = 0
+    return_position = q
+    return_duration = 0
+    arc = []
+    arc_start = 0
+    arc_line = 0
+    arc_duration = 0
     result = []
     group_index = 0
     for i in ctx.steps(len(trace)):
         rec = trace[i]
         line = 0
         duration = 0
+        auxiliary = []
+        if return_line != 0:
+            require(rec["kind"] == "sync_reverse", "missing synchronized tap return")
+            q = return_position
+            duration = return_duration
+            line = return_line
+            return_line = 0
+        # A native arc ends at one emitted block but spans several audit samples.
+        if len(arc) == 0 and rec["kind"] == "cut" and ctx.getv(rec, "arc_tolerance_mm", 0) > 0 and group_index < len(groups):
+            pending = groups[group_index]
+            for j in ctx.steps(len(pending["rows"])):
+                row = pending["rows"][j]
+                if row[0][0] == "G" and (row[0][1] == 2 or row[0][1] == 3):
+                    origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
+                    curve = nc_arc_samples(ctx, q, row, origin, pending["trace_index"] - i + 1)
+                    arc = curve["samples"]
+                    arc_start = i
+                    arc_line = pending["line_numbers"][j]
+                    arc_duration = curve["motion_s"]
+        if len(arc) > 0:
+            q = arc[i - arc_start]
+            duration = arc_duration
+            line = arc_line
+            if i - arc_start + 1 == len(arc):
+                arc = []
         if group_index < len(groups) and groups[group_index]["trace_index"] == i:
             group = groups[group_index]
             group_index = group_index + 1
             for j in ctx.steps(len(group["rows"])):
                 row = group["rows"][j]
+                has_auxiliary = False
+                for k in ctx.steps(len(row)):
+                    key = row[k][0]
+                    if key == "M" or key == "S" or key == "T":
+                        has_auxiliary = True
+                    if key == "S":
+                        spindle_rpm = row[k][1]
+                if has_auxiliary:
+                    auxiliary.append({"line": group["line_numbers"][j], "words": row})
                 if row[0][0] == "G":
                     g = row[0][1]
                     if g == 93 or g == 94:
                         inverse_time = g == 93
-                    require(g != 2 and g != 3 and g != 33 and g != 33.1,
-                            "rotary NC replay only supports linear motion")
-                    if g == 1:
+                    require((g != 2 and g != 3) or line == group["line_numbers"][j],
+                            "XY arc does not match the virtual trace")
+                    if g == 1 or g == 33 or g == 33.1:
                         require(line == 0, "multiple NC moves for one trace sample")
-                        origin = ctx.lookup(part["setups"], ctx.lookup(part["operations"], rec["op"])["setup"])["origin_mm"]
+                        origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
                         previous = q
                         feed = 0
                         for k in ctx.steps(len(row)):
@@ -1515,15 +1604,25 @@ def rotary_nc_trace(ctx, part, trace, groups):
                                 q = add_axis(q, 4, value)
                             elif key == "F":
                                 feed = value
+                            elif key == "K":
+                                feed = value * spindle_rpm
                         require(feed > 0, "rotary NC replay requires positive feed")
                         travel = hypot(hypot(q[0] - previous[0], q[1] - previous[1]), q[2] - previous[2])
-                        duration = 60 / feed if inverse_time else 60 * travel / feed
+                        duration = 60 / feed if g == 1 and inverse_time else 60 * travel / feed
                         line = group["line_numbers"][j]
+                        if g == 33.1:
+                            return_line = line
+                            return_position = previous
+                            return_duration = duration
         for k in ctx.steps(5):
             require(abs(q[k] - rec["q"][k]) < 0.000001,
                     "rotary NC endpoint differs from the virtual machine trace")
         elapsed = elapsed + duration
-        result.append(ctx.overlay(rec, {"q": q, "nc_line": line, "motion_s": duration, "elapsed_motion_s": elapsed}))
+        result.append(ctx.overlay(rec, {
+            "q": q, "nc_line": line, "nc_auxiliary": auxiliary,
+            "motion_s": duration, "elapsed_motion_s": elapsed,
+        }))
+    require(return_line == 0 and len(arc) == 0, "incomplete rotary NC motion")
     return result
 
 

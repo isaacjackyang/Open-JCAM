@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
@@ -97,7 +98,21 @@ with sync_playwright() as pw:
     page.evaluate("p => {cadTwinMode = true; openPart(p, 0, 'cad')}", fourth)
     expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
     page.get_by_label("模擬刀位").fill("1")
-    expect(readout).to_contain_text("A")
-    expect(readout).not_to_contain_text("C0.000")
+    expect(readout).to_contain_text(re.compile(r"\bA-?\d+\.\d{3}\b"))
+    expect(readout).not_to_contain_text(re.compile(r"\bC-?\d+\.\d{3}\b"))
+    sleeve = json.loads((root / "examples/sleeve.part.json").read_text())
+    page.evaluate("p => {cadTwinMode = true; openPart(p, 0, 'cad')}", sleeve)
+    expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+    expect(page.get_by_label("車銑剩料 Z 截面")).to_be_visible()
+    expect(page.get_by_text("3D 顯示初始毛坯", exact=False)).to_be_visible()
+    step = page.evaluate("""() => {
+      return twinCache.get(partDraft).plan.trace.findIndex(move => move.nc_line && Math.abs(move.q[4]) > 1);
+    }""")
+    assert step > 0
+    page.get_by_label("模擬刀位").fill(str(step))
+    expect(readout).to_contain_text(re.compile(r"\bC-?\d+\.\d{3}\b"))
+    expect(readout).not_to_contain_text(re.compile(r"\bA-?\d+\.\d{3}\b"))
+    page.get_by_label("模擬刀位").fill("0")
+    expect(page.locator(".twin-details")).to_contain_text("T1 M6")
     assert not errors, errors
     browser.close()

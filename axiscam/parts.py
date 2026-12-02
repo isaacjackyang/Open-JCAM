@@ -263,11 +263,14 @@ def verify(project, text):
 
 def replay_nc(project, text=None):
     report = plan(project)
-    replay_posts = ("linuxcnc", "fanuc", "mitsubishi", "siemens")
-    if project["machine"]["model"] not in ("xyza", "xyzac") or any(
+    model = project["machine"]["model"]
+    replay_posts = ("linuxcnc",) if model == "xyzc" else ("linuxcnc", "fanuc", "mitsubishi", "siemens")
+    if model == "xyz":
+        replay_posts = replay_posts + ("grbl",)
+    if model not in ("xyz", "xyza", "xyzac", "xyzc") or any(
         op["job"]["post"] not in replay_posts for op in report["operations"]
     ):
-        raise ValueError("rotary NC replay requires a supported virtual XYZA or XYZAC mill post")
+        raise ValueError("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post")
     simulation = audit(project, report)
     if simulation["issues"]:
         raise ValueError("machine enclosure collision: " + str(simulation["issues"][0]))

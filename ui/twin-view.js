@@ -83,7 +83,7 @@ function twinBox(id, lo, hi, rgb, map = p => p) {
   return {id, surface: id, rgb, triangles_mm: triangles};
 }
 // Revolved section along a frame axis: [[height, radius], ...] from the tool tip upwards.
-function twinRevolve(id, tip, axes, profile, rgb, segments = 20) {
+function twinRevolve(id, tip, axes, profile, rgb, segments = 20, caps = true) {
   const [ex, ey, ez] = axes, triangles = [];
   const at = (hgt, r, a) => [0, 1, 2].map(i => tip[i] + ez[i] * hgt + (ex[i] * Math.cos(a) + ey[i] * Math.sin(a)) * r);
   for (let k = 0; k < segments; k++) {
@@ -93,9 +93,11 @@ function twinRevolve(id, tip, axes, profile, rgb, segments = 20) {
       const p = [at(h0, r0, a0), at(h0, r0, a1), at(h1, r1, a1), at(h1, r1, a0)];
       triangles.push([p[0], p[1], p[2]], [p[0], p[2], p[3]]);
     }
-    const top = profile[profile.length - 1], bottom = profile[0];
-    triangles.push([at(top[0], 0, 0), at(top[0], top[1], a0), at(top[0], top[1], a1)]);
-    if (bottom[1] > 0) triangles.push([at(bottom[0], 0, 0), at(bottom[0], bottom[1], a1), at(bottom[0], bottom[1], a0)]);
+    if (caps) {
+      const top = profile[profile.length - 1], bottom = profile[0];
+      triangles.push([at(top[0], 0, 0), at(top[0], top[1], a0), at(top[0], top[1], a1)]);
+      if (bottom[1] > 0) triangles.push([at(bottom[0], 0, 0), at(bottom[0], bottom[1], a1), at(bottom[0], bottom[1], a0)]);
+    }
   }
   return {id, surface: id, rgb, triangles_mm: triangles};
 }
@@ -233,9 +235,14 @@ function rotaryStock(part, cad, trace) {
 }
 
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
-const rotaryTableFrame = part => part.machine.model === "xyza" ? "table_a" : "table_ac";
-const canReplayNC = part => hasRotaryTable(part) &&
-  part.operations.every(op => ["linuxcnc", "fanuc", "mitsubishi", "siemens"].includes(op.job.post));
+const rotaryTableFrame = part => ({xyza: "table_a", xyzac: "table_ac", xyzc: "chuck_c"})[part.machine.model];
+const canReplayNC = part => {
+  const millPosts = ["linuxcnc", "fanuc", "mitsubishi", "siemens"];
+  const posts = part.machine.model === "xyzc" ? ["linuxcnc"] :
+    part.machine.model === "xyz" ? [...millPosts, "grbl"] :
+    hasRotaryTable(part) ? millPosts : [];
+  return part.operations.every(op => posts.includes(op.job.post));
+};
 
 async function loadTwin(part, progress, nc) {
   const cached = twinCache.get(part);
@@ -263,10 +270,10 @@ async function loadTwin(part, progress, nc) {
   t = performance.now();
   let stock = null, voxels = null, stockError = "";
   try {
-    if (replay) {
+    if (replay && hasRotaryTable(part)) {
       await new Promise(requestAnimationFrame);
       voxels = rotaryStock(part, part.cad, plan.trace);
-    } else {
+    } else if (part.machine.model !== "xyzc") {
       try { stock = await nativeCall("stock-history", {project: part, playback: true}); }
       catch (e) { if (!/budget|workload|excessive loop/.test(e.message)) throw e; stock = await nativeCall("stock-history", part); }
     }
@@ -335,7 +342,9 @@ function twinScene(host, part, cad, twin) {
   const reports = new Map(plan.operations.map(r => [r.id, r]));
   const setupOf = id => part.setups.find(s => s.id === id) ?? part.setups[0];
   const work = setupOf(part.operations[0].setup);
-  const rotary = hasRotaryTable(part);
+  const millTurn = part.machine.model === "xyzc";
+  const rotary = hasRotaryTable(part) || millTurn;
+  const machineAxes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const spindleFactors = twinLinear("spindle", part.machine.layout);
   const machineTip = m => spindleFactors.map((factor, i) => factor * m.q[i]);
   const modelToMachine = (p, setup = work) => setup.model_axes.map((axis, i) =>
@@ -354,11 +363,24 @@ function twinScene(host, part, cad, twin) {
     host.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
       voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm", "editor-hint"));
   }
+  const blank = millTurn ? part.machine.turn_blank : null;
+  let turnBlank = null;
+  if (blank) {
+    const r = blank.radius_mm, h = -blank.length_mm, bore = blank.bore_mm;
+    const face = twinRevolve("chuck-blank", [0, 0, 0], machineAxes,
+      [[h, bore], [h, r], [0, r], [0, bore], [h, bore]], [168, 180, 182], 48, false);
+    turnBlank = poseFace(face, point => setupToModel(work, point));
+    host.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
+  }
   const issuesAt = new Map();
   for (const hit of sim.issues) { if (!issuesAt.has(hit.sample)) issuesAt.set(hit.sample, []); issuesAt.get(hit.sample).push(hit); }
   // Tool tip in model coordinates for every trace sample that maps to a planned move.
   const tips = trace.map(m => {
     if (rotary) return machineTip(m);
+    if (twin.replay) {
+      const setup = setupAt(m);
+      return setupToModel(setup, m.q.slice(0, 3).map((v, k) => v - setup.origin_mm[k]));
+    }
     const r = reports.get(m.op), moves = r?.plan?.moves;
     if (!moves || m.source < 0 || !moves[m.source]?.xyz) return null;
     return setupToModel(setupOf(r.setup), moves[m.source].xyz);
@@ -391,6 +413,7 @@ function twinScene(host, part, cad, twin) {
   if (grid) for (const z of [grid.lo[2], grid.hi[2]]) for (const x of [grid.lo[0], grid.hi[0]]) for (const y of [grid.lo[1], grid.hi[1]]) grow(setupToModel(stockFrame, [x, y, z]));
   if (voxels) for (const z of [voxels.lo[2], voxels.hi[2]]) for (const x of [voxels.lo[0], voxels.hi[0]]) for (const y of [voxels.lo[1], voxels.hi[1]]) grow(setupToModel(voxels.reference, [x, y, z]));
   if (cad) for (const f of cad.faces) for (const t of f.triangles_mm) t.forEach(grow);
+  if (turnBlank) for (const triangle of turnBlank.triangles_mm) triangle.forEach(grow);
   if (!Number.isFinite(extent[0][0])) tips.forEach(p => p && grow(p));
   const pad = Math.max(10, 0.15 * Math.max(extent[1][0] - extent[0][0], extent[1][1] - extent[0][1]));
   const table = twinBox("worktable", [extent[0][0] - pad, extent[0][1] - pad, extent[0][2] - 12], [extent[1][0] + pad, extent[1][1] + pad, extent[0][2] - 0.01], [74, 84, 88]);
@@ -438,7 +461,8 @@ function twinScene(host, part, cad, twin) {
     const m = trace[n], tool = tools.get(m?.tool), tip = tips[n];
     if (!tool || !tip) return [];
     const r = reports.get(m.op), s = setupOf(r?.setup);
-    const axes = rotary ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : s.model_axes;
+    const axes = millTurn && tool.role === "live_radial" ?
+      [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
     const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair));
     const red = [235, 84, 70];
     const out = [twinRevolve("tool", tip, axes, [[0, tool.diameter_mm / 2 * (tool.role === "ball" ? 0.35 : 1)], [tool.role === "ball" ? tool.diameter_mm / 2 : 0.001, tool.diameter_mm / 2], [tool.stickout_mm, tool.diameter_mm / 2]], hits.has("shank") || hits.has("ball") || hits.has("tool") ? red : [222, 186, 102])];
@@ -594,12 +618,15 @@ function twinScene(host, part, cad, twin) {
     if (len) row("長度", len.toFixed(3) + " mm");
     row("進給", feed > 0 ? feed.toFixed(0) + " mm/min" + (len ? " · " + (len / feed * 60).toFixed(2) + " s" : "") : uiText("快速移動"));
     if (stock || voxels) row("此條去料", removed.toFixed(3) + " mm³");
+    if (m.nc_auxiliary?.length) row("NC 程式動作", m.nc_auxiliary.map(
+      action => "#" + action.line + " " + action.words.map(([letter, value]) => letter + value).join(" "),
+    ).join(" · "));
     row("干涉", hits ? hits.map(h => h.pair.join(" / ")).join("、") : uiText("無"), hits ? "hit" : "ok");
     passSelect.value = String(passOf[n]);
   }
   const toggles = el("div", undefined, "twin-toggles");
   host.append(toggles);
-  for (const [k, title] of [["machine", "工作台／虎鉗／治具"], ["holder", "刀把"], ["stock", "切削後毛坯"], ["path", "刀路"]]) {
+  for (const [k, title] of [["machine", millTurn ? "車銑機台構件" : "工作台／虎鉗／治具"], ["holder", "刀把"], ["stock", millTurn ? "初始毛坯" : "切削後毛坯"], ["path", "刀路"]]) {
     const l = el("label"), c = el("input");
     c.type = "checkbox"; c.checked = twinShow[k];
     c.onchange = () => { twinShow[k] = c.checked; paint(); };
@@ -609,12 +636,14 @@ function twinScene(host, part, cad, twin) {
   const view = el("section");
   host.append(view);
   const twinCad = {kind: "exact_stock", sha256: cad?.sha256, deflection_mm: cad?.deflection_mm ?? 0.05, faces: [], edges: cad?.edges ?? []};
-  const initial = [table, ...statics];
-  if (voxels) initial.push(...voxelFaces(0));
+  const initial = millTurn ? [...statics] : [table, ...statics];
+  if (turnBlank) initial.push(turnBlank);
+  else if (voxels) initial.push(...voxelFaces(0));
   else if (grid) { applyStock(trace.length - 1); initial.push(...stockFaces()); }
   else if (cad) initial.push(...cad.faces);
   // Coordinates and dimensions refer to the workpiece, not the whole scene.
-  twinCad.frameFaces = cad ? cad.faces : initial.slice(1 + statics.length);
+  twinCad.frameFaces = turnBlank ? [turnBlank] : cad ? cad.faces : initial.slice(1 + statics.length);
+  if (!twinCad.frameFaces.length) twinCad.frameFaces = statics.length ? statics : [table];
   if (rotary) twinCad.frameFaces = twinCad.frameFaces.map(face => poseFace(face, workPoint(part.machine.park)));
   cadActiveSetup = work.id;
   const read = cadPicker(view, twinCad, "view", [], () => {}, cadCameras.get(cad ?? twinCad)?.(), initial);
@@ -632,8 +661,8 @@ function twinScene(host, part, cad, twin) {
     }
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
-  issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (stock || voxels ? "" : " · " + uiText("無法計算去料：") + twin.stockError), "editor-hint"));
-  if (!rotary && part.machine.model !== "xyz") issuesBox.append(el("p", "多軸與車銑工件的刀具姿態以裝夾 Z 軸示意，旋轉台與夾頭不隨刀位轉動；干涉清單仍依核心的完整檢查。", "editor-hint"));
+  issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
+  if (sim.chuck_stock) chuckStockSection(issuesBox, sim.chuck_stock);
   const workTips = rotary ? trace.map((m, i) => {
     const setup = setupAt(m), unrotate = twinFrame(part.machine, rotaryTableFrame(part), m.q, true);
     return setupToModel(setup, unrotate(tips[i]).map((v, k) => v - setup.origin_mm[k]));
@@ -645,14 +674,14 @@ function twinScene(host, part, cad, twin) {
     const faces = [];
     const map = rotary ? workPoint(m.q, setupAt(m)) : p => p;
     if (twinShow.machine) {
-      faces.push(rotary ? poseFace(table, map) : table);
+      if (!millTurn) faces.push(rotary ? poseFace(table, map) : table);
       for (const solid of statics) {
         if (!rotary) faces.push(solid);
         else if (solid.frame) faces.push(twinBox(solid.id, solid.lo, solid.hi, solid.rgb, twinFrame(part.machine, solid.frame, m.q)));
         else faces.push(poseFace(solid, map));
       }
     }
-    const material = twinShow.stock && voxels ? voxelFaces(n) : twinShow.stock && grid ? stockFaces() : cad?.faces ?? [];
+    const material = twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && voxels ? voxelFaces(n) : twinShow.stock && grid ? stockFaces() : cad?.faces ?? [];
     faces.push(...(rotary ? material.map(face => poseFace(face, map)) : material));
     faces.push(...toolFaces(n));
     read.setScene(faces);
@@ -682,9 +711,9 @@ function twinScene(host, part, cad, twin) {
     if (twinDetail && m) showDetails(n);
     const hits = issuesAt.get(n);
     readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(h => h.pair.join("/")).join("、") : "");
-    if (rotary) {
-      const axisCount = part.machine.model === "xyza" ? 4 : 5;
-      readout.textContent += " · " + m.q.slice(0, axisCount).map((axis, i) => "XYZAC"[i] + axis.toFixed(3)).join(" ");
+    if (rotary || twin.replay) {
+      const indices = millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] : rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
+      readout.textContent += " · " + indices.map(i => "XYZAC"[i] + m.q[i].toFixed(3)).join(" ");
       if (twin.replay) readout.textContent += (m.nc_line ? " · NC " + m.nc_line : "") + " · " + m.elapsed_motion_s.toFixed(3) + " s";
     }
     readout.classList.toggle("hit", !!hits);

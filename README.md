@@ -61,11 +61,13 @@ START_UI.cmd --check-freecad
 
 本機工作台、兩個 CLI 的 `project-revision` 和兩個 MCP 的 `project_revision` 共用 `OPEN_JCAM_DATA_DIR/projects`。使用預設設定時，資料位於使用者家目錄的 `.open-jcam/projects`。寫入需要支援硬連結的檔案系統，例如 NTFS 或 ext4。以 `{"project_id":"shaft","expected_revision":0,"project":…}` 儲存完整工件 JSON。只傳 `project_id` 可讀取最新快照，另加 `revision_number` 可讀歷史版本。
 
-### 從 NC 播放虛擬旋轉台雙生
+### 從 NC 播放虛擬旋轉台與車銑雙生
 
-以虛擬 XYZA 或 XYZAC 銑削工件開啟 CAD 的「數位雙生模擬」。可回讀目前工件的 NC，或載入由相同工件產生的 NC。畫面顯示回讀軸值、行號及 G93／G94 指令時間，並帶動虛擬轉台與刀具。可選擇刀路、調速、逐步或直接顯示該條切完的結果。平刀、球刀及軸向鑽頭的體素去料以毛坯或 CAD 外框為原料，畫面標示取樣格距。工作台亦保留規劃圖供檢查被阻擋的工序。
+以虛擬 XYZ、XYZA 或 XYZAC 銑削工件開啟 CAD 的「數位雙生模擬」。可回讀目前工件的 NC，或載入由相同工件產生的 NC。畫面顯示回讀軸值、行號及 G93／G94 指令時間，並帶動虛擬轉台與刀具。可選擇刀路、調速、逐步或直接顯示該條切完的結果。平刀、球刀及軸向鑽頭的體素去料以毛坯或 CAD 外框為原料，畫面標示取樣格距。工作台亦保留規劃圖供檢查被阻擋的工序。
 
-`python -m open_jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
+`python -m open_jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動和 XY 圓弧。原版 GRBL 支援單刀三軸子集。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
+
+虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面顯示初始毛坯，完工餘料另有 Z 截面。程式動作和時間依 NC 推算，實機主軸角度、PLC 回應與等待時間須另行量測。
 
 ## 多物件與治具自動避讓
 
