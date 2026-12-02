@@ -74,7 +74,7 @@ def initial_snapshot(part, reference):
     return snapshot
 
 
-def replay(part, operations, trace):
+def replay(part, operations, trace, *, conservative=False):
     setups = {s["id"]: s for s in part["setups"]}
     start = initial_snapshot(part, setups[operations[0]["setup"]])
     tools = {t["id"]: t for t in part["tools"]}
@@ -84,6 +84,7 @@ def replay(part, operations, trace):
     nx, ny, nz = size
     stride = nx * ny
     pitch = [(b - a) / n for a, b, n in zip(lo, hi, size)]
+    cell_radius = math.hypot(*pitch) / 2 + 1e-8
     centers = [[a + (i + .5) * d for i in range(n)] for a, d, n in zip(lo, pitch, size)]
     occupied = bytearray(stride * nz)
     for a, b in zip(start["occupied"][::2], start["occupied"][1::2]):
@@ -142,7 +143,21 @@ def replay(part, operations, trace):
                             continue
                         radial = max(0, dx*dx + dy*dy + dz*dz - h*h)
                         cap = max(0, r - h) if role == "ball" else 0
-                        if radial + cap*cap <= r*r + 1e-9 and h + 1e-9 >= slope * math.sqrt(radial):
+                        if conservative:
+                            # Keep a cell unless its circumscribed sphere fits
+                            # in one of the cutter's solid components.
+                            inner = r-cell_radius
+                            if inner <= 0 or h+cell_radius > flute:
+                                continue
+                            in_cylinder = radial <= inner*inner
+                            if role == "ball":
+                                cut = (radial + (h-r)**2 <= inner*inner or
+                                       (in_cylinder and h-cell_radius >= r))
+                            else:
+                                cut = in_cylinder and h-cell_radius >= slope*(math.sqrt(radial)+cell_radius)
+                        else:
+                            cut = radial + cap*cap <= r*r + 1e-9 and h + 1e-9 >= slope * math.sqrt(radial)
+                        if cut:
                             occupied[index] = 0
                             gone.append(index)
         if gone:

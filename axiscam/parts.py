@@ -13,6 +13,7 @@ from . import (
     feature_stock,
     flow_recipes as flow,
     methods,
+    native_rest,
     rotary_fixtures,
 )
 
@@ -73,13 +74,14 @@ class Context(methods.Context):
 
     child_stock = staticmethod(feature_stock.simulate)
     voxel_rest_plan = staticmethod(milling_stock.clip_rest)
+    native_rest_plan = native_rest.native_rest_plan
 
     @staticmethod
-    def milling_stock_before(project, reports):
+    def milling_stock_before(project, reports, conservative):
         ctx = Context()
         plan = plan_trace(ctx, project, reports)
         _, trace = read_motion(ctx, project, plan, None)
-        return milling_stock.replay(project, plan["operations"], trace)["remaining"]
+        return milling_stock.replay(project, plan["operations"], trace, conservative=conservative)["remaining"]
 
     @staticmethod
     def child_plan(job):

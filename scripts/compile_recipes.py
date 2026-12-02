@@ -115,6 +115,7 @@ def compile_library():
         "regions",
         "links",
         "replay_geometry",
+        "native_rest",
         "cutting_data",
         "stock_transfer",
     ]

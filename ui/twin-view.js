@@ -201,6 +201,12 @@ function chuckPlayback(part, stock) {
 
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
 const rotaryTableFrame = part => ({xyza: "table_a", xyzac: "table_ac", xyzc: "chuck_c"})[part.machine.model];
+function rotaryToolTipInSetup(part, setup, q) {
+  const machine = part.machine;
+  const tip = twinLinear("spindle", machine.layout).map((factor, i) => factor * q[i]);
+  const point = twinFrame(machine, rotaryTableFrame(part), q, true)(tip);
+  return point.map((value, i) => value - setup.origin_mm[i]);
+}
 const canReplayNC = part => {
   const millPosts = ["linuxcnc", "fanuc", "mitsubishi", "siemens"];
   const posts = part.machine.model === "xyzc" ? ["linuxcnc"] :

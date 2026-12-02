@@ -43,10 +43,12 @@ function treeDefaultMethod(part, cad) {
 }
 function treeGeometryMode(cad, key, item) { return cad && item?.geometry !== false ? cadModes[key] ?? null : null; }
 function isRestGrid(key) { return ["rest_flat", "rest_rough"].includes(key); }
+function acceptsVoxelRest(key) { return isRestGrid(key) || key === "native_ball_uv"; }
 const voxelRestErrors = {
   "voxel stock clipping requires imported milling stock": "請先匯入三維剩料。",
   "in-process voxel rest machining requires a preceding operation": "請先安排一道加工工序，再承接前序刀路的三維剩料。",
   "voxel rest machining requires fixed-axis vertical entry and retract": "體素清角需使用定軸垂直進退刀。",
+  "native voxel rest machining requires Z escape and the prepared links": "五軸球刀清角須使用 Z 退避和原生精修的進退刀。",
   "voxel rest machining requires the remaining stock below setup Z zero": "裝夾 Z 零位需在匯入剩料頂面或其上方。",
   "voxel rest safe plane must clear the remaining stock": "安全平面需高於匯入剩料頂面。",
   "voxel rest park height must clear the remaining stock": "停機位置的 Z 高度需高於匯入剩料頂面。",
@@ -352,7 +354,8 @@ function toolpathEditor(stage, inspector, current) {
     item.geometry = true;
     if (treeGeometryMode(cad, next, item) !== mode) { item.ids = []; item.rings = []; item.region = 0; }
     if (next !== "poly_pocket") item.rings = [];
-    if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; item.voxelSource = ""; }
+    if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; }
+    if (!acceptsVoxelRest(next)) item.voxelSource = "";
     item.job = job; item.errors.clear();
     if (!treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
     dirty(); render();
@@ -371,29 +374,34 @@ function toolpathEditor(stage, inspector, current) {
   for (const o of setup.options) uiVerbatim(o);
   setup.onchange = () => { item.setup = setup.value; dirty(); render(); };
   propertyRow(basic, "裝夾", setup);
-  if (isRestGrid(key)) {
-    const stock = propertySection(inspector, "前刀剩料"), source = el("select");
-    source.setAttribute("aria-label", "前刀剩料工序");
+  if (acceptsVoxelRest(key)) {
+    const stock = propertySection(inspector, "前刀剩料");
     const earlier = isOp ? current.index : part.operations.length;
-    const options = stockSourceOptions(part, earlier);
-    if (item.stockFrom && !Object.hasOwn(options, item.stockFrom)) options[item.stockFrom] = item.stockFrom;
-    choices(source, options, item.stockFrom);
-    for (const option of source.options) if (option.value) uiVerbatim(option);
-    source.onchange = () => {
-      item.stockFrom = source.value;
-      if (!source.value) { item.stockTransfer = null; item.errors.delete("stockBottom"); }
-      dirty(); render();
-    };
-    propertyRow(stock, "前刀剩料工序", source);
+    if (isRestGrid(key)) {
+      const source = el("select");
+      source.setAttribute("aria-label", "前刀剩料工序");
+      const options = stockSourceOptions(part, earlier);
+      if (item.stockFrom && !Object.hasOwn(options, item.stockFrom)) options[item.stockFrom] = item.stockFrom;
+      choices(source, options, item.stockFrom);
+      for (const option of source.options) if (option.value) uiVerbatim(option);
+      source.onchange = () => {
+        item.stockFrom = source.value;
+        if (!source.value) { item.stockTransfer = null; item.errors.delete("stockBottom"); }
+        dirty(); render();
+      };
+      propertyRow(stock, "前刀剩料工序", source);
+    }
     const voxel = el("select");
     voxel.setAttribute("aria-label", "剩料裁切來源");
-    choices(voxel, {"":"高度格剩料", imported:"匯入的三維剩料", in_process:"本專案前序刀路"}, item.voxelSource);
+    choices(voxel, {"":isRestGrid(key) ? "高度格剩料" : "完整曲面精修",
+      imported:"匯入的三維剩料", in_process:"本專案前序刀路"}, item.voxelSource);
     voxel.querySelector('[value="imported"]').disabled = !part.milling_stock;
     voxel.querySelector('[value="in_process"]').disabled = !earlier;
     voxel.onchange = () => { item.voxelSource = voxel.value; dirty(); render(); };
-    propertyRow(stock, "剩料裁切來源", voxel, item.voxelSource === "in_process"
-      ? "重算時回讀前序刀路並承接其三維剩料。"
-      : "目標高度與留量由目前工序或指定的前刀高度格提供。");
+    propertyRow(stock, "剩料裁切來源", voxel, key === "native_ball_uv"
+      ? "有三維剩料時，只略過全程無料且能安全接回的完整刀道。"
+      : item.voxelSource === "in_process" ? "重算時回讀前序刀路並承接其三維剩料。"
+        : "目標高度與留量由目前工序或指定的前刀高度格提供。");
     if (item.stockFrom) {
       const transfer = el("select");
       transfer.setAttribute("aria-label", "剩料承接方式");
@@ -595,7 +603,7 @@ function toolpathEditor(stage, inspector, current) {
     linkIsoLabels(inspector, paramIsoOverview(isoHost, keys, paramIsoTitles));
   }
   const plan = toolpathPlans.get(part);
-  if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, plan.result, item.id);
+  if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, part, plan.result, item.id);
   cadActiveSetup = item.setup;
   if (cadTwinMode) twinPanel(stage);
   else toolpathStage(stage, cad, item, mode, showGeometry, isOp ? current.op : null);
@@ -615,9 +623,16 @@ async function partPlan(part, onProgress) {
 function operationPaths(part, result, op) {
   const report = result.operations.find(r => r.id === op.id);
   const setup = part.setups.find(s => s.id === (report?.setup ?? op.setup));
-  const moves = report?.plan?.moves;
+  const moves = displayMoves(part, result, report);
   if (!setup || !moves?.length || !moves[0].xyz) return [];
   return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
+}
+function displayMoves(part, result, report) {
+  if (report?.plan?.voxel_rest?.mode !== "native_ball") return report?.plan?.moves;
+  const setup = part.setups.find(s => s.id === report.setup);
+  return result.trace.filter(move => move.op === report.id).map(move => ({
+    kind: move.kind, xyz: rotaryToolTipInSetup(part, setup, move.q),
+  }));
 }
 // Planes drawn in the CAD view for the edited toolpath, in its setup frame.
 let stagePicker = null;
@@ -679,9 +694,9 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
   }
   paint();
 }
-function toolpathPreview(host, plan, id) {
-  const trace = plan.trace.filter(m => m.op === id), report = plan.operations.find(r => r.id === id)?.plan;
-  const moves = report?.moves, trimming = report?.voxel_rest;
+function toolpathPreview(host, part, plan, id) {
+  const trace = plan.trace.filter(m => m.op === id), report = plan.operations.find(r => r.id === id);
+  const moves = displayMoves(part, plan, report), trimming = report?.plan?.voxel_rest;
   const canDraw = trace.length >= 2 && moves?.[0]?.xyz;
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
@@ -734,7 +749,7 @@ async function computeToolpath(current, ticket, progress) {
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;
   delete op.stock_from; delete op.stock_transfer; delete op.voxel_rest; delete op.voxel_rest_source;
-  if (isRestGrid(key) && item.voxelSource) {
+  if (acceptsVoxelRest(key) && item.voxelSource) {
     op.voxel_rest = true;
     if (item.voxelSource === "in_process") op.voxel_rest_source = item.voxelSource;
   }

@@ -4,12 +4,14 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
+from test_native_rest import cylinder_rest_project
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +156,19 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         plan = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[0].plan")
         assert plan["motion"]["ball_center_offset_mm"] == .6
         assert any(b["kind"] == "cut" and math.dist(a["axis"], b["axis"]) > .1 for a,b in zip(plan["moves"], plan["moves"][1:]))
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+        rest = cylinder_rest_project()
+        rest["tool_library_name"] = "Native rest tools"
+        page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",rest)
+        page.get_by_role("treeitem").filter(has_text="Finish ·").click()
+        stock = page.get_by_label("剩料裁切來源")
+        expect(stock).to_have_value("")
+        stock.select_option("imported")
+        page.get_by_role("button", name="重新計算刀路", exact=True).click()
+        expect(page.locator("#status")).to_contain_text("已計算 Finish 的刀路",timeout=30000)
+        expect(page.get_by_text(re.compile(r"依三維剩料保留 [1-6]／7 段候選切削"))).to_be_visible()
+        assert page.evaluate("partDraft.operations[0].voxel_rest")
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
         assert not errors, errors

@@ -519,12 +519,14 @@ def prepare_part(ctx, part):
         transfer = ctx.getv(op, "stock_transfer", None)
         voxel_rest = ctx.getv(op, "voxel_rest", False)
         voxel_source = ctx.getv(op, "voxel_rest_source", "imported")
+        native_rest = voxel_rest and method == "native_ball_uv"
         require(voxel_rest or voxel_source != "in_process", "in-process stock source requires voxel rest machining")
         if voxel_rest:
-            require(method == "rest_rough" or method == "rest_flat", "voxel stock clipping requires a flat rest operation")
+            require(native_rest or method == "rest_rough" or method == "rest_flat", "voxel stock clipping requires a supported rest operation")
             require(setup["escape"] == "Z" and ctx.getv(op, "links", None) == None
                     and len(ctx.getv(op, "indexed_ac_options", [])) == 0,
-                    "voxel rest machining requires fixed-axis vertical entry and retract")
+                    "native voxel rest machining requires Z escape and the prepared links" if native_rest
+                    else "voxel rest machining requires fixed-axis vertical entry and retract")
             if voxel_source == "in_process":
                 require(len(reports) > 0, "in-process voxel rest machining requires a preceding operation")
             else:
@@ -590,7 +592,7 @@ def prepare_part(ctx, part):
             selected = choose_index(ctx, part, op, setup, final, options)
             plan = selected["plan"]
             final = selected["job"]
-        elif voxel_rest:
+        elif voxel_rest and not native_rest:
             plan = rest_candidate(ctx, final)
         else:
             plan = ctx.child_plan(final)
@@ -605,9 +607,9 @@ def prepare_part(ctx, part):
         if (ctx.getv(op,"z_range",None)!=None or ctx.getv(op,"safe_plane_mm",None)!=None) and (not voxel_rest or len(plan["moves"]) > 0):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"Z range and safe plane require a supported fixed-axis milling operation")
             plan=clip_z_range(ctx,op,plan)
-        if voxel_rest:
-            stock = ctx.milling_stock_before(part,reports) if voxel_source == "in_process" else part["milling_stock"]
-            plan = ctx.voxel_rest_plan(stock, setup, tool, plan, park[2] - setup["origin_mm"][2])
+        if voxel_rest and not native_rest:
+            material = ctx.milling_stock_before(part,reports,False) if voxel_source == "in_process" else part["milling_stock"]
+            plan = ctx.voxel_rest_plan(material, setup, tool, plan, park[2] - setup["origin_mm"][2])
             if voxel_source == "in_process":
                 plan = ctx.overlay(plan,{"voxel_rest":ctx.overlay(plan["voxel_rest"],{"source":"in_process"})})
         coordinates = plan["coordinates"]
@@ -677,6 +679,9 @@ def prepare_part(ctx, part):
         }
         if stock_bottom != None:
             report = ctx.overlay(report, {"stock_bottom_mm": stock_bottom})
+        if native_rest:
+            material = ctx.milling_stock_before(part,reports,True) if voxel_source == "in_process" else part["milling_stock"]
+            report = ctx.native_rest_plan(part,setup,tool,report,material,voxel_source)
         reports.append(report)
     ctx.progress("operation", len(ops), len(ops))
     return reserve_tools(ctx, part, reports)
@@ -843,17 +848,18 @@ def build_trace(ctx, reports, setups, machine):
                 )
             q = pos
             segment_pad = ctx.getv(moves[src], "arc_tolerance_mm", 0)
-            trace.append(
-                {
-                    "op": op,
-                    "tool": tool,
-                    "kind": moves[src]["kind"],
-                    "q": q,
-                    "source": src,
-                    "feed_mm_min":ctx.getv(moves[src],"feed_mm_min",0),
-                    "arc_tolerance_mm": segment_pad,
-                }
-            )
+            record = {
+                "op": op,
+                "tool": tool,
+                "kind": ctx.getv(sample, "kind", moves[src]["kind"]) if pose else moves[src]["kind"],
+                "q": q,
+                "source": src,
+                "feed_mm_min": ctx.getv(moves[src], "feed_mm_min", 0),
+                "arc_tolerance_mm": segment_pad,
+            }
+            if pose and ctx.getv(sample,"kind",None) != None:
+                record = ctx.overlay(record,{"link_role":"rest_clearance"})
+            trace.append(record)
         q = add_axis(q, axis, park[axis])
         trace.append({"op": op, "tool": tool, "kind": "escape", "q": q, "source": -1})
         if len(orientation) > 0:
@@ -1097,6 +1103,10 @@ def collision_coverage(ctx, part, reports):
 
 
 def check_twin(ctx, part, reports, trace):
+    return check_twin_from(ctx,part,reports,trace,part["machine"]["park"])
+
+
+def check_twin_from(ctx, part, reports, trace, initial):
     machine = part["machine"]
     bodies = machine["bodies"]
     layout = ctx.getv(machine, "layout", "moving_spindle")
@@ -1129,7 +1139,7 @@ def check_twin(ctx, part, reports, trace):
     bodies = resolved
     limits = machine["limits"]
     issues = []
-    last = machine["park"]
+    last = initial
     for i in ctx.steps(len(trace)):
         rec = trace[i]
         q = rec["q"]

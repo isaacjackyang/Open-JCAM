@@ -199,9 +199,8 @@ function fixtureScene(stage,inspector){
           edges.push({id:"path-"+edges.length,curve:"line",rgb:link?[255,198,72]:[86,205,217],points_mm:[a,b]});
         }
         if(stats?.mode === "rotary_z") {
-          const trace=report.trace.filter(row=>row.op===id), factors=twinLinear("spindle",part.machine.layout);
-          const modelPoint=q=>setupToModel(setup,twinFrame(part.machine,rotaryTableFrame(part),q,true)(
-            factors.map((scale,i)=>q[i]*scale)).map((v,i)=>v-setup.origin_mm[i]));
+          const trace=report.trace.filter(row=>row.op===id);
+          const modelPoint=q=>setupToModel(setup,rotaryToolTipInSetup(part,setup,q));
           for(let i=1;i<trace.length;i++) {
             const a=trace[i-1].q,b=trace[i].q,link=trace[i].link_role==="fixture_avoidance";
             if(a.every((v,k)=>v===b[k]))continue;

@@ -242,10 +242,10 @@ fn read_motion(part: &Value, plan: &Value, nc: Option<&str>) -> Result<(Value, V
     Ok((verification, trace))
 }
 
-pub(crate) fn milling_stock_before(part: &Value, reports: Value) -> Result<Value> {
+pub(crate) fn milling_stock_before(part: &Value, reports: Value, conservative: bool) -> Result<Value> {
     let plan = plan_trace(part, reports)?;
     let (_, trace) = read_motion(part, &plan, None)?;
-    let mut stock = crate::milling_stock::replay(part, &plan["operations"], &trace)?;
+    let mut stock = crate::milling_stock::replay(part, &plan["operations"], &trace, conservative)?;
     Ok(stock["remaining"].take())
 }
 
@@ -285,7 +285,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
             || part["operations"].as_array().unwrap().iter().any(|op| op["voxel_rest_source"] == "in_process")))
     {
         methods::report_progress("milling-stock", 0., 1.);
-        match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
+        match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"], false) {
             Ok(stock) => result["milling_replay"] = stock,
             Err(error) => result["milling_replay_error"] = json!(error),
         }

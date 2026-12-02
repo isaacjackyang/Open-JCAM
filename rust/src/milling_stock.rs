@@ -155,7 +155,7 @@ fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
     Ok(result)
 }
 
-pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
+pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservative: bool) -> Result<Value> {
     let setups: BTreeMap<_, _> = part["setups"]
         .as_array()
         .unwrap()
@@ -187,6 +187,7 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value) -> Result<
     let [nx, ny, nz] = size;
     let stride = nx * ny;
     let pitch: Point = std::array::from_fn(|i| (hi[i] - lo[i]) / size[i] as f64);
+    let cell_radius = norm(pitch) / 2. + 1e-8;
     let centers: [Vec<f64>; 3] = std::array::from_fn(|i| {
         (0..size[i])
             .map(|j| lo[i] + (j as f64 + 0.5) * pitch[i])
@@ -294,9 +295,22 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value) -> Result<
                         } else {
                             0.
                         };
-                        if radial + cap * cap <= radius * radius + 1e-9
-                            && h + 1e-9 >= slope * radial.sqrt()
-                        {
+                        let cut = if conservative {
+                            let inner = radius - cell_radius;
+                            if inner <= 0. || h + cell_radius > flute {
+                                continue;
+                            }
+                            let in_cylinder = radial <= inner * inner;
+                            if role == "ball" {
+                                radial + (h - radius).powi(2) <= inner * inner
+                                    || (in_cylinder && h - cell_radius >= radius)
+                            } else {
+                                in_cylinder && h - cell_radius >= slope * (radial.sqrt() + cell_radius)
+                            }
+                        } else {
+                            radial + cap * cap <= radius * radius + 1e-9 && h + 1e-9 >= slope * radial.sqrt()
+                        };
+                        if cut {
                             occupied[index] = false;
                             gone.push(index);
                         }
