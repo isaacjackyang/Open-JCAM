@@ -379,6 +379,9 @@ function twinScene(host, part, cad, twin) {
   const poseFace = (face, map) => ({...face, triangles_mm: face.triangles_mm.map(tri => tri.map(map))});
   if (twin.replay) host.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
+  if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
+    host.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
+  }
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;
     if (["rotary_z", "chuck"].includes(avoided?.mode) && avoided.skipped_cut_spans > 0) {

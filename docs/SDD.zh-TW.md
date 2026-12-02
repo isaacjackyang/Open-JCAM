@@ -397,6 +397,10 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 五軸同動以控制器 RTCP（旋轉刀尖點補償）為正式輸出規格。程式在加工中指定工件座標的刀尖點和旋轉姿態，控制器依旋轉中心、裝夾與刀長執行補償。同一刀尖點換姿時，數位雙生須顯示保持工件座標而機械 XYZ 隨姿態改變。3+2 工序的定位與固定姿態切削仍個別驗證。
 
-實作優先順序為虛擬 A／C 轉台、後處理與回讀共用 RTCP 模態，以及控制器設定檔。以公開的 LinuxCNC `xyzac-trt-kins`、`M428`／`M429` remap 配置作為首個參考。應用至其他控制器時，須分別核對系列、選件、旋轉軸方向、刀長表、切削進給與啟用／解除語法。現有五軸虛擬輸出使用 CAM 預解機械軸，列為既有專案相容模式。[LinuxCNC A／C 參考配置](https://github.com/LinuxCNC/linuxcnc/tree/v2.9.4/configs/sim/axis/vismach/5axis/table-rotary-tilting)
+**A56 LinuxCNC XYZAC RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案可設定 `machine.tcp: "linuxcnc_xyzac_trt"`。後處理先使用 G43 H 選定刀長，於同動加工段用 M428 啟用 RTCP。進入分度、機械軸避讓轉場或返回停機位置前以 M429 切回機械軸路徑。回讀解析 XYZAC、WCS、G93 與切換，線性插補工件座標及旋轉軸，再求機械軸位置。軌跡細分的線性偏差上界為 0.0002 mm，行程、機件、治具與剩料通道檢查都納入上界。精確去料的掃掠體積區間另納入該上界。新建 LinuxCNC 五軸同動機台設定檔預選 RTCP，既有零件可使用 CAM 解軸模式。 [雙引擎驗收](../tests/test_parts.py) · [設定檔驗收](../tests/browser_machine_profiles.py)
 
-驗收涵蓋非零旋轉中心與 WCS、刀長變更、固定刀尖換姿、切削與進退刀時的同動插補、模態切換、停機與軸行程。碰撞、去料與估時須使用 RTCP 回讀重建的實際機械軸軌跡。缺控制器資料的配對需保留待驗收狀態。RTCP 實作與虛擬驗收排在其他刀型的精確模擬擴充之前。
+**A56 驗收。** 159 項自動化案例與 4 項 Rust 單元測試通過。固定刀尖轉動試件在兩端符合行程時，仍能找出中途 X 軸超程。非零旋轉中心及 WCS 的 581 個 RTCP 刀段，以 40 mm 和 75 mm 刀長交叉核對 LinuxCNC 2.9.4 運動學模組，端點與軟體回讀差異小於 0.000001 mm。利用測試 remap 的獨立 LinuxCNC 解譯器執行 NC 至結束。兩核心、MCP 及離線 WASM 的程式和回放一致。Chromium 驗證新設定檔、匯出及回讀顯示。精確去料的指定刀位與體積區間已做雙引擎驗證。另一高密度五軸修邊試件的 OCCT 體積區間仍可能不一致，計算會停止並回報。
+
+控制器參考環境為 LinuxCNC 2.9 的 `xyzac-trt-kins`，使用 `sparm=identityfirst` 與參考配置的 M428／M429 remap，將 `motion.tooloffset.z` 接至 `xyzac-trt-kins.tool-offset`。共同旋轉中心模型使用 `y-offset`、`z-offset` 為零，三個 `rot-point` 與工件偏置依機台和裝夾校正。軟體內的機械軸數值以刀尖為基準，控制器依 G43 H 的量測長度換算實際主軸關節。執行前對齊機台的軸向、刀具與停機基準。換刀後回到此基準的行為由實機設定驗收。 [LinuxCNC A／C 參考配置](https://github.com/LinuxCNC/linuxcnc/tree/v2.9.4/configs/sim/axis/vismach/5axis/table-rotary-tilting)
+
+其他控制器須分別核對系列、選件、旋轉軸方向、刀長表、切削進給與啟用／解除語法。實機的行程、伺服跟隨、OEM 換刀與第一件空跑列入配機驗收。待辦依序為控制器 RTCP 配對、其他刀型精確模擬、MCP 中斷復原與跨平台驗收。

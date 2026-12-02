@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
+from test_parts import rtcp_trim_project
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -106,6 +107,25 @@ with TemporaryDirectory() as directory, sync_playwright() as pw:
         btn("儲存機台設定檔").click()
         expect(status).to_contain_text("已儲存「小型銑床」")
         assert download("匯出機台設定檔") == original
+        part = rtcp_trim_project()
+        part["machine"].pop("tcp")
+        part["tool_library_name"] = "RTCP 試驗刀庫"
+        page.evaluate("p => openPart(p, 0, 'cad')",part)
+        btn("機台設定檔").click()
+        btn("新增機台").click()
+        page.get_by_label("設定檔機台架構").select_option("sim_ac")
+        expect(page.get_by_label("五軸刀尖點補償")).to_have_value("linuxcnc_xyzac_trt")
+        name.fill("RTCP 試驗機")
+        btn("儲存機台設定檔").click()
+        expect(status).to_contain_text("已儲存「RTCP 試驗機」")
+        profile = download("匯出機台設定檔")
+        assert profile["machine"]["tcp"] == "linuxcnc_xyzac_trt"
+        btn("套用已存機台至目前零件").click()
+        expect(status).to_contain_text("已套用機台「RTCP 試驗機」")
+        assert page.evaluate("partDraft.machine.tcp") == "linuxcnc_xyzac_trt"
+        btn("工件與模型").click()
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("已回讀控制器 RTCP · LinuxCNC XYZAC")).to_be_visible(timeout=90000)
     assert not errors, errors
     browser.close()
 print("CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.")

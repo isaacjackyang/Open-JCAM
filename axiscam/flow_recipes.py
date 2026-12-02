@@ -235,6 +235,56 @@ def rotate_about(q, pivot, a, c):
     ]
 
 
+def rtcp_workpiece_pose(q, pivot, origin):
+    a = radians(q[3])
+    c = radians(q[4])
+    x = q[0] - pivot[0]
+    y = q[1] - pivot[1]
+    z = q[2] - pivot[2]
+    # Undo A before C. The post writes the cutter tip relative to the active WCS.
+    v = y*cos(a) + z*sin(a)
+    return [
+        pivot[0] + x*cos(c) + v*sin(c) - origin[0],
+        pivot[1] - x*sin(c) + v*cos(c) - origin[1],
+        pivot[2] - y*sin(a) + z*cos(a) - origin[2],
+        q[3], q[4],
+    ]
+
+
+def rtcp_machine_pose(pose, pivot, origin):
+    # These are the tip-referenced axes. LinuxCNC applies the active G43
+    # gauge offset to the spindle joint using the controller tool table.
+    p = [pose[0]+origin[0], pose[1]+origin[1], pose[2]+origin[2]]
+    q = rotate_about(p,pivot,radians(pose[3]),radians(pose[4]))
+    return [q[0],q[1],q[2],pose[3],pose[4]]
+
+
+def rtcp_machine_span(ctx, start, stop, pivot, origin):
+    turn = radians(abs(stop[3]-start[3])+abs(stop[4]-start[4]))
+    dx = stop[0]-start[0]
+    dy = stop[1]-start[1]
+    dz = stop[2]-start[2]
+    span = hypot(hypot(dx,dy),dz)
+    ox = origin[0]-pivot[0]
+    oy = origin[1]-pivot[1]
+    oz = origin[2]-pivot[2]
+    arm = max(hypot(hypot(start[0]+ox,start[1]+oy),start[2]+oz),
+              hypot(hypot(stop[0]+ox,stop[1]+oy),stop[2]+oz))
+    # For a linear TCP and joint angles the rotational composition contributes
+    # at most turn^2 * arm + 2 * turn * span to the second derivative.
+    bound = (turn*turn*arm + 2*turn*span)/8
+    count = max(1,ceil(sqrt(bound/0.0002)))
+    require(count <= 4096,"RTCP block exceeds the machine replay subdivision budget")
+    samples = []
+    for i in ctx.steps(count-1):
+        t = (i+1)/count
+        pose = []
+        for k in ctx.steps(5):
+            pose.append(start[k]+t*(stop[k]-start[k]))
+        samples.append(rtcp_machine_pose(pose,pivot,origin))
+    return {"samples":samples,"error_mm":bound/(count*count)}
+
+
 def indexed_trial(ctx, part, op, setup, job, ac):
     machine = part["machine"]
     pivot = machine["pivot_mm"]
@@ -1163,8 +1213,9 @@ def check_twin_from(ctx, part, reports, trace, initial):
         rec = trace[i]
         q = rec["q"]
         arc_pad = ctx.getv(rec, "arc_tolerance_mm", 0)
+        tcp_pad = ctx.getv(rec, "rtcp_tolerance_mm", 0)
         for k in ctx.steps(5):
-            pad = arc_pad if k < 2 else 0
+            pad = max(arc_pad,tcp_pad) if k < 2 else tcp_pad if k == 2 else 0
             require(
                 limits[k][0] + pad <= q[k] <= limits[k][1] - pad
                 and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad),
@@ -1219,9 +1270,10 @@ def check_twin_from(ctx, part, reports, trace, initial):
                 if pair[1] == "shank"
                 else ctx.lookup(bodies, pair[1])
             )
-            hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, arc_pad)
+            margin = max(arc_pad,tcp_pad)
+            hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, margin)
             if not hit and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
-                hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, arc_pad)
+                hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin)
             if hit:
                 issues.append(
                     {
@@ -1358,6 +1410,13 @@ def part_blocks(ctx, part, reports, trace):
         "duplicate machine macro action or code",
     )
     dialect = reports[0]["job"]["post"]
+    controller_tcp = ctx.getv(machine,"tcp","cam_axes") == "linuxcnc_xyzac_trt"
+    if controller_tcp:
+        require(dialect == "linuxcnc" and machine["model"] == "xyzac",
+                "RTCP reference profile requires LinuxCNC and an XYZAC table")
+        for i in ctx.steps(len(macros)):
+            require(macros[i]["code"] != 428 and macros[i]["code"] != 429,
+                    "RTCP profile reserves M428 and M429")
     if dialect == "linuxcnc":
         header = [
             [
@@ -1390,10 +1449,13 @@ def part_blocks(ctx, part, reports, trace):
             ],
         ]
     header.append([["M", 5]])
+    if controller_tcp:
+        header.append([["M", 429]])
     blocks = [{"op": "", "source": -1, "rows": header}]
     last = machine["park"]
     last_slot = -1
     old_wcs = -1
+    tcp = False
     for i in ctx.steps(len(trace)):
         rec = trace[i]
         kind = rec["kind"]
@@ -1411,6 +1473,7 @@ def part_blocks(ctx, part, reports, trace):
             tool = ctx.lookup(part["tools"], rep["tool"])
             origin = setup["origin_mm"]
             mode = rep["plan"]["coordinates"]
+            tcp_operation = controller_tcp and mode == "tool_pose"
             native_arc = job["method"] == "xy_arc" and not ctx.getv(rep["plan"],"linearized_fixture_arc",False)
             if native_arc and dialect == "linuxcnc":
                 rows.append([["G", 91.1]])
@@ -1489,6 +1552,13 @@ def part_blocks(ctx, part, reports, trace):
                     ]
                 )
         else:
+            # Keep machine-coordinate escape, indexing and fixture transitions
+            # on their planned joint paths. Apply TCP within the work path.
+            role = ctx.getv(rec,"link_role","")
+            next_tcp = tcp_operation and rec["source"] >= 0 and role != "fixture_avoidance" and role != "rest_clearance"
+            if next_tcp != tcp:
+                rows.append([["M",428 if next_tcp else 429]])
+                tcp = next_tcp
             dc = abs(q[4] - last[4])
             da = abs(q[3] - last[3])
             changing = indexed and dc > 0.00000001
@@ -1568,9 +1638,10 @@ def part_blocks(ctx, part, reports, trace):
             elif kind != "sync_reverse" and (
                 travel > 0.00000001 or da + dc > 0.00000001
             ):
-                row = [["G", 1], ["X", q[0] - origin[0]]]
-                row.append(["Y", q[1] - origin[1]])
-                row.append(["Z", q[2] - origin[2]])
+                coordinates = rtcp_workpiece_pose(q,machine["pivot_mm"],origin) if tcp else [
+                    q[0]-origin[0],q[1]-origin[1],q[2]-origin[2]
+                ]
+                row = [["G", 1], ["X",coordinates[0]], ["Y",coordinates[1]], ["Z",coordinates[2]]]
                 if mode == "tool_pose" or mode == "XYZA" or mode == "XYZAC":
                     row.append(["A", q[3]])
                 if mode == "tool_pose" or mode == "XYZAC" or live:
@@ -1589,9 +1660,14 @@ def part_blocks(ctx, part, reports, trace):
                         )
                         + tool["stickout_mm"]
                     )
+                    rate = feed
+                    if tcp:
+                        start = rtcp_workpiece_pose(last,pivot,origin)
+                        travel = hypot(hypot(coordinates[0]-start[0],coordinates[1]-start[1]),coordinates[2]-start[2])
+                        rate = min(feed,machine["linear_rate"])
                     duration = max(
                         0.02 / 60,
-                        (travel + arm * radians(da + dc)) / feed,
+                        (travel + arm * radians(da + dc)) / rate,
                         max(da, dc) / machine["rotary_rate"],
                     )
                     rows.append([["G", 93]])
@@ -1684,6 +1760,8 @@ def rotary_nc_trace(ctx, part, trace, groups):
     q = machine["park"]
     elapsed = 0
     inverse_time = False
+    controller_tcp = ctx.getv(machine,"tcp","cam_axes") == "linuxcnc_xyzac_trt"
+    tcp = False
     spindle_rpm = 0
     spindle_direction = 0
     return_line = 0
@@ -1702,6 +1780,8 @@ def rotary_nc_trace(ctx, part, trace, groups):
         duration = 0
         auxiliary = []
         sync = None
+        tcp_samples = []
+        tcp_pad = 0
         if return_line != 0:
             require(rec["kind"] == "sync_reverse", "missing synchronized tap return")
             q = return_position
@@ -1743,6 +1823,13 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         spindle_direction = 1 if row[k][1] == 3 else -1 if row[k][1] == 4 else 0
                 if has_auxiliary:
                     auxiliary.append({"line": group["line_numbers"][j], "words": row})
+                if controller_tcp and row[0][0] == "M":
+                    if row[0][1] == 428:
+                        require(not tcp and rec["source"] >= 0 and line == 0,"invalid RTCP enable")
+                        tcp = True
+                    elif row[0][1] == 429:
+                        require(tcp and line == 0,"invalid RTCP cancel")
+                        tcp = False
                 if row[0][0] == "G":
                     g = row[0][1]
                     if g == 93 or g == 94:
@@ -1753,17 +1840,24 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         require(line == 0, "multiple NC moves for one trace sample")
                         origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
                         previous = q
+                        coordinate_offset = origin
+                        programmed_start = q
+                        if tcp:
+                            require(g == 1 and inverse_time,"RTCP requires linear G93 interpolation")
+                            programmed_start = rtcp_workpiece_pose(q,machine["pivot_mm"],origin)
+                            q = programmed_start
+                            coordinate_offset = [0,0,0]
                         feed = 0
                         lead = 0
                         for k in ctx.steps(len(row)):
                             key = row[k][0]
                             value = row[k][1]
                             if key == "X":
-                                q = add_axis(q, 0, value + origin[0])
+                                q = add_axis(q, 0, value + coordinate_offset[0])
                             elif key == "Y":
-                                q = add_axis(q, 1, value + origin[1])
+                                q = add_axis(q, 1, value + coordinate_offset[1])
                             elif key == "Z":
-                                q = add_axis(q, 2, value + origin[2])
+                                q = add_axis(q, 2, value + coordinate_offset[2])
                             elif key == "A":
                                 q = add_axis(q, 3, value)
                             elif key == "C":
@@ -1773,6 +1867,11 @@ def rotary_nc_trace(ctx, part, trace, groups):
                             elif key == "K":
                                 lead = value
                                 feed = value * spindle_rpm
+                        if tcp:
+                            span = rtcp_machine_span(ctx,programmed_start,q,machine["pivot_mm"],origin)
+                            tcp_samples = span["samples"]
+                            tcp_pad = span["error_mm"]
+                            q = rtcp_machine_pose(q,machine["pivot_mm"],origin)
                         require(feed > 0, "rotary NC replay requires positive feed")
                         travel = hypot(hypot(q[0] - previous[0], q[1] - previous[1]), q[2] - previous[2])
                         duration = 60 / feed if g == 1 and inverse_time else 60 * travel / feed
@@ -1791,6 +1890,15 @@ def rotary_nc_trace(ctx, part, trace, groups):
         for k in ctx.steps(5):
             require(abs(q[k] - rec["q"][k]) < 0.000001,
                     "rotary NC endpoint differs from the virtual machine trace")
+        if len(tcp_samples) > 0:
+            duration = duration/(len(tcp_samples)+1)
+            require(len(result)+len(tcp_samples) < 250000,"RTCP replay exceeds machine sample budget")
+            for j in ctx.steps(len(tcp_samples)):
+                elapsed = elapsed+duration
+                result.append(ctx.overlay(rec,{
+                    "q":tcp_samples[j], "nc_line":line, "nc_auxiliary":[],
+                    "motion_s":duration, "elapsed_motion_s":elapsed, "rtcp_tolerance_mm":tcp_pad,
+                }))
         elapsed = elapsed + duration
         sample = ctx.overlay(rec, {
             "q": q, "nc_line": line, "nc_auxiliary": auxiliary,
@@ -1798,8 +1906,11 @@ def rotary_nc_trace(ctx, part, trace, groups):
         })
         if sync != None:
             sample = ctx.overlay(sample, {"spindle_sync": sync})
+        if tcp_pad > 0:
+            sample = ctx.overlay(sample,{"rtcp_tolerance_mm":tcp_pad})
         result.append(sample)
     require(return_line == 0 and len(arc) == 0, "incomplete rotary NC motion")
+    require(not tcp,"RTCP mode remained active at program end")
     ctx.progress("readback", 1, 1)
     return result
 

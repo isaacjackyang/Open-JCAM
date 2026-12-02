@@ -84,7 +84,7 @@ class Context(methods.Context):
     def milling_stock_before(project, reports, conservative):
         ctx = Context()
         plan = plan_trace(ctx, project, reports)
-        _, trace = read_motion(ctx, project, plan, None)
+        _, trace = read_motion(ctx, project, plan, None, verify_access=False)
         return milling_stock.replay(project, plan["operations"], trace, conservative=conservative)["remaining"]
 
     @staticmethod
@@ -153,8 +153,23 @@ def estimate_time(project, progress=None):
 
 
 def simulate(project, progress=None):
-    report = plan(project, progress)
+    report = motion_plan(project, progress)
     return audit(project, report, progress)
+
+
+def controller_tcp(project):
+    machine = project.get("machine") if isinstance(project, dict) else None
+    return isinstance(machine, dict) and machine.get("tcp") == "linuxcnc_xyzac_trt"
+
+
+def motion_plan(project, progress=None):
+    report = plan(project, progress)
+    if controller_tcp(project):
+        ctx = Context()
+        ctx.on_progress = progress
+        _, trace = read_motion(ctx, project, report, None)
+        return report | {"trace": trace}
+    return report
 
 
 def audit(project, report, progress=None):
@@ -174,12 +189,23 @@ def audit(project, report, progress=None):
 
 def blocks(project, progress=None):
     report = plan(project, progress)
+    ctx = Context()
+    ctx.on_progress = progress
+    tcp = controller_tcp(project)
+    if not tcp:
+        check_enclosure(project, report, progress)
+    groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
+    if tcp:
+        _, trace = read_motion(ctx, project, report, None, groups=groups)
+        check_enclosure(project, report | {"trace": trace}, progress)
+    return groups
+
+
+def check_enclosure(project, report, progress=None):
     twin = audit(project, report, progress)
     if twin["issues"]:
         raise ValueError("machine enclosure collision: " + str(twin["issues"][0]))
-    ctx = Context()
-    ctx.on_progress = progress
-    return flow.part_blocks(ctx, project, report["operations"], report["trace"])
+    return twin
 
 
 def guard(n):
@@ -278,27 +304,41 @@ def post(project, progress=None):
     lines, mapping, _ = program(groups)
     text = "\n".join(lines) + "\n"
     dialect = project["operations"][0]["job"]["post"]
+    read = readback(groups, text)
+    if controller_tcp(project) and "M428" in lines:
+        read["tcp"] = project["machine"]["tcp"]
     return dict(
         post=dialect,
         extension=POSTS[dialect]["extension"],
         nc=text,
-        readback=readback(groups, text),
+        readback=read,
         verification="virtual_part_program",
     )
 
 
 def verify(project, text):
+    if controller_tcp(project):
+        report = plan(project)
+        verification, trace = read_motion(Context(), project, report, text)
+        check_enclosure(project, report | {"trace": trace})
+        return verification
     return readback(blocks(project), text)
 
 
-def read_motion(ctx, project, report, text):
-    groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
+def read_motion(ctx, project, report, text, *, groups=None, verify_access=True):
+    if groups is None:
+        groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
     if text is None:
         text = "\n".join(program(groups)[0]) + "\n"
     rotary_groups = []
     verification = readback(groups, text, rotary_groups=rotary_groups)
     trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
     rotary_fixtures.verify_rotary_fixture_nc(ctx,project,report["operations"],trace)
+    if controller_tcp(project):
+        if verify_access:
+            native_rest.verify_native_rtcp_links(ctx, project, report["operations"], trace)
+        if any(row == [["M", 428]] for group in rotary_groups for row in group["rows"]):
+            verification["tcp"] = project["machine"]["tcp"]
     return verification, trace
 
 
@@ -312,12 +352,14 @@ def replay_nc(project, text=None, progress=None):
         op["job"]["post"] not in replay_posts for op in report["operations"]
     ):
         raise ValueError("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post")
-    simulation = audit(project, report, progress)
-    if simulation["issues"]:
-        raise ValueError("machine enclosure collision: " + str(simulation["issues"][0]))
     ctx = Context()
     ctx.on_progress = progress
-    verification, trace = read_motion(ctx, project, report, text)
+    if controller_tcp(project):
+        verification, trace = read_motion(ctx, project, report, text)
+        simulation = check_enclosure(project, report | {"trace": trace}, progress)
+    else:
+        simulation = check_enclosure(project, report, progress)
+        verification, trace = read_motion(ctx, project, report, text)
     result = dict(
         plan=report | {"trace": trace},
         simulation=simulation,

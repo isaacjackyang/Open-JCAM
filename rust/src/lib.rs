@@ -342,7 +342,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "exact-stock-descriptor" {
         let part = input.get("project").unwrap_or(input);
-        let plan = parts::plan(part)?;
+        let plan = parts::motion_plan(part)?;
         let mut d = methods::workflow(
             "exact_geometry",
             &[

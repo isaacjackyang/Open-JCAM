@@ -102,10 +102,10 @@ def rotary_stock_body(ctx, part, setup, envelopes):
     return rotary_box_body(ctx,setup,points,envelopes["frame"],envelopes["layout"],0,envelopes["pivot"])
 
 
-def fixture_pair_hit(ctx, body, fixture, a, b, pivot):
+def fixture_pair_hit(ctx, body, fixture, a, b, pivot, tolerance):
     ring = ctx.getv(fixture,"spin_radius",[])
     if len(ring) == 0:
-        return swept_collision(ctx,body,fixture,a,b,pivot,0,fixture["margin_mm"])
+        return swept_collision(ctx,body,fixture,a,b,pivot,0,fixture["margin_mm"]+tolerance)
     if body["frame"] == "chuck_c":
         # Both bodies rotate rigidly together, so their separation is constant.
         zero = [0,0,0,0,0]
@@ -132,7 +132,7 @@ def scene_component_hit(ctx, envelopes, a, b):
         body = fixtures[j]
         if ctx.getv(body,"scene_id",None) != None:
             for k in ctx.steps(len(components)):
-                if fixture_pair_hit(ctx,components[k],body,a,b,envelopes["pivot"]):
+                if fixture_pair_hit(ctx,components[k],body,a,b,envelopes["pivot"],ctx.getv(envelopes,"path_tolerance_mm",0)):
                     return True
     return False
 
@@ -142,7 +142,7 @@ def rotary_fixture_hit(ctx, envelopes, a, b):
     bodies = envelopes["tool"]
     for j in ctx.steps(len(fixtures)):
         for k in ctx.steps(len(bodies)):
-            if fixture_pair_hit(ctx,bodies[k],fixtures[j],a,b,envelopes["pivot"]):
+            if fixture_pair_hit(ctx,bodies[k],fixtures[j],a,b,envelopes["pivot"],ctx.getv(envelopes,"path_tolerance_mm",0)):
                 return True
     if len(envelopes["components"]) > 0:
         return scene_component_hit(ctx,envelopes,a,b)
@@ -533,6 +533,8 @@ def verify_rotary_fixture_nc(ctx, part, reports, trace):
                 tool = ctx.lookup(part["tools"],rep["tool"])
                 envelopes = ctx.overlay(rotary_envelopes(ctx,part,setup,tool),{"tool":[]})
         if envelopes != None:
-            require(not rotary_fixture_hit(ctx,envelopes,last,row["q"]),"NC readback enters rotary fixture clearance")
+            pad = ctx.getv(row,"rtcp_tolerance_mm",0)
+            current = ctx.overlay(envelopes,{"path_tolerance_mm":pad}) if pad > 0 else envelopes
+            require(not rotary_fixture_hit(ctx,current,last,row["q"]),"NC readback enters rotary fixture clearance")
         last = row["q"]
     return True

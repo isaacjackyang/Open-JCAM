@@ -603,6 +603,9 @@
             "xyzc"
           ]
         },
+        "tcp": {
+          "enum": ["cam_axes", "linuxcnc_xyzac_trt"]
+        },
         "park": {
           "type": "array",
           "items": {

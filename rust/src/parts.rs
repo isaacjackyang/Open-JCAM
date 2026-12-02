@@ -68,18 +68,42 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {
-    twin(part, &plan(part)?)
+    twin(part, &motion_plan(part)?)
 }
-fn blocks(part: &Value) -> Result<Value> {
-    let p = plan(part)?;
-    let report = twin(part, &p)?;
+fn controller_tcp(part: &Value) -> bool {
+    part["machine"]["tcp"] == "linuxcnc_xyzac_trt"
+}
+pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
+    let mut planned = plan(part)?;
+    if controller_tcp(part) {
+        let (_, trace) = read_motion(part, &planned, None, true)?;
+        planned["trace"] = trace;
+    }
+    Ok(planned)
+}
+fn checked_program(part: &Value) -> Result<Program> {
+    let mut p = plan(part)?;
+    let tcp = controller_tcp(part);
+    if !tcp {
+        check_enclosure(part, &p)?;
+    }
+    let nc = program(call(
+        "part_blocks",
+        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+    )?)?;
+    if tcp {
+        let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
+        p["trace"] = trace;
+        check_enclosure(part, &p)?;
+    }
+    Ok(nc)
+}
+fn check_enclosure(part: &Value, plan: &Value) -> Result<Value> {
+    let report = twin(part, plan)?;
     if let Some(hit) = report["issues"].get(0) {
         return Err(format!("machine enclosure collision: {hit}"));
     }
-    call(
-        "part_blocks",
-        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
-    )
+    Ok(report)
 }
 struct Program {
     lines: Vec<String>,
@@ -210,21 +234,35 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
     )
 }
 pub fn post(part: &Value) -> Result<Value> {
-    let p = program(blocks(part)?)?;
+    let p = checked_program(part)?;
     let nc = p.lines.join("\n") + "\n";
     let dialect = &part["operations"][0]["job"]["post"];
     let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
-    Ok(
-        json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],"verification":"virtual_part_program","readback":readback(&p,&nc,None)?,"nc":nc}),
-    )
+    let mut read = readback(&p, &nc, None)?;
+    if controller_tcp(part) && p.lines.iter().any(|line| line == "M428") {
+        read["tcp"] = part["machine"]["tcp"].clone();
+    }
+    Ok(json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],
+              "verification":"virtual_part_program","readback":read,"nc":nc}))
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
-    readback(&program(blocks(part)?)?, nc, None)
+    if controller_tcp(part) {
+        let mut planned = plan(part)?;
+        let (verification, trace) = read_motion(part, &planned, Some(nc), true)?;
+        planned["trace"] = trace;
+        check_enclosure(part, &planned)?;
+        return Ok(verification);
+    }
+    readback(&checked_program(part)?, nc, None)
 }
-fn read_motion(part: &Value, plan: &Value, nc: Option<&str>) -> Result<(Value, Value)> {
+fn read_motion(part: &Value, plan: &Value, nc: Option<&str>, verify_access: bool) -> Result<(Value, Value)> {
     let p = program(call(
         "part_blocks", &[part.clone(), plan["operations"].clone(), plan["trace"].clone()],
     )?)?;
+    read_program_motion(part, plan, &p, nc, verify_access)
+}
+fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>,
+                       verify_access: bool) -> Result<(Value, Value)> {
     let generated;
     let nc = match nc {
         Some(text) => text,
@@ -234,17 +272,25 @@ fn read_motion(part: &Value, plan: &Value, nc: Option<&str>) -> Result<(Value, V
         }
     };
     let mut groups = Vec::new();
-    let verification = readback(&p, nc, Some(&mut groups))?;
+    let mut verification = readback(p, nc, Some(&mut groups))?;
     let trace = call("rotary_nc_trace", &[part.clone(), plan["trace"].clone(), json!(groups)])?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         call("verify_rotary_fixture_nc", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
+    }
+    if controller_tcp(part) {
+        if verify_access {
+            call("verify_native_rtcp_links", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
+        }
+        if p.lines.iter().any(|line| line == "M428") {
+            verification["tcp"] = part["machine"]["tcp"].clone();
+        }
     }
     Ok((verification, trace))
 }
 
 pub(crate) fn milling_stock_before(part: &Value, reports: Value, conservative: bool) -> Result<Value> {
     let plan = plan_trace(part, reports)?;
-    let (_, trace) = read_motion(part, &plan, None)?;
+    let (_, trace) = read_motion(part, &plan, None, false)?;
     let mut stock = crate::milling_stock::replay(part, &plan["operations"], &trace, conservative)?;
     Ok(stock["remaining"].take())
 }
@@ -262,14 +308,18 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     {
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
-    let simulation = twin(part, &plan)?;
-    if let Some(hit) = simulation["issues"].get(0) {
-        return Err(format!("machine enclosure collision: {hit}"));
-    }
-    let (verification, trace) = read_motion(part, &plan, nc)?;
-    let duration = trace.as_array().and_then(|rows| rows.last())
+    let (simulation, verification) = if controller_tcp(part) {
+        let (verification, trace) = read_motion(part, &plan, nc, true)?;
+        plan["trace"] = trace;
+        (check_enclosure(part, &plan)?, verification)
+    } else {
+        let simulation = check_enclosure(part, &plan)?;
+        let (verification, trace) = read_motion(part, &plan, nc, true)?;
+        plan["trace"] = trace;
+        (simulation, verification)
+    };
+    let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
-    plan["trace"] = trace;
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
     if part["machine"]["model"] == "xyzc" && !part["machine"]["turn_blank"].is_null() {
         methods::report_progress("chuck-stock", 0., 1.);

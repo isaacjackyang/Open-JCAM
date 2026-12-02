@@ -35,6 +35,21 @@ def single(project, method, tool):
     return project | {"operations": [op]}
 
 
+def rtcp_trim_project():
+    project = single(plate(), "trim5", "T1")
+    project.pop("cad")
+    project["machine"].update(model="xyzac", bodies=[], collision_pairs=[],
+                              pivot_mm=[2,-3,4], park=[8,4,32,0,0], tcp="linuxcnc_xyzac_trt")
+    project["setups"][0]["origin_mm"] = [1,2,3]
+    project["tools"][0].update(flute_mm=12, stickout_mm=28)
+    job = project["operations"][0]["job"]
+    job["spindle_rpm"] = 200
+    job["parameters"].update(ruled_low=[[-1,0,-.5],[1,0,-.5]],
+                             ruled_high=[[-.7,.7,4],[1.3,-.7,4]])
+    project["inspection_stock"] = dict(min_mm=[-4,-4,-4], max_mm=[4,4,0], pitch_mm=.5)
+    return project
+
+
 def voxel_rest_project(method="rest_rough"):
     project = single(fixture("arc.part.json"), method, "T2")
     project.pop("cad", None)
@@ -267,6 +282,71 @@ class PartProjects(unittest.TestCase):
                 for read in (parts.replay_nc, lambda p, n: rust("replay-nc", {"project": p, "nc": n})):
                     with self.assertRaisesRegex(ValueError, "line"):
                         read(project, bad)
+
+    def test_linuxcnc_rtcp_posts_workpiece_coordinates_and_audits_readback(self):
+        project = rtcp_trim_project()
+        output = parts.post(project)
+        self.assertEqual(output, rust("post", project))
+        code = output["nc"]
+        lines = code.splitlines()
+        self.assertEqual([line for line in lines if line in ("M428","M429")],["M429","M428","M429"])
+        self.assertLess(lines.index("G43 H1"),lines.index("M428"))
+        replay = parts.replay_nc(project,code)
+        trace = replay["plan"]["trace"]
+        near_tree(self,replay,rust("replay-nc",{"project":project,"nc":code}))
+        self.assertEqual(trace[-1]["q"],project["machine"]["park"])
+        self.assertEqual(replay["readback"]["tcp"],"linuxcnc_xyzac_trt")
+        self.assertEqual(parts.verify(project,code),output["readback"])
+        self.assertTrue(replay["milling_replay"]["events"])
+        self.assertAlmostEqual(replay["elapsed_motion_s"],parts.estimate_time(project)["programmed_motion_s"],places=5)
+        sample = next(row for row in reversed(trace) if row["kind"] == "cut")
+        words = {word[0]:float(word[1:]) for word in lines[sample["nc_line"]-1].split()}
+        origin = project["setups"][0]["origin_mm"]
+        pivot = project["machine"]["pivot_mm"]
+        x,y,z = [v-o for v,o in zip(sample["q"],pivot)]
+        a,c = [math.radians(words[key]) for key in "AC"]
+        v = y*math.cos(a)+z*math.sin(a)
+        point = [x*math.cos(c)+v*math.sin(c), -x*math.sin(c)+v*math.cos(c), -y*math.sin(a)+z*math.cos(a)]
+        for i,key in enumerate("XYZ"):
+            self.assertAlmostEqual(point[i]+pivot[i]-origin[i],words[key])
+        self.assertGreater(math.dist([words[key]+origin[i] for i,key in enumerate("XYZ")],sample["q"][:3]),.01)
+        for run in (parts.replay_nc,lambda p,n:rust("replay-nc",{"project":p,"nc":n})):
+            with self.assertRaisesRegex(ValueError,"line"):
+                run(project, code.replace("M428","M429"))
+
+        indexed = fixture("indexed-side.part.json")
+        indexed["machine"]["tcp"] = project["machine"]["tcp"]
+        self.assertNotIn("M428",parts.post(indexed)["nc"].splitlines())
+        project["operations"][0]["job"]["post"] = "fanuc"
+        for run in (parts.post,lambda p:rust("post",p)):
+            with self.assertRaisesRegex(ValueError,"RTCP reference profile requires LinuxCNC"):
+                run(project)
+
+    def test_rtcp_stationary_tip_exposes_midspan_axis_overtravel(self):
+        project = rtcp_trim_project()
+        report = parts.plan(project)["operations"]
+        project["setups"][0]["origin_mm"] = [0,0,0]
+        edge = 5*math.sqrt(3)
+        park = [edge,-5,0,0,-30]
+        stop = [edge,5,0,0,30]
+        project["machine"].update(pivot_mm=[0,0,0],park=park)
+        project["machine"]["limits"][0] = [-100,9]
+        base = {"op":"trim5","tool":"T1","source":-1}
+        trace = [base | {"kind":"begin","q":park},base | {"source":1,"kind":"cut","q":stop},
+                 base | {"kind":"park","q":park}]
+        plan = {"operations":report,"trace":trace}
+        ctx = parts.Context()
+        self.assertFalse(flow_recipes.check_twin(ctx,project,report,trace)["issues"])
+        _, decoded = parts.read_motion(ctx,project,plan,None)
+        cuts = [row for row in decoded if row["kind"] == "cut"]
+        self.assertGreater(len(cuts),2)
+        self.assertGreater(max(row["q"][0] for row in cuts),9.999)
+        self.assertEqual(len({row["nc_line"] for row in cuts}),1)
+        for row in cuts:
+            self.assertAlmostEqual(math.hypot(*row["q"][:2]),10,places=6)
+            self.assertGreater(row["rtcp_tolerance_mm"],0)
+        with self.assertRaisesRegex(ValueError,"machine travel exceeded"):
+            flow_recipes.check_twin(ctx,project,report,decoded)
 
     def test_rotary_replay_of_virtual_controller_posts(self):
         for name in ("fourth-axis.part.json", "indexed-side.part.json"):

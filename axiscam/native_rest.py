@@ -170,7 +170,7 @@ def axial_stock_hit(ctx, snapshot, tool, matrix, q, lift, margin):
     return False
 
 
-def native_link_stock_hit(ctx, snapshot, setup, tool, pivot, a, b):
+def native_link_stock_hit(ctx, snapshot, setup, tool, pivot, a, b, path_tolerance):
     origin = setup["origin_mm"]
     reach = tool["stickout_mm"]+tool["holder_length_mm"]+tool["holder_diameter_mm"]/2
     arm = 0
@@ -183,7 +183,7 @@ def native_link_stock_hit(ctx, snapshot, setup, tool, pivot, a, b):
     linear = hypot(hypot(b[0]-a[0],b[1]-a[1]),b[2]-a[2])
     turn = radians(abs(b[3]-a[3])+abs(b[4]-a[4]))
     # The cutter assembly at the midpoint, padded to cover the whole joint span.
-    margin = (linear+arm*turn)/2+0.000001+arm*0.000000002
+    margin = (linear+arm*turn)/2+0.000001+arm*0.000000002+path_tolerance
     return axial_stock_hit(ctx,snapshot,tool,stock_transform(ctx,setup,snapshot,mid,pivot),mid,0,margin)
 
 
@@ -210,9 +210,41 @@ def verify_native_link_stock(ctx, part, setup, tool, plan, snapshot):
             q = sample["xyzac"]
             check = plan["moves"][sample["pose"]]["kind"] != "cut"
         if check:
-            require(not native_link_stock_hit(ctx,snapshot,setup,tool,pivot,last,q),
+            require(not native_link_stock_hit(ctx,snapshot,setup,tool,pivot,last,q,0),
                     "native side exit intersects remaining stock; clear the access channel first")
         last = q
+    return True
+
+
+def verify_native_rtcp_links(ctx, part, reports, trace):
+    machine = part["machine"]
+    previous_reports = []
+    snapshot = None
+    for i in ctx.steps(len(trace)):
+        row = trace[i]
+        if row["kind"] == "begin":
+            report = ctx.lookup(reports,row["op"])
+            snapshot = None
+            job = report["job"]
+            source = ctx.getv(job["parameters"],"native_source",{})
+            if len(ctx.getv(source,"access_links",[])) > 0:
+                op = ctx.lookup(part["operations"],row["op"])
+                if ctx.getv(op,"voxel_rest_source","imported") == "in_process":
+                    snapshot = ctx.milling_stock_before(part,previous_reports,True)
+                else:
+                    snapshot = part["milling_stock"]
+                setup = ctx.lookup(part["setups"],report["setup"])
+                tool = ctx.lookup(part["tools"],row["tool"])
+                origin = setup["origin_mm"]
+            previous_reports.append(report)
+        elif snapshot != None and len(snapshot["occupied"]) > 0 and row["kind"] != "cut":
+            a = trace[i-1]["q"]
+            b = row["q"]
+            start = [a[0]-origin[0],a[1]-origin[1],a[2]-origin[2],a[3],a[4]]
+            stop = [b[0]-origin[0],b[1]-origin[1],b[2]-origin[2],b[3],b[4]]
+            require(not native_link_stock_hit(ctx,snapshot,setup,tool,machine["pivot_mm"],start,stop,
+                                             ctx.getv(row,"rtcp_tolerance_mm",0)),
+                    "RTCP native side exit intersects remaining stock")
     return True
 
 

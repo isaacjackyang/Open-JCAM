@@ -10,7 +10,7 @@ def simulate(request, *, python=None, lib=None):
     if not isinstance(request, dict):
         raise ValueError("expected a part or an exact-stock request")
     project = request.get("project", request)
-    report = parts.plan(project)
+    report = parts.motion_plan(project)
     d = exact_geometry(parts.Context(), project, report["operations"], report["trace"])
     cad = project.get("cad", {})
     d["cad"] = {k:v for k,v in cad.items() if k in ("kind","exchange_base64","sha256","exchange_placement")}

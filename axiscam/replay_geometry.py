@@ -200,7 +200,7 @@ def replay_geometry(ctx, part, reports, trace, rotary):
                 require(roles[n]["shape"] != "drill", "exact drill sweep requires fixed rotary angles during cutting")
                 segments.append([i,n,pass_id,stock_joint(previous,origin),stock_joint(q,origin),True])
             else:
-                require(not swept_collision(ctx,cutter,blank,previous,q,pivot,0,blank["margin_mm"]),
+                require(not swept_collision(ctx,cutter,blank,previous,q,pivot,0,blank["margin_mm"]+ctx.getv(m,"rtcp_tolerance_mm",0)),
                         "cannot verify stock clearance while indexing in exact mode")
             transform = stock_transform(ctx,active,setup,q,pivot)
         elif i > 0 and (
@@ -283,7 +283,7 @@ def exact_geometry(ctx, part, reports, trace):
                 shape, {"arc_center": rep["job"]["parameters"]["arc_center"]}
             )
         tools.append(shape)
-    return {
+    result = {
         "bounds_mm": data["bounds_mm"],
         "bounds_source": data["bounds_source"],
         "segments": data["segments"],
@@ -294,6 +294,12 @@ def exact_geometry(ctx, part, reports, trace):
         "last_step": data["last_step"],
         "setup": ctx.lookup(part["setups"], data["setup"]),
     }
+    if ctx.getv(part["machine"],"tcp","cam_axes") == "linuxcnc_xyzac_trt":
+        margins = []
+        for i in ctx.steps(len(trace)):
+            margins.append(ctx.getv(trace[i],"rtcp_tolerance_mm",0))
+        result = ctx.overlay(result,{"path_tolerances_mm":margins})
+    return result
 
 
 def playback_segments(ctx, segments, shapes):

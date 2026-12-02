@@ -120,6 +120,17 @@ class ExactStock(unittest.TestCase):
         for actual, expected in zip(native["rotary_sweep"]["removed_mm3_range"],interval):
             self.assertAlmostEqual(actual,expected,places=6)
 
+        p["machine"]["tcp"] = "linuxcnc_xyzac_trt"
+        decoded = parts.motion_plan(p)["trace"]
+        first_cut = next(i for i,row in enumerate(decoded) if row["kind"] == "cut")
+        request = {"project":p,"step":first_cut,"sweep_mm":.08}
+        checkpoint = exact_stock.simulate(request)["rotary_sweep"]
+        self.assertGreater(checkpoint["subdivisions"],0)
+        self.assertLess(checkpoint["removed_mm3_range"][0],checkpoint["removed_mm3_range"][1])
+        native = rust("exact-stock",request)["rotary_sweep"]
+        for actual,expected in zip(native["removed_mm3_range"],checkpoint["removed_mm3_range"]):
+            self.assertAlmostEqual(actual,expected,places=6)
+
     def test_indexed_drilling_in_one_material_frame(self):
         volume = lambda depth: math.pi * 1.5**2 * (depth - 1 / math.tan(math.radians(59)))
         for c in (0,90):

@@ -25,7 +25,10 @@ def disk(radius, p):
 def flat_sweep(a, b, r, h):
     d = b - a
     length = math.hypot(d.x, d.y)
-    if length < EPS:
+    # NC rounding can leave a component below OCCT's linear confusion
+    # tolerance. Do not extrude a degenerate sliver for that component.
+    confusion = 1e-7
+    if length < confusion:
         return [Part.makeCylinder(r, h + abs(d.z), a if a.z <= b.z else b)]
     # Extrude each leading face of the cylinder. Its convex sweep is the
     # initial solid plus the translated leading semicylinder and end cap.
@@ -33,7 +36,7 @@ def flat_sweep(a, b, r, h):
     side = V(-n.y, n.x, 0)
     flank = Part.Arc(a - side * r, a + n * r, a + side * r).toShape().extrude(Z * h)
     solids = [Part.makeCylinder(r, h, a), flank.extrude(d)]
-    if abs(d.z) > EPS:
+    if abs(d.z) > confusion:
         solids.append(disk(r, a if d.z < 0 else a + Z * h).extrude(d))
     return solids
 
@@ -255,7 +258,7 @@ def sphere_sweep(a, b, radius):
             Part.makeCylinder(radius, d.Length, a, d)]
 
 
-def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available):
+def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available, path_tolerance):
     """Enclose the moving cutter between two unions of analytic solids."""
     r, h = tool["radius_mm"], tool["flute_mm"]
     ball = tool["shape"] == "ball"
@@ -277,7 +280,7 @@ def rotary_sweeps(a, b, tool, axes, lo, hi, tolerance, available):
     # A cylinder is axisymmetric. C rotates its axis only when A is tilted.
     max_tilt = min(1, abs(math.sin(math.radians((a[3] + b[3]) / 2))) + da / 2)
     skew = math.hypot(height, r) * (da + dc * max_tilt) / 2
-    numeric_pad = 1e-7
+    numeric_pad = 1e-7 + path_tolerance
     budget = tolerance - numeric_pad
     count = max(1, math.ceil(math.sqrt(2 * chord / budget)), math.ceil(2 * skew / budget))
     if count > available:
@@ -358,6 +361,7 @@ def run(d, tmp):
     error = 0.0
     subdivisions = 0
     visited = set()
+    margins = d.get("path_tolerances_mm")
     for idx, n, owner, a, b, cutting in trim_segments(d, step):
         tool = d["tools"][int(n)]
         r = tool["radius_mm"]
@@ -365,7 +369,8 @@ def run(d, tmp):
         rotary = len(a) == 5
         if rotary:
             axes = d["rotary_axes"][int(n)]
-            tools, outer, bound, count = rotary_sweeps(a, b, tool, axes, lo, hi, sweep_mm, 4096 - subdivisions)
+            path_tolerance = margins[int(idx)] if margins else 0
+            tools, outer, bound, count = rotary_sweeps(a, b, tool, axes, lo, hi, sweep_mm, 4096 - subdivisions, path_tolerance)
             outer_sweeps.extend(outer)
             subdivisions += count
             error = max(error, bound)
