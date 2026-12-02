@@ -81,7 +81,7 @@ START_UI.cmd --check-freecad
 
 虛擬 XYZA／XYZAC 可在「數位雙生模擬」由明訂毛坯或 CAD 外框開始計算體素去料。XYZ 先設定有厚度的模擬毛坯。回讀 NC 後，切換到要交接的刀位，按「匯出目前三維剩料」存成 `.stock.json`。在要接續的銑削工件開啟同一頁籤，按「匯入三維剩料」，即可用後續 NC 繼續模擬。素材格留在原材料座標，目的裝夾可旋轉或翻面。若剩料檔來自 CAD，目的工件須使用相同 CAD 版本及模型擺放。匯入的剩料會隨工件專案儲存，可按「改用原始毛坯」切回。
 
-Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。體素輸入目前用於 NC 回放與材料檢查，三維清角自動產生刀路及精確多軸掃掠仍列於待辦。
+Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。匯入剩料後，也可在「前工序高度格殘料開粗」或「平面殘料清除」勾選「以匯入三維剩料裁切刀路」。設定目標高度格與留量後重新計算，可縮短定軸平刀的空走段。使用清角工序開始前的剩料快照。深腔、倒扣及精確多軸掃掠見待辦。[清角設定](docs/machining-methods.zh-TW.md#依匯入的三維剩料裁切清角刀路)
 
 ### MTConnect 遙測對照
 

@@ -345,6 +345,22 @@ def transfer_stock_grid(ctx, source, destination, stock, target, pitch):
     return {"top": new_target, "stock_grid": new_stock}
 
 
+def rest_candidate(ctx, job):
+    p = job["parameters"]
+    top = p["top"]
+    blank = []
+    for y in ctx.steps(len(top)):
+        row = []
+        for x in ctx.steps(len(top[y])):
+            row.append(0)
+        blank.append(row)
+    # The candidate sweep starts with the entire target grid in scope. The
+    # material snapshot then clips it. Skin and side pad cover NC rounding.
+    settings = ctx.overlay(p, {"stock_grid": blank, "side": min(10000, p["side"] + 0.000001),
+                               "floor": min(10000, p["floor"] + 0.000001)})
+    return ctx.child_plan(ctx.overlay(job, {"parameters": settings}))
+
+
 def prepare_part(ctx, part):
     tools = part["tools"]
     setups = part["setups"]
@@ -458,6 +474,13 @@ def prepare_part(ctx, part):
         require(job["spindle_rpm"] <= ctx.getv(machine,"max_spindle_rpm",100000), "spindle speed exceeds configured machine maximum")
         previous = ctx.getv(op, "stock_from", "")
         transfer = ctx.getv(op, "stock_transfer", None)
+        voxel_rest = ctx.getv(op, "voxel_rest", False)
+        if voxel_rest:
+            require(method == "rest_rough" or method == "rest_flat", "voxel stock clipping requires a flat rest operation")
+            require(ctx.getv(part, "milling_stock", None) != None, "voxel stock clipping requires imported milling stock")
+            require(setup["escape"] == "Z" and ctx.getv(op, "links", None) == None
+                    and len(ctx.getv(op, "indexed_ac_options", [])) == 0,
+                    "voxel rest machining requires fixed-axis vertical entry and retract")
         stock_bottom = None
         require(transfer == None or previous != "", "stock reprojection requires previous stock")
         if previous != "":
@@ -515,17 +538,21 @@ def prepare_part(ctx, part):
             selected = choose_index(ctx, part, op, setup, final, options)
             plan = selected["plan"]
             final = selected["job"]
+        elif voxel_rest:
+            plan = rest_candidate(ctx, final)
         else:
             plan = ctx.child_plan(final)
-        if ctx.getv(op,"machining_region",None)!=None:
+        if ctx.getv(op,"machining_region",None)!=None and (not voxel_rest or len(plan["moves"]) > 0):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"machining region requires a supported fixed-axis milling operation")
             plan=clip_region(ctx,part,op,setup,tool,plan)
         if ctx.getv(op,"links",None)!=None:
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"custom links require a supported fixed-axis milling operation")
             plan=apply_links(ctx,part,ctx.overlay(op,{"job":final}),setup,tool,plan)
-        if ctx.getv(op,"z_range",None)!=None or ctx.getv(op,"safe_plane_mm",None)!=None:
+        if (ctx.getv(op,"z_range",None)!=None or ctx.getv(op,"safe_plane_mm",None)!=None) and (not voxel_rest or len(plan["moves"]) > 0):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"Z range and safe plane require a supported fixed-axis milling operation")
             plan=clip_z_range(ctx,op,plan)
+        if voxel_rest:
+            plan = ctx.voxel_rest_plan(part["milling_stock"], setup, tool, plan, park[2] - setup["origin_mm"][2])
         boxes = fixture_boxes(ctx,part,setup,tool)
         if len(boxes) > 0:
             plan = fixture_route(ctx,part,setup,final,plan,boxes)
@@ -574,9 +601,10 @@ def prepare_part(ctx, part):
             or method == "rest_flat"
             or method == "rest_rough"
         ):
-            sim = ctx.child_stock(final,plan)
-            stock = sim["stock_grid"]
             target = ctx.getv(plan, "target_grid", ctx.getv(p, "top", []))
+            if not voxel_rest:
+                sim = ctx.child_stock(final,plan)
+                stock = sim["stock_grid"]
         total = total + len(plan["moves"])
         require(total <= 60000, "part toolpath budget exceeded")
         report = {

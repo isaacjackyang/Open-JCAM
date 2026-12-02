@@ -224,12 +224,17 @@ impl Machine<'_> {
                 self.path = 0;
                 Ok(Value::Array(std::mem::take(&mut self.moves)))
             }
+            "voxel_rest_plan" => {
+                crate::milling_stock::clip_rest(&args[0], &args[1], &args[2], &args[3], x(4)?)
+            }
             "spans" => {
                 let lo = x(0)?;
                 let hi = x(1)?;
                 let mut out = Vec::new();
-                let blocked = merge(lo, hi, &args[2])?;
-                for [mut a, z] in merge(lo, hi, &args[3])? {
+                let blocked = serde_json::from_value(args[2].clone()).map_err(|e| e.to_string())?;
+                let blocked = merge(lo, hi, blocked);
+                let wanted = serde_json::from_value(args[3].clone()).map_err(|e| e.to_string())?;
+                for [mut a, z] in merge(lo, hi, wanted) {
                     for &[l, h] in &blocked {
                         if l >= z {
                             break;
@@ -640,8 +645,7 @@ impl Machine<'_> {
         Ok(())
     }
 }
-fn merge(lo: f64, hi: f64, v: &Value) -> Result<Vec<[f64; 2]>> {
-    let mut a: Vec<[f64; 2]> = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+pub(crate) fn merge(lo: f64, hi: f64, mut a: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     a.sort_by(|u, v| u[0].total_cmp(&v[0]).then_with(|| u[1].total_cmp(&v[1])));
     let mut out: Vec<[f64; 2]> = Vec::new();
     for [l, h] in a {
@@ -657,7 +661,7 @@ fn merge(lo: f64, hi: f64, v: &Value) -> Result<Vec<[f64; 2]>> {
         }
         out.push([l, h]);
     }
-    Ok(out)
+    out
 }
 pub fn plan(job: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;

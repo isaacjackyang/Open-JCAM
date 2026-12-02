@@ -3,6 +3,7 @@
 import math
 from .ac_nc import forward
 from .live_stock import frame, convert, runs
+from .methods import merge
 
 CELL_LIMIT = 100000
 
@@ -148,3 +149,80 @@ def replay(part, operations, trace):
             events.append([i, runs(sorted(gone))])
     remaining = start | {"occupied": runs(i for i, value in enumerate(occupied) if value)}
     return {"initial": start, "events": events, "remaining": remaining}
+
+
+def material_boxes(snapshot, setup):
+    nx, ny, nz = map(int, snapshot["shape"])
+    lo, hi = snapshot["bounds_mm"]
+    dx, dy, dz = [(b - a) / n for a, b, n in zip(lo, hi, (nx, ny, nz))]
+    transform = frame(snapshot, setup)
+    packed = snapshot["occupied"]
+    for start, stop in zip(packed[::2], packed[1::2]):
+        i, stop = int(start), int(stop)
+        while i < stop:
+            row, x = divmod(i, nx)
+            z, y = divmod(row, ny)
+            run = min(stop - i, nx - x)
+            half = [dx * run / 2, dy / 2, dz / 2]
+            center = convert(transform, [lo[0] + x * dx + half[0],
+                                         lo[1] + y * dy + half[1],
+                                         lo[2] + z * dz + half[2]])
+            span = [sum(abs(v) * r for v, r in zip(axis, half)) for axis in transform[0]]
+            yield ([p - r for p, r in zip(center, span)], [p + r for p, r in zip(center, span)])
+            i += run
+
+
+def clip_rest(snapshot, setup, tool, plan, park_z):
+    boxes = list(material_boxes(snapshot, setup))
+    moves = plan["moves"]
+    radius, flute = tool["diameter_mm"] / 2, tool["flute_mm"]
+    top = max((high[2] for _, high in boxes), default=-math.inf)
+    if top > 1e-8:
+        raise ValueError("voxel rest machining requires the remaining stock below setup Z zero")
+    safe = max((m["xyz"][2] for m in moves), default=0.)
+    if moves and safe < top + 1e-7:
+        raise ValueError("voxel rest safe plane must clear the remaining stock")
+    if moves and park_z < top + 1e-7:
+        raise ValueError("voxel rest park height must clear the remaining stock")
+    output = []
+    candidate_passes = 0
+    last_band = None
+    visits = 0
+    for before, after in zip(moves, moves[1:]):
+        if after["kind"] != "cut":
+            continue
+        candidate_passes += 1
+        x0, y, z = before["xyz"]
+        x1, hy, hz = after["xyz"]
+        if abs(hy-y) > 1e-8 or abs(hz-z) > 1e-8:
+            raise ValueError("voxel rest machining requires horizontal X passes")
+        if last_band != (y, z):
+            visits += len(boxes)
+            if visits > 12000000:
+                raise ValueError("voxel rest intersection budget exceeded; increase the rest spacing")
+            intervals = []
+            for low, high in boxes:
+                dy = max(0., low[1] - y, y - high[1])
+                if dy >= radius or high[2] <= z + 1e-8 or low[2] >= z + flute - 1e-8:
+                    continue
+                reach = math.sqrt(max(0., radius * radius - dy * dy))
+                intervals.append((low[0] - reach, high[0] + reach))
+            bands = merge(intervals, -math.inf, math.inf)
+            last_band = (y, z)
+        lo, hi = min(x0, x1), max(x0, x1)
+        for a, b in (bands if x0 <= x1 else reversed(bands)):
+            a, b = max(a, lo), min(b, hi)
+            if b - a <= 1e-8:
+                continue
+            if z + flute < top - 1e-8:
+                raise ValueError("voxel rest cut is deeper than the tool flute below remaining stock top")
+            if len(output) >= 40000:
+                raise ValueError("voxel rest exceeds cutter location budget; increase the rest spacing")
+            start, end = (a, b) if x0 <= x1 else (b, a)
+            path = len(output) // 4
+            output.extend(dict(kind=kind, xyz=xyz, path=path) for kind, xyz in (
+                ("rapid", [start, y, safe]), ("entry", [start, y, z]),
+                ("cut", [end, y, z]), ("retract", [end, y, safe]),
+            ))
+    return plan | {"moves": output, "verification": "sampled_voxel_rest",
+                   "voxel_rest": {"candidate_passes": candidate_passes, "retained_passes": len(output) // 4}}

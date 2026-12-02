@@ -292,7 +292,12 @@ function twinPanel(stage) {
     if (part.milling_stock) {
       const restore = el("button", "改用原始毛坯");
       restore.onclick = () => {
-        const updated = {...part};
+        const updated = {...part, operations: part.operations.map(op => {
+          if (!op.voxel_rest) return op;
+          const operation = {...op};
+          delete operation.voxel_rest;
+          return operation;
+        })};
         delete updated.milling_stock;
         openPart(updated, partSelected, "cad");
       };

@@ -244,6 +244,7 @@
               "source_bottom_mm": {"type": "number", "minimum": -10000, "maximum": 0}
             }
           },
+          "voxel_rest": {"type": "boolean"},
           "before": {
             "type": "array",
             "items": {

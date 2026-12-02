@@ -67,9 +67,7 @@ pub(crate) fn validate_snapshot(part: &Value) -> Result<()> {
     let lo = point(&stock["bounds_mm"][0]);
     let hi = point(&stock["bounds_mm"][1]);
     let size = dimensions(&stock["shape"]);
-    let cells = size
-        .into_iter()
-        .fold(1usize, usize::saturating_mul);
+    let cells = size.into_iter().fold(1usize, usize::saturating_mul);
     if cells > CELL_LIMIT || (0..3).any(|i| (hi[i] - lo[i]) / (size[i] as f64) < 1e-9) {
         return Err("invalid voxel stock bounds or grid size".into());
     }
@@ -319,4 +317,141 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value) -> Result<
             .filter_map(|(i, v)| v.then_some(i))
     ));
     Ok(json!({"initial":initial,"events":events,"remaining":remaining}))
+}
+
+fn material_boxes(snapshot: &Value, setup: &Value) -> Vec<(Point, Point)> {
+    let size = dimensions(&snapshot["shape"]);
+    let [nx, ny, _] = size;
+    let lo = point(&snapshot["bounds_mm"][0]);
+    let hi = point(&snapshot["bounds_mm"][1]);
+    let d: Point = std::array::from_fn(|k| (hi[k] - lo[k]) / size[k] as f64);
+    let transform = frame(snapshot, setup);
+    let mut boxes = Vec::new();
+    for pair in snapshot["occupied"].as_array().unwrap().chunks_exact(2) {
+        let mut i = num(&pair[0]) as usize;
+        let stop = num(&pair[1]) as usize;
+        while i < stop {
+            let x = i % nx;
+            let y = (i / nx) % ny;
+            let z = i / (nx * ny);
+            let run = (stop - i).min(nx - x);
+            let half = [d[0] * run as f64 / 2., d[1] / 2., d[2] / 2.];
+            let coord = [x, y, z];
+            let center = convert(
+                &transform,
+                std::array::from_fn(|k| lo[k] + coord[k] as f64 * d[k] + half[k]),
+                false,
+            );
+            let span: Point = std::array::from_fn(|k| dot(transform.0[k].map(f64::abs), half));
+            boxes.push((
+                sub(center, span),
+                std::array::from_fn(|k| center[k] + span[k]),
+            ));
+            i += run;
+        }
+    }
+    boxes
+}
+
+pub(crate) fn clip_rest(
+    snapshot: &Value,
+    setup: &Value,
+    tool: &Value,
+    plan: &Value,
+    park_z: f64,
+) -> Result<Value> {
+    let boxes = material_boxes(snapshot, setup);
+    let moves = plan["moves"].as_array().unwrap();
+    let radius = num(&tool["diameter_mm"]) / 2.;
+    let flute = num(&tool["flute_mm"]);
+    let top = boxes
+        .iter()
+        .map(|(_, high)| high[2])
+        .fold(f64::NEG_INFINITY, f64::max);
+    if top > 1e-8 {
+        return Err("voxel rest machining requires the remaining stock below setup Z zero".into());
+    }
+    let safe = moves
+        .iter()
+        .map(|m| num(&m["xyz"][2]))
+        .fold(f64::NEG_INFINITY, f64::max);
+    if !moves.is_empty() && safe < top + 1e-7 {
+        return Err("voxel rest safe plane must clear the remaining stock".into());
+    }
+    if !moves.is_empty() && park_z < top + 1e-7 {
+        return Err("voxel rest park height must clear the remaining stock".into());
+    }
+    let mut output = Vec::new();
+    let mut candidate_passes = 0;
+    let mut last_band = None;
+    let mut bands = Vec::new();
+    let mut visits = 0;
+    for pair in moves.windows(2) {
+        if pair[1]["kind"] != "cut" {
+            continue;
+        }
+        candidate_passes += 1;
+        let [x0, y, z] = point(&pair[0]["xyz"]);
+        let [x1, hy, hz] = point(&pair[1]["xyz"]);
+        if (hy - y).abs() > 1e-8 || (hz - z).abs() > 1e-8 {
+            return Err("voxel rest machining requires horizontal X passes".into());
+        }
+        if last_band != Some((y, z)) {
+            visits += boxes.len();
+            if visits > 12_000_000 {
+                return Err(
+                    "voxel rest intersection budget exceeded; increase the rest spacing".into(),
+                );
+            }
+            let intervals: Vec<_> = boxes
+                .iter()
+                .filter_map(|(low, high)| {
+                    let dy = (low[1] - y).max(y - high[1]).max(0.);
+                    if dy >= radius || high[2] <= z + 1e-8 || low[2] >= z + flute - 1e-8 {
+                        return None;
+                    }
+                    let reach = (radius * radius - dy * dy).max(0.).sqrt();
+                    Some([low[0] - reach, high[0] + reach])
+                })
+                .collect();
+            bands = crate::methods::merge(f64::NEG_INFINITY, f64::INFINITY, intervals);
+            last_band = Some((y, z));
+        }
+        let lo = x0.min(x1);
+        let hi = x0.max(x1);
+        for i in 0..bands.len() {
+            let [a, b] = bands[if x0 <= x1 { i } else { bands.len() - 1 - i }];
+            let a = a.max(lo);
+            let b = b.min(hi);
+            if b - a <= 1e-8 {
+                continue;
+            }
+            if z + flute < top - 1e-8 {
+                return Err(
+                    "voxel rest cut is deeper than the tool flute below remaining stock top".into(),
+                );
+            }
+            if output.len() >= 40000 {
+                return Err(
+                    "voxel rest exceeds cutter location budget; increase the rest spacing".into(),
+                );
+            }
+            let (start, end) = if x0 <= x1 { (a, b) } else { (b, a) };
+            let path = output.len() / 4;
+            for (kind, xyz) in [
+                ("rapid", [start, y, safe]),
+                ("entry", [start, y, z]),
+                ("cut", [end, y, z]),
+                ("retract", [end, y, safe]),
+            ] {
+                output.push(json!({"kind":kind,"xyz":xyz,"path":path}));
+            }
+        }
+    }
+    let mut result = plan.clone();
+    result["verification"] = json!("sampled_voxel_rest");
+    result["voxel_rest"] =
+        json!({"candidate_passes":candidate_passes,"retained_passes":output.len()/4});
+    result["moves"] = json!(output);
+    Ok(result)
 }

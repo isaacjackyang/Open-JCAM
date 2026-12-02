@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from axiscam import parts, methods, flow_recipes
+from axiscam.live_stock import runs
 from test_engine import ROOT, fixture, rust
 from test_methods import near_tree
 
@@ -34,7 +35,107 @@ def single(project, method, tool):
     return project | {"operations": [op]}
 
 
+def voxel_rest_project(method="rest_rough"):
+    project = single(fixture("arc.part.json"), method, "T2")
+    project.pop("cad", None)
+    operation = project["operations"][0]
+    operation["job"]["parameters"].update(
+        top=[[-4]*5 + [0]*2 + [-4]*5 for _ in range(8)],
+        stock_grid=[[0]*12 for _ in range(8)], cell=1, step=1, down=2,
+        side=0.2, floor=0.25,
+    )
+    occupied = runs((z*8 + y)*12 + x for z in range(6) for y in range(8) for x in range(12)
+                    if z < 2 or x in (5, 6) or (2 <= y < 4 and x in (2, 9) and z in (4, 5)))
+    setup = project["setups"][0]
+    project["milling_stock"] = dict(
+        kind="milling_voxel_stock", version=1, model_axes=setup["model_axes"],
+        model_origin_mm=setup["model_origin_mm"], bounds_mm=[[0, 0, -6], [12, 8, 0]],
+        shape=[12, 8, 6], occupied=occupied,
+    )
+    return project
+
+
 class PartProjects(unittest.TestCase):
+    def test_voxel_rest_trim_keeps_target_and_disjoint_material(self):
+        for method in ("rest_rough", "rest_flat"):
+            with self.subTest(method=method):
+                project = voxel_rest_project(method)
+                baseline = parts.plan(project)["operations"][0]["plan"]
+                project["operations"][0]["voxel_rest"] = True
+                report = parts.plan(project)
+                near_tree(self, report, rust("plan", project))
+                planned = report["operations"][0]["plan"]
+                self.assertEqual(planned["verification"], "sampled_voxel_rest")
+                self.assertEqual(planned["voxel_rest"]["candidate_passes"],
+                                 sum(m["kind"] == "cut" for m in baseline["moves"]))
+                self.assertGreater(planned["voxel_rest"]["retained_passes"], 0)
+                self.assertLess(planned["voxel_rest"]["retained_passes"], planned["voxel_rest"]["candidate_passes"])
+                for i in range(0, len(planned["moves"]), 4):
+                    rapid, entry, cut, retract = planned["moves"][i:i+4]
+                    self.assertEqual([m["kind"] for m in (rapid, entry, cut, retract)],
+                                     ["rapid", "entry", "cut", "retract"])
+                    self.assertEqual(rapid["xyz"][:2], entry["xyz"][:2])
+                    self.assertEqual(retract["xyz"][:2], cut["xyz"][:2])
+                    a, b = sorted((entry["xyz"][0], cut["xyz"][0]))
+                    self.assertTrue(1 <= a < b <= 4 or 8 <= a < b <= 11, (a, b))
+                    self.assertGreaterEqual(cut["xyz"][2], -3.75)
+                code = parts.post(project)["nc"]
+                replay = parts.replay_nc(project, code)["milling_replay"]
+                near_tree(self, replay, rust("replay-nc", {"project":project, "nc":code})["milling_replay"])
+                before = project["milling_stock"]["occupied"]
+                after = replay["remaining"]["occupied"]
+                self.assertTrue(replay["events"])
+                self.assertLess(sum(b-a for a,b in zip(after[::2],after[1::2])),
+                                sum(b-a for a,b in zip(before[::2],before[1::2])))
+                # The target's standing wall and bottom two voxel layers remain.
+                for z in range(6):
+                    for y in range(8):
+                        for x in range(12) if z < 2 else (5, 6):
+                            index = (z*8+y)*12+x
+                            self.assertTrue(any(a <= index < b for a,b in zip(after[::2],after[1::2])))
+
+    def test_voxel_rest_respects_material_frame_and_rejects_invalid_clearance(self):
+        project = voxel_rest_project()
+        operation = project["operations"][0]
+        operation["voxel_rest"] = True
+        original = parts.plan(project)["operations"][0]["plan"]["moves"]
+        self.assertTrue(original)
+        # The setup uses an opposite Y convention. Reverse the snapshot's Z index
+        # so the same cuttable layers land in the setup's upper stock.
+        stock = project["milling_stock"]
+        indices = (i for a,b in zip(stock["occupied"][::2], stock["occupied"][1::2]) for i in range(a,b))
+        stock.update(model_origin_mm=[0, 8, 0], model_axes=[[1,0,0],[0,-1,0],[0,0,-1]],
+                     bounds_mm=[[0, 0, 0], [12, 8, 6]],
+                     occupied=runs(sorted((5-i//96)*96 + i%96 for i in indices)))
+        reoriented = parts.plan(project)
+        near_tree(self, reoriented, rust("plan", project))
+        moved = reoriented["operations"][0]["plan"]["moves"]
+        self.assertEqual(sorted(tuple(m["xyz"]) for m in moved),
+                         sorted((x, 8-y, z) for x,y,z in (m["xyz"] for m in original)))
+        project["milling_stock"]["occupied"] = []
+        empty = parts.plan(project)
+        near_tree(self, empty, rust("plan", project))
+        self.assertEqual(empty["operations"][0]["plan"]["moves"], [])
+        empty = parts.replay_nc(project)
+        self.assertEqual(empty["milling_replay"]["events"], [])
+        self.assertEqual(empty["milling_replay"], rust("replay-nc", project)["milling_replay"])
+
+        project = voxel_rest_project()
+        project["operations"][0]["voxel_rest"] = True
+        too_short = deepcopy(project)
+        next(t for t in too_short["tools"] if t["id"] == "T2")["flute_mm"] = 1
+        low_park = deepcopy(project)
+        low_park["machine"]["park"][2] = 0
+        misplaced = deepcopy(project)
+        misplaced["milling_stock"]["model_origin_mm"] = [0, 0, 1]
+        for invalid, reason in ((too_short, "deeper than the tool flute"),
+                                (low_park, "park height must clear"),
+                                (misplaced, "remaining stock below setup Z zero"),
+                                ({k:v for k,v in project.items() if k != "milling_stock"}, "requires imported milling stock")):
+            for plan in (parts.plan, lambda p: rust("plan", p)):
+                with self.assertRaisesRegex(ValueError, reason):
+                    plan(invalid)
+
     def test_milling_voxels_follow_material_across_a_saved_flip(self):
         project = single(fixture("arc.part.json"), "drill", "T4")
         project.pop("cad", None)

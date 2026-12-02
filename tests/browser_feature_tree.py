@@ -176,5 +176,30 @@ with sync_playwright() as pw:
     assert saved["job"]["parameters"]["cell"] == 3.5
     out = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[1]")
     assert out["stock_bottom_mm"] < -6 and any(m["kind"] == "cut" for m in out["plan"]["moves"])
+
+    arc = json.loads((root / "examples/arc.part.json").read_text())
+    page.evaluate("""p => {
+      const job = newMethod('rest_rough');
+      const {model_axes,model_origin_mm} = p.setups[0];
+      p.milling_stock = {kind:'milling_voxel_stock',version:1,model_axes,model_origin_mm,
+        bounds_mm:[[10,10,-4],[13,13,0]],shape:[3,3,4],occupied:[0,36]};
+      delete p.cad;
+      p.operations = [{id:'rest_rough',tool:'T2',setup:'top',job}];
+      cadTwinMode = false;
+      openPart(p, 0, 'cad');
+    }""", arc)
+    tree.get_by_role("treeitem").filter(has_text="rest_rough ·").click()
+    trim = page.get_by_label("以匯入三維剩料裁切刀路")
+    expect(trim).not_to_be_checked()
+    trim.check()
+    page.get_by_role("button", name="重新計算刀路").click()
+    expect(page.locator("#status")).to_contain_text("已計算 rest_rough 的刀路", timeout=30000)
+    assert page.evaluate("partDraft.operations[0].voxel_rest")
+    report = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[0].plan.voxel_rest")
+    assert 0 < report["retained_passes"] < report["candidate_passes"]
+    page.get_by_role("tab", name="數位雙生模擬").click()
+    expect(page.get_by_text("已完成模擬", exact=False)).to_be_visible(timeout=60000)
+    page.get_by_role("button", name="改用原始毛坯").click()
+    assert page.evaluate("!partDraft.milling_stock && !partDraft.operations[0].voxel_rest")
     assert not errors, errors
     browser.close()

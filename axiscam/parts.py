@@ -71,6 +71,7 @@ class Context(methods.Context):
         return [[list(a),list(b)] for (a,b),mask in sides.items() if mask!=3]
 
     child_stock = staticmethod(feature_stock.simulate)
+    voxel_rest_plan = staticmethod(milling_stock.clip_rest)
 
     @staticmethod
     def child_plan(job):

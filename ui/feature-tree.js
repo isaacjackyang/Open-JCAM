@@ -43,10 +43,20 @@ function treeDefaultMethod(part, cad) {
 }
 function treeGeometryMode(cad, key, item) { return cad && item?.geometry !== false ? cadModes[key] ?? null : null; }
 function isRestGrid(key) { return ["rest_flat", "rest_rough"].includes(key); }
+const voxelRestErrors = {
+  "voxel stock clipping requires imported milling stock": "請先匯入三維剩料。",
+  "voxel rest machining requires fixed-axis vertical entry and retract": "體素清角需使用定軸垂直進退刀。",
+  "voxel rest machining requires the remaining stock below setup Z zero": "裝夾 Z 零位需在匯入剩料頂面或其上方。",
+  "voxel rest safe plane must clear the remaining stock": "安全平面需高於匯入剩料頂面。",
+  "voxel rest park height must clear the remaining stock": "停機位置的 Z 高度需高於匯入剩料頂面。",
+  "voxel rest cut is deeper than the tool flute below remaining stock top": "剩料頂面至切削深度超出刀具刃長。",
+  "voxel rest intersection budget exceeded; increase the rest spacing": "體素清角超出計算上限，請增大道距。",
+  "voxel rest exceeds cutter location budget; increase the rest spacing": "體素清角超出刀位上限，請增大道距。",
+};
 function stockSourceOptions(part, end) {
   const grids = ["mesh_rough", "zrough", "semi", "rest_flat", "rest_rough"];
   return {"":"專案參數", ...Object.fromEntries(part.operations.slice(0, end)
-    .filter(op => grids.includes(op.job.method)).map(op => [op.id, op.id]))};
+    .filter(op => !op.voxel_rest && grids.includes(op.job.method)).map(op => [op.id, op.id]))};
 }
 function newToolpathDraft(part, cad, from) {
   const list = partToolpathDrafts(part);
@@ -64,6 +74,7 @@ function newToolpathDraft(part, cad, from) {
     origin: part.setups.some(s => s.model_origin_mm.some(v => v !== 0)) ? "setup" : "geometry",
     geometry: from?.geometry ?? !!cad, errors: new Map(),
     stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
+    voxelRest: from?.voxelRest ?? false,
     safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
   list.push(draft);
@@ -82,6 +93,7 @@ function operationWorkingCopy(part, index) {
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
       region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound,
       stockFrom: op.stock_from ?? "", stockTransfer: structuredClone(op.stock_transfer ?? null),
+      voxelRest: op.voxel_rest ?? false,
       safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
     toolpathEdits.set(op, item);
@@ -339,7 +351,7 @@ function toolpathEditor(stage, inspector, current) {
     item.geometry = true;
     if (treeGeometryMode(cad, next, item) !== mode) { item.ids = []; item.rings = []; item.region = 0; }
     if (next !== "poly_pocket") item.rings = [];
-    if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; }
+    if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; item.voxelRest = false; }
     item.job = job; item.errors.clear();
     if (!treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
     dirty(); render();
@@ -371,6 +383,15 @@ function toolpathEditor(stage, inspector, current) {
       dirty(); render();
     };
     propertyRow(stock, "前刀剩料工序", source);
+    const voxel = el("input");
+    voxel.type = "checkbox";
+    voxel.setAttribute("aria-label", "以匯入三維剩料裁切刀路");
+    voxel.checked = item.voxelRest;
+    voxel.disabled = !part.milling_stock && !item.voxelRest;
+    voxel.onchange = () => { item.voxelRest = voxel.checked; dirty(); render(); };
+    propertyRow(stock, "以匯入三維剩料裁切刀路", voxel, part.milling_stock
+      ? "用目標高度格與留量限制切深，再依匯入的體素縮短切削段。"
+      : "可在數位雙生模擬匯入三維剩料。");
     if (item.stockFrom) {
       const transfer = el("select");
       transfer.setAttribute("aria-label", "剩料承接方式");
@@ -511,6 +532,7 @@ function toolpathEditor(stage, inspector, current) {
   const strategy = propertySection(inspector, "加工策略");
   for (const k of spec.fields) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
+    if (isRestGrid(key) && item.voxelRest && k === "stock_grid") continue;
     if (k === "dia" && item.tool) continue; // The assigned physical tool determines the cutting diameter.
     if (mode && treeDerivedFields.has(k)) continue;
     field(strategy, p, k, CAM_METHODS.fields[k]);
@@ -551,7 +573,10 @@ function toolpathEditor(stage, inspector, current) {
     } catch (e) {
       progress.fail();
       const stale = /(safe_plane_mm|z_range).*unknown field/.test(e.message);
-      if (run.isConnected) { feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : e.message; run.disabled = item.errors.size > 0; }
+      if (run.isConnected) {
+        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : uiText(voxelRestErrors[e.message] ?? e.message);
+        run.disabled = item.errors.size > 0;
+      }
     }
   };
   dirty(false);
@@ -692,7 +717,8 @@ async function computeToolpath(current, ticket, progress) {
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
   if (isOp && item.method !== key) delete op.machining_region;
-  delete op.stock_from; delete op.stock_transfer;
+  delete op.stock_from; delete op.stock_transfer; delete op.voxel_rest;
+  if (isRestGrid(key) && item.voxelRest) op.voxel_rest = true;
   if (isRestGrid(key) && item.stockFrom) {
     op.stock_from = item.stockFrom;
     if (item.stockTransfer) op.stock_transfer = structuredClone(item.stockTransfer);
