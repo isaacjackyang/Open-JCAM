@@ -10,6 +10,7 @@ const machineTemplates = {
 const tcpProfiles = {
   linuxcnc: "linuxcnc_xyzac_trt",
   mitsubishi: "mitsubishi_m800v_type1",
+  fanuc: "fanuc_30i_type1",
 };
 const libraryKey = "open-jcam.machine-library.v1";
 let machineLibrary = { revision: 0, profiles: [], defaultId: null };
@@ -485,6 +486,7 @@ function machineManager(host) {
       cam_axes: "CAM 解算機械軸",
       linuxcnc_xyzac_trt: "控制器 RTCP · LinuxCNC XYZAC",
       mitsubishi_m800v_type1: "控制器 RTCP · 三菱 M800V／M80V Type 1",
+      fanuc_30i_type1: "控制器 RTCP · FANUC 30i Type 1",
     }, p.machine.tcp ?? "cam_axes");
     grid.append(el("p", "RTCP 依控制器設定、旋轉中心及刀長表換算刀尖。", "editor-hint"));
   }

@@ -346,7 +346,9 @@ python -m open_jcam volume motion.json
 
 這個參考配置使用共同旋轉中心的 A／C 轉台、LinuxCNC `xyzac-trt-kins` 及對應的 M428／M429 remap。CLI 與 MCP 的整件專案使用 `machine.tcp: "linuxcnc_xyzac_trt"` 並選擇 `linuxcnc` 後處理。實機的軸向、旋轉中心、裝夾、刀長與停機位置仍須配機驗收。 [LinuxCNC 參考配置](docs/SDD.zh-TW.md#2026-12-03-五軸同動-rtcp-要求)
 
-三菱 M800V／M80V 的整件專案可選「控制器 RTCP · 三菱 M800V／M80V Type 1」，對應 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動區段以 G43.4 選擇刀長補償，使用 G94，回到機械軸定位前以 G49 解除並恢復同一刀長。實機須核對轉台座標、旋轉插補和刀長切換參數。FANUC 與 Siemens 的 RTCP 配對列入後續。 [三菱參考配置與驗收](docs/SDD.zh-TW.md#三菱-m800vm80v-type-1-rtcp)
+三菱 M800V／M80V 的整件專案可選「控制器 RTCP · 三菱 M800V／M80V Type 1」，對應 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動區段以 G43.4 選擇刀長補償，使用 G94，回到機械軸定位前以 G49 解除並恢復同一刀長。實機須核對轉台座標、旋轉插補和刀長切換參數。[三菱參考配置與驗收](docs/SDD.zh-TW.md#三菱-m800vm80v-type-1-rtcp)
+
+FANUC 30i／31i／32i Model A 的整件專案可選「控制器 RTCP · FANUC 30i Type 1」，對應 `machine.tcp: "fanuc_30i_type1"` 與 `fanuc` 後處理。先在整件刀庫輸入每把用刀的量測刀長。G43.4／G49 使用不同的 Z 座標維持切換前的主軸位置，雙生回讀驗證刀長、裝夾與旋轉。Siemens 的 RTCP 配對仍在待辦。 [FANUC 參考配置與驗收](docs/SDD.zh-TW.md#fanuc-30i31i32i-model-a-type-1-rtcp)
 
 ## LinuxCNC 五軸後處理與 NC 切削模擬
 

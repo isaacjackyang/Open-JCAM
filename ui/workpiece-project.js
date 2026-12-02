@@ -166,7 +166,9 @@ function newProjectDialog(host){
   const machine=field("專案機台",el("select")),sets=field("專案刀庫",el("select"));
   const profiles=new Map(machineLibrary.profiles.map(p=>["saved-"+p.id,p]));
   for(const arch of Object.keys(machineTemplates)){
-    const profile=newProfile(arch);profile.name=machines[arch].name+"（虛擬）";profile.post="linuxcnc";profiles.set("virtual-"+arch,profile);
+    const profile=newProfile(arch);profile.name=machines[arch].name+"（虛擬）";profile.post="linuxcnc";
+    if(arch==="sim_ac")profile.machine.tcp=tcpProfiles.linuxcnc;
+    profiles.set("virtual-"+arch,profile);
   }
   choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
   for(const opt of machine.options)if(opt.value.startsWith("saved-"))uiVerbatim(opt);

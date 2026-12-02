@@ -383,6 +383,8 @@ function twinScene(host, part, cad, twin) {
     host.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
   } else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") {
     host.append(el("p", "已回讀控制器 RTCP · 三菱 M800V／M80V Type 1", "editor-hint"));
+  } else if (twin.replay?.readback?.tcp === "fanuc_30i_type1") {
+    host.append(el("p", "已回讀控制器 RTCP · FANUC 30i Type 1", "editor-hint"));
   }
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;

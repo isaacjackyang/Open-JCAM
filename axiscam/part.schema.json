@@ -159,6 +159,11 @@
             "minimum": 1,
             "maximum": 999
           },
+          "gauge_length_mm": {
+            "type": "number",
+            "minimum": 0.001,
+            "maximum": 3000
+          },
           "occupied_slots": {
             "type": "integer",
             "minimum": 1,
@@ -604,7 +609,7 @@
           ]
         },
         "tcp": {
-          "enum": ["cam_axes", "linuxcnc_xyzac_trt", "mitsubishi_m800v_type1"]
+          "enum": ["cam_axes", "linuxcnc_xyzac_trt", "mitsubishi_m800v_type1", "fanuc_30i_type1"]
         },
         "park": {
           "type": "array",

@@ -30,6 +30,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         ["remaining_min", "可用壽命 min", "optionalNumber"],
         ["sister_group", "姊妹刀群組", "optionalText"],
         ["offset", "刀長補正號", "optionalNumber"],
+        ["gauge_length_mm", "量測刀長（主軸量規面至刀尖）mm", "optionalNumber"],
         ["occupied_slots", "連續占用刀位數", "optionalNumber"],
         ["thread_angle_deg", "車螺紋刀尖夾角 °", "optionalNumber"],
       ],

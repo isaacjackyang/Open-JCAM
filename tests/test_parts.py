@@ -337,7 +337,9 @@ class PartProjects(unittest.TestCase):
         plan = {"operations":report,"trace":trace}
         ctx = parts.Context()
         self.assertFalse(flow_recipes.check_twin(ctx,project,report,trace)["issues"])
-        profiles = (("linuxcnc_xyzac_trt","linuxcnc"),("mitsubishi_m800v_type1","mitsubishi"))
+        project["tools"][0]["gauge_length_mm"] = 40
+        profiles = (("linuxcnc_xyzac_trt","linuxcnc"),("mitsubishi_m800v_type1","mitsubishi"),
+                    ("fanuc_30i_type1","fanuc"))
         for profile,dialect in profiles:
             with self.subTest(profile=profile):
                 project["machine"]["tcp"] = profile
@@ -352,13 +354,87 @@ class PartProjects(unittest.TestCase):
                 for row in cuts:
                     self.assertAlmostEqual(math.hypot(*row["q"][:2]),10,places=6)
                     self.assertGreater(row["rtcp_tolerance_mm"],0)
-                if dialect == "mitsubishi":
+                if dialect in ("mitsubishi", "fanuc"):
                     stationary = lines[cuts[0]["nc_line"]-1]
                     self.assertRegex(stationary,r"^G1 A0\.0+ C30\.0+ F[0-9.]+$")
                     feed = float(stationary.split(" F")[-1])
                     self.assertAlmostEqual(sum(row["motion_s"] for row in cuts),3600/feed)
                 with self.assertRaisesRegex(ValueError,"machine travel exceeded"):
                     flow_recipes.check_twin(ctx,project,report,decoded)
+
+    def test_fanuc_type1_rtcp_at_nonzero_entry_pose_and_multiple_gauges(self):
+        project = rtcp_trim_project()
+        project["machine"]["tcp"] = "fanuc_30i_type1"
+        tool = project["tools"][0]
+        tool.update(gauge_length_mm=40, offset=6)
+        project["tools"].append(tool | {"id":"T5", "slot":5, "gauge_length_mm":75.25, "offset":9})
+        setup = project["setups"][0]
+        project["setups"].append(setup | {"id":"side", "wcs":55, "origin_mm":[2,-3,4]})
+        first = project["operations"][0]
+        first["job"]["post"] = "fanuc"
+        project["operations"].append(deepcopy(first) | {"id":"second", "tool":"T5", "setup":"side"})
+        output = parts.post(project)
+        self.assertEqual(output,rust("post",project))
+        code = output["nc"]
+        replay = parts.replay_nc(project,code)
+        self.assertEqual(replay["readback"]["tcp"], "fanuc_30i_type1")
+        self.assertEqual(parts.verify(project,code),output["readback"])
+        near_tree(self,replay,rust("replay-nc",{"project":project,"nc":code}))
+        self.assertTrue(replay["milling_replay"]["events"])
+        self.assertAlmostEqual(replay["elapsed_motion_s"],parts.estimate_time(project)["programmed_motion_s"],places=5)
+        trace = replay["plan"]["trace"]
+        lines = code.splitlines()
+        for op, setup, gauge, h in (("trim5",setup,40,6),("second",project["setups"][1],75.25,9)):
+            origin = setup["origin_mm"]
+            samples = [sample for sample in trace if sample["op"] == op]
+            for sample in samples:
+                self.assertAlmostEqual(sample["gauge_z_mm"],sample["q"][2]+gauge)
+            switches = [(i,item) for i,sample in enumerate(samples) for item in sample["nc_auxiliary"]
+                        if item["words"][0] in (["G",43.4],["G",49])]
+            self.assertEqual([item["words"][0][1] for _,item in switches],[49,43.4,49])
+            for i,item in switches:
+                mode = item["words"][0][1]
+                words = dict(item["words"][3:])
+                previous = samples[max(i-1,0)]
+                axis_z = words["Z"] + origin[2] + (gauge if mode == 43.4 else 0)
+                self.assertAlmostEqual(axis_z,previous["gauge_z_mm"],places=6)
+                if mode == 43.4:
+                    self.assertEqual(words["H"],h)
+                    entry_c = previous["q"][4]
+                    self.assertGreater(abs(entry_c),1)
+                else:
+                    self.assertNotIn("H",words)
+            middle = next(m for m in reversed(samples) if m["kind"] == "cut")
+            words = {word[0]:float(word[1:]) for word in lines[middle["nc_line"]-1].split()}
+            xyz = [words[key]+origin[i] for i,key in enumerate("XYZ")]
+            self.assertGreater(math.dist(xyz,middle["q"][:3]),.01)
+        self.assertIn("\nM0\nG55 G17 G94\nT5 M6\n",code)
+        self.assertEqual(trace[-1]["q"],project["machine"]["park"])
+
+        for read in (parts.replay_nc,lambda p,n:rust("replay-nc",{"project":p,"nc":n})):
+            with self.assertRaisesRegex(ValueError,"line"):
+                read(project, code.replace(" H6 "," H7 ",1))
+        plan = parts.plan(project)
+        ctx = parts.Context()
+        groups = flow_recipes.part_blocks(ctx,project,plan["operations"],plan["trace"])
+        cancel = next(row for group in groups for row in group["rows"] if row[0] == ["G",49])
+        cancel[3][1] -= 40
+        with self.assertRaisesRegex(ValueError,"transition changes the spindle position"):
+            parts.read_motion(ctx,project,plan,None,groups=groups)
+
+        for post in (parts.post, lambda p:rust("post", p)):
+            unmeasured = deepcopy(project)
+            del unmeasured["tools"][0]["gauge_length_mm"]
+            with self.assertRaisesRegex(ValueError,"measured gauge length"):
+                post(unmeasured)
+            conflicting_h = deepcopy(project)
+            conflicting_h["tools"][-1]["offset"] = 6
+            with self.assertRaisesRegex(ValueError,"H offset has conflicting measured gauge lengths"):
+                post(conflicting_h)
+            wrong_post = deepcopy(project)
+            wrong_post["operations"][0]["job"]["post"] = "linuxcnc"
+            with self.assertRaisesRegex(ValueError,"FANUC Type 1 RTCP requires the FANUC post"):
+                post(wrong_post)
 
     def test_mitsubishi_type1_rtcp_restores_offsets_and_times_g94(self):
         project = rtcp_trim_project()
