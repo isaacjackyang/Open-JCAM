@@ -10,7 +10,7 @@
 | 孔與螺紋加工 | 13 | 定點鑽 `spot`、直鑽 `drill`、鉸孔 `ream`、定徑精搪 `bore`、平底沉座孔 `counterbore`、擴孔 `enlarge`、全退排屑鑽 `peck`、斷屑鑽 `chip_break`、沉頭孔 `countersink`、螺旋銑孔 `helix_bore`、內螺紋銑削 `thread_mill`、同步攻牙 `tap`、外螺紋銑削 `thread_external` |
 | 三軸粗加工與半精加工 | 8 | FreeCAD 帶島自適應開粗 `adaptive_pocket`、 高度格分層開粗 `zrough`、前工序高度格殘料開粗 `rest_rough`、高度格半精加工 `semi`、圓腔接觸角限制環切 `adaptive_ring`、直槽擺線粗加工 `trochoid`、直槽插銑粗加工 `plunge_mill`、三角網格分層開粗 `mesh_rough` |
 | 三軸曲面精加工 | 13 | 一般網格放射 `mesh_radial`、螺旋 `mesh_spiral`、淺陡分區 `mesh_steep_shallow`、 三角網格殘脊上限精加工 `mesh_scallop`、 三角網格沿面等距 `surface_equidistant`、 球冠等高精加工 `waterline`、球冠等殘脊精加工 `scallop`、球冠放射精加工 `radial`、球冠螺旋精加工 `spiral`、球冠淺陡分區 `steep_shallow`、雙導線曲面流線精加工 `flow`、對稱 V 谷筆式清角 `pencil`、V 谷前刀殘料精修 `pencil_rest` |
-| 分度與連續多軸 | 12 | 3+1 分度鑽孔 `index4`、3+2 定位鑽孔 `index5`、四軸圓柱包覆 `wrap_a`、連續四軸旋轉面輪廓 `rotary_a`、直紋面側刃銑削 `swarf`、五軸空間修邊 `trim5`、外露球面倒扣五軸點銑 `undercut_ball`、原生圓柱與球面五軸球刀精修 `native_ball_uv`、3+1 分度帶島口袋 `index4_pocket`、3+2 定位帶島口袋 `index5_pocket`、3+1 分度面銑 `index4_face`、3+2 定位面銑 `index5_face` |
+| 分度與連續多軸 | 12 | 3+1 分度鑽孔 `index4`、3+2 定位鑽孔 `index5`、四軸圓柱包覆 `wrap_a`、連續四軸旋轉面輪廓 `rotary_a`、直紋面側刃銑削 `swarf`、五軸空間修邊 `trim5`、外露球面倒扣五軸點銑 `undercut_ball`、原生曲面五軸球刀精修 `native_ball_uv`、3+1 分度帶島口袋 `index4_pocket`、3+2 定位帶島口袋 `index5_pocket`、3+1 分度面銑 `index4_face`、3+2 定位面銑 `index5_face` |
 | 車削與 XYZC 車銑 | 16 | 車端面 `turn_face`、外徑輪廓粗精車 `turn_od`、內孔輪廓粗精搪 `turn_id`、外徑車槽 `groove_od`、內孔車槽 `groove_id`、端面車槽 `groove_face`、切斷 `part`、同步多頭車螺紋 `turn_thread`、端面動力刀鑽孔 `live_axial`、徑向動力刀鑽孔 `live_radial`、C 軸圓柱展開插補 `wrap_c`、C 軸端面極座標銑削 `polar`、端面動力刀帶島口袋 `live_face_pocket`、端面動力刀鍵槽 `live_face_slot`、徑向動力刀鍵槽 `live_radial_slot`、徑向動力刀銑平面 `live_radial_flat` |
 
 ### 幾何與刀具條件
@@ -101,7 +101,9 @@ surface_passes 按道次記錄 offset_mm 與名義接觸折線 contact_mm。遇�
 
 ## 5　分度與連續多軸銑削
 
-`native_ball_uv` 取單一向裝夾 +Z 開放的凸圓柱面或球面。外框由四條 U/V 等參數線構成。球刀軸沿接觸點法線，U 向往返、V 向分道。跨距、曲面法向留量、刀路弦差和淨空由工序編輯器設定，刀徑隨選用刀具。沿法線入刀及退到共用高度，再連接到下一條刀路。彎曲段按刀路弦差細分，刀尖沿法線另保留弦差與虛擬 NC 插補的上界。遇到旋轉跳角超限須調整裝夾。CLI 以 `prepare-native-face` 準備原始面並回傳 `job`，Python 及 Rust 皆可用 `plan`、`post` 與 `verify` 處理。MCP 提供 `prepare_native_face`。已準備的整件可在工作台回讀 NC 並作取樣體素去料。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser_native_face.py)
+用 `native_ball_uv` 選取一個向裝夾 +Z 開放的原生 CAD 面。凸圓柱面和球面沿 U 往返、V 分道，外框由四條等參數線構成。非週期 B 樣條或 Bézier 面沿裝夾 X 掃描，依 Y 向跨距分道。外框可非矩形，可含內孔。每段從原生面取得接觸點與法線，沿法線入刀及退到共用高度。樣條面依取樣檢查線段偏差，另用原生 CAD 驗證球刀中心掃掠與整個模型的間隙。若姿態接近旋轉奇異點而超過跳角限制，需調整裝夾。球刀以外的刀柄包絡依工件專案既有的碰撞模型檢查。
+
+跨距、曲面法向留量、刀路弦差和淨空由工序編輯器設定，刀徑隨球刀設定。CLI 以 `prepare-native-face` 回傳 `job`，Python 及 Rust 皆可用 `plan`、`post` 與 `verify` 處理。MCP 提供 `prepare_native_face`。已準備的整件可在工作台回讀 NC 並作取樣體素去料。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser_native_face.py)
 
 | 工法或加工模式 | 適用機型與作業 | v0.6 現況或規劃 |
 |---|---|---|

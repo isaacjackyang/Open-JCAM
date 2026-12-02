@@ -201,20 +201,21 @@ def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *,
 
 
 if __name__ == "__main__":
-    # The native binary embeds both Python sources, so the source checkout is optional.
+    # Rust sends the embedded reader as the first JSON line on stdin.
     try:
-        reader_source = sys.argv[1]
-        if sys.argv[2:] == ["--native-face"]:
-            args = json.load(sys.stdin)
+        stream = sys.stdin.buffer
+        reader_source = json.loads(stream.readline())
+        if sys.argv[1:] == ["--native-face"]:
+            args = json.load(stream)
             result = sample_native(base64.b64decode(args["encoded"], validate=True), args["request"], reader_source)
-        elif len(sys.argv) > 2:
+        elif len(sys.argv) > 1:
             result = import_file(
-                sys.argv[2],
+                sys.argv[1],
                 reader_source,
-                float(sys.argv[3]) if len(sys.argv) > 3 else 0.05,
+                float(sys.argv[2]) if len(sys.argv) > 2 else 0.05,
             )
         else:
-            args = json.load(sys.stdin)
+            args = json.load(stream)
             result = import_encoded(
                 args.get("step_base64"),
                 args.get("source_name", "model.step"),

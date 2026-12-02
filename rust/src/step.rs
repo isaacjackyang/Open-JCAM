@@ -18,7 +18,6 @@ fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<
             "\n",
             include_str!("../../axiscam/step_import.py")
         ),
-        include_str!("../../axiscam/step_reader.py"),
     ]);
     if let Some(file) = path {
         command.arg(file).arg(
@@ -37,6 +36,10 @@ fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<
         .spawn()
         .map_err(|e| format!("STEP Python runtime unavailable: {e}"))?;
     let mut input = child.stdin.take().ok_or("missing STEP reader input")?;
+    // The worker and wrapper together would approach the Windows command-line limit.
+    serde_json::to_writer(&mut input, include_str!("../../axiscam/step_reader.py"))
+        .map_err(|e| e.to_string())?;
+    input.write_all(b"\n").map_err(|e| e.to_string())?;
     if path.is_none() {
         serde_json::to_writer(&mut input, request).map_err(|e| e.to_string())?;
         input.flush().map_err(|e| e.to_string())?;

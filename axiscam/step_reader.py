@@ -151,10 +151,6 @@ def sample_face(part, shape, options):
         raise ValueError("native face ID does not exist in the supplied revision")
     face = faces[face_index - 1]
     geometry = face.Surface
-    u0, u1, v0, v1 = rectangular_uv(face, part.Geom2d.Line2d)
-    spherical, center, direction, radius = radial_surface(part, geometry, u0, v0, v1)
-    if u1 - u0 >= 2 * math.pi - 1e-7:
-        raise ValueError("native face crosses a periodic seam")
     origin, axes = options["model_origin_mm"], options["model_axes"]
     placement = options["exchange_placement"]
 
@@ -165,6 +161,22 @@ def sample_face(part, shape, options):
         return [sum(a * b for a, b in zip(row, xyz)) for row in axes]
 
     tool_offset = options["dia"] / 2 + options["allow"] + options["chord"] + options["nc_margin"]
+    box = shape.BoundBox
+    stock_top = max(transform((x, y, z), point=True)[2] for x in (box.XMin, box.XMax)
+                    for y in (box.YMin, box.YMax) for z in (box.ZMin, box.ZMax))
+    clearance = stock_top + tool_offset + options["dia"] / 2 + options["safe"]
+    if isinstance(geometry, (part.BSplineSurface, part.BezierSurface)):
+        contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance)
+    else:
+        contacts = radial_rows(part, face, geometry, transform, options, tool_offset)
+    return {"surface_type": geometry.TypeId, "native_contact_rows": contacts, "native_clearance_z": clearance}
+
+
+def radial_rows(part, face, geometry, transform, options, tool_offset):
+    u0, u1, v0, v1 = rectangular_uv(face, part.Geom2d.Line2d)
+    spherical, center, direction, radius = radial_surface(part, geometry, u0, v0, v1)
+    if u1 - u0 >= 2 * math.pi - 1e-7:
+        raise ValueError("native face crosses a periodic seam")
     # For each U pass, a sphere's parallel has radius <= its native radius.
     # 1 - cos(d/2) <= d²/8, so the offset chord stays within the budget.
     du = min(math.radians(6), math.sqrt(8 * options["chord"] / (radius + tool_offset)))
@@ -191,12 +203,110 @@ def sample_face(part, shape, options):
                 raise ValueError("native ball finishing requires the whole patch to face setup +Z")
             row.append([transform(tuple(p), point=True), normal])
         contacts.append(row)
-    # Linear positioning links interpolate points on this common setup plane.
-    box = shape.BoundBox
-    stock_floor = max(transform((x, y, z), point=True)[2] for x in (box.XMin, box.XMax)
-                      for y in (box.YMin, box.YMax) for z in (box.ZMin, box.ZMax))
-    clearance = stock_floor + tool_offset + options["dia"] / 2 + options["safe"]
-    return {"surface_type": geometry.TypeId, "native_contact_rows": contacts, "native_clearance_z": clearance}
+    return contacts
+
+
+def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
+    from FreeCAD import Matrix, Vector
+
+    matrix = Matrix()
+    columns = [transform([float(i == j) for i in range(3)]) for j in range(3)]
+    delta = transform([0, 0, 0], point=True)
+    for i in range(3):
+        for j in range(3):
+            setattr(matrix, f"A{i+1}{j+1}", columns[j][i])
+        setattr(matrix, f"A{i+1}4", delta[i])
+    model = shape.copy()
+    model.transformShape(matrix, True)
+    face = model.Faces[face_index - 1]
+    surface = face.Surface
+    if surface.isUPeriodic() or surface.isVPeriodic():
+        raise ValueError("native spline finishing requires a non-periodic face")
+    box = face.BoundBox
+    row_count = math.ceil(box.YLength / options["step"])
+    if not 1 <= row_count <= 341:
+        raise ValueError("native spline requires a finite setup XY span within the 1024-pose budget")
+    radius = options["dia"] / 2
+    chord = options["chord"]
+    allowance = options["allow"] + chord + options["nc_margin"]
+    required_gap = radius + options["allow"] + options["nc_margin"] + 1e-7
+    point_tol = min(1e-5, chord / 10)
+    remaining = 1024
+
+    def check_point(edge, t):
+        section_point = edge.valueAt(t)
+        u, v = surface.parameter(section_point)
+        point = face.valueAt(u, v)
+        axis = face.normalAt(u, v)
+        if (point - section_point).Length > point_tol or not face.isInside(point, point_tol, True):
+            raise ValueError("native spline section could not be evaluated on the trimmed face")
+        if axis.z < 0.1:
+            raise ValueError("native spline finishing requires the selected face to open toward setup +Z")
+        return point, axis, point + (radius + allowance) * axis
+
+    def gap(a, b):
+        locus = part.Vertex(a) if (a - b).Length < 1e-9 else part.makeLine(a, b)
+        return locus.distToShape(model)[0]
+
+    def follow_edge(edge, backwards):
+        nonlocal remaining
+        t0, t1 = edge.FirstParameter, edge.LastParameter
+        a, b = check_point(edge, t0), check_point(edge, t1)
+        contacts = [a]
+        if min(gap(a[2], a[2]), gap(b[2], b[2])) < required_gap:
+            raise ValueError("native spline ball clearance is blocked by the source model")
+
+        def subdivide(lo, left, hi, right, level):
+            nonlocal remaining
+            p, n, start = left
+            q, m, end = right
+            turn = math.atan2(n.cross(m).Length, n.dot(m))
+            # For a linear tip and spherical interpolation of axes the center's
+            # departure from its chord is bounded by the offset sphere sagitta.
+            deviation = radius * (1 - math.cos(turn / 2))
+            quarter = [check_point(edge, lo + (hi - lo) * t) for t in (.25, .5, .75)]
+            accurate = turn <= math.radians(8) and all(
+                (mid[2] - (start + (end-start)*t)).Length + deviation <= chord
+                and min(p.x, q.x) - point_tol <= mid[0].x <= max(p.x, q.x) + point_tol
+                for t, mid in zip((.25, .5, .75), quarter)
+            )
+            if accurate and gap(start, end) >= required_gap + deviation:
+                if remaining <= 0:
+                    raise ValueError("native spline exceeds the 1024-pose budget")
+                remaining -= 1
+                contacts.append(right)
+                return
+            if level == 12 or gap(quarter[1][2], quarter[1][2]) < required_gap:
+                raise ValueError("native spline section cannot meet the chord or ball clearance bound")
+            mid = (lo + hi) / 2
+            subdivide(lo, left, mid, quarter[1], level + 1)
+            subdivide(mid, quarter[1], hi, right, level + 1)
+
+        remaining -= 3  # First cutter point and the two axial links.
+        subdivide(t0, a, t1, b, 0)
+        for point, axis, center in (a, b):
+            height = (clearance - point.z - allowance * axis.z) / axis.z
+            if gap(center, center + height * axis) < required_gap:
+                raise ValueError("native spline entry or retract is blocked by the source model")
+        if backwards != (a[0].x > b[0].x):
+            contacts.reverse()
+        return [[list(point), list(axis)] for point, axis, _ in contacts]
+
+    rows = []
+    for i in range(row_count):
+        y = box.YMin + box.YLength * (i + .5) / row_count
+        plane = part.makePlane(box.XLength + 2, box.ZLength + 2,
+                               Vector(box.XMin - 1, y, box.ZMin - 1), Vector(0, -1, 0), Vector(1, 0, 0))
+        sections = sorted((edge.BoundBox.XMin, edge.BoundBox.XMax, index, edge)
+                          for index, edge in enumerate(face.section(plane).Edges) if edge.Length > point_tol)
+        if any(hi > lo + point_tol for (_, hi, _, _), (lo, _, _, _) in zip(sections, sections[1:])):
+            raise ValueError("native spline section has overlapping branches in setup X")
+        ordered = reversed(sections) if i % 2 else sections
+        for _, _, _, edge in ordered:
+            rows.append(follow_edge(edge, bool(i % 2)))
+    if not rows:
+        raise ValueError("native spline scan did not intersect the trimmed face")
+    return rows
 
 
 def radial_surface(part, geometry, u, v0, v1):

@@ -127,7 +127,7 @@ def import_step(step_base64: str | None = None, source_name: str = "model.step",
 
 @server.tool()
 def prepare_native_face(request: dict) -> dict:
-    """Prepare a five-axis ball finishing job from one exterior native STEP or IGES face.
+    """Prepare a five-axis ball job for a native STEP or IGES cylinder, sphere, or trimmed spline.
 
     Supply asset_sha256 and face (for example Face1). Optional settings are source_name,
     model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe.

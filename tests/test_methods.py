@@ -11,6 +11,7 @@ from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts
 from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
 from test_engine import ROOT, fixture, rust
+from native_spline_fixture import generate_spline_cases
 
 
 def near_tree(test, a, b):
@@ -35,6 +36,72 @@ def segment_distance(p, a, b):
 
 
 class Methods(unittest.TestCase):
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_trimmed_spline_following(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            generate_spline_cases(tmp)
+            c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+            origin = [0, 0, 3]
+            axes = [[1, 0, 0], [0, c, -s], [0, s, c]]
+
+            def to_model(point):
+                return [sum(axes[i][k] * value for i, value in enumerate(point)) + origin[k] for k in range(3)]
+
+            for name in ("trim.step", "trim.igs", "blocked.step"):
+                with self.subTest(name=name):
+                    path = Path(tmp) / name
+                    cad = import_file(path, deflection_mm=.12)
+                    face = next(f["id"] for f in cad["faces"] if f["surface"] == "Part::GeomBSplineSurface")
+                    request = dict(asset_sha256=asset_store.store_file(path)["sha256"], source_name=name, face=face,
+                                   model_axes=axes, model_origin_mm=origin, step=1.5, chord=.02, allow=.1, safe=1)
+                    if name == "blocked.step":
+                        for prepare in (prepare_native, lambda spec: rust("prepare-native-face", spec)):
+                            with self.assertRaisesRegex(ValueError, "clearance|entry|retract"):
+                                prepare(request)
+                        continue
+                    result = prepare_native(request)
+                    near_tree(self, result, rust("prepare-native-face", request))
+                    job = result["job"]
+                    rows = job["parameters"]["native_contact_rows"]
+                    ys = []
+                    for row in rows:
+                        ys.append(round(row[0][0][1], 4))
+                        for point, normal in row:
+                            self.assertAlmostEqual(point[1], row[0][0][1], places=5)
+                            x, y, _ = to_model(point)
+                            self.assertGreaterEqual(math.hypot(x, y), 1.25 - 1e-5)
+                            self.assertLessEqual(1.25 * x + y, 13.25 + 1e-5)
+                            self.assertAlmostEqual(math.hypot(*normal), 1, places=8)
+                        for (a, _), (b, _) in zip(row, row[1:]):
+                            x, y, _ = to_model([(u + v) / 2 for u, v in zip(a, b)])
+                            self.assertGreaterEqual(math.hypot(x, y), 1.25 - .01)
+                    self.assertGreater(len(ys), len(set(ys)), "a section across the hole must split into separate passes")
+                    code = nc.post(job)["nc"]
+                    report = rust("verify", {"project": job, "nc": code})
+                    self.assertLessEqual(report["max_interpolation_bound_mm"], ac_nc.MAX_ERROR)
+                    blocks, _, _ = ac_nc.prepare(job)
+                    radius = job["parameters"]["dia"] / 2
+                    centers = []
+                    simultaneous = False
+                    for i, ((_, a, _), (pose, b, _)) in enumerate(zip(blocks, blocks[1:])):
+                        if pose["kind"] != "cut":
+                            continue
+                        simultaneous |= all(abs(b[k] - a[k]) > 1e-6 for k in (3, 4))
+                        if i % 12 == 0:
+                            tip, normal = ac_nc.forward([(u + v) / 2 for u, v in zip(a, b)], job["pivot_mm"])
+                            centers.append(to_model([p + radius * n for p, n in zip(tip, normal)]))
+                    self.assertTrue(simultaneous)
+                    check = subprocess.run(["/usr/bin/python3", "-c", """
+import sys, json
+sys.path.insert(0, '/usr/lib/freecad/lib')
+import FreeCAD, Part
+shape = Part.read(sys.argv[1])
+print(min(Part.Vertex(FreeCAD.Vector(*q)).distToShape(shape)[0] for q in json.load(sys.stdin)))
+""", str(path)], input=json.dumps(centers), check=True, capture_output=True, text=True)
+                    self.assertGreaterEqual(float(check.stdout.strip().splitlines()[-1]), radius + request["allow"] - 1e-6)
+
     def test_catalog_and_default_jobs(self):
         self.assertEqual(
             compile_library(), json.loads((ROOT / "rust/src/recipes.json").read_text())

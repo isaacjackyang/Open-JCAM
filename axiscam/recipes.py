@@ -855,7 +855,7 @@ def native_ball_uv(ctx, p, method):
     require(settings["dia"] == p["dia"] and settings["allow"] == p["allow"] and settings["chord"] == p["chord"]
             and settings["safe"] == p["safe"] and settings["step"] == p["native_step_mm"],
             "native cutting settings changed; prepare this face again")
-    # Keep the ball outside the analytical surface under chord and virtual-NC error.
+    # Reserve the chord tolerance and virtual NC error along the native normal.
     allowance = p["allow"] + p["chord"] + 0.00045
     clear_z = p["native_clearance_z"]
     rows = p["native_contact_rows"]

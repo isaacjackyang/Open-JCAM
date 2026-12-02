@@ -5949,7 +5949,7 @@
     },
     "native_ball_uv": {
       "family": 5,
-      "label": "原生圓柱與球面五軸球刀精修",
+      "label": "原生曲面五軸球刀精修",
       "fields": [
         "dia",
         "native_step_mm",
@@ -5967,7 +5967,7 @@
       "machine": "sim_ac",
       "axes": "tool_pose",
       "linear_nc": false,
-      "scope": "沿原生凸圓柱或球面的 UV 刀路取接觸點與法線，承接 STEP／IGES 選面。須先用原始模型準備刀路。",
+      "scope": "從 STEP／IGES 取原生接觸點與法線。凸圓柱面與球面沿 UV 分道，修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。",
       "tool_role": "ball"
     }
   },
