@@ -611,6 +611,9 @@ def prepare_part(ctx, part):
             required = ctx.method_machine(method)
             if required == "sim_a" or required == "sim_ac":
                 require(architecture == "sim_ac" or architecture == required, "operation requires simultaneous rotary motion")
+            if required == "sim_ac":
+                require(ctx.getv(machine, "tcp", "cam_axes") != "cam_axes",
+                        "five-axis simultaneous work on a machine profile requires controller RTCP")
         role = ctx.tool_class(method)
         require(tool["role"] == role, "incompatible tool role")
         require(tool["flute_mm"] <= tool["stickout_mm"], "flute exceeds stickout")

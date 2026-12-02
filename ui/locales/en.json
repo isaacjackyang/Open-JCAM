@@ -2142,6 +2142,7 @@
   "起點距刀尖 mm": "Start from tip (mm)",
   "距刀尖的軸向距離": "Axial distance from tool tip",
   "切削剖面須使用成形刀或鑽刀類型。": "A cutting profile requires a form tool or a drill tool.",
+  "五軸同動必須使用與後處理相符的控制器 RTCP。請核對旋轉中心及刀長表。": "Simultaneous five-axis work requires controller RTCP matching the post. Verify the rotary center and the tool length table.",
   "孔加工刀具切削剖面": "Hole finishing tool profile",
   "導入斜面": "Tapered lead",
   "每把刀只能指定一組切削剖面。": "Specify one cutting profile per tool.",

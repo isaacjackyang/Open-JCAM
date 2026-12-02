@@ -322,6 +322,26 @@ class PartProjects(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"RTCP reference profile requires LinuxCNC"):
                 run(project)
 
+    def test_five_axis_machine_profile_requires_controller_rtcp(self):
+        project = rtcp_trim_project()
+        project["machine_profile_architecture"] = "sim_ac"
+        for post in (parts.post, lambda p: rust("post", p)):
+            self.assertIn("M428", post(project)["nc"].splitlines())
+        for mode in (None, "cam_axes"):
+            with self.subTest(mode=mode):
+                if mode is None:
+                    project["machine"].pop("tcp", None)
+                else:
+                    project["machine"]["tcp"] = mode
+                for post in (parts.post, lambda p: rust("post", p)):
+                    with self.assertRaisesRegex(ValueError, "requires controller RTCP"):
+                        post(project)
+
+        indexed = fixture("indexed-side.part.json")
+        indexed["machine_profile_architecture"] = "xyz_ac"
+        for post in (parts.post, lambda p: rust("post", p)):
+            self.assertNotIn("M428", post(indexed)["nc"].splitlines())
+
     def test_rtcp_stationary_tip_exposes_midspan_axis_overtravel(self):
         project = rtcp_trim_project()
         report = parts.plan(project)["operations"]

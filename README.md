@@ -346,7 +346,7 @@ python -m open_jcam volume motion.json
 
 ## 五軸同動 RTCP
 
-在「機台設定檔」的「五軸刀尖點補償」選擇「控制器 RTCP · LinuxCNC XYZAC」。新建的 LinuxCNC 五軸同動設定檔會預選此模式。整件後處理使用工件座標的刀尖 XYZ 與 A／C 姿態，以 G43 H 使用控制器刀長表，在同動刀路啟用 M428，回到機械軸定位前以 M429 解除。數位雙生回讀補償中的機械軸軌跡，檢查行程、機件與治具干涉，並按同一軌跡計算去料。
+五軸同動機台設定檔必須使用與後處理相符的控制器 RTCP。舊設定檔可在「機台設定檔」重新儲存並套用。選用 LinuxCNC 時，工作台會帶入「控制器 RTCP · LinuxCNC XYZAC」。整件後處理使用工件座標的刀尖 XYZ 與 A／C 姿態，以 G43 H 使用控制器刀長表，在同動刀路啟用 M428，回到機械軸定位前以 M429 解除。數位雙生回讀補償中的機械軸軌跡，檢查行程、機件與治具干涉，並按同一軌跡計算去料。
 
 這個參考配置使用共同旋轉中心的 A／C 轉台、LinuxCNC `xyzac-trt-kins` 及對應的 M428／M429 remap。CLI 與 MCP 的整件專案使用 `machine.tcp: "linuxcnc_xyzac_trt"` 並選擇 `linuxcnc` 後處理。實機的軸向、旋轉中心、裝夾、刀長與停機位置仍須配機驗收。 [LinuxCNC 參考配置](docs/SDD.zh-TW.md#2026-12-03-五軸同動-rtcp-要求)
 

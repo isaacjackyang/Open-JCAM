@@ -124,8 +124,9 @@ function newProfile(architecture, source) {
     CAM_MATERIALS.machine_presets.standard.max_cutting_feed_mm_min,
   );
   const same = !source && architecture === config.machine;
-  const post = same ? config.post : "linuxcnc";
-  if (!source && architecture === "sim_ac" && tcpProfiles[post]) {
+  const preferredPost = same ? config.post : "linuxcnc";
+  const post = architecture === "sim_ac" && !tcpProfiles[preferredPost] ? "linuxcnc" : preferredPost;
+  if (!source && architecture === "sim_ac") {
     machine.tcp = tcpProfiles[post];
   }
   return {
@@ -482,17 +483,20 @@ function machineManager(host) {
     );
   const tcp = p.machine.model === "xyzac" ? field(grid, "五軸刀尖點補償", el("select")) : null;
   if (tcp) {
+    const simultaneous = p.architecture === "sim_ac";
     tcp.setAttribute("aria-label", "五軸刀尖點補償");
     choices(tcp, {
-      cam_axes: "CAM 解算機械軸",
+      ...(!simultaneous && { cam_axes: "CAM 解算機械軸" }),
       linuxcnc_xyzac_trt: "控制器 RTCP · LinuxCNC XYZAC",
       mitsubishi_m800v_type1: "控制器 RTCP · 三菱 M800V／M80V Type 1",
       fanuc_30i_type1: "控制器 RTCP · FANUC 30i Type 1",
       siemens_840d_traori: "控制器 RTCP · Siemens 840D sl TRAORI",
-    }, p.machine.tcp ?? "cam_axes");
-    grid.append(el("p", "RTCP 依控制器設定、旋轉中心及刀長表換算刀尖。", "editor-hint"));
+    }, simultaneous ? tcpProfiles[dialect.value] : p.machine.tcp ?? "cam_axes");
+    grid.append(el("p", simultaneous
+      ? "五軸同動必須使用與後處理相符的控制器 RTCP。請核對旋轉中心及刀長表。"
+      : "RTCP 依控制器設定、旋轉中心及刀長表換算刀尖。", "editor-hint"));
     dialect.addEventListener("input", () => {
-      if (tcp.value !== "cam_axes" && tcpProfiles[dialect.value])
+      if ((simultaneous || tcp.value !== "cam_axes") && tcpProfiles[dialect.value])
         tcp.value = tcpProfiles[dialect.value];
     });
   }
