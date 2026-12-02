@@ -237,7 +237,7 @@ def verify_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None 
 
 @server.tool()
 def replay_rotary_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
-    """Verify a virtual milling or LinuxCNC XYZC program and return axes, source lines and programmed motion time."""
+    """Return verified NC motion, source lines and time, plus sampled XYZC stock history when a blank is configured."""
     report = parts.replay_nc(project, asset_store.nc_text(nc, nc_asset_sha256))
     report["trace"] = report.pop("plan")["trace"]
     return report

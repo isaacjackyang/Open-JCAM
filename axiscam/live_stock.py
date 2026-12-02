@@ -1,7 +1,8 @@
-"""Cartesian cell-centre simulation in the rotating chuck frame, for XYZC live tools."""
+"""Cell-centre stock simulation for XYZC turning and driven tools in the chuck frame."""
 
 from math import atan2, pi, cos, sin, radians, hypot, ceil, floor, tan
 from . import flow_recipes as flow
+from .methods import Context
 
 
 def frame(source, dest):
@@ -27,11 +28,90 @@ def convert(transform, point, vector=False):
     ]
 
 
-def simulate(part, reports, turning, ctx):
+def runs(cells):
+    spans = []
+    for i in cells:
+        if spans and spans[-1] == i:
+            spans[-1] += 1
+        else:
+            spans.extend((i, i + 1))
+    return spans
+
+
+def stock_rows(data, n):
+    return [runs(i for i in range(n) if data[begin + i]) for begin in range(0, len(data), n)]
+
+
+def verified_segments(trace, setups, reports):
+    groups = {op["id"]: [] for op in reports}
+    origins = {op["id"]: setups[op["setup"]]["origin_mm"] for op in reports}
+    for i in range(1, len(trace)):
+        move = trace[i]
+        if not move["nc_line"] or move["kind"] not in ("entry", "cut"):
+            continue
+        op = move["op"]
+        origin = origins[op]
+        start, end = [[q[k] - origin[k] for k in range(3)] + [q[4]]
+                      for q in (trace[i - 1]["q"], move["q"])]
+        groups[op].append((i, start, end, move.get("spindle_sync")))
+    return groups
+
+
+def turning_events(blank, op, tool, segments, data, points):
+    p = op["job"]["parameters"]
+    if op["plan"]["coordinates"] == "XZ+phase":
+        sign = 1 if p["thread_side"] == "outside" else -1
+        tangent = tan(radians(tool.get("thread_angle_deg", 60) / 2))
+        cells = []
+        for i, x, y, z in points:
+            depth = sign * (p["radius"] - hypot(x, y))
+            if 0 <= depth <= p["thread_depth"]:
+                cells.append((i, z, atan2(y, x) / (2 * pi), depth))
+        for step, start, end, sync in segments:
+            if sync is None:
+                continue  # The synchronized cut starts beyond the face.
+            lead = sync["lead_mm"]
+            cut_depth = sign * (p["radius"] - end[0])
+            low, high = sorted((start[2], end[2]))
+            gone = []
+            for i, z, angle, depth in cells:
+                if data[i] and low <= z <= high:
+                    phase = start[2] - z + angle * lead * sync["direction"]
+                    flank = abs(phase - lead * floor(phase / lead + 0.5)) / tangent
+                    if depth + flank <= cut_depth:
+                        data[i] = 0
+                        gone.append(i)
+            yield step, gone
+        return
+    nr, nz = blank["radial_bins"], blank["axial_bins"]
+    dr, dz = blank["radius_mm"] / nr, blank["length_mm"] / nz
+    # Axially symmetric cuts apply the same meridian rule to every cell in an annulus.
+    bins = [[] for _ in range(nz * nr)]
+    for i, x, y, z in points:
+        r, station = floor(hypot(x, y) / dr), floor(-z / dz)
+        if 0 <= station < nz and r < nr:
+            bins[station * nr + r].append(i)
+    for step, start, end, _ in segments:
+        profile = flow.lathe_stock(
+            Context(), blank | {"bore_mm": 0}, [],
+            [{"xyz": start[:3]}, {"xyz": end[:3], "kind": "cut"}],
+            op["job"]["method"], p,
+        )["occupied"]
+        gone = []
+        for i in range(nz * nr):
+            if not profile[i // nr][i % nr]:
+                for j in bins[i]:
+                    data[j] = 0
+                gone.extend(bins[i])
+                bins[i].clear()
+        yield step, gone
+
+
+def simulate(part, reports, turning, ctx, trace=None):
     blank = part["machine"].get("turn_blank")
-    if not blank or not turning or turning[-1]["state"] == "axisymmetric_stock":
+    if not blank or (trace is None and (not turning or turning[-1]["state"] == "axisymmetric_stock")):
         return None
-    start = len(turning) - 1
+    start = len(turning) - 1 if trace is None else 0
     if reports[start]["plan"]["coordinates"] not in ("XYZC", "XZ_radius", "XZ+phase"):
         return None
     rad = blank["radius_mm"]
@@ -58,6 +138,14 @@ def simulate(part, reports, turning, ctx):
     samples = 0
     setups = {s["id"]: s for s in part["setups"]}
     first = setups[reports[0]["setup"]]
+    verified = verified_segments(trace, setups, reports) if trace is not None else None
+    initial = stock_rows(data, n) if verified is not None else None
+    events = []
+
+    def record(step, gone):
+        if gone:
+            events.append([step, runs(sorted(gone))])
+
     for op in reports[start:]:
         mode = op["plan"]["coordinates"]
         if mode not in ("XYZC", "XZ_radius", "XZ+phase"):
@@ -68,11 +156,28 @@ def simulate(part, reports, turning, ctx):
         forward = frame(current, first)
         inverse = frame(first, current)
         same = op["setup"] == reports[0]["setup"]
+        tool = next(t for t in part["tools"] if t["id"] == op["tool"])
         if mode in ("XZ_radius", "XZ+phase"):
+            if verified is not None:
+                segments = verified[op["id"]]
+                threaded = mode == "XZ+phase"
+                budget += len(data) * (1 + (len(segments) if threaded else 0))
+                budget += 0 if threaded else nr * nz * len(segments)
+                if budget > 30000000:
+                    raise ValueError("live stock intersection budget exceeded")
+
+                def points():
+                    for i, full in enumerate(data):
+                        if full:
+                            point = [xy[i % n], xy[(i // n) % n], -(i // (n * n) + 0.5) * dz]
+                            yield (i, *(point if same else convert(inverse, point)))
+
+                for step, gone in turning_events(blank, op, tool, segments, data, points()):
+                    record(step, gone)
+                continue
             p = op["job"]["parameters"]
             threaded = mode == "XZ+phase"
             if threaded:
-                tool = next(t for t in part["tools"] if t["id"] == op["tool"])
                 tangent = tan(radians(tool.get("thread_angle_deg", 60) / 2))
                 pitch = p["pitch"]
                 advance = (
@@ -117,20 +222,22 @@ def simulate(part, reports, turning, ctx):
                     data[i] = 0
                     removed += 1
         else:
-            tool = next(t for t in part["tools"] if t["id"] == op["tool"])
             radial = tool["role"] == "live_radial"
             tr = tool["diameter_mm"] / 2
             flute = tool["flute_mm"]
             angle = tool.get("point_angle_deg", 180)
             slope = 0 if angle == 180 else 1 / tan(radians(angle / 2))
             moves = op["plan"]["moves"]
-            for a, b in zip(moves, moves[1:]):
-                if b["kind"] not in ("entry", "cut"):
-                    continue
-                x, y, z = a["xyz"]
-                vx, vy, vz = [q - p for p, q in zip(a["xyz"], b["xyz"])]
-                th = radians(a["ac_deg"][1])
-                dth = radians(b["ac_deg"][1] - a["ac_deg"][1])
+            segments = verified[op["id"]] if verified is not None else (
+                (0, a["xyz"] + [a["ac_deg"][1]], b["xyz"] + [b["ac_deg"][1]], None)
+                for a, b in zip(moves, moves[1:]) if b["kind"] in ("entry", "cut")
+            )
+            for step, a, b, _ in segments:
+                gone = []
+                x, y, z = a[:3]
+                vx, vy, vz = [q - p for p, q in zip(a[:3], b[:3])]
+                th = radians(a[3])
+                dth = radians(b[3] - a[3])
                 arm = max(hypot(x, y), hypot(x + vx, y + vy)) + flute + tr
                 count = max(
                     1, ceil((hypot(hypot(vx, vy), vz) + abs(dth) * arm) / steps)
@@ -181,6 +288,9 @@ def simulate(part, reports, turning, ctx):
                                 ):
                                     data[i] = 0
                                     removed += 1
+                                    if verified is not None:
+                                        gone.append(i)
+                record(step, gone)
         turning.append(
             dict(
                 id=op["id"],
@@ -190,25 +300,14 @@ def simulate(part, reports, turning, ctx):
             )
         )
     # Row-major runs of occupied X indices, half-open and ordered by Z then Y.
-    runs = []
-    for begin in range(0, len(data), n):
-        row = []
-        i = 0
-        while i < n:
-            if not data[begin + i]:
-                i += 1
-                continue
-            a = i
-            while i < n and data[begin + i]:
-                i += 1
-            row.extend([a, i])
-        runs.append(row)
-    return dict(
+    result = dict(
         setup=first["id"],
         shape=[n, n, nz],
         xy_pitch_mm=dx,
         z_pitch_mm=dz,
         xy_min_mm=-rad,
         sample_spacing_mm=steps,
-        rows=runs,
     )
+    if verified is not None:
+        return result | {"initial_rows": initial, "events": events}
+    return result | {"rows": stock_rows(data, n)}

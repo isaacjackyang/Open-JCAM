@@ -247,7 +247,17 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let duration = trace.as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     plan["trace"] = trace;
-    Ok(json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration}))
+    let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
+    if part["machine"]["model"] == "xyzc" && !part["machine"]["turn_blank"].is_null() {
+        methods::report_progress("chuck-stock", 0., 1.);
+        match crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
+            Ok(Some(stock)) => result["chuck_replay"] = stock,
+            Ok(None) => (),
+            Err(error) => result["chuck_replay_error"] = json!(error),
+        }
+        methods::report_progress("chuck-stock", 1., 1.);
+    }
+    Ok(result)
 }
 pub fn calibrate(data: &Value) -> Result<Value> {
     validate(

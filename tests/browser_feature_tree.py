@@ -104,7 +104,27 @@ with sync_playwright() as pw:
     page.evaluate("p => {cadTwinMode = true; openPart(p, 0, 'cad')}", sleeve)
     expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
     expect(page.get_by_label("車銑剩料 Z 截面")).to_be_visible()
-    expect(page.get_by_text("3D 顯示初始毛坯", exact=False)).to_be_visible()
+    expect(page.get_by_text("車銑圓柱毛坯", exact=False)).to_be_visible()
+    expect(page.get_by_role("heading", name="目前刀位的車銑截面")).to_be_visible()
+    turn_trace = page.evaluate("""() => {
+      const replay = twinCache.get(partDraft).replay;
+      const [step] = replay.chuck_replay.events[0];
+      return [step, replay.plan.trace[step].nc_line];
+    }""")
+    seek = page.get_by_label("模擬刀位")
+    section = page.locator(".twin-issues canvas")
+    section_pixels = lambda: section.evaluate("c => c.toDataURL()")
+    seek.fill("0")
+    blank_pixels = section_pixels()
+    seek.fill(str(turn_trace[0]))
+    expect(readout).to_contain_text(f"NC {turn_trace[1]}")
+    expect(page.locator(".twin-details")).to_contain_text("此條去料（目前／全程）")
+    assert section_pixels() != blank_pixels, "turning should update the section at the first cut"
+    seek.fill("0")
+    assert section_pixels() == blank_pixels, "rewinding must restore the complete blank"
+    seek.fill(str(turn_trace[0]))
+    page.get_by_role("button", name="直接顯示此條刀路完成結果").click()
+    assert int(seek.input_value()) >= turn_trace[0]
     step = page.evaluate("""() => {
       return twinCache.get(partDraft).plan.trace.findIndex(move => move.nc_line && Math.abs(move.q[4]) > 1);
     }""")

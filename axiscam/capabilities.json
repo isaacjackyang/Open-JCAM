@@ -191,7 +191,8 @@
     "stock": [
       "conservative_milling_grid",
       "axisymmetric_turning",
-      "sampled_chuck_voxels_with_reclamp_and_v_threads"
+      "sampled_chuck_voxels_with_reclamp_and_v_threads",
+      "verified_nc_chuck_replay"
     ],
     "calibration_schema": "calibration.schema.json",
     "indexed_finishing": [

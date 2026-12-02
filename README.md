@@ -67,7 +67,9 @@ START_UI.cmd --check-freecad
 
 `python -m open_jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動和 XY 圓弧。原版 GRBL 支援單刀三軸子集。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
 
-虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面顯示初始毛坯，完工餘料另有 Z 截面。程式動作和時間依 NC 推算，實機主軸角度、PLC 回應與等待時間須另行量測。
+虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面和 Z 截面會隨刀位顯示剩料。可調速、逐條播放、一步一刀位、退回或直接看單條結果，切除面按刀路分色。同步細節顯示從 S、K、M3／M4 推算的帶方向轉數。
+
+可執行 `python -m open_jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
 
 ### MTConnect 遙測對照
 
@@ -76,6 +78,8 @@ START_UI.cmd --check-freecad
 可用圓弧工件與隨附的遙測檔試用。選擇 `virtual-mill`，把 X、Y、Z 分別對應 `x-act`、`y-act`、`z-act`，倍率填 −1、1、25.4，偏置填 0、−4、0。開始時間輸入 `2026-12-02T08:00:00Z`，選到第一個刀位會顯示推算刀尖 (2.000, 0.000, 38.100) mm。把開始時間改成 `2026-12-02T08:00:00.600Z` 可看到 X 訊號不可用。[圓弧工件](examples/arc.part.json) · [遙測範例](examples/arc.mtconnect.xml)
 
 每個刀位以 NC 指令時間對齊遙測時間，分開顯示指令值、實測值和偏差。過期、缺樣、延遲或不可用時，對應項目保留狀態並省略數值。儲存的 JSON 會包含觀測值、來源與採集時間、軸映射、偏置及對齊設定，開啟後可再比對。工作台的切削結果仍依模擬產生。每秒快照適用於觀察及核對，現場座標和週期仍待實機校驗。
+
+同步切削另可輸入「主軸連續角度資料 ID」。來源可用 XML 的 `Position/ACTUAL` 或 `Angle/ACTUAL`，並以倍率換成度。選到 G33 或 G33.1 的同步段時，程式與編碼器在對齊後的起訖時間比較帶方向的角位移。兩端均要有可用的觀測資料。支援相對角位移比對，實機主軸索引零位、控制器時序及 PLC 等待仍需現場校驗。
 
 ## 多物件與治具自動避讓
 

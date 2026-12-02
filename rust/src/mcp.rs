@@ -101,7 +101,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "replay_rotary_nc",
-        "Verify a virtual milling or LinuxCNC XYZC program and return axes, source lines and programmed motion time.",
+        "Return verified NC motion, source lines and time, plus sampled XYZC stock history when a blank is configured.",
         Some("project"),
     ),
     (

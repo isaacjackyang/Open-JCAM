@@ -27,20 +27,168 @@ fn convert((r, o): &Frame, p: [f64; 3], vector: bool) -> [f64; 3] {
         (0..3).map(|k| r[i][k] * p[k]).sum::<f64>() + if vector { 0. } else { o[i] }
     })
 }
+fn runs(indices: impl Iterator<Item = usize>) -> Vec<usize> {
+    let mut spans = Vec::new();
+    for index in indices {
+        match spans.last_mut() {
+            Some(end) if *end == index => *end += 1,
+            _ => spans.extend([index, index + 1]),
+        }
+    }
+    spans
+}
+
+fn stock_rows(data: &[bool], n: usize) -> Vec<Vec<usize>> {
+    data.chunks_exact(n)
+        .map(|row| {
+            runs(
+                row.iter()
+                    .enumerate()
+                    .filter_map(|(i, full)| full.then_some(i)),
+            )
+        })
+        .collect()
+}
+
+struct Segment {
+    step: usize,
+    a: [f64; 4],
+    b: [f64; 4],
+    sync: Option<(f64, f64)>,
+}
+
+fn record(events: &mut Vec<(usize, Vec<usize>)>, step: usize, mut gone: Vec<usize>) {
+    if !gone.is_empty() {
+        gone.sort_unstable();
+        events.push((step, runs(gone.into_iter())));
+    }
+}
+
+fn turning_events(
+    blank: &Value,
+    op: &Value,
+    tool: &Value,
+    segments: &[Segment],
+    data: &mut [bool],
+    points: impl Iterator<Item = (usize, [f64; 3])>,
+    events: &mut Vec<(usize, Vec<usize>)>,
+) -> Result<()> {
+    let p = &op["job"]["parameters"];
+    if op["plan"]["coordinates"] == "XZ+phase" {
+        let sign = if p["thread_side"] == "outside" {
+            1.
+        } else {
+            -1.
+        };
+        let tangent = (tool["thread_angle_deg"].as_f64().unwrap_or(60.) / 2.)
+            .to_radians()
+            .tan();
+        let radius = num(&p["radius"]);
+        let max_depth = num(&p["thread_depth"]);
+        let cells: Vec<_> = points
+            .filter_map(|(i, [x, y, z])| {
+                let depth = sign * (radius - x.hypot(y));
+                (0. ..=max_depth)
+                    .contains(&depth)
+                    .then(|| (i, z, y.atan2(x) / std::f64::consts::TAU, depth))
+            })
+            .collect();
+        for segment in segments {
+            let Some((lead, direction)) = segment.sync else {
+                continue;
+            };
+            let cut_depth = sign * (radius - segment.b[0]);
+            let low = segment.a[2].min(segment.b[2]);
+            let high = segment.a[2].max(segment.b[2]);
+            let mut gone = Vec::new();
+            for &(i, z, angle, depth) in &cells {
+                if data[i] && (low..=high).contains(&z) {
+                    let phase = segment.a[2] - z + angle * lead * direction;
+                    let flank = (phase - lead * (phase / lead + 0.5).floor()).abs() / tangent;
+                    if depth + flank <= cut_depth {
+                        data[i] = false;
+                        gone.push(i);
+                    }
+                }
+            }
+            record(events, segment.step, gone);
+        }
+        return Ok(());
+    }
+    let nr = num(&blank["radial_bins"]) as usize;
+    let nz = num(&blank["axial_bins"]) as usize;
+    let dr = num(&blank["radius_mm"]) / nr as f64;
+    let dz = num(&blank["length_mm"]) / nz as f64;
+    let mut bins = vec![Vec::new(); nr * nz];
+    for (i, [x, y, z]) in points {
+        let r = (x.hypot(y) / dr) as usize;
+        let station = (-z / dz).floor();
+        if station >= 0. && (station as usize) < nz && r < nr {
+            bins[station as usize * nr + r].push(i);
+        }
+    }
+    let mut blank_cut = blank.clone();
+    blank_cut["bore_mm"] = json!(0);
+    for segment in segments {
+        let profile = methods::workflow(
+            "lathe_stock",
+            &[
+                blank_cut.clone(),
+                json!([]),
+                json!([{"xyz":&segment.a[..3]}, {"xyz":&segment.b[..3],"kind":"cut"}]),
+                op["job"]["method"].clone(),
+                p.clone(),
+            ],
+        )?;
+        let mut gone = Vec::new();
+        for (i, bin) in bins.iter_mut().enumerate() {
+            if profile["occupied"][i / nr][i % nr] == false {
+                for &j in bin.iter() {
+                    data[j] = false;
+                }
+                gone.append(bin);
+            }
+        }
+        record(events, segment.step, gone);
+    }
+    Ok(())
+}
+
 pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Option<Value>> {
+    simulate_stock(part, reports, turning, None)
+}
+
+pub fn replay(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Value>> {
+    simulate_stock(
+        part,
+        reports,
+        &mut json!([]),
+        trace.as_array().map(Vec::as_slice),
+    )
+}
+
+fn simulate_stock(
+    part: &Value,
+    reports: &Value,
+    turning: &mut Value,
+    trace: Option<&[Value]>,
+) -> Result<Option<Value>> {
     let rows = turning.as_array_mut().unwrap();
-    if rows.is_empty() || rows.last().unwrap()["state"] == "axisymmetric_stock" {
+    let blank = &part["machine"]["turn_blank"];
+    if blank.is_null()
+        || (trace.is_none()
+            && (rows.is_empty() || rows.last().unwrap()["state"] == "axisymmetric_stock"))
+    {
         return Ok(None);
     }
     let reports = reports.as_array().unwrap();
-    let start = rows.len() - 1;
+    let start = if trace.is_some() { 0 } else { rows.len() - 1 };
     if !matches!(
         reports[start]["plan"]["coordinates"].as_str(),
         Some("XYZC" | "XZ_radius" | "XZ+phase")
     ) {
         return Ok(None);
     }
-    let blank = &part["machine"]["turn_blank"];
     let rad = num(&blank["radius_mm"]);
     let nr = num(&blank["radial_bins"]) as usize;
     let n = 2 * nr;
@@ -76,6 +224,45 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
         .iter()
         .find(|s| s["id"] == reports[0]["setup"])
         .unwrap();
+    let initial = trace.map(|_| stock_rows(&data, n));
+    let mut replay_segments = std::collections::BTreeMap::<&str, Vec<Segment>>::new();
+    if let Some(trace) = trace {
+        let origins: std::collections::BTreeMap<_, _> = reports
+            .iter()
+            .map(|op| {
+                let origin = &setups.iter().find(|s| s["id"] == op["setup"]).unwrap()["origin_mm"];
+                (op["id"].as_str().unwrap(), origin)
+            })
+            .collect();
+        for (i, pair) in trace.windows(2).enumerate() {
+            let (previous, next) = (&pair[0], &pair[1]);
+            if num(&next["nc_line"]) == 0.
+                || !matches!(next["kind"].as_str(), Some("entry" | "cut"))
+            {
+                continue;
+            }
+            let op = next["op"].as_str().unwrap();
+            let origin = origins[op];
+            let point = |q: &Value| {
+                [
+                    num(&q[0]) - num(&origin[0]),
+                    num(&q[1]) - num(&origin[1]),
+                    num(&q[2]) - num(&origin[2]),
+                    num(&q[4]),
+                ]
+            };
+            let sync = next
+                .get("spindle_sync")
+                .map(|v| (num(&v["lead_mm"]), num(&v["direction"])));
+            replay_segments.entry(op).or_default().push(Segment {
+                step: i + 1,
+                a: point(&previous["q"]),
+                b: point(&next["q"]),
+                sync,
+            });
+        }
+    }
+    let mut events = Vec::new();
     for op in &reports[start..] {
         let mode = op["plan"]["coordinates"].as_str().unwrap();
         if !matches!(mode, "XYZC" | "XZ_radius" | "XZ+phase") {
@@ -87,7 +274,48 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
         let same = first["id"] == current["id"];
         let forward = frame(current, first);
         let inverse = frame(first, current);
+        let tool = part["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == op["tool"])
+            .unwrap();
+        let verified = replay_segments.remove(op["id"].as_str().unwrap());
         if matches!(mode, "XZ_radius" | "XZ+phase") {
+            if trace.is_some() {
+                let segments = verified.as_deref().unwrap_or(&[]);
+                let threaded = mode == "XZ+phase";
+                budget += data.len()
+                    + segments
+                        .len()
+                        .saturating_mul(if threaded { data.len() } else { nr * nz });
+                if budget > 30000000 {
+                    return Err("live stock intersection budget exceeded".into());
+                }
+                let points: Vec<_> = data
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, full)| **full)
+                    .map(|(i, _)| {
+                        let p = [
+                            xy[i % n],
+                            xy[(i / n) % n],
+                            -((i / (n * n)) as f64 + 0.5) * dz,
+                        ];
+                        (i, if same { p } else { convert(&inverse, p, false) })
+                    })
+                    .collect();
+                turning_events(
+                    blank,
+                    op,
+                    tool,
+                    segments,
+                    &mut data,
+                    points.into_iter(),
+                    &mut events,
+                )?;
+                continue;
+            }
             let p = &op["job"]["parameters"];
             let threaded = mode == "XZ+phase";
             let mut blank_cut = blank.clone();
@@ -106,12 +334,6 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
                     ],
                 )?
             };
-            let tool = part["tools"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["id"] == op["tool"])
-                .unwrap();
             let tangent = (tool["thread_angle_deg"].as_f64().unwrap_or(60.) / 2.)
                 .to_radians()
                 .tan();
@@ -163,12 +385,6 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
                 }
             }
         } else {
-            let tool = part["tools"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["id"] == op["tool"])
-                .unwrap();
             let radial = tool["role"] == "live_radial";
             let tr = num(&tool["diameter_mm"]) / 2.;
             let flute = num(&tool["flute_mm"]);
@@ -178,15 +394,35 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
             } else {
                 1. / (ang / 2.).to_radians().tan()
             };
-            for pair in op["plan"]["moves"].as_array().unwrap().windows(2) {
-                let (a, b) = (&pair[0], &pair[1]);
-                if b["kind"] != "entry" && b["kind"] != "cut" {
-                    continue;
-                }
-                let q: [f64; 3] = std::array::from_fn(|i| num(&a["xyz"][i]));
-                let v: [f64; 3] = std::array::from_fn(|i| num(&b["xyz"][i]) - q[i]);
-                let th = num(&a["ac_deg"][1]).to_radians();
-                let dth = (num(&b["ac_deg"][1]) - num(&a["ac_deg"][1])).to_radians();
+            let segments = if trace.is_some() {
+                verified.unwrap_or_default()
+            } else {
+                let point = |move_: &Value| {
+                    [
+                        num(&move_["xyz"][0]),
+                        num(&move_["xyz"][1]),
+                        num(&move_["xyz"][2]),
+                        num(&move_["ac_deg"][1]),
+                    ]
+                };
+                op["plan"]["moves"]
+                    .as_array()
+                    .unwrap()
+                    .windows(2)
+                    .filter(|p| p[1]["kind"] == "entry" || p[1]["kind"] == "cut")
+                    .map(|p| Segment {
+                        step: 0,
+                        a: point(&p[0]),
+                        b: point(&p[1]),
+                        sync: None,
+                    })
+                    .collect()
+            };
+            for Segment { step, a: q, b, .. } in segments {
+                let mut gone = Vec::new();
+                let v: [f64; 3] = std::array::from_fn(|i| b[i] - q[i]);
+                let th = q[3].to_radians();
+                let dth = (b[3] - q[3]).to_radians();
                 let arm = q[0].hypot(q[1]).max((q[0] + v[0]).hypot(q[1] + v[1])) + flute + tr;
                 let count = ((v[0].hypot(v[1]).hypot(v[2]) + dth.abs() * arm) / steps)
                     .ceil()
@@ -245,36 +481,26 @@ pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Op
                                     && h <= flute + 1e-10
                                 {
                                     data[i] = false;
-                                    removed += 1
+                                    removed += 1;
+                                    if trace.is_some() {
+                                        gone.push(i);
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                record(&mut events, step, gone);
             }
         }
         rows.push(json!({"id":op["id"],"state":"sampled_chuck_voxels","removed_cells":removed,"removed_mm3":removed as f64 *dx*dx*dz}));
     }
-    let runs: Vec<_> = data
-        .chunks_exact(n)
-        .map(|cells| {
-            let mut row = vec![];
-            let mut i = 0;
-            while i < n {
-                if !cells[i] {
-                    i += 1;
-                    continue;
-                }
-                let a = i;
-                while i < n && cells[i] {
-                    i += 1
-                }
-                row.extend([a, i])
-            }
-            row
-        })
-        .collect();
-    Ok(Some(
-        json!({"setup":first["id"],"shape":[n,n,nz],"xy_pitch_mm":dx,"z_pitch_mm":dz,"xy_min_mm":-rad,"sample_spacing_mm":steps,"rows":runs}),
-    ))
+    let mut result = json!({"setup":first["id"],"shape":[n,n,nz],"xy_pitch_mm":dx,"z_pitch_mm":dz,"xy_min_mm":-rad,"sample_spacing_mm":steps});
+    if let Some(initial) = initial {
+        result["initial_rows"] = json!(initial);
+        result["events"] = json!(events);
+    } else {
+        result["rows"] = json!(stock_rows(&data, n));
+    }
+    Ok(Some(result))
 }

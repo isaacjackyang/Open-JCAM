@@ -234,6 +234,30 @@ function rotaryStock(part, cad, trace) {
   return {reference, lo, hi, size, cell, cellVolume, frames, configured: !!stock.min_mm};
 }
 
+function chuckPlayback(part, stock) {
+  const {shape:size, xy_min_mm:edge, xy_pitch_mm:dx, z_pitch_mm:dz} = stock;
+  const [nx, ny, nz] = size, stride = nx * ny;
+  const lo = [edge, edge, -nz * dz], hi = [edge + nx * dx, edge + ny * dx, 0];
+  const initialOwners = new Int32Array(stride * nz).fill(-2);
+  const flip = index => (nz - 1 - Math.floor(index / stride)) * stride + index % stride;
+  for (const [row, runs] of stock.initial_rows.entries()) {
+    const base = flip(row * nx);
+    for (let i = 0; i < runs.length; i += 2) initialOwners.fill(-1, base + runs[i], base + runs[i + 1]);
+  }
+  const frames = stock.events.map(([step, runs]) => {
+    let count = 0;
+    for (let i = 0; i < runs.length; i += 2) count += runs[i + 1] - runs[i];
+    const removed = new Uint32Array(count);
+    let p = 0;
+    for (let i = 0; i < runs.length; i += 2) {
+      for (let index = runs[i]; index < runs[i + 1]; index++) removed[p++] = flip(index);
+    }
+    return [step, removed];
+  });
+  const reference = part.setups.find(setup => setup.id === stock.setup);
+  return {reference, lo, hi, size, cell:[dx, dx, dz], cellVolume:dx * dx * dz, frames, initialOwners};
+}
+
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
 const rotaryTableFrame = part => ({xyza: "table_a", xyzac: "table_ac", xyzc: "chuck_c"})[part.machine.model];
 const canReplayNC = part => {
@@ -270,7 +294,9 @@ async function loadTwin(part, progress, nc) {
   t = performance.now();
   let stock = null, voxels = null, stockError = "";
   try {
-    if (replay && hasRotaryTable(part)) {
+    if (replay?.chuck_replay) {
+      voxels = chuckPlayback(part, replay.chuck_replay);
+    } else if (replay && hasRotaryTable(part)) {
       await new Promise(requestAnimationFrame);
       voxels = rotaryStock(part, part.cad, plan.trace);
     } else if (part.machine.model !== "xyzc") {
@@ -278,6 +304,7 @@ async function loadTwin(part, progress, nc) {
       catch (e) { if (!/budget|workload|excessive loop/.test(e.message)) throw e; stock = await nativeCall("stock-history", part); }
     }
   } catch (e) { stockError = e.message; }
+  stockError ||= replay?.chuck_replay_error ?? "";
   planDurations.set("twin-stock", performance.now() - t);
   const twin = {ticket, plan, sim, stock, voxels, stockError, replay, replayError, nc};
   if (ticket === partTicket) twinCache.set(part, twin);
@@ -359,7 +386,7 @@ function twinScene(host, part, cad, twin) {
   if (twin.replay) host.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (voxels) {
-    const bounds = voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
+    const bounds = millTurn ? uiText("車銑圓柱毛坯") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
     host.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
       voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm", "editor-hint"));
   }
@@ -370,7 +397,7 @@ function twinScene(host, part, cad, twin) {
     const face = twinRevolve("chuck-blank", [0, 0, 0], machineAxes,
       [[h, bore], [h, r], [0, r], [0, bore], [h, bore]], [168, 180, 182], 48, false);
     turnBlank = poseFace(face, point => setupToModel(work, point));
-    host.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
+    if (!voxels) host.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
   }
   const issuesAt = new Map();
   for (const hit of sim.issues) { if (!issuesAt.has(hit.sample)) issuesAt.set(hit.sample, []); issuesAt.get(hit.sample).push(hit); }
@@ -483,38 +510,55 @@ function twinScene(host, part, cad, twin) {
   });
   const cutColors = [[109, 201, 172], [103, 159, 211], [214, 167, 106], [161, 137, 211], [222, 138, 155], [143, 190, 109]];
   const blankColor = [168, 180, 182];
-  const voxelOwners = voxels ? new Int32Array(voxels.size.reduce((a,b) => a * b, 1)).fill(-1) : null;
+  const voxelOwners = voxels ? (voxels.initialOwners?.slice() ?? new Int32Array(voxels.size.reduce((a,b) => a * b, 1)).fill(-1)) : null;
   let voxelFrame = 0, voxelStep = -1, voxelMesh = [], meshFrame = -1;
-  function voxelFaces(n) {
-    if (n < voxelStep) { voxelOwners.fill(-1); voxelFrame = 0; meshFrame = -1; }
+  function applyVoxels(n) {
+    if (n < voxelStep) {
+      if (voxels.initialOwners) voxelOwners.set(voxels.initialOwners); else voxelOwners.fill(-1);
+      voxelFrame = 0; meshFrame = -1;
+    }
     while (voxelFrame < voxels.frames.length && voxels.frames[voxelFrame][0] <= n) {
       const [step, gone] = voxels.frames[voxelFrame++];
       for (const id of gone) voxelOwners[id] = passOf[step];
     }
     voxelStep = n;
+  }
+  function voxelFaces(n) {
+    applyVoxels(n);
     if (meshFrame === voxelFrame) return voxelMesh;
     meshFrame = voxelFrame;
-    const [nx, ny, nz] = voxels.size;
-    const at = (a, b, c) => (c * ny + b) * nx + a;
-    const directions = [
-      [-1, 0, 0, [[0,0,0],[0,0,1],[0,1,1],[0,1,0]]],
-      [1, 0, 0, [[1,0,0],[1,1,0],[1,1,1],[1,0,1]]],
-      [0, -1, 0, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
-      [0, 1, 0, [[0,1,0],[0,1,1],[1,1,1],[1,1,0]]],
-      [0, 0, -1, [[0,0,0],[0,1,0],[1,1,0],[1,0,0]]],
-      [0, 0, 1, [[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],
-    ];
+    const size = voxels.size, stride = [1, size[0], size[0] * size[1]];
     const facesByColor = Array.from({length: cutColors.length + 1}, () => []);
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      if (voxelOwners[at(i, j, k)] >= 0) continue;
-      for (const [dx, dy, dz, corners] of directions) {
-        const x = i + dx, y = j + dy, z = k + dz;
-        const inside = x >= 0 && x < nx && y >= 0 && y < ny && z >= 0 && z < nz;
-        const owner = inside ? voxelOwners[at(x, y, z)] : -1;
-        if (inside && owner < 0) continue;
-        const [a, b, c, d] = corners.map(([u, v, w]) => setupToModel(voxels.reference,
-          [i + u, j + v, k + w].map((q, axis) => voxels.lo[axis] + q * voxels.cell[axis])));
-        facesByColor[owner < 0 ? 0 : 1 + owner % cutColors.length].push([a,b,c],[a,c,d]);
+    // Merge runs of coplanar faces with the same pass color without changing the grid.
+    for (const axis of [0, 1, 2]) for (const sign of [-1, 1]) {
+      const u = (axis + 1) % 3, v = (axis + 2) % 3;
+      for (let layer = 0; layer < size[axis]; layer++) {
+        const adjacent = layer + sign >= 0 && layer + sign < size[axis];
+        const neighbor = sign * stride[axis];
+        const color = i => {
+          if (voxelOwners[i] !== -1) return -1;
+          const owner = adjacent ? voxelOwners[i + neighbor] : -2;
+          return owner === -1 ? -1 : owner < 0 ? 0 : 1 + owner % cutColors.length;
+        };
+        for (let row = 0; row < size[v]; row++) {
+          const offset = layer * stride[axis] + row * stride[v];
+          let start = 0;
+          while (start < size[u]) {
+            const bucket = color(offset + start * stride[u]);
+            if (bucket < 0) { start++; continue; }
+            let end = start + 1;
+            while (end < size[u] && color(offset + end * stride[u]) === bucket) end++;
+            const corner = (a, b) => {
+              const point = [];
+              point[axis] = layer + (sign > 0 ? 1 : 0); point[u] = a; point[v] = b;
+              return setupToModel(voxels.reference, point.map((q, k) => voxels.lo[k] + q * voxels.cell[k]));
+            };
+            const a = corner(start, row), b = corner(end, row), c = corner(end, row + 1), d = corner(start, row + 1);
+            if (sign > 0) facesByColor[bucket].push([a, b, c], [a, c, d]);
+            else facesByColor[bucket].push([a, d, c], [a, c, b]);
+            start = end;
+          }
+        }
       }
     }
     voxelMesh = facesByColor.map((triangles_mm, i) => ({
@@ -601,8 +645,11 @@ function twinScene(host, part, cad, twin) {
     // The trace leaves feeds to the post; take the operation rate for the move kind.
     const job = r?.job ?? {}, rapid = m.kind === "rapid" || m.source < 0;
     const feed = m.feed_mm_min > 0 ? m.feed_mm_min : rapid ? 0 : (m.kind === "entry" ? job.entry_feed_mm_min : job.feed_mm_min) ?? 0;
-    let removed = 0;
-    for (let i = p.first; i <= p.last; i++) removed += removedAt[i];
+    let removed = 0, removedSoFar = 0;
+    for (let i = p.first; i <= p.last; i++) {
+      removed += removedAt[i];
+      if (i <= n) removedSoFar += removedAt[i];
+    }
     const hits = issuesAt.get(n);
     details.replaceChildren();
     const row = (title, value, cls) => { const dt = el("dt", title), dd = el("dd"); if (typeof value === "string") dd.append(uiVerbatim(el("span", value))); else dd.append(value); if (cls) dd.className = cls; details.append(dt, dd); };
@@ -617,7 +664,11 @@ function twinScene(host, part, cad, twin) {
     if (mv) row("終點", fmt3(mv.xyz) + " (" + s.id + ")");
     if (len) row("長度", len.toFixed(3) + " mm");
     row("進給", feed > 0 ? feed.toFixed(0) + " mm/min" + (len ? " · " + (len / feed * 60).toFixed(2) + " s" : "") : uiText("快速移動"));
-    if (stock || voxels) row("此條去料", removed.toFixed(3) + " mm³");
+    if (stock || voxels) row("此條去料（目前／全程）", removedSoFar.toFixed(3) + " / " + removed.toFixed(3) + " mm³");
+    if (m.spindle_sync) {
+      const sync = m.spindle_sync;
+      row("主軸同步（程式估計）", sync.signed_revolutions.toFixed(3) + " rev · K" + sync.lead_mm + " mm/rev · S" + sync.nominal_rpm + " rpm");
+    }
     if (m.nc_auxiliary?.length) row("NC 程式動作", m.nc_auxiliary.map(
       action => "#" + action.line + " " + action.words.map(([letter, value]) => letter + value).join(" "),
     ).join(" · "));
@@ -626,7 +677,7 @@ function twinScene(host, part, cad, twin) {
   }
   const toggles = el("div", undefined, "twin-toggles");
   host.append(toggles);
-  for (const [k, title] of [["machine", millTurn ? "車銑機台構件" : "工作台／虎鉗／治具"], ["holder", "刀把"], ["stock", millTurn ? "初始毛坯" : "切削後毛坯"], ["path", "刀路"]]) {
+  for (const [k, title] of [["machine", millTurn ? "車銑機台構件" : "工作台／虎鉗／治具"], ["holder", "刀把"], ["stock", millTurn && !voxels ? "初始毛坯" : "切削後毛坯"], ["path", "刀路"]]) {
     const l = el("label"), c = el("input");
     c.type = "checkbox"; c.checked = twinShow[k];
     c.onchange = () => { twinShow[k] = c.checked; paint(); };
@@ -637,8 +688,8 @@ function twinScene(host, part, cad, twin) {
   host.append(view);
   const twinCad = {kind: "exact_stock", sha256: cad?.sha256, deflection_mm: cad?.deflection_mm ?? 0.05, faces: [], edges: cad?.edges ?? []};
   const initial = millTurn ? [...statics] : [table, ...statics];
-  if (turnBlank) initial.push(turnBlank);
-  else if (voxels) initial.push(...voxelFaces(0));
+  if (voxels) initial.push(...voxelFaces(0));
+  else if (turnBlank) initial.push(turnBlank);
   else if (grid) { applyStock(trace.length - 1); initial.push(...stockFaces()); }
   else if (cad) initial.push(...cad.faces);
   // Coordinates and dimensions refer to the workpiece, not the whole scene.
@@ -662,7 +713,21 @@ function twinScene(host, part, cad, twin) {
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
-  if (sim.chuck_stock) chuckStockSection(issuesBox, sim.chuck_stock);
+  let drawChuckSection = null;
+  if (twin.replay?.chuck_replay && voxels) {
+    const [nx, ny, nz] = voxels.size;
+    drawChuckSection = chuckStockSection(issuesBox, twin.replay.chuck_replay, (z, y) => {
+      const begin = ((nz - 1 - z) * ny + y) * nx, spans = [];
+      let x = 0;
+      while (x < nx) {
+        if (voxelOwners[begin + x] !== -1) { x++; continue; }
+        const start = x++;
+        while (x < nx && voxelOwners[begin + x] === -1) x++;
+        spans.push(start, x);
+      }
+      return spans;
+    });
+  } else if (sim.chuck_stock) chuckStockSection(issuesBox, sim.chuck_stock);
   const workTips = rotary ? trace.map((m, i) => {
     const setup = setupAt(m), unrotate = twinFrame(part.machine, rotaryTableFrame(part), m.q, true);
     return setupToModel(setup, unrotate(tips[i]).map((v, k) => v - setup.origin_mm[k]));
@@ -688,7 +753,8 @@ function twinScene(host, part, cad, twin) {
         else faces.push(poseFace(solid, map));
       }
     }
-    const material = twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && voxels ? voxelFaces(n) : twinShow.stock && grid ? stockFaces() : cad?.faces ?? [];
+    const material = twinShow.stock && voxels ? voxelFaces(n) : twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && grid ? stockFaces() : cad?.faces ?? [];
+    if (drawChuckSection) { applyVoxels(n); drawChuckSection(); }
     faces.push(...(rotary ? material.map(face => poseFace(face, map)) : material));
     faces.push(...toolFaces(n));
     read.setScene(faces);

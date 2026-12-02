@@ -1557,9 +1557,11 @@ def rotary_nc_trace(ctx, part, trace, groups):
     elapsed = 0
     inverse_time = False
     spindle_rpm = 0
+    spindle_direction = 0
     return_line = 0
     return_position = q
     return_duration = 0
+    return_sync = {}
     arc = []
     arc_start = 0
     arc_line = 0
@@ -1571,12 +1573,14 @@ def rotary_nc_trace(ctx, part, trace, groups):
         line = 0
         duration = 0
         auxiliary = []
+        sync = None
         if return_line != 0:
             require(rec["kind"] == "sync_reverse", "missing synchronized tap return")
             q = return_position
             duration = return_duration
             line = return_line
             return_line = 0
+            sync = return_sync
         # A native arc ends at one emitted block but spans several audit samples.
         if len(arc) == 0 and rec["kind"] == "cut" and ctx.getv(rec, "arc_tolerance_mm", 0) > 0 and group_index < len(groups):
             pending = groups[group_index]
@@ -1607,6 +1611,8 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         has_auxiliary = True
                     if key == "S":
                         spindle_rpm = row[k][1]
+                    if key == "M" and (row[k][1] == 3 or row[k][1] == 4 or row[k][1] == 5):
+                        spindle_direction = 1 if row[k][1] == 3 else -1 if row[k][1] == 4 else 0
                 if has_auxiliary:
                     auxiliary.append({"line": group["line_numbers"][j], "words": row})
                 if row[0][0] == "G":
@@ -1620,6 +1626,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
                         previous = q
                         feed = 0
+                        lead = 0
                         for k in ctx.steps(len(row)):
                             key = row[k][0]
                             value = row[k][1]
@@ -1636,23 +1643,34 @@ def rotary_nc_trace(ctx, part, trace, groups):
                             elif key == "F":
                                 feed = value
                             elif key == "K":
+                                lead = value
                                 feed = value * spindle_rpm
                         require(feed > 0, "rotary NC replay requires positive feed")
                         travel = hypot(hypot(q[0] - previous[0], q[1] - previous[1]), q[2] - previous[2])
                         duration = 60 / feed if g == 1 and inverse_time else 60 * travel / feed
                         line = group["line_numbers"][j]
+                        if g == 33 or g == 33.1:
+                            require(lead > 0 and spindle_direction != 0, "rotary NC replay requires synchronized spindle direction and lead")
+                            sync = {"lead_mm": lead, "nominal_rpm": spindle_rpm,
+                                    "signed_revolutions": spindle_direction * travel / lead,
+                                    "direction": spindle_direction, "phase_reference": "nominal_index"}
                         if g == 33.1:
                             return_line = line
                             return_position = previous
                             return_duration = duration
+                            return_sync = ctx.overlay(sync, {"direction": -spindle_direction,
+                                                            "signed_revolutions": -sync["signed_revolutions"]})
         for k in ctx.steps(5):
             require(abs(q[k] - rec["q"][k]) < 0.000001,
                     "rotary NC endpoint differs from the virtual machine trace")
         elapsed = elapsed + duration
-        result.append(ctx.overlay(rec, {
+        sample = ctx.overlay(rec, {
             "q": q, "nc_line": line, "nc_auxiliary": auxiliary,
             "motion_s": duration, "elapsed_motion_s": elapsed,
-        }))
+        })
+        if sync != None:
+            sample = ctx.overlay(sample, {"spindle_sync": sync})
+        result.append(sample)
     require(return_line == 0 and len(arc) == 0, "incomplete rotary NC motion")
     ctx.progress("readback", 1, 1)
     return result

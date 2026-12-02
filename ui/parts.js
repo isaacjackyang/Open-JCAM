@@ -370,20 +370,20 @@ function partPanel(host){
   button(examples,'載入 XYZC 軸套',()=>openPart(structuredClone(CAM_SLEEVE)));
 }
 
-function chuckStockSection(host, stock) {
+function chuckStockSection(host, stock, currentRow) {
   const [nx, ny, nz] = stock.shape;
   const slice = el("input"), canvas = el("canvas", undefined, "axis-canvas"), label = el("output");
   slice.type = "range"; slice.min = 0; slice.max = nz - 1; slice.value = 0;
   slice.setAttribute("aria-label", uiText("車銑剩料 Z 截面"));
   canvas.width = nx; canvas.height = ny;
   canvas.style.cssText = "width:240px;height:240px;image-rendering:pixelated";
-  host.append(el("h3", "車銑後的工件截面"), slice, label, canvas);
+  host.append(el("h3", currentRow ? "目前刀位的車銑截面" : "車銑後的工件截面"), slice, label, canvas);
   function draw() {
     const z = slice.valueAsNumber, ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, nx, ny);
     ctx.fillStyle = "#96c3ae";
     for (let y = 0; y < ny; y++) {
-      const intervals = stock.rows[z * ny + y];
+      const intervals = currentRow ? currentRow(z, y) : stock.rows[z * ny + y];
       for (let i = 0; i < intervals.length; i += 2)
         ctx.fillRect(intervals[i], ny - y - 1, intervals[i + 1] - intervals[i], 1);
     }
@@ -391,4 +391,5 @@ function chuckStockSection(host, stock) {
   }
   slice.oninput = draw;
   draw();
+  return draw;
 }

@@ -94,5 +94,47 @@ with sync_playwright() as playwright:
     with page.expect_download() as download:
         panel.get_by_role("button", name="儲存遙測記錄").click()
     assert json.loads(download.value.path().read_bytes()) == recorded
+
+    millturn = json.loads((ROOT / "examples/reclamp-thread.part.json").read_text())
+    page.evaluate("part => {cadTwinMode = true; openPart(part, 0, 'cad')}", millturn)
+    expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+    page.get_by_text("MTConnect 遙測", exact=True).click()
+    sync = page.evaluate("""() => {
+      const trace = twinCache.get(partDraft).plan.trace;
+      const step = trace.findIndex(move => move.spindle_sync);
+      const m = trace[step];
+      return [step, m.elapsed_motion_s, m.motion_s, m.spindle_sync.signed_revolutions * 360];
+    }""")
+    step, end, seconds, command = sync
+    epoch = datetime(2026, 12, 2, 8, tzinfo=timezone.utc).timestamp()
+    samples = []
+    for i, t in enumerate((end - seconds - .06, end - seconds + .06, end - .06, end + .06)):
+        sample_ms = round((epoch + t) * 1000)
+        stamp = datetime.fromtimestamp(sample_ms / 1000, timezone.utc).isoformat(timespec="milliseconds")
+        angle = 7200 + command * ((sample_ms - epoch * 1000) / 1000 - (end - seconds)) / seconds
+        value = (angle + (5 if i >= 2 else 0)) / 360
+        samples.append(f'<Angle subType="ACTUAL" dataItemId="encoder" sequence="{i + 10}" timestamp="{stamp}">{value}</Angle>')
+
+    def angle_trace(observations):
+        xml = ('<MTConnectStreams xmlns="urn:mtconnect.org:MTConnectStreams:2.0"><Header instanceId="30"/>'
+               '<Streams><DeviceStream name="virtual-lathe"><ComponentStream><Samples>'
+               + ''.join(observations) + '</Samples></ComponentStream></DeviceStream></Streams></MTConnectStreams>')
+        upload.set_input_files({"name": "encoder.xml", "mimeType": "application/xml", "buffer": xml.encode()})
+        expect(panel.get_by_text(f"已載入 {len(observations)} 筆位置觀測。")).to_be_visible()
+        start.fill("2026-12-02T08:00:00Z")
+        age.fill("0.2")
+        panel.get_by_label("主軸連續角度資料 ID").fill("encoder")
+        panel.get_by_label("主軸角度倍率").fill("360")
+        page.get_by_label("模擬刀位").fill(str(step))
+
+    angle_trace(samples)
+    phase = panel.locator("tbody tr").filter(has_text="主軸角位移 °")
+    expect(phase.locator("td").nth(3)).to_have_text("5.000")
+    with page.expect_download() as download:
+        panel.get_by_role("button", name="儲存遙測記錄").click()
+    assert json.loads(download.value.path().read_bytes())["alignment"]["spindle"] == {"id":"encoder", "factor":360}
+    angle_trace(samples[:-1])
+    expect(phase.get_by_text("資料缺口")).to_be_visible()
+    expect(phase.locator("td").nth(3)).to_have_text("—")
     assert not errors, errors
     browser.close()

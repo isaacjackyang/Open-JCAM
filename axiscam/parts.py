@@ -289,12 +289,20 @@ def replay_nc(project, text=None, progress=None):
     rotary_groups = []
     verification = readback(groups, text, rotary_groups=rotary_groups)
     trace = flow.rotary_nc_trace(ctx, project, report["trace"], rotary_groups)
-    return dict(
+    result = dict(
         plan=report | {"trace": trace},
         simulation=simulation,
         readback=verification,
         elapsed_motion_s=trace[-1]["elapsed_motion_s"],
     )
+    if model == "xyzc" and project["machine"].get("turn_blank"):
+        ctx.progress("chuck-stock", 0, 1)
+        try:
+            result["chuck_replay"] = live_stock.simulate(project, report["operations"], [], Context(), trace)
+        except ValueError as error:
+            result["chuck_replay_error"] = str(error)
+        ctx.progress("chuck-stock", 1, 1)
+    return result
 
 
 def calibrate(data):

@@ -112,6 +112,27 @@ class PartProjects(unittest.TestCase):
                 [(letter, value) for letter, value in action["words"]],
             )
         self.assertTrue(replay["simulation"]["chuck_stock"]["rows"])
+        stock = replay["chuck_replay"]
+        nx = stock["shape"][0]
+
+        def voxels(rows):
+            return {i * nx + x for i, row in enumerate(rows)
+                    for lo, hi in zip(row[::2], row[1::2]) for x in range(lo, hi)}
+
+        remaining = voxels(stock["initial_rows"])
+        operations = set()
+        previous = 0
+        for step, ranges in stock["events"]:
+            self.assertGreater(step, previous)
+            self.assertIn(trace[step]["kind"], ("entry", "cut"))
+            self.assertGreater(trace[step]["nc_line"], 0)
+            removed = {i for lo, hi in zip(ranges[::2], ranges[1::2]) for i in range(lo, hi)}
+            self.assertTrue(removed and removed <= remaining)
+            remaining -= removed
+            operations.add(trace[step]["op"])
+            previous = step
+        self.assertEqual(operations, {"OD", "bolt", "wrap"})
+        self.assertEqual(remaining, voxels(replay["simulation"]["chuck_stock"]["rows"]))
 
         def native_replay(part, nc=None):
             request = part if nc is None else {"project": part, "nc": nc}
@@ -127,7 +148,10 @@ class PartProjects(unittest.TestCase):
         tap = single(plate(), "tap", "T4")
         tap["machine"]["model"] = "xyzac"
         tap["operations"][0]["job"]["spindle_rpm"] = 250
-        for project, gcode in ((fixture("reclamp-thread.part.json"), "G33 "), (tap, "G33.1000000 ")):
+        threaded = fixture("reclamp-thread.part.json")
+        left = fixture("reclamp-thread.part.json")
+        left["operations"][-1]["job"]["parameters"]["hand"] = "left"
+        for project, gcode in ((threaded, "G33 "), (left, "G33 "), (tap, "G33.1000000 ")):
             with self.subTest(gcode=gcode):
                 code = parts.post(project)["nc"]
                 replay = parts.replay_nc(project, code)
@@ -138,14 +162,25 @@ class PartProjects(unittest.TestCase):
                 steps = [row for row in replay["plan"]["trace"]
                          if row["nc_line"] and source[row["nc_line"] - 1].startswith(gcode)]
                 self.assertTrue(steps)
+                for m in steps:
+                    sync = m["spindle_sync"]
+                    self.assertEqual(sync["phase_reference"], "nominal_index")
+                    self.assertAlmostEqual(abs(sync["signed_revolutions"]), m["motion_s"] * sync["nominal_rpm"] / 60)
                 if gcode == "G33 ":
                     self.assertTrue(all(s["op"] == "back-thread" and s["motion_s"] > 0 for s in steps))
+                    expected_direction = -1 if project is left else 1
+                    self.assertTrue(all(s["spindle_sync"]["direction"] == expected_direction for s in steps))
+                    events = replay["chuck_replay"]["events"]
+                    thread_events = [i for i, _ in events if replay["plan"]["trace"][i]["op"] == "back-thread"]
+                    self.assertGreater(len(thread_events), 1)
+                    self.assertTrue(all(replay["plan"]["trace"][i] in steps for i in thread_events))
                 else:
                     for down, up in zip(steps[::2], steps[1::2]):
                         self.assertEqual((down["kind"], up["kind"]), ("cut", "sync_reverse"))
                         self.assertEqual(down["nc_line"], up["nc_line"])
                         self.assertAlmostEqual(down["motion_s"], up["motion_s"])
                         self.assertEqual(up["q"][2], 0)
+                        self.assertAlmostEqual(down["spindle_sync"]["signed_revolutions"], -up["spindle_sync"]["signed_revolutions"])
 
     def test_native_arcs_replay_each_sample_with_one_nc_line_per_quadrant(self):
         project = fixture("arc.part.json")

@@ -19,7 +19,8 @@ function parseMtconnect(text, acquired) {
   const instance = header?.getAttribute("instanceId");
   if (!instance || !/^\d+$/.test(instance)) throw Error(uiText("MTConnect XML 缺少有效的執行個體。"));
   const samples = [];
-  for (const node of root.getElementsByTagNameNS(root.namespaceURI, "Position")) {
+  for (const node of root.getElementsByTagNameNS(root.namespaceURI, "*")) {
+    if (node.localName !== "Position" && node.localName !== "Angle") continue;
     if (node.parentElement?.localName !== "Samples" || node.getAttribute("subType") !== "ACTUAL") continue;
     let stream = node.parentElement;
     while (stream && stream.localName !== "DeviceStream") stream = stream.parentElement;
@@ -53,19 +54,39 @@ function telemetrySeries(recording, device, mapping) {
   });
 }
 
-function telemetryAt(series, time, maxAge) {
+function telemetryAfter(series, time) {
   let lo = 0, hi = series.length;
   while (lo < hi) {
     const mid = lo + Math.floor((hi - lo) / 2);
     if (series[mid].time <= time) lo = mid + 1;
     else hi = mid;
   }
-  if (!lo) return {status: "missing"};
-  const sample = series[lo - 1], age = time - sample.time;
+  return lo;
+}
+
+function sampleStatus(sample, time, maxAge) {
+  if (!sample) return {status: "missing"};
+  const age = Math.abs(time - sample.time);
   if (age > maxAge) return {status: "stale", age};
   if (sample.value === null || !Number.isFinite(sample.value)) return {status: "unavailable", age};
   if (sample.acquired !== null && sample.acquired - sample.time > maxAge) return {status: "late", age};
   return {status: "ok", value: sample.value, age};
+}
+
+function telemetryAt(series, time, maxAge) {
+  return sampleStatus(series[telemetryAfter(series, time) - 1], time, maxAge);
+}
+
+function spindleAngleAt(series, time, maxAge) {
+  const next = telemetryAfter(series, time), before = series[next - 1];
+  const left = sampleStatus(before, time, maxAge);
+  if (left.status !== "ok" || before.time === time) return left;
+  const after = series[next];
+  const right = sampleStatus(after, time, maxAge);
+  if (right.status !== "ok") return right;
+  const fraction = (time - before.time) / (after.time - before.time);
+  const value = (1 - fraction) * left.value + fraction * right.value;
+  return Number.isFinite(value) ? {status:"ok", value} : {status:"unavailable"};
 }
 
 function decodeTelemetryRecording(text) {
@@ -144,17 +165,25 @@ function telemetryPanel(host, trace, indices, tipAt) {
       label(uiText("{axis} 倍率", {axis}), factor), label(uiText("{axis} 偏置", {axis}), offset));
     return {id, factor, offset};
   });
+  const spindleId = el("input"), spindleFactor = el("input");
+  if (trace.some(move => move.spindle_sync)) {
+    spindleId.setAttribute("list", itemIds.id);
+    spindleFactor.type = "number"; spindleFactor.step = "any"; spindleFactor.value = "1";
+    settings.append(label("主軸連續角度資料 ID", spindleId), label("主軸角度倍率", spindleFactor));
+    panel.append(el("p", "主軸同步比對需連續累加的編碼器角度，倍率換算成度。以對齊後的指令段起訖時間比較角位移。"));
+  }
   const table = el("table", undefined, "telemetry-values"), head = el("thead"), header = el("tr"), rows = el("tbody");
   for (const text of ["軸", "NC 指令", "遙測實際位置", "偏差（實際－指令）", "取樣狀態"]) header.append(el("th", text));
   head.append(header); table.append(head, rows);
   const time = el("output"), tip = el("output");
   panel.append(time, table, tip);
 
-  let recording = null, seen = new Set(), series = [], index = 0, stream = null, fileTicket = 0, sessionEndpoint = "";
+  let recording = null, seen = new Set(), series = [], spindleSeries = [], index = 0, stream = null, fileTicket = 0, sessionEndpoint = "";
   const states = {ok: "有效", missing: "資料缺口", stale: "資料過期", unavailable: "訊號不可用", late: "採集延遲"};
   const inputs = () => mapping.map(({id, factor, offset}) => ({
     id: id.value.trim(), factor: factor.valueAsNumber, offset: offset.valueAsNumber,
   }));
+  const spindleInput = () => ({id:spindleId.value.trim(), factor:spindleFactor.valueAsNumber});
 
   function show(n) {
     index = n;
@@ -171,22 +200,32 @@ function telemetryPanel(host, trace, indices, tipAt) {
     time.textContent = new Date(target).toISOString();
     const actual = move.q.slice();
     let valid = true;
-    for (const [j, axis] of indices.entries()) {
+    function addRow(title, planned, measured, status) {
       const row = el("tr");
-      const observation = telemetryAt(series[j], target, ageLimit);
-      const ok = observation.status === "ok", planned = move.q[axis];
-      if (ok) actual[axis] = observation.value;
-      else valid = false;
-      for (const value of ["XYZAC"[axis] + (axis < 3 ? " mm" : " °"), planned.toFixed(3),
-        ok ? observation.value.toFixed(3) : "—", ok ? (observation.value - planned).toFixed(3) : "—",
-        uiText(states[observation.status])]) row.append(uiVerbatim(el("td", value)));
+      const ok = status === "ok";
+      for (const value of [title, planned.toFixed(3), ok ? measured.toFixed(3) : "—",
+        ok ? (measured - planned).toFixed(3) : "—", uiText(states[status])]) row.append(uiVerbatim(el("td", value)));
       rows.append(row);
+    }
+    for (const [j, axis] of indices.entries()) {
+      const observation = telemetryAt(series[j], target, ageLimit);
+      if (observation.status === "ok") actual[axis] = observation.value;
+      else valid = false;
+      addRow("XYZAC"[axis] + (axis < 3 ? " mm" : " °"), move.q[axis], observation.value, observation.status);
+    }
+    if (move.spindle_sync && spindleId.value.trim()) {
+      const a = spindleAngleAt(spindleSeries, target - move.motion_s * 1000, ageLimit);
+      const b = spindleAngleAt(spindleSeries, target, ageLimit);
+      const delta = b.value - a.value;
+      const status = a.status !== "ok" ? a.status : b.status !== "ok" ? b.status : Number.isFinite(delta) ? "ok" : "unavailable";
+      addRow(uiText("主軸角位移 °"), move.spindle_sync.signed_revolutions * 360, delta, status);
     }
     if (valid) tip.textContent = uiText("推算刀尖（裝夾 mm） {xyz}", {xyz: tipAt(actual, move).map(v => v.toFixed(3)).join(", ")});
   }
 
   function refresh() {
     series = recording ? telemetrySeries(recording, device.value, inputs()) : [];
+    spindleSeries = recording ? telemetrySeries(recording, device.value, [{...spindleInput(), offset:0}])[0] : [];
     show(index);
   }
   function suggestIds() {
@@ -196,6 +235,7 @@ function telemetryPanel(host, trace, indices, tipAt) {
   device.onchange = () => { suggestIds(); refresh(); };
   for (const field of [start, timeout]) field.oninput = () => show(index);
   for (const item of mapping) for (const field of Object.values(item)) field.oninput = refresh;
+  spindleId.oninput = spindleFactor.oninput = refresh;
   panel.ontoggle = () => show(index);
 
   function populate(preserve = true) {
@@ -230,6 +270,8 @@ function telemetryPanel(host, trace, indices, tipAt) {
       item.factor.value = "1";
       item.offset.value = "0";
     }
+    spindleId.value = "";
+    spindleFactor.value = "1";
   }
   disconnect.onclick = () => { stop(); status.textContent = uiText("已停止遙測連線。"); };
   file.onchange = async () => {
@@ -256,6 +298,11 @@ function telemetryPanel(host, trace, indices, tipAt) {
           mapping[i].factor.value = fields.factor;
           mapping[i].offset.value = fields.offset;
         }
+        const spindle = data.alignment.spindle;
+        if (typeof spindle?.id === "string" && Number.isFinite(spindle.factor)) {
+          spindleId.value = spindle.id;
+          spindleFactor.value = spindle.factor;
+        }
       }
       suggestIds();
       refresh();
@@ -271,6 +318,7 @@ function telemetryPanel(host, trace, indices, tipAt) {
     const axes = Object.fromEntries(inputs().map((item, i) => ["XYZAC"[indices[i]], item]));
     const data = {kind: "open-jcam-telemetry", version: 1, instance, samples,
       alignment: {device: device.value, start: start.value, max_age_s: timeout.valueAsNumber, axes}};
+    if (spindleId.value.trim()) data.alignment.spindle = spindleInput();
     const text = JSON.stringify(data);
     if (new Blob([text]).size > TELEMETRY_BYTES) {
       status.textContent = uiText("單一遙測檔案上限為 8 MB。"); return;
