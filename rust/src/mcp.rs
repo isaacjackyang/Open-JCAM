@@ -1,5 +1,10 @@
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
+use std::{
+    sync::{mpsc, Mutex},
+    thread,
+    time::Duration,
+};
 use crate::mcp_jobs::{Jobs, COMMANDS};
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
 const TOOLS: [(&str, &str, Option<&str>); 30] = [
@@ -227,7 +232,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         _ => Err("unknown tool".into()),
     }
 }
-fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
+fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
     let id = req.get("id")?;
     let result = match req["method"].as_str() {
         Some("initialize") => {
@@ -262,6 +267,7 @@ fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
                                 "project_id":{"type":"string"},
                                 "revision_number":{"type":"integer","minimum":1,"maximum":2147483647},
                             },"required":["project_id","revision_number"],"additionalProperties":false},
+                            "retain":{"type":"boolean","default":false},
                         },
                         "required":["request_id","command"],
                         "additionalProperties":false,
@@ -288,8 +294,15 @@ fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
             let name = req["params"]["name"].as_str().unwrap_or("");
             let args = &req["params"]["arguments"];
             let result = match name {
-                "start_job" => jobs.start(args),
-                "get_job" | "cancel_job" => jobs.lookup(&args["job_id"], name == "cancel_job"),
+                "start_job" | "get_job" | "cancel_job" => jobs.lock()
+                    .map_err(|_| "CAM jobs are unavailable".into())
+                    .and_then(|mut jobs| {
+                        if name == "start_job" {
+                            jobs.start(args)
+                        } else {
+                            jobs.lookup(&args["job_id"], name == "cancel_job")
+                        }
+                    }),
                 "project_revision" => {
                     let mut request = args.clone();
                     if let Some(fields) = request.as_object_mut() {
@@ -314,13 +327,12 @@ fn response(req: Value, ready: &mut bool, jobs: &mut Jobs) -> Option<Value> {
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve() -> io::Result<()> {
+fn serve_requests(jobs: &Mutex<Jobs>) -> io::Result<()> {
     let mut ready = false;
-    let mut jobs = Jobs::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let reply = match serde_json::from_str(&line?) {
-            Ok(v) => response(v, &mut ready, &mut jobs),
+            Ok(v) => response(v, &mut ready, jobs),
             Err(_) => Some(
                 json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}),
             ),
@@ -331,4 +343,21 @@ pub fn serve() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub fn serve() -> io::Result<()> {
+    let jobs = Mutex::new(Jobs::default());
+    let (shutdown, timer) = mpsc::channel::<()>();
+    thread::scope(|scope| {
+        let registry = &jobs;
+        scope.spawn(move || {
+            while let Err(mpsc::RecvTimeoutError::Timeout) = timer.recv_timeout(Duration::from_millis(250)) {
+                let Ok(mut jobs) = registry.lock() else { break };
+                jobs.archive_finished_jobs();
+            }
+        });
+        let result = serve_requests(&jobs);
+        drop(shutdown);
+        result
+    })
 }

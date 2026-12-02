@@ -13,12 +13,31 @@ MAX_REVISION = 2147483647
 REVISION_NAME = re.compile(r"r([1-9][0-9]{0,9})\.part\.json")
 
 
+def data_directory():
+    return Path(os.getenv("OPEN_JCAM_DATA_DIR") or Path.home() / ".open-jcam")
+
+
+def publish_json(target, value):
+    """Publish an immutable JSON file without replacing an existing record."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(value, stream, ensure_ascii=False, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, target)
+    finally:
+        if temporary is not None:
+            temporary.unlink()
+
+
 def revision(request):
     project_id = request.get("project_id")
     if not isinstance(project_id, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", project_id):
         raise ValueError("project_id must use 1–64 lowercase ASCII letters, digits, hyphens or underscores")
-    root = Path(os.getenv("OPEN_JCAM_DATA_DIR") or Path.home() / ".open-jcam")
-    folder = root / "projects" / ("project-" + project_id)
+    folder = data_directory() / "projects" / ("project-" + project_id)
     if "project" not in request:
         if "expected_revision" in request:
             raise ValueError("expected_revision is only used when saving")
@@ -44,21 +63,10 @@ def revision(request):
     parts.validate(parts.SCHEMA, project)
     if expected > 0 and not (folder / f"r{expected}.part.json").is_file():
         raise RevisionConflict("REVISION_CONFLICT: base revision does not exist")
-    folder.mkdir(parents=True, exist_ok=True)
     wanted = expected + 1
     target = folder / f"r{wanted}.part.json"
-    temporary = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
-            temporary = stream.name
-            json.dump(project, stream, ensure_ascii=False, allow_nan=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        try:
-            os.link(temporary, target)
-        except FileExistsError as exc:
-            raise RevisionConflict("REVISION_CONFLICT: project already has a newer revision") from exc
-    finally:
-        if temporary is not None:
-            Path(temporary).unlink()
+        publish_json(target, project)
+    except FileExistsError as exc:
+        raise RevisionConflict("REVISION_CONFLICT: project already has a newer revision") from exc
     return dict(project_id=project_id, revision=wanted, project=project)

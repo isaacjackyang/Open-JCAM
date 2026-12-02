@@ -45,6 +45,6 @@
 
 | 編號 | 決定 | 可查核的交付 |
 |---|---|---|
-| X01 | 專案名稱 Open-JCAM，完整功能開源，提供 Python 和 Rust，讓 AI Agent 透過 MCP 操作。採 SDD，依功能逐項補齊四區塊。 | 公開 GitHub、Apache-2.0。兩版 MCP 支援工件修訂、長工作及虛擬 NC 回放，長工作可鎖定指定修訂並查詢引擎進度。CLI、MCP 和本機工作台共用工件快照。[工具清單](../README.md#pythonrust-與-mcp) · [驗收](../tests/test_engine.py) |
+| X01 | 專案名稱 Open-JCAM，完整功能開源，提供 Python 和 Rust，讓 AI Agent 透過 MCP 操作。採 SDD，依功能逐項補齊四區塊。 | 公開 GitHub、Apache-2.0。兩版 MCP 支援工件修訂、長工作及虛擬 NC 回放，長工作可鎖定指定修訂、查詢引擎進度，並選擇跨 MCP 工作階段保存結果。CLI、MCP 和本機工作台共用工件快照。[工具清單](../README.md#pythonrust-與-mcp) · [驗收](../tests/test_engine.py) |
 | X02 | Windows 可直接啟動、更新，在另一台電腦可從 GitHub 接續。要看畫面時提供截圖，等明確要求才製作壓縮包。 | 在本機 clone 的專案根目錄執行 [START_UI.cmd](../START_UI.cmd) 或 [UPDATE.cmd](../UPDATE.cmd)。F 盤目錄取決於使用者的 clone 位置。執行環境與裝置是否保持運作屬工作階段條件。使用者指定工作額度耗盡時暫停。 |
 | X03 | 先完成虛擬軟體驗收。實際機型、控制器版本與機台資料現在沒有，之後再補。 | 待提供軸向／行程、機床與夾具尺寸、刀補表、OEM M 碼與 I/O 對照、旋轉中心量測點，再做實機校驗、空跑和試切。完整原生曲面五軸、全機型碰撞覆蓋及線上遙測仍屬產品目標。[SDD 驗收規格](SDD.zh-TW.md) |

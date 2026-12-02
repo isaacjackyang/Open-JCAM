@@ -4,7 +4,7 @@ from importlib.resources import files
 import json
 
 from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from . import core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
 from .jobs import Command, Jobs
 from .project_store import MAX_REVISION, revision
@@ -40,10 +40,10 @@ def project_revision(
 @server.tool()
 def start_job(
     request_id: str, command: Command, project: dict | None = None,
-    revision: JobRevision | None = None,
+    revision: JobRevision | None = None, retain: StrictBool = False,
 ) -> dict:
     """Start CAM with an inline project or an explicit saved revision. Reuse request_id to retry the same input."""
-    return jobs.start(request_id, command, project, revision.model_dump() if revision else None)
+    return jobs.start(request_id, command, project, revision.model_dump() if revision else None, retain)
 
 
 @server.tool()

@@ -385,6 +385,95 @@ class AgentIntegration(unittest.TestCase):
             with TemporaryDirectory() as directory:
                 asyncio.run(exercise(command, args, directory))
 
+    def test_retained_jobs_reopen_in_the_other_mcp_service(self):
+        async def exercise(directory):
+            python = StdioServerParameters(
+                command=sys.executable, args=["-m", "axiscam", "mcp"], cwd=str(ROOT),
+                env={"OPEN_JCAM_DATA_DIR": directory},
+            )
+            native = StdioServerParameters(
+                command=str(NATIVE), args=["mcp"], cwd=str(ROOT), env={"OPEN_JCAM_DATA_DIR": directory},
+            )
+
+            async def call(session, name, params):
+                result = await session.call_tool(name, params)
+                self.assertFalse(result.isError, result.content)
+                return json.loads(result.content[0].text)
+
+            async def wait_for_archive(report):
+                path = Path(directory) / "jobs" / f"{report['job_id']}.json"
+                async with asyncio.timeout(20):
+                    while not path.is_file():
+                        await asyncio.sleep(0.03)
+
+            project = fixture("indexed-side.part.json")
+            revision = {"project_id": "retained", "revision_number": 1}
+            request = {"request_id": "post-1", "command": "post", "revision": revision, "retain": True}
+            async with stdio_client(python) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                await call(session, "project_revision", {
+                    "project_id": "retained", "expected_revision": 0, "project": project,
+                })
+                started = await call(session, "start_job", request)
+                self.assertTrue(started["job_id"].startswith("saved-job-"))
+                await wait_for_archive(started)
+                self.assertEqual((await call(session, "start_job", request))["job_id"], started["job_id"])
+                completed = await call(session, "get_job", {"job_id": started["job_id"]})
+                self.assertEqual(completed["state"], "completed")
+                self.assertEqual(completed["engine"], "python")
+                self.assertEqual(completed["source_revision"], revision)
+                self.assertIn("nc", completed["result"])
+                invalid = await session.call_tool("start_job", {
+                    "request_id": "inline", "command": "plan", "project": project, "retain": True,
+                })
+                self.assertTrue(invalid.isError)
+
+            async with stdio_client(native) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                handle = {"job_id": completed["job_id"]}
+                self.assertEqual(await call(session, "get_job", handle), completed)
+                self.assertEqual(await call(session, "cancel_job", handle), completed)
+                # Publish a failure in Rust and reopen it in Python.
+                await call(session, "project_revision", {
+                    "project_id": "retained", "expected_revision": 1,
+                    "project": fixture("sleeve-collision.part.json"),
+                })
+                failing = await call(session, "start_job", request | {
+                    "request_id": "post-2", "revision": revision | {"revision_number": 2},
+                })
+                await wait_for_archive(failing)
+                failed = await call(session, "get_job", {"job_id": failing["job_id"]})
+                self.assertEqual(failed["state"], "failed")
+                self.assertEqual(failed["engine"], "rust")
+                self.assertIn("collision", failed["error"])
+                self.assertNotIn("result", failed)
+
+                large = fixture("sloped-plate.part.json")
+                large["operations"] = [
+                    deepcopy(large["operations"][-1]) | {"id": f"drill-{i}"}
+                    for i in range(64)
+                ]
+                await call(session, "project_revision", {
+                    "project_id": "retained", "expected_revision": 2, "project": large,
+                })
+                pending = await call(session, "start_job", request | {
+                    "request_id": "cancel-3", "command": "plan",
+                    "revision": revision | {"revision_number": 3},
+                })
+                cancelled = await call(session, "cancel_job", {"job_id": pending["job_id"]})
+                self.assertEqual(cancelled["state"], "cancelled")
+                self.assertNotIn("result", cancelled)
+
+            async with stdio_client(python) as (read, write), ClientSession(read, write) as session:
+                await session.initialize()
+                self.assertEqual(await call(session, "get_job", {"job_id": failed["job_id"]}), failed)
+                self.assertEqual(await call(session, "get_job", {"job_id": completed["job_id"]}), completed)
+                self.assertEqual(await call(session, "get_job", {"job_id": cancelled["job_id"]}), cancelled)
+
+        with TemporaryDirectory() as directory:
+            asyncio.run(exercise(directory))
+            self.assertEqual(len(list((Path(directory) / "jobs").glob("saved-job-*.json"))), 3)
+
     def test_project_revision_shared_by_native_and_python(self):
         with TemporaryDirectory() as directory:
             env = {**os.environ, "OPEN_JCAM_DATA_DIR": directory}

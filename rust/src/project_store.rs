@@ -38,8 +38,23 @@ fn latest(folder: &Path) -> Result<u64> {
     Ok(number)
 }
 
-fn publish(folder: &Path, number: u64, project: &Value) -> Result<()> {
-    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+pub fn data_directory() -> Result<PathBuf> {
+    std::env::var_os("OPEN_JCAM_DATA_DIR")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".open-jcam")))
+        .ok_or_else(|| "no local Open-JCAM data directory".into())
+}
+
+/// Atomically publish an immutable JSON file without replacing an existing record.
+pub fn publish_json(target: &Path, value: &Value) -> std::io::Result<()> {
+    let folder = target.parent().ok_or_else(|| {
+        std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "publication requires a parent directory",
+        )
+    })?;
+    fs::create_dir_all(folder)?;
     let clock = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -51,20 +66,14 @@ fn publish(folder: &Path, number: u64, project: &Value) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&temporary).map_err(|e| e.to_string())?;
+    let mut file = options.open(&temporary)?;
     let write = file
-        .write_all(project.to_string().as_bytes())
+        .write_all(value.to_string().as_bytes())
         .and_then(|()| file.sync_all());
     drop(file);
-    let attempt = write.and_then(|()| fs::hard_link(&temporary, path(folder, number)));
+    let attempt = write.and_then(|()| fs::hard_link(&temporary, target));
     let _ = fs::remove_file(&temporary);
-    attempt.map_err(|e| {
-        if e.kind() == ErrorKind::AlreadyExists {
-            "REVISION_CONFLICT: project already has a newer revision".into()
-        } else {
-            e.to_string()
-        }
-    })
+    attempt
 }
 
 pub fn revision(request: &Value) -> Result<Value> {
@@ -80,12 +89,9 @@ pub fn revision(request: &Value) -> Result<Value> {
         .ok_or(
             "project_id must use 1–64 lowercase ASCII letters, digits, hyphens or underscores",
         )?;
-    let root = std::env::var_os("OPEN_JCAM_DATA_DIR")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".open-jcam")))
-        .ok_or("no local Open-JCAM data directory")?;
-    let folder = root.join("projects").join(format!("project-{id}"));
+    let folder = data_directory()?
+        .join("projects")
+        .join(format!("project-{id}"));
     if let Some(project) = request.get("project") {
         let expected = request["expected_revision"]
             .as_u64()
@@ -95,7 +101,13 @@ pub fn revision(request: &Value) -> Result<Value> {
         if expected > 0 && !path(&folder, expected).is_file() {
             return Err("REVISION_CONFLICT: base revision does not exist".into());
         }
-        publish(&folder, expected + 1, project)?;
+        publish_json(&path(&folder, expected + 1), project).map_err(|e| {
+            if e.kind() == ErrorKind::AlreadyExists {
+                "REVISION_CONFLICT: project already has a newer revision".into()
+            } else {
+                e.to_string()
+            }
+        })?;
         return Ok(json!({"project_id":id,"revision":expected+1,"project":project}));
     }
     if request.get("expected_revision").is_some() {
