@@ -114,9 +114,23 @@ Part.Compound([plate,clamp]).exportStep(sys.argv[1])
             page.get_by_role("tab",name="數位雙生模擬").click()
             expect(page.get_by_text("資料來源：已回讀 NC",exact=False)).to_be_visible()
             expect(page.get_by_text("因旋轉治具避讓保留了 1 個進給段的材料。",exact=False)).to_be_visible()
+
+            from test_fixture_routing import chuck_project
+            chuck=chuck_project("bolt",[0,-8,-3])
+            chuck["tool_library_name"]="車銑避讓驗收刀庫"
+            chuck["machine"]["fixture_clearance_bodies"]=["turret"]
+            page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",chuck)
+            btn("場景物件與治具").click()
+            btn("預覽治具避讓刀路").click()
+            expect(page.get_by_text("黃色為卡盤治具避讓。",exact=False)).to_contain_text("X 退刀 1 段，Z 退刀 0 段，保留材料 1 個進給段")
+            btn("返回加工幾何").click()
+            page.get_by_role("tab",name="數位雙生模擬").click()
+            expect(page.get_by_text("資料來源：已回讀 NC",exact=False)).to_be_visible()
+            expect(page.get_by_text("因旋轉治具避讓保留了 1 個進給段的材料。",exact=False)).to_be_visible()
+            expect(page.get_by_text("已對場景治具檢查的機件：turret")).to_be_visible()
             assert not errors, errors
             browser.close()
     finally:
         server.terminate()
         server.wait()
-print("STEP assembly split, fixture roles, fixed-axis export and rotary fixture replay passed.")
+print("STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.")

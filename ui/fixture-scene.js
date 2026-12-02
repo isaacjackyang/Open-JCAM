@@ -70,11 +70,16 @@ function fixtureScene(stage,inspector){
   function field(parent,title,input){const l=el("label",title);l.append(input);parent.append(l);return input;}
   function number(parent,title,v,lo,hi){const n=el("input");n.type="number";n.step="any";n.required=true;n.min=lo;n.max=hi;n.value=v;return field(parent,title,n);}
   settings.append(el("h3","自動避讓"),fields);
-  const strategy=field(fields,"遇到治具時",el("select"));choices(strategy,{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},cfg.strategy);
+  const chuck=part.machine.model === "xyzc";
+  const strategy=field(fields,"遇到治具時",el("select"));
+  choices(strategy,chuck?{lift:"依裝夾方向沿 X 或 Z 退刀"}:{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},chuck?"lift":cfg.strategy);
+  strategy.disabled=chuck;
   const margin=number(fields,"治具安全間距 mm",cfg.clearance_mm,0.01,1000),plane=number(fields,"避讓安全平面 Z（裝夾座標 mm）",cfg.safe_z_mm,-100000,100000);
   const apply=el("button","套用避讓設定");settings.append(apply);
   settings.onsubmit=e=>{e.preventDefault();part.fixture_avoidance={strategy:strategy.value,clearance_mm:+margin.value,safe_z_mm:+plane.value};partTicket++;note("已套用工件的避讓設定。");};
-  inspector.append(settings,settingGuide("fixture"),el("p","固定 XYZ 刀路可提刀或側繞。旋轉台沿機床 +Z 提刀，重接前需有明訂或匯入的毛坯。受治具遮住的切削會保留材料。"));
+  inspector.append(settings,settingGuide("fixture"),el("p",chuck
+    ? "XYZC 車銑會檢查卡盤治具，依裝夾方向沿機床 +X 或 +Z 退刀重接。自動重接需要圓柱毛坯設定。"
+    : "固定 XYZ 刀路可提刀或側繞。旋轉台沿機床 +Z 提刀，重接前需有明訂或匯入的毛坯。受治具遮住的切削會保留材料。"));
   if(staged)inspector.replaceChildren(el("p","目前是待套用的模型。定位後可返回加工幾何，建立工序或更新工件模型。"));
   const sceneFaces=objects.map(sceneFace);
   const solids=cad?.components??[],assembly=solids.length>1,facesById=new Map((cad?.faces??[]).map(f=>[f.id,f]));
@@ -198,7 +203,7 @@ function fixtureScene(stage,inspector){
         function segment(a,b,link) {
           edges.push({id:"path-"+edges.length,curve:"line",rgb:link?[255,198,72]:[86,205,217],points_mm:[a,b]});
         }
-        if(stats?.mode === "rotary_z") {
+        if(stats?.mode === "rotary_z" || stats?.mode === "chuck") {
           const trace=report.trace.filter(row=>row.op===id);
           const modelPoint=q=>setupToModel(setup,rotaryToolTipInSetup(part,setup,q));
           for(let i=1;i<trace.length;i++) {
@@ -212,7 +217,10 @@ function fixtureScene(stage,inspector){
               last=next;
             }
           }
-          message.textContent=uiText("黃色為旋轉治具避讓。提刀 {lifts} 段，保留材料 {skipped} 個進給段。",{lifts:stats.lift_spans,skipped:stats.skipped_cut_spans});
+          message.textContent=stats.mode === "chuck"
+            ? uiText("黃色為卡盤治具避讓。X 退刀 {x} 段，Z 退刀 {z} 段，保留材料 {skipped} 個進給段。",
+                {x:stats.radial_lifts,z:stats.axial_lifts,skipped:stats.skipped_cut_spans})
+            : uiText("黃色為旋轉治具避讓。提刀 {lifts} 段，保留材料 {skipped} 個進給段。",{lifts:stats.lift_spans,skipped:stats.skipped_cut_spans});
         } else {
           if(r.plan.coordinates!=="XYZ")throw Error(uiText("這道工序沒有可預覽的治具避讓軌跡。"));
           const moves=r.plan.moves;
@@ -221,6 +229,8 @@ function fixtureScene(stage,inspector){
         }
         combined.edges=edges;
         draw();
+      }catch(error){
+        if(ticket===partTicket && preview.isConnected) message.textContent=uiText("無法預覽治具避讓：{error}",{error:error.message});
       }finally{preview.disabled=false;}
     });
     op.onchange=()=>{combined.edges=[];message.textContent="";draw();};

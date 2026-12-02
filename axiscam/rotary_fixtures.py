@@ -3,10 +3,10 @@
 from math import ceil, hypot
 
 from .fixtures import envelope_corners, scene_fixture_corners
-from .flow_recipes import add_axis, linear_frame, swept_collision, swept_pad, transformed_vertices
+from .flow_recipes import add_axis, check_twin_from, linear_frame, rotated_box, swept_collision, swept_pad, transformed_vertices
 from .holder import holder_sections
 from .recipes import require
-from .regions import local_point
+from .regions import dot3, local_point
 
 
 def has_scene_fixture(ctx, part):
@@ -42,7 +42,8 @@ def rotary_box_body(ctx, setup, corners, frame, layout, margin, pivot):
 def rotary_envelopes(ctx, part, setup, tool):
     machine = part["machine"]
     pivot = machine["pivot_mm"]
-    frame = "table_a" if machine["model"] == "xyza" else "table_ac"
+    model = machine["model"]
+    frame = "chuck_c" if model == "xyzc" else "table_a" if model == "xyza" else "table_ac" if model == "xyzac" else "table"
     layout = ctx.getv(machine,"layout","moving_spindle")
     scene = ctx.getv(part,"scene_objects",[])
     cfg = ctx.getv(part,"fixture_avoidance",{})
@@ -51,18 +52,29 @@ def rotary_envelopes(ctx, part, setup, tool):
         obj = scene[i]
         if obj["role"] == "fixture":
             margin = ctx.getv(cfg,"clearance_mm",2) + ctx.getv(obj,"tolerance_mm",0)
-            fixtures.append(rotary_box_body(ctx,setup,scene_fixture_corners(ctx,obj,setup),frame,layout,margin,pivot))
+            body = rotary_box_body(ctx,setup,scene_fixture_corners(ctx,obj,setup),frame,layout,margin,pivot)
+            fixtures.append(ctx.overlay(body,{"scene_id":obj["id"]}))
     bands = [[0,tool["stickout_mm"],tool["diameter_mm"]/2]]
     sections = holder_sections(ctx,tool)
     for i in ctx.steps(len(sections)):
         bands.append(sections[i])
     bodies = []
+    radial = tool["role"] == "live_radial" or tool["role"] == "turn"
     for i in ctx.steps(len(bands)):
         band = bands[i]
         r = band[2]
         bodies.append({"frame":"spindle","axis_factors":linear_frame("spindle",layout),
-                       "min_mm":[-r,-r,band[0]],"max_mm":[r,r,band[1]]})
-    return {"fixtures":fixtures,"tool":bodies,"frame":frame,"layout":layout,"pivot":pivot}
+                       "min_mm":[band[0],-r,-r] if radial else [-r,-r,band[0]],
+                       "max_mm":[band[1],r,r] if radial else [r,r,band[1]]})
+    components = []
+    selected = ctx.getv(machine,"fixture_clearance_bodies",[])
+    for i in ctx.steps(len(selected)):
+        body = ctx.lookup(machine["bodies"],selected[i])
+        for k in ctx.steps(3):
+            require(body["min_mm"][k] < body["max_mm"][k],"invalid fixture clearance component bounds")
+        components.append(ctx.overlay(body,{"axis_factors":linear_frame(body["frame"],layout)}))
+    require(ctx.unique(components,"id"),"duplicate fixture clearance component")
+    return {"fixtures":fixtures,"tool":bodies,"components":components,"frame":frame,"layout":layout,"pivot":pivot}
 
 
 def rotary_stock_body(ctx, part, setup, envelopes):
@@ -90,14 +102,50 @@ def rotary_stock_body(ctx, part, setup, envelopes):
     return rotary_box_body(ctx,setup,points,envelopes["frame"],envelopes["layout"],0,envelopes["pivot"])
 
 
-def rotary_fixture_hit(ctx, envelopes, a, b):
-    bodies = envelopes["tool"]
+def fixture_pair_hit(ctx, body, fixture, a, b, pivot):
+    ring = ctx.getv(fixture,"spin_radius",[])
+    if len(ring) == 0:
+        return swept_collision(ctx,body,fixture,a,b,pivot,0,fixture["margin_mm"])
+    if body["frame"] == "chuck_c":
+        # Both bodies rotate rigidly together, so their separation is constant.
+        zero = [0,0,0,0,0]
+        return swept_collision(ctx,body,fixture["unspun"],zero,zero,pivot,0,fixture["margin_mm"])
+    low_at_a = rotated_box(ctx,body,a,pivot)
+    low_at_b = rotated_box(ctx,body,b,pivot)
+    pad = fixture["margin_mm"]+swept_pad(body,a,b,pivot)+0.000001
+    low = []
+    high = []
+    for k in ctx.steps(3):
+        low.append(min(low_at_a[0][k],low_at_b[0][k])-pad)
+        high.append(max(low_at_a[1][k],low_at_b[1][k])+pad)
+    if high[2] < fixture["min_mm"][2] or low[2] > fixture["max_mm"][2]:
+        return False
+    near = hypot(max(0,low[0]-pivot[0],pivot[0]-high[0]),max(0,low[1]-pivot[1],pivot[1]-high[1]))
+    far = hypot(max(abs(low[0]-pivot[0]),abs(high[0]-pivot[0])),max(abs(low[1]-pivot[1]),abs(high[1]-pivot[1])))
+    return near <= ring[1] and far >= ring[0]
+
+
+def scene_component_hit(ctx, envelopes, a, b):
+    components = envelopes["components"]
     fixtures = envelopes["fixtures"]
     for j in ctx.steps(len(fixtures)):
         body = fixtures[j]
+        if ctx.getv(body,"scene_id",None) != None:
+            for k in ctx.steps(len(components)):
+                if fixture_pair_hit(ctx,components[k],body,a,b,envelopes["pivot"]):
+                    return True
+    return False
+
+
+def rotary_fixture_hit(ctx, envelopes, a, b):
+    fixtures = envelopes["fixtures"]
+    bodies = envelopes["tool"]
+    for j in ctx.steps(len(fixtures)):
         for k in ctx.steps(len(bodies)):
-            if swept_collision(ctx,bodies[k],body,a,b,envelopes["pivot"],0,body["margin_mm"]):
+            if fixture_pair_hit(ctx,bodies[k],fixtures[j],a,b,envelopes["pivot"]):
                 return True
+    if len(envelopes["components"]) > 0:
+        return scene_component_hit(ctx,envelopes,a,b)
     return False
 
 
@@ -209,6 +257,193 @@ def rotary_fixture_route(ctx, part, setup, envelopes, trace):
                                                 "skipped_cut_spans":skipped,"skipped_ranges":ranges}}
 
 
+def chuck_fixture_radius(ctx, body, pivot):
+    points = body["convex_vertices_mm"]
+    radius = 0
+    for i in ctx.steps(len(points)):
+        radius = max(radius,hypot(points[i][0]-pivot[0],points[i][1]-pivot[1]))
+    return radius
+
+
+def chuck_spinning_envelopes(ctx, envelopes):
+    pivot = envelopes["pivot"]
+    fixtures = []
+    for i in ctx.steps(len(envelopes["fixtures"])):
+        body = envelopes["fixtures"][i]
+        radius = chuck_fixture_radius(ctx,body,pivot)
+        lo = body["min_mm"]
+        hi = body["max_mm"]
+        inner = hypot(max(0,lo[0]-pivot[0],pivot[0]-hi[0]),max(0,lo[1]-pivot[1],pivot[1]-hi[1]))
+        fixtures.append({"frame":"fixed","min_mm":[pivot[0]-radius,pivot[1]-radius,body["min_mm"][2]],
+                         "max_mm":[pivot[0]+radius,pivot[1]+radius,body["max_mm"][2]],"margin_mm":body["margin_mm"],
+                         "spin_radius":[inner,radius],"scene_id":body["scene_id"],"unspun":body})
+    return ctx.overlay(envelopes,{"fixtures":fixtures})
+
+
+def chuck_blank_bounds(ctx, part, setup):
+    blank = ctx.getv(part["machine"],"turn_blank",None)
+    require(blank != None,"chuck fixture avoidance requires explicit cylindrical stock")
+    first = ctx.lookup(part["setups"],part["operations"][0]["setup"])
+    p = first["model_origin_mm"]
+    axis = first["model_axes"][2]
+    end = [p[0]-blank["length_mm"]*axis[0],p[1]-blank["length_mm"]*axis[1],p[2]-blank["length_mm"]*axis[2]]
+    a = local_point(p,setup)
+    b = local_point(end,setup)
+    # Bound the cylinder after reclamping, retaining its exact z extent if coaxial.
+    r = blank["radius_mm"]*(1+0.000004)
+    z = setup["model_axes"][2]
+    thickness = r*hypot(dot3(z,first["model_axes"][0]),dot3(z,first["model_axes"][1]))
+    origin_z = setup["origin_mm"][2]
+    return {"radius":r+max(hypot(a[0],a[1]),hypot(b[0],b[1])),
+            "low_z":origin_z+min(a[2],b[2])-thickness,
+            "high_z":origin_z+max(a[2],b[2])+thickness}
+
+
+def chuck_stock_clear(ctx, blank, envelopes, a, b):
+    pivot = envelopes["pivot"]
+    for i in ctx.steps(len(envelopes["tool"])):
+        body = envelopes["tool"][i]
+        low = body["min_mm"]
+        high = body["max_mm"]
+        if min(a[2],b[2])+low[2] <= blank["high_z"]+0.000001 and max(a[2],b[2])+high[2] >= blank["low_z"]-0.000001:
+            x = max(0,min(a[0],b[0])+low[0]-pivot[0],pivot[0]-max(a[0],b[0])-high[0])
+            y = max(0,min(a[1],b[1])+low[1]-pivot[1],pivot[1]-max(a[1],b[1])-high[1])
+            if hypot(x,y) <= blank["radius"]+0.000001:
+                return False
+    return True
+
+
+def chuck_anchor(ctx, row, blank, envelopes):
+    q = row["q"]
+    return (not rotary_cutting(row) and row["kind"] != "sync_reverse"
+            and chuck_stock_clear(ctx,blank,envelopes,q,q) and not rotary_fixture_hit(ctx,envelopes,q,q))
+
+
+def chuck_clearance(ctx, part, setup, blank, envelopes, axis):
+    pivot = envelopes["pivot"]
+    cfg = ctx.getv(part,"fixture_avoidance",{})
+    height = pivot[0]+blank["radius"] if axis == 0 else blank["high_z"]
+    for i in ctx.steps(len(envelopes["fixtures"])):
+        body = envelopes["fixtures"][i]
+        extent = body["max_mm"][axis]
+        if axis == 0 and body["frame"] == "chuck_c":
+            extent = pivot[0]+chuck_fixture_radius(ctx,body,pivot)
+        height = max(height,extent+body["margin_mm"])
+    tool_front = 0
+    for i in ctx.steps(len(envelopes["tool"])):
+        tool_front = min(tool_front,envelopes["tool"][i]["min_mm"][axis])
+    for i in ctx.steps(len(envelopes["components"])):
+        body = envelopes["components"][i]
+        if body["axis_factors"][axis] == 1:
+            tool_front = min(tool_front,body["min_mm"][axis])
+    height = height-tool_front+0.1
+    return max(height,setup["origin_mm"][2]+ctx.getv(cfg,"safe_z_mm",5)) if axis == 2 else height
+
+
+def chuck_rejoin(ctx, part, setup, report, blank, envelopes, a, b):
+    main = 0 if setup["escape"] == "X" else 2
+    start = a["q"]
+    end = b["q"]
+    for i in ctx.steps(2):
+        axis = main if i == 0 else 2-main
+        height = max(chuck_clearance(ctx,part,setup,blank,envelopes,axis),start[axis],end[axis])
+        if height <= part["machine"]["limits"][axis][1]-0.000001:
+            u = add_axis(start,axis,height)
+            v = add_axis(end,axis,height)
+            if (chuck_stock_clear(ctx,blank,envelopes,start,u) and chuck_stock_clear(ctx,blank,envelopes,u,v)
+                    and chuck_stock_clear(ctx,blank,envelopes,v,end) and not rotary_fixture_hit(ctx,envelopes,start,u)
+                    and not rotary_fixture_hit(ctx,envelopes,u,v) and not rotary_fixture_hit(ctx,envelopes,v,end)):
+                left = rotary_link(ctx,a,u,"retract")
+                across = rotary_link(ctx,b,v,"rapid")
+                right = ctx.overlay(b,{"link_role":"fixture_avoidance"})
+                audit = check_twin_from(ctx,part,[report],[rotary_link(ctx,a,start,"begin"),left,across,right],start)
+                if len(audit["issues"]) == 0:
+                    rows = []
+                    if start != u:
+                        rows.append(left)
+                    if u != v:
+                        rows.append(across)
+                    rows.append(right)
+                    return {"axis":axis,"rows":rows}
+    return None
+
+
+def chuck_fixture_route(ctx, part, setup, report, envelopes, trace):
+    require(part["machine"]["park"][3] == 0,"chuck fixture routing requires A parked at zero")
+    spin = chuck_spinning_envelopes(ctx,envelopes)
+    park = trace[0]["q"]
+    require(not rotary_fixture_hit(ctx,spin,park,park),"park is inside the spinning chuck fixture clearance")
+    turning = report["plan"]["coordinates"] != "XYZC"
+    if turning:
+        envelopes = spin
+    hits = [0]
+    cuts = [0]
+    for i in ctx.steps(len(trace)-1):
+        row = trace[i+1]
+        hit = rotary_fixture_hit(ctx,envelopes,trace[i]["q"],row["q"])
+        require(not (hit and turning and (rotary_cutting(row) or row["kind"] == "sync_reverse")),
+                "spinning chuck fixture obstructs turning or synchronized cut")
+        hits.append(hits[i]+(1 if hit else 0))
+        cuts.append(cuts[i]+(1 if rotary_cutting(row) else 0))
+    result = trace
+    ranges = []
+    lifted_x = 0
+    lifted_z = 0
+    skipped = 0
+    if hits[-1] > 0:
+        blank = chuck_blank_bounds(ctx,part,setup)
+        last = len(trace)-1
+        anchors = [0]
+        for i in ctx.steps(last-1):
+            if chuck_anchor(ctx,trace[i+1],blank,envelopes):
+                anchors.append(i+1)
+        anchors.append(last)
+        result = [trace[0]]
+        for i in ctx.steps(len(anchors)-1):
+            start = anchors[i]
+            stop = anchors[i+1]
+            count = cuts[stop]-cuts[start]
+            if hits[stop] == hits[start]:
+                for j in ctx.steps(stop-start):
+                    result.append(trace[start+j+1])
+            else:
+                require(not turning or count == 0,"no verified chuck bypass that preserves the turning cut")
+                a = trace[start]
+                b = trace[stop]
+                require(chuck_anchor(ctx,a,blank,envelopes) and chuck_anchor(ctx,b,blank,envelopes),"no verified safe rejoin around chuck fixture")
+                link = chuck_rejoin(ctx,part,setup,report,blank,envelopes,a,b)
+                require(link != None,"no verified X or Z escape around chuck fixture within machine travel")
+                for j in ctx.steps(len(link["rows"])):
+                    result.append(link["rows"][j])
+                lifted_x = lifted_x+(1 if link["axis"] == 0 else 0)
+                lifted_z = lifted_z+(1 if link["axis"] == 2 else 0)
+                skipped = skipped+count
+                if count > 0:
+                    first = -1
+                    final = -1
+                    for j in ctx.steps(stop-start):
+                        row = trace[start+j+1]
+                        if rotary_cutting(row):
+                            if first == -1:
+                                first = row["source"]
+                            final = row["source"]
+                    ranges.append({"first_source":first,"last_source":final,"feed_spans":count})
+        require(cuts[-1] == 0 or skipped < cuts[-1],"chuck fixture blocks every cutting pass")
+        require(len(result) <= 60000,"chuck fixture routing exceeds toolpath budget")
+    stats = {"mode":"chuck","lift_spans":lifted_x+lifted_z,"radial_lifts":lifted_x,"axial_lifts":lifted_z,
+             "detours":0,"skipped_cut_spans":skipped,"skipped_ranges":ranges}
+    planned = {"fixture_routing":stats}
+    if skipped > 0:
+        moves = []
+        origin = setup["origin_mm"]
+        for i in ctx.steps(len(result)):
+            row = result[i]
+            q = row["q"]
+            moves.append({"kind":row["kind"],"xyz":[q[0]-origin[0],q[1]-origin[1],q[2]-origin[2]],"ac_deg":[q[3],q[4]]})
+        planned = ctx.overlay(planned,{"effective_moves":moves})
+    return {"trace":result,"plan":planned}
+
+
 def route_fixture_chain(ctx, part, reports, trace):
     if not has_scene_fixture(ctx,part):
         return {"operations":reports,"trace":trace}
@@ -222,7 +457,13 @@ def route_fixture_chain(ctx, part, reports, trace):
             rows.append(trace[start])
             start = start+1
         mode = rep["plan"]["coordinates"]
-        if rotary_fixture_mode(mode):
+        if part["machine"]["model"] == "xyzc":
+            setup = ctx.lookup(part["setups"],rep["setup"])
+            tool = ctx.lookup(part["tools"],rep["tool"])
+            routed = chuck_fixture_route(ctx,part,setup,rep,rotary_envelopes(ctx,part,setup,tool),rows)
+            rows = routed["trace"]
+            rep = ctx.overlay(rep,{"plan":ctx.overlay(rep["plan"],routed["plan"])})
+        elif rotary_fixture_mode(mode):
             setup = ctx.lookup(part["setups"],rep["setup"])
             require(setup["escape"] == "Z" and (mode != "XYZA" or part["machine"]["park"][4] == 0),
                     "rotary fixture routing requires Z escape and the programmed rotary axes")
@@ -230,6 +471,12 @@ def route_fixture_chain(ctx, part, reports, trace):
             routed = rotary_fixture_route(ctx,part,setup,rotary_envelopes(ctx,part,setup,tool),rows)
             rows = routed["trace"]
             rep = ctx.overlay(rep,{"plan":ctx.overlay(rep["plan"],{"fixture_routing":routed["fixture_routing"]})})
+        elif len(ctx.getv(part["machine"],"fixture_clearance_bodies",[])) > 0:
+            setup = ctx.lookup(part["setups"],rep["setup"])
+            tool = ctx.lookup(part["tools"],rep["tool"])
+            envelopes = rotary_envelopes(ctx,part,setup,tool)
+            for j in ctx.steps(len(rows)-1):
+                require(not scene_component_hit(ctx,envelopes,rows[j]["q"],rows[j+1]["q"]),"scene fixture intersects configured machine component")
         ops.append(rep)
         for j in ctx.steps(len(rows)):
             result.append(rows[j])
@@ -246,10 +493,20 @@ def verify_rotary_fixture_nc(ctx, part, reports, trace):
         if row["kind"] == "begin":
             envelopes = None
             rep = ctx.lookup(reports,row["op"])
-            if rotary_fixture_mode(rep["plan"]["coordinates"]):
+            mode = rep["plan"]["coordinates"]
+            if part["machine"]["model"] == "xyzc" or rotary_fixture_mode(mode):
                 setup = ctx.lookup(part["setups"],rep["setup"])
                 tool = ctx.lookup(part["tools"],rep["tool"])
                 envelopes = rotary_envelopes(ctx,part,setup,tool)
+                if part["machine"]["model"] == "xyzc":
+                    spin = chuck_spinning_envelopes(ctx,envelopes)
+                    require(not rotary_fixture_hit(ctx,spin,row["q"],row["q"]),"NC readback park enters chuck fixture clearance")
+                    if mode != "XYZC":
+                        envelopes = spin
+            elif len(ctx.getv(part["machine"],"fixture_clearance_bodies",[])) > 0:
+                setup = ctx.lookup(part["setups"],rep["setup"])
+                tool = ctx.lookup(part["tools"],rep["tool"])
+                envelopes = ctx.overlay(rotary_envelopes(ctx,part,setup,tool),{"tool":[]})
         if envelopes != None:
             require(not rotary_fixture_hit(ctx,envelopes,last,row["q"]),"NC readback enters rotary fixture clearance")
         last = row["q"]

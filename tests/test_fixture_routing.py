@@ -1,6 +1,7 @@
 """The workpiece plans, stock simulation and NC share fixture-cleared moves."""
 import unittest
 from copy import deepcopy
+from math import cos, radians, sin
 
 from axiscam import ac_nc, methods, milling_stock, parts, stock_history
 from test_engine import fixture, rust
@@ -36,7 +37,100 @@ def rotary_project(a=90, c=0):
     return part
 
 
+def chuck_project(operation, center):
+    part = fixture("sleeve.part.json")
+    part["operations"] = [next(op for op in part["operations"] if op["id"] == operation)]
+    part["fixture_avoidance"] = dict(strategy="lift",clearance_mm=.2,safe_z_mm=6)
+    part["scene_objects"] = [clamp("jaw",[v-.3 for v in center],[v+.3 for v in center])]
+    return part
+
+
 class FixtureRouting(unittest.TestCase):
+    def test_chuck_indexed_routes_around_a_blocked_hole_and_keeps_stock(self):
+        part = chuck_project("bolt",[0,-8,-3])
+        previous = deepcopy(part)
+        previous.pop("scene_objects")
+        report = parts.plan(part)
+        near_tree(self,report,rust("plan",part))
+        stats = report["operations"][0]["plan"]["fixture_routing"]
+        self.assertEqual(stats["mode"],"chuck")
+        self.assertEqual(stats["radial_lifts"],1)
+        self.assertEqual(stats["skipped_ranges"],[dict(first_source=4,last_source=4,feed_spans=1)])
+        self.assertEqual([m["q"][4] for m in report["trace"] if m["kind"] == "entry"],[0,180,270])
+        before = parts.simulate(previous)["turning"][0]["removed_cells"]
+        sim = parts.simulate(part)
+        near_tree(self,sim,rust("simulate",part))
+        self.assertLess(sim["turning"][0]["removed_cells"],before)
+        nc = parts.post(part)["nc"]
+        self.assertEqual(nc,rust("post",part)["nc"])
+        replay = parts.replay_nc(part,nc)
+        native = rust("replay-nc",{"project":part,"nc":nc})
+        near_tree(self,replay["plan"]["trace"],native["plan"]["trace"])
+        near_tree(self,replay["chuck_replay"],native["chuck_replay"])
+        self.assertTrue(any(row.get("link_role") == "fixture_avoidance" and row["nc_line"] for row in replay["plan"]["trace"]))
+        for engine in (parts.plan,lambda value:rust("plan",value)):
+            no_stock = deepcopy(part)
+            no_stock["machine"].pop("turn_blank")
+            with self.assertRaisesRegex(ValueError,"requires explicit cylindrical stock"):
+                engine(no_stock)
+
+    def test_chuck_rotation_rejoins_in_clearance_and_preserves_live_shutdown(self):
+        tangent = radians(33.76)
+        indexed = chuck_project("bolt",[5.65,-5.65,6])
+        indexed["setups"][0]["escape"] = "Z"
+        wrap = chuck_project("wrap",[38*cos(tangent),-38*sin(tangent),7.95])
+        for part, axis in ((indexed,"axial_lifts"),(wrap,"radial_lifts")):
+            report = parts.plan(part)
+            near_tree(self,report,rust("plan",part))
+            stats = report["operations"][0]["plan"]["fixture_routing"]
+            self.assertEqual(stats[axis],1)
+            self.assertEqual(stats["skipped_cut_spans"],0)
+            code = parts.post(part)["nc"]
+            self.assertEqual(code,rust("post",part)["nc"])
+            self.assertLess(code.rindex("M106"),code.rindex("M107"))
+            parts.replay_nc(part,code)
+
+    def test_spinning_fixture_keeps_turning_phase_and_checks_far_side(self):
+        unsafe = chuck_project("OD",[-13,0,-7])
+        far = chuck_project("OD",[-100,0,-6])
+        clear_transfer = chuck_project("OD",[-75,0,-1])
+        threaded = fixture("reclamp-thread.part.json")
+        threaded["operations"] = threaded["operations"][-1:]
+        threaded["scene_objects"] = [clamp("thread jaw",[-14,-.25,-37],[-13,.25,-35])]
+        for engine in (parts.plan,lambda value:rust("plan",value)):
+            for blocked in (unsafe, threaded):
+                with self.assertRaisesRegex(ValueError,"spinning chuck fixture obstructs turning or synchronized cut"):
+                    engine(blocked)
+            clean = engine(far)["operations"][0]["plan"]["fixture_routing"]
+            self.assertEqual(clean["lift_spans"],0)
+            routed = engine(clear_transfer)["operations"][0]["plan"]["fixture_routing"]
+            self.assertEqual(routed["axial_lifts"],1)
+            self.assertEqual(routed["skipped_cut_spans"],0)
+        code = parts.post(clear_transfer)["nc"]
+        self.assertEqual(code,rust("post",clear_transfer)["nc"])
+        self.assertNotIn("G93",code)
+        parts.replay_nc(clear_transfer,code)
+
+    def test_scene_fixture_component_uses_the_midpoint_sweep(self):
+        part = chuck_project("bolt",[20/2**.5,-20/2**.5,6])
+        part["machine"]["bodies"].append(dict(id="guard",frame="spindle",min_mm=[11.8,-.35,1.7],max_mm=[12.2,.35,2.3]))
+        self.assertEqual(parts.plan(part)["operations"][0]["plan"]["fixture_routing"]["lift_spans"],0)
+        part["machine"]["fixture_clearance_bodies"] = ["guard"]
+        report = parts.plan(part)
+        near_tree(self,report,rust("plan",part))
+        self.assertEqual(report["operations"][0]["plan"]["fixture_routing"]["radial_lifts"],1)
+        self.assertEqual(report["operations"][0]["plan"]["fixture_routing"]["skipped_cut_spans"],0)
+        code = parts.post(part)["nc"]
+        self.assertEqual(code,rust("post",part)["nc"])
+        parts.replay_nc(part,code)
+        fixed = plate_with_clamp()
+        fixed["scene_objects"] = [clamp("fixed mount",[-1,30,2],[1,32,5])]
+        fixed["machine"]["bodies"].append(dict(id="guard",frame="fixed",min_mm=[-2,30,0],max_mm=[2,35,7]))
+        fixed["machine"]["fixture_clearance_bodies"] = ["guard"]
+        for engine in (parts.post,lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"scene fixture intersects configured machine component"):
+                engine(fixed)
+
     def test_rotary_midpoint_sweep_reroutes_with_clear_endpoints(self):
         for a, c in ((90,0), (60,70)):
             with self.subTest(a=a,c=c):

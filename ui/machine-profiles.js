@@ -490,7 +490,7 @@ function machineManager(host) {
     input.value = p.machine.timing?.[key] ?? "";
     delays.push([key, input]);
   }
-  const editable = ["bodies", "collision_pairs", "macros"];
+  const editable = ["bodies", "collision_pairs", "fixture_clearance_bodies", "macros"];
   extras.value = JSON.stringify(
     Object.fromEntries(
       editable.filter((k) => k in p.machine).map((k) => [k, p.machine[k]]),
@@ -499,6 +499,7 @@ function machineManager(host) {
     2,
   );
   field(hardware, "機件、干涉檢查配對與 NC 巨集 JSON", extras);
+  hardware.append(el("p", "在 fixture_clearance_bodies 填入要與場景治具檢查間隙的機件 ID。治具固定座等原本會接觸的機件可省略。"));
   const codes = el("textarea");
   codes.rows = 3;
   codes.value = JSON.stringify(p.m_codes, null, 2);

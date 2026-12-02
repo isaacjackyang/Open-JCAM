@@ -381,7 +381,7 @@ function twinScene(host, part, cad, twin) {
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;
-    if (avoided?.mode === "rotary_z" && avoided.skipped_cut_spans > 0) {
+    if (["rotary_z", "chuck"].includes(avoided?.mode) && avoided.skipped_cut_spans > 0) {
       host.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
     }
   }
@@ -488,7 +488,8 @@ function twinScene(host, part, cad, twin) {
     const m = trace[n], tool = tools.get(m?.tool), tip = tips[n];
     if (!tool || !tip) return [];
     const r = reports.get(m.op), s = setupOf(r?.setup);
-    const axes = millTurn && tool.role === "live_radial" ?
+    const radial = tool.role === "live_radial" || (tool.role === "turn" && r?.plan.fixture_routing?.mode === "chuck");
+    const axes = millTurn && radial ?
       [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
     const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair));
     const red = [235, 84, 70];
@@ -729,6 +730,9 @@ function twinScene(host, part, cad, twin) {
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
+  if (cov.fixture_clearance_bodies?.length && part.scene_objects?.some(o => o.role === "fixture")) {
+    issuesBox.append(el("p", uiText("已對場景治具檢查的機件：{bodies}", {bodies:cov.fixture_clearance_bodies.join("、")}), "editor-hint"));
+  }
   let drawChuckSection = null;
   if (twin.replay?.chuck_replay && voxels) {
     const [nx, ny, nz] = voxels.size;

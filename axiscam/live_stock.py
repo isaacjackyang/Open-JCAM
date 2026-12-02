@@ -227,7 +227,7 @@ def simulate(part, reports, turning, ctx, trace=None):
             flute = tool["flute_mm"]
             angle = tool.get("point_angle_deg", 180)
             slope = 0 if angle == 180 else 1 / tan(radians(angle / 2))
-            moves = op["plan"]["moves"]
+            moves = op["plan"].get("effective_moves", op["plan"]["moves"])
             segments = verified[op["id"]] if verified is not None else (
                 (0, a["xyz"] + [a["ac_deg"][1]], b["xyz"] + [b["ac_deg"][1]], None)
                 for a, b in zip(moves, moves[1:]) if b["kind"] in ("entry", "cut")

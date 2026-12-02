@@ -614,7 +614,7 @@ def prepare_part(ctx, part):
             if voxel_source == "in_process":
                 plan = ctx.overlay(plan,{"voxel_rest":ctx.overlay(plan["voxel_rest"],{"source":"in_process"})})
         coordinates = plan["coordinates"]
-        if coordinates != "XYZA" and coordinates != "XYZAC" and coordinates != "tool_pose":
+        if coordinates == "XYZ" or coordinates == "XYZ+phase":
             boxes = fixture_boxes(ctx,part,setup,tool)
             if len(boxes) > 0:
                 plan = fixture_route(ctx,part,setup,final,plan,boxes)
@@ -1086,7 +1086,7 @@ def collision_coverage(ctx, part, reports):
                 "travel_checked": True,
             }
         )
-    return {
+    coverage = {
         "machine_pairs_status": "configured_pairs_only"
         if len(pairs) > 0
         else "not_configured",
@@ -1101,6 +1101,10 @@ def collision_coverage(ctx, part, reports):
             "servo_and_plc_dynamics",
         ],
     }
+    fixture_components = ctx.getv(machine,"fixture_clearance_bodies",[])
+    if len(fixture_components) > 0:
+        coverage = ctx.overlay(coverage,{"fixture_clearance_bodies":fixture_components})
+    return coverage
 
 
 def check_twin(ctx, part, reports, trace):
@@ -1474,12 +1478,12 @@ def part_blocks(ctx, part, reports, trace):
             dc = abs(q[4] - last[4])
             da = abs(q[3] - last[3])
             changing = indexed and dc > 0.00000001
-            if active and (kind == "escape" or changing):
+            if active and (kind == "escape" or kind == "park" or changing):
                 aux = macro_blocks(ctx, macros, "live_stop", 0)
                 for h in ctx.steps(len(aux)):
                     rows.append(aux[h])
                 active = False
-            if clamped and (kind == "escape" or changing):
+            if clamped and (kind == "escape" or kind == "park" or changing):
                 aux = macro_blocks(ctx, macros, "unclamp", 0)
                 for h in ctx.steps(len(aux)):
                     rows.append(aux[h])

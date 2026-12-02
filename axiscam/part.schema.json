@@ -730,6 +730,11 @@
           "minItems": 0,
           "maxItems": 256
         },
+        "fixture_clearance_bodies": {
+          "type": "array",
+          "items": {"type":"string", "minLength":1},
+          "maxItems":64
+        },
         "macros": {
           "type": "array",
           "items": {

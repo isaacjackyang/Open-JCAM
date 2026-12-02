@@ -405,7 +405,7 @@ fn simulate_stock(
                         num(&move_["ac_deg"][1]),
                     ]
                 };
-                op["plan"]["moves"]
+                op["plan"].get("effective_moves").unwrap_or(&op["plan"]["moves"])
                     .as_array()
                     .unwrap()
                     .windows(2)
