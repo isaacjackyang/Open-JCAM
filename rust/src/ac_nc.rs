@@ -50,7 +50,7 @@ fn delta_max(a: &[f64], b: &[f64]) -> f64 {
 fn quantized(q: Joints) -> Joints {
     q.map(|v| format!("{v:.8}").parse().unwrap())
 }
-fn forward(q: Joints, pivot: Point) -> (Point, Point) {
+pub(crate) fn forward(q: Joints, pivot: Point) -> (Point, Point) {
     let [x, y, z]: Point = std::array::from_fn(|k| q[k] - pivot[k]);
     let (sa, ca) = q[3].to_radians().sin_cos();
     let (sc, cc) = q[4].to_radians().sin_cos();

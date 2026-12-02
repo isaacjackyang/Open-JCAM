@@ -101,7 +101,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "replay_rotary_nc",
-        "Return verified NC motion, source lines and time, plus sampled XYZC stock history when a blank is configured.",
+        "Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history.",
         Some("project"),
     ),
     (

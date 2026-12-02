@@ -1060,6 +1060,22 @@
       ],
       "additionalProperties": false
     },
+    "milling_stock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "version", "model_origin_mm", "model_axes", "bounds_mm", "shape", "occupied"],
+      "properties": {
+        "kind": {"const": "milling_voxel_stock"},
+        "version": {"const": 1},
+        "model_origin_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-10000, "maximum":10000}},
+        "model_axes": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-1.000001, "maximum":1.000001}}},
+        "bounds_mm": {"type":"array", "minItems":2, "maxItems":2, "items":{"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-100000, "maximum":100000}}},
+        "shape": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"integer", "minimum":1, "maximum":100000}},
+        "occupied": {"type":"array", "maxItems":200000, "items":{"type":"integer", "minimum":0, "maximum":100000}},
+        "cad_sha256": {"type":"string", "minLength":1},
+        "exchange_placement": {"type":"object","properties":{"rotation":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1.000001,"maximum":1.000001}}},"offset_mm":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-100000,"maximum":100000}}},"required":["rotation","offset_mm"],"additionalProperties":false}
+      }
+    },
     "inspection_stock": {
       "type": "object",
       "additionalProperties": false,

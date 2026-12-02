@@ -35,6 +35,52 @@ def single(project, method, tool):
 
 
 class PartProjects(unittest.TestCase):
+    def test_milling_voxels_follow_material_across_a_saved_flip(self):
+        project = single(fixture("arc.part.json"), "drill", "T4")
+        project.pop("cad", None)
+        project["inspection_stock"] = {"min_mm":[0, 0, -6], "max_mm":[12, 12, 0], "pitch_mm":1}
+        top = project["operations"][0]
+        top["job"]["parameters"].update(holes=[[4,7]], depth=3.5)
+        project["setups"].append(project["setups"][0] | {
+            "id":"flipped", "wcs":55, "origin_mm":[4,-5,2], "model_origin_mm":[0,12,-6],
+            "model_axes":[[1,0,0],[0,-1,0],[0,0,-1]],
+        })
+        first = parts.replay_nc(project)["milling_replay"]
+        self.assertEqual(first, rust("replay-nc", project)["milling_replay"])
+        snapshot = json.loads(json.dumps(first["remaining"]))
+
+        def filled(stock, x, y, z):
+            nx, ny, _ = stock["shape"]
+            i = (z * ny + y) * nx + x
+            packed = stock["occupied"]
+            return any(a <= i < b for a, b in zip(packed[::2], packed[1::2]))
+
+        self.assertEqual([filled(snapshot, 3, 6, z) for z in range(6)], [True]*3 + [False]*3)
+        through = deepcopy(top)
+        through.update(id="through", setup="flipped")
+        through["job"]["parameters"].update(holes=[[4,5]], depth=6.8)
+        project["operations"].append(through)
+        whole = parts.replay_nc(project)["milling_replay"]
+        self.assertEqual(whole, rust("replay-nc", project)["milling_replay"])
+        restart = project | {"operations":[through], "milling_stock":snapshot}
+        restart.pop("inspection_stock")
+        second = parts.replay_nc(restart)["milling_replay"]
+        self.assertEqual(second, rust("replay-nc", restart)["milling_replay"])
+        self.assertEqual(second["initial"], snapshot)
+        self.assertEqual(second["remaining"], whole["remaining"])
+        self.assertTrue(second["events"])
+        self.assertFalse(any(filled(second["remaining"], 3, 6, z) for z in range(6)))
+        self.assertTrue(all(filled(second["remaining"], 1, 1, z) for z in range(6)))
+        restart["milling_stock"] = second["remaining"]
+        self.assertEqual(parts.replay_nc(restart)["milling_replay"]["events"], [])
+        for bad, message in ((snapshot | {"occupied":[0,4,3,5]}, "occupancy intervals"),
+                             (snapshot | {"model_axes":[[1,0,0],[0,-1,0],[0,0,1]]}, "right-handed"),
+                             (snapshot | {"cad_sha256":"foreign"}, "different CAD revision")):
+            invalid = restart | {"milling_stock":bad}
+            for plan in (parts.plan, lambda p: rust("plan", p)):
+                with self.assertRaisesRegex(ValueError, message):
+                    plan(invalid)
+
     def test_rotary_readback_replay(self):
         projects = (fixture("indexed-side.part.json"), fixture("fourth-axis.part.json"),
                     single(plate(), "swarf", "T1"))

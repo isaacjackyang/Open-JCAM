@@ -48,6 +48,10 @@ function projectButton(parent,label,fn){
   b.onclick=async()=>{try{await fn();}catch(e){note(e.message,true);}};return b;
 }
 function switchProjectStage(stage){
+  if (stage === "simulation" && partDraft.milling_stock) {
+    stage = "cad";
+    cadTwinMode = true;
+  }
   if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){
     cadModel=partDraft.cad??null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;
   }

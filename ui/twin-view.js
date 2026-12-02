@@ -148,90 +148,40 @@ function modelToSetup(setup, point) {
   );
 }
 
-// Sample the verified linear machine moves in a material frame that survives reclamping.
-function rotaryStock(part, cad, trace) {
-  const setups = new Map(part.setups.map(setup => [setup.id, setup]));
-  const operations = new Map(part.operations.map(op => [op.id, setups.get(op.setup)]));
-  const tools = new Map(part.tools.map(tool => [tool.id, tool]));
-  const reference = operations.get(trace[0].op);
-  const stock = part.inspection_stock ?? {};
-  let lo = stock.min_mm, hi = stock.max_mm;
-  if (!lo && !hi && cad) {
-    lo = [Infinity, Infinity, Infinity]; hi = [-Infinity, -Infinity, -Infinity];
-    for (const face of cad.faces) for (const triangle of face.triangles_mm) for (const point of triangle) {
-      modelToSetup(reference, point).forEach((v, i) => { lo[i] = Math.min(lo[i], v); hi[i] = Math.max(hi[i], v); });
+function playbackFrames(events, map) {
+  return events.map(([step, ranges]) => {
+    let count = 0;
+    for (let i = 0; i < ranges.length; i += 2) count += ranges[i + 1] - ranges[i];
+    const removed = new Uint32Array(count);
+    let p = 0;
+    for (let i = 0; i < ranges.length; i += 2) {
+      for (let index = ranges[i]; index < ranges[i + 1]; index++) removed[p++] = map(index);
     }
-  }
-  if (!lo || !hi || lo.some((v, i) => !Number.isFinite(v) || !Number.isFinite(hi[i]) || v >= hi[i])) {
-    throw Error(uiText("多軸去料需要有體積的 CAD 邊界或明訂毛坯。"));
-  }
-  const span = hi.map((v, i) => v - lo[i]);
-  const pitch = stock.pitch_mm ?? Math.max(...span) / 32;
-  const size = span.map(v => Math.ceil(v / pitch)), [nx, ny, nz] = size;
-  const cells = nx * ny * nz, stride = nx * ny;
-  if (cells > 100000) throw Error(uiText("多軸去料超出網格上限，請增大格距。"));
-  const cell = span.map((v, i) => v / size[i]);
-  const cellVolume = cell.reduce((a, b) => a * b, 1);
-  const occupied = new Uint8Array(cells).fill(1), frames = [];
-  const stepSize = Math.min(...cell) * 0.5;
-  const factors = twinLinear("spindle", part.machine.layout);
-  const tableFrame = rotaryTableFrame(part);
-  let visits = 0, samples = 0;
-  for (let i = 1; i < trace.length; i++) {
-    const move = trace[i];
-    if (!move.nc_line || !["entry", "cut"].includes(move.kind)) continue;
-    const tool = tools.get(move.tool), setup = operations.get(move.op);
-    if (!["ball", "flat", "drill"].includes(tool.role)) throw Error(uiText("多軸去料尚未支援這個刀型。"));
-    const drillSlope = tool.role === "drill" ? 1 / Math.tan((tool.point_angle_deg ?? 118) * Math.PI / 360) : 0;
-    const r = tool.diameter_mm / 2, flute = tool.flute_mm;
-    const previous = trace[i - 1].q;
-    const delta = move.q.map((v, k) => v - previous[k]);
-    const linear = Math.hypot(...delta.slice(0, 3));
-    const pivot = part.machine.pivot_mm;
-    const arm = Math.max(...[previous, move.q].map(q => Math.hypot(...pivot.map((v, k) => q[k] - v)))) + flute + r;
-    const turns = (Math.abs(delta[3]) + Math.abs(delta[4])) * Math.PI / 180;
-    const count = Math.max(1, Math.ceil((linear + arm * turns) / stepSize));
-    samples += count + 1;
-    if (samples > 150000) throw Error(uiText("多軸去料超出取樣上限，請增大格距。"));
-    const gone = [];
-    for (let step = 0; step <= count; step++) {
-      const q = previous.map((v, k) => v + delta[k] * step / count);
-      const machineTip = factors.map((v, k) => v * q[k]);
-      const unrotate = twinFrame(part.machine, tableFrame, q, true);
-      const intoStock = p => modelToSetup(reference,
-        setupToModel(setup, unrotate(p).map((v, k) => v - setup.origin_mm[k])));
-      const tip = intoStock(machineTip);
-      const end = intoStock([machineTip[0], machineTip[1], machineTip[2] + flute]);
-      const axis = end.map((v, k) => (v - tip[k]) / flute);
-      const bounds = size.map((n, k) => [
-        Math.max(0, Math.floor((Math.min(tip[k], end[k]) - r - lo[k]) / cell[k])),
-        Math.min(n, Math.ceil((Math.max(tip[k], end[k]) + r - lo[k]) / cell[k])),
-      ]);
-      visits += bounds.reduce((n, [a, b]) => n * Math.max(0, b - a), 1);
-      if (visits > 12000000) throw Error(uiText("多軸去料超出計算上限，請增大格距。"));
-      for (let z = bounds[2][0]; z < bounds[2][1]; z++) {
-        const dz = lo[2] + (z + 0.5) * cell[2] - tip[2];
-        for (let y = bounds[1][0]; y < bounds[1][1]; y++) {
-          const dy = lo[1] + (y + 0.5) * cell[1] - tip[1];
-          for (let x = bounds[0][0]; x < bounds[0][1]; x++) {
-            const index = z * stride + y * nx + x;
-            if (!occupied[index]) continue;
-            const dx = lo[0] + (x + 0.5) * cell[0] - tip[0];
-            const h = dx * axis[0] + dy * axis[1] + dz * axis[2];
-            if (h < -1e-9 || h > flute + 1e-9) continue;
-            const radial = Math.max(0, dx * dx + dy * dy + dz * dz - h * h);
-            const cap = tool.role === "ball" ? Math.max(0, r - h) : 0;
-            if (radial + cap * cap <= r * r + 1e-9 && h + 1e-9 >= drillSlope * Math.sqrt(radial)) {
-              occupied[index] = 0;
-              gone.push(index);
-            }
-          }
-        }
-      }
-    }
-    if (gone.length) frames.push([i, gone]);
-  }
-  return {reference, lo, hi, size, cell, cellVolume, frames, configured: !!stock.min_mm};
+    return [step, removed];
+  });
+}
+
+const millingStockMessages = {
+  "voxel stock requires a supported milling machine": "三維剩料需使用支援的銑削機台。",
+  "voxel stock requires a right-handed orthonormal frame": "三維剩料需使用右手正交座標。",
+  "invalid voxel stock bounds or grid size": "三維剩料的邊界或格數有誤。",
+  "invalid voxel occupancy intervals": "三維剩料的占用區間有誤。",
+  "voxel stock belongs to a different CAD revision or placement": "三維剩料與目前的 CAD 版本或擺放位置不符。",
+  "milling voxel replay requires a finite CAD envelope or configured blank": "三維去料需要有厚度的 CAD 外框或明訂毛坯。",
+  "milling voxel replay exceeds grid budget; increase the pitch": "三維去料超出網格上限，請增大格距。",
+  "milling voxel replay exceeds sweep sampling budget; increase the pitch": "三維去料超出取樣上限，請增大格距。",
+  "milling voxel replay exceeds intersection budget; increase the pitch": "三維去料超出計算上限，請增大格距。",
+  "milling voxel replay requires a flat, ball, or drill tool": "三維去料支援平刀、球刀及鑽頭。",
+};
+
+function millingPlayback(part, stock) {
+  const reference = stock.initial, {shape:size, bounds_mm:[lo, hi]} = reference;
+  const cell = size.map((n, i) => (hi[i] - lo[i]) / n);
+  const initialOwners = new Int32Array(size.reduce((a, b) => a * b, 1)).fill(-2);
+  const ranges = reference.occupied;
+  for (let i = 0; i < ranges.length; i += 2) initialOwners.fill(-1, ranges[i], ranges[i + 1]);
+  return {reference, lo, hi, size, cell, cellVolume:cell.reduce((a,b) => a*b, 1),
+    frames:playbackFrames(stock.events, i => i), initialOwners, configured:!!part.inspection_stock?.min_mm};
 }
 
 function chuckPlayback(part, stock) {
@@ -244,18 +194,9 @@ function chuckPlayback(part, stock) {
     const base = flip(row * nx);
     for (let i = 0; i < runs.length; i += 2) initialOwners.fill(-1, base + runs[i], base + runs[i + 1]);
   }
-  const frames = stock.events.map(([step, runs]) => {
-    let count = 0;
-    for (let i = 0; i < runs.length; i += 2) count += runs[i + 1] - runs[i];
-    const removed = new Uint32Array(count);
-    let p = 0;
-    for (let i = 0; i < runs.length; i += 2) {
-      for (let index = runs[i]; index < runs[i + 1]; index++) removed[p++] = flip(index);
-    }
-    return [step, removed];
-  });
   const reference = part.setups.find(setup => setup.id === stock.setup);
-  return {reference, lo, hi, size, cell:[dx, dx, dz], cellVolume:dx * dx * dz, frames, initialOwners};
+  return {reference, lo, hi, size, cell:[dx, dx, dz], cellVolume:dx * dx * dz,
+    frames:playbackFrames(stock.events, flip), initialOwners};
 }
 
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
@@ -296,15 +237,15 @@ async function loadTwin(part, progress, nc) {
   try {
     if (replay?.chuck_replay) {
       voxels = chuckPlayback(part, replay.chuck_replay);
-    } else if (replay && hasRotaryTable(part)) {
-      await new Promise(requestAnimationFrame);
-      voxels = rotaryStock(part, part.cad, plan.trace);
-    } else if (part.machine.model !== "xyzc") {
+    } else if (replay?.milling_replay) {
+      voxels = millingPlayback(part, replay.milling_replay);
+    } else if (part.machine.model !== "xyzc" && !part.milling_stock && !(replay && hasRotaryTable(part))) {
       try { stock = await nativeCall("stock-history", {project: part, playback: true}); }
       catch (e) { if (!/budget|workload|excessive loop/.test(e.message)) throw e; stock = await nativeCall("stock-history", part); }
     }
   } catch (e) { stockError = e.message; }
-  stockError ||= replay?.chuck_replay_error ?? "";
+  const millingError = replay?.milling_replay_error;
+  stockError ||= replay?.chuck_replay_error ?? (millingStockMessages[millingError] ?? millingError ?? "");
   planDurations.set("twin-stock", performance.now() - t);
   const twin = {ticket, plan, sim, stock, voxels, stockError, replay, replayError, nc};
   if (ticket === partTicket) twinCache.set(part, twin);
@@ -318,6 +259,47 @@ function twinPanel(stage) {
   const progressHost = el("div");
   const body = el("section", undefined, "twin-body");
   let run = 0;
+  if (["xyz", "xyza", "xyzac"].includes(part.machine.model)) {
+    const tools = el("div", undefined, "row actions"), input = el("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.hidden = true;
+    input.setAttribute("aria-label", "三維剩料檔案");
+    const load = el("button", "匯入三維剩料");
+    load.onclick = () => input.click();
+    input.onchange = async () => {
+      const selected = input.files[0], ticket = partTicket;
+      if (!selected) return;
+      try {
+        if (selected.size > 4 * 1024 * 1024) throw Error(uiText("三維剩料檔案超過 4 MB。"));
+        const stock = JSON.parse(await selected.text());
+        const updated = {...part, milling_stock: stock};
+        await nativeCall("plan", updated);
+        if (input.isConnected && input.files[0] === selected && ticket === partTicket) {
+          openPart(updated, partSelected, "cad");
+          note(uiText("已使用匯入的三維剩料。"));
+        }
+      } catch (error) {
+        if (input.isConnected && input.files[0] === selected) {
+          const message = error instanceof SyntaxError ? "三維剩料檔案格式有誤。" : millingStockMessages[error.message] ?? error.message;
+          note(uiText(message), true);
+        }
+      } finally {
+        if (input.files[0] === selected) input.value = "";
+      }
+    };
+    tools.append(load, input);
+    if (part.milling_stock) {
+      const restore = el("button", "改用原始毛坯");
+      restore.onclick = () => {
+        const updated = {...part};
+        delete updated.milling_stock;
+        openPart(updated, partSelected, "cad");
+      };
+      tools.append(restore);
+    }
+    stage.append(tools);
+  }
   async function show(nc) {
     const current = ++run;
     progressHost.replaceChildren();
@@ -386,7 +368,7 @@ function twinScene(host, part, cad, twin) {
   if (twin.replay) host.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (voxels) {
-    const bounds = millTurn ? uiText("車銑圓柱毛坯") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
+    const bounds = millTurn ? uiText("車銑圓柱毛坯") : part.milling_stock ? uiText("承接三維剩料") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
     host.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
       voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm", "editor-hint"));
   }
@@ -683,6 +665,22 @@ function twinScene(host, part, cad, twin) {
     c.onchange = () => { twinShow[k] = c.checked; paint(); };
     l.append(c, el("span", title));
     toggles.append(l);
+  }
+  if (twin.replay?.milling_replay && voxels) {
+    const save = el("button", "匯出目前三維剩料");
+    save.onclick = () => {
+      applyVoxels(Number(slider.value));
+      const occupied = [];
+      for (let i = 0; i < voxelOwners.length;) {
+        if (voxelOwners[i] !== -1) { i++; continue; }
+        const start = i++;
+        while (i < voxelOwners.length && voxelOwners[i] === -1) i++;
+        occupied.push(start, i);
+      }
+      const snapshot = {...twin.replay.milling_replay.initial, occupied};
+      downloadText(part.name + ".stock.json", JSON.stringify(snapshot), "application/json");
+    };
+    toggles.append(save);
   }
   const view = el("section");
   host.append(view);

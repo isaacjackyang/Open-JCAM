@@ -82,9 +82,28 @@ with sync_playwright() as pw:
     expect(page.get_by_role("button", name="直接顯示此條刀路完成結果")).to_be_visible()
     removed = page.evaluate("""async () => {
       const replay = await nativeCall('replay-nc', partDraft);
-      return rotaryStock(partDraft, partDraft.cad, replay.plan.trace).frames.length;
+      return replay.milling_replay.events.length;
     }""")
     assert removed > 0, "the virtual side-wall pass should remove stock"
+    seek.fill(seek.get_attribute("max"))
+    with page.expect_download() as download:
+        page.get_by_role("button", name="匯出目前三維剩料").click()
+    snapshot = json.loads(download.value.path().read_bytes())
+    assert snapshot == page.evaluate("twinCache.get(partDraft).replay.milling_replay.remaining")
+    page.get_by_label("三維剩料檔案").set_input_files({
+        "name":"other.stock.json", "mimeType":"application/json",
+        "buffer":json.dumps(snapshot | {"cad_sha256":"another-model"}).encode(),
+    })
+    expect(page.locator("#status")).to_contain_text("三維剩料與目前的 CAD 版本或擺放位置不符。")
+    assert page.evaluate("partDraft.milling_stock === undefined")
+    page.get_by_label("三維剩料檔案").set_input_files({
+        "name":"side.stock.json", "mimeType":"application/json", "buffer":json.dumps(snapshot).encode(),
+    })
+    expect(page.locator("#status")).to_contain_text("已使用匯入的三維剩料。")
+    expect(page.get_by_text("承接三維剩料", exact=False)).to_be_visible(timeout=30000)
+    assert page.evaluate("twinCache.get(partDraft).replay.milling_replay.events.length") == 0
+    page.get_by_role("button", name="改用原始毛坯").click()
+    expect(page.get_by_role("button", name="匯出目前三維剩料")).to_be_visible(timeout=30000)
     nc = page.evaluate("async () => (await nativeCall('post', partDraft)).nc").replace("G93\n", "G94\n", 1)
     page.locator("input[accept='.ngc,.nc,.mpf,.tap,.txt']").set_input_files(
         {"name": "bad.ngc", "mimeType": "text/plain", "buffer": nc.encode()}

@@ -6,6 +6,7 @@ from math import ceil
 
 
 def stock_geometry(ctx, part, reports, trace):
+    require(ctx.getv(part, "milling_stock", None) == None, "imported voxel stock requires verified NC replay")
     setup = ctx.lookup(part["setups"], reports[0]["setup"])
     origin = setup["origin_mm"]
     previous = part["machine"]["park"]
@@ -188,6 +189,7 @@ def stock_geometry(ctx, part, reports, trace):
 
 
 def exact_geometry(ctx, part, reports, trace):
+    require(ctx.getv(part, "milling_stock", None) == None, "imported voxel stock requires verified NC replay")
     # Only the bounds and the machine trace are used; the display grid has no precision role.
     cfg = ctx.overlay(ctx.getv(part, "inspection_stock", {}), {"pitch_mm": 10000})
     data = stock_geometry(

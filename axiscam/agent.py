@@ -237,7 +237,7 @@ def verify_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None 
 
 @server.tool()
 def replay_rotary_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
-    """Return verified NC motion, source lines and time, plus sampled XYZC stock history when a blank is configured."""
+    """Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history."""
     report = parts.replay_nc(project, asset_store.nc_text(nc, nc_asset_sha256))
     report["trace"] = report.pop("plan")["trace"]
     return report

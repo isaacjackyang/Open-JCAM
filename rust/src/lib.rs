@@ -5,6 +5,7 @@ mod feature_stock;
 mod fixture;
 mod geodesic;
 mod live_stock;
+mod milling_stock;
 pub mod methods;
 pub mod orient;
 mod parts;

@@ -6,6 +6,7 @@ from importlib.resources import files
 from jsonschema import Draft202012Validator
 from . import (
     live_stock,
+    milling_stock,
     access,
     ac_nc,
     feature_nc,
@@ -108,6 +109,7 @@ def validate(schema, project):
 
 def plan(project, progress=None):
     validate(SCHEMA, project)
+    milling_stock.validate_snapshot(project)
     for op in project["operations"]:
         job = op["job"]
         if not isinstance(job, dict):
@@ -302,6 +304,14 @@ def replay_nc(project, text=None, progress=None):
         except ValueError as error:
             result["chuck_replay_error"] = str(error)
         ctx.progress("chuck-stock", 1, 1)
+    elif model in ("xyza", "xyzac") or (model == "xyz" and
+            ("milling_stock" in project or "min_mm" in project.get("inspection_stock", {}))):
+        ctx.progress("milling-stock", 0, 1)
+        try:
+            result["milling_replay"] = milling_stock.replay(project, report["operations"], trace)
+        except ValueError as error:
+            result["milling_replay_error"] = str(error)
+        ctx.progress("milling-stock", 1, 1)
     return result
 
 

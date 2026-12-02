@@ -48,7 +48,7 @@ class PlanningProgress(unittest.TestCase):
         project = ROOT / "examples/indexed-side.part.json"
         commands = {
             "simulate": "audit", "estimate-time": "postprocess",
-            "post": "postprocess", "replay-nc": "readback",
+            "post": "postprocess", "replay-nc": "milling-stock",
         }
         for command, last_stage in commands.items():
             with self.subTest(command=command):
@@ -62,6 +62,8 @@ class PlanningProgress(unittest.TestCase):
                     logs.append(stages(out.stderr))
                 self.assertEqual(logs[0], logs[1])
                 self.assertEqual(logs[0][-1], {"stage": last_stage, "done": 1, "total": 1})
+                if command == "replay-nc":
+                    self.assertEqual(logs[0][-3], {"stage": "readback", "done": 1, "total": 1})
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap()
 }
-type Frame = ([[f64; 3]; 3], [f64; 3]);
-fn frame(source: &Value, dest: &Value) -> Frame {
+pub(crate) type Frame = ([[f64; 3]; 3], [f64; 3]);
+pub(crate) fn frame(source: &Value, dest: &Value) -> Frame {
     let r = std::array::from_fn(|i| {
         std::array::from_fn(|j| {
             (0..3)
@@ -22,12 +22,12 @@ fn frame(source: &Value, dest: &Value) -> Frame {
     });
     (r, o)
 }
-fn convert((r, o): &Frame, p: [f64; 3], vector: bool) -> [f64; 3] {
+pub(crate) fn convert((r, o): &Frame, p: [f64; 3], vector: bool) -> [f64; 3] {
     std::array::from_fn(|i| {
         (0..3).map(|k| r[i][k] * p[k]).sum::<f64>() + if vector { 0. } else { o[i] }
     })
 }
-fn runs(indices: impl Iterator<Item = usize>) -> Vec<usize> {
+pub(crate) fn runs(indices: impl Iterator<Item = usize>) -> Vec<usize> {
     let mut spans = Vec::new();
     for index in indices {
         match spans.last_mut() {

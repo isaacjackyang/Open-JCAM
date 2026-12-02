@@ -77,6 +77,12 @@ START_UI.cmd --check-freecad
 
 可執行 `python -m open_jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
 
+### 保存與重用三維剩料
+
+虛擬 XYZA／XYZAC 可在「數位雙生模擬」由明訂毛坯或 CAD 外框開始計算體素去料。XYZ 先設定有厚度的模擬毛坯。回讀 NC 後，切換到要交接的刀位，按「匯出目前三維剩料」存成 `.stock.json`。在要接續的銑削工件開啟同一頁籤，按「匯入三維剩料」，即可用後續 NC 繼續模擬。素材格留在原材料座標，目的裝夾可旋轉或翻面。若剩料檔來自 CAD，目的工件須使用相同 CAD 版本及模型擺放。匯入的剩料會隨工件專案儲存，可按「改用原始毛坯」切回。
+
+Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。體素輸入目前用於 NC 回放與材料檢查，三維清角自動產生刀路及精確多軸掃掠仍列於待辦。
+
 ### MTConnect 遙測對照
 
 在 CAD 工作區開啟「數位雙生模擬」，完成 NC 回讀後展開「MTConnect 遙測」。可從 MTConnectStreams XML 載入 `Position/ACTUAL` 觀測，也可輸入可供瀏覽器跨來源讀取的 MTConnect `/current` 網址，按「開始唯讀連線」每秒擷取位置快照。需要跨來源時，請在 MTConnect Agent 開放工作台來源的 CORS 讀取權限。

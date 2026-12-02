@@ -1,0 +1,322 @@
+//! Keep sampled milling stock in one material frame across verified NC setups.
+
+use crate::{
+    ac_nc::forward,
+    live_stock::{convert, frame, runs},
+    Result,
+};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+const CELL_LIMIT: usize = 100_000;
+type Point = [f64; 3];
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap()
+}
+fn point(v: &Value) -> Point {
+    std::array::from_fn(|i| num(&v[i]))
+}
+fn dimensions(v: &Value) -> [usize; 3] {
+    point(v).map(|n| n as usize)
+}
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn norm(v: Point) -> f64 {
+    v[0].hypot(v[1]).hypot(v[2])
+}
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn same_placement(a: &Value, b: &Value) -> bool {
+    if a.is_null() || b.is_null() {
+        return a.is_null() && b.is_null();
+    }
+    point(&a["offset_mm"]) == point(&b["offset_mm"])
+        && (0..3).all(|i| point(&a["rotation"][i]) == point(&b["rotation"][i]))
+}
+
+pub(crate) fn validate_snapshot(part: &Value) -> Result<()> {
+    let Some(stock) = part.get("milling_stock") else {
+        return Ok(());
+    };
+    if !matches!(
+        part["machine"]["model"].as_str(),
+        Some("xyz" | "xyza" | "xyzac")
+    ) {
+        return Err("voxel stock requires a supported milling machine".into());
+    }
+    let axes: [Point; 3] = std::array::from_fn(|i| point(&stock["model_axes"][i]));
+    let [a, b, c] = axes;
+    let cross = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    if dot(cross, c) < 0.
+        || axes.iter().enumerate().any(|(i, a)| {
+            axes.iter()
+                .enumerate()
+                .any(|(j, b)| (dot(*a, *b) - if i == j { 1. } else { 0. }).abs() > 1e-6)
+        })
+    {
+        return Err("voxel stock requires a right-handed orthonormal frame".into());
+    }
+    let lo = point(&stock["bounds_mm"][0]);
+    let hi = point(&stock["bounds_mm"][1]);
+    let size = dimensions(&stock["shape"]);
+    let cells = size
+        .into_iter()
+        .fold(1usize, usize::saturating_mul);
+    if cells > CELL_LIMIT || (0..3).any(|i| (hi[i] - lo[i]) / (size[i] as f64) < 1e-9) {
+        return Err("invalid voxel stock bounds or grid size".into());
+    }
+    let packed = stock["occupied"].as_array().unwrap();
+    if packed.len() % 2 != 0 {
+        return Err("invalid voxel occupancy intervals".into());
+    }
+    let mut previous = 0;
+    for pair in packed.chunks_exact(2) {
+        let a = num(&pair[0]) as usize;
+        let b = num(&pair[1]) as usize;
+        if a < previous || a >= b || b > cells {
+            return Err("invalid voxel occupancy intervals".into());
+        }
+        previous = b;
+    }
+    let cad = &part["cad"];
+    if stock.get("exchange_placement").is_some() && stock.get("cad_sha256").is_none() {
+        return Err("voxel stock placement requires a CAD revision".into());
+    }
+    if let Some(sha) = stock.get("cad_sha256") {
+        if sha != &cad["sha256"]
+            || !same_placement(&stock["exchange_placement"], &cad["exchange_placement"])
+        {
+            return Err("voxel stock belongs to a different CAD revision or placement".into());
+        }
+    }
+    Ok(())
+}
+
+fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
+    if let Some(snapshot) = part.get("milling_stock") {
+        return Ok(snapshot.clone());
+    }
+    let settings = &part["inspection_stock"];
+    let cad = &part["cad"];
+    let (lo, hi) = if !settings["min_mm"].is_null() && !settings["max_mm"].is_null() {
+        (point(&settings["min_mm"]), point(&settings["max_mm"]))
+    } else if settings["min_mm"].is_null() && settings["max_mm"].is_null() && !cad.is_null() {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        let model = json!({"model_origin_mm":[0,0,0], "model_axes":[[1,0,0],[0,1,0],[0,0,1]]});
+        let transform = frame(&model, reference);
+        for face in cad["faces"].as_array().unwrap() {
+            for triangle in face["triangles_mm"].as_array().unwrap() {
+                for q in triangle.as_array().unwrap() {
+                    for (i, v) in convert(&transform, point(q), false).into_iter().enumerate() {
+                        lo[i] = lo[i].min(v);
+                        hi[i] = hi[i].max(v);
+                    }
+                }
+            }
+        }
+        (lo, hi)
+    } else {
+        return Err(
+            "milling voxel replay requires a finite CAD envelope or configured blank".into(),
+        );
+    };
+    if (0..3).any(|i| !lo[i].is_finite() || !hi[i].is_finite() || lo[i] >= hi[i]) {
+        return Err(
+            "milling voxel replay requires a finite CAD envelope or configured blank".into(),
+        );
+    }
+    let span = sub(hi, lo);
+    let pitch = settings["pitch_mm"]
+        .as_f64()
+        .unwrap_or(span[0].max(span[1]).max(span[2]) / 32.);
+    let shape = span.map(|v| (v / pitch).ceil() as usize);
+    let count = shape.into_iter().fold(1usize, usize::saturating_mul);
+    if count > CELL_LIMIT {
+        return Err("milling voxel replay exceeds grid budget; increase the pitch".into());
+    }
+    if (0..3).any(|i| span[i] / (shape[i] as f64) < 1e-9) {
+        return Err("invalid voxel stock bounds or grid size".into());
+    }
+    let mut result = json!({"kind":"milling_voxel_stock","version":1,"model_axes":reference["model_axes"],
+        "model_origin_mm":reference["model_origin_mm"],"bounds_mm":[lo,hi],"shape":shape,"occupied":[0,count]});
+    if !cad.is_null() {
+        result["cad_sha256"] = cad["sha256"].clone();
+        if let Some(placement) = cad.get("exchange_placement") {
+            result["exchange_placement"] = placement.clone();
+        }
+    }
+    Ok(result)
+}
+
+pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
+    let setups: BTreeMap<_, _> = part["setups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), s))
+        .collect();
+    let initial = initial_snapshot(part, setups[operations[0]["setup"].as_str().unwrap()])?;
+    let tools: BTreeMap<_, _> = part["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["id"].as_str().unwrap(), t))
+        .collect();
+    let frames: BTreeMap<_, _> = operations
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|op| {
+            let setup = setups[op["setup"].as_str().unwrap()];
+            (
+                op["id"].as_str().unwrap(),
+                (point(&setup["origin_mm"]), frame(setup, &initial)),
+            )
+        })
+        .collect();
+    let lo = point(&initial["bounds_mm"][0]);
+    let hi = point(&initial["bounds_mm"][1]);
+    let size = dimensions(&initial["shape"]);
+    let [nx, ny, nz] = size;
+    let stride = nx * ny;
+    let pitch: Point = std::array::from_fn(|i| (hi[i] - lo[i]) / size[i] as f64);
+    let centers: [Vec<f64>; 3] = std::array::from_fn(|i| {
+        (0..size[i])
+            .map(|j| lo[i] + (j as f64 + 0.5) * pitch[i])
+            .collect()
+    });
+    let step_size = pitch[0].min(pitch[1]).min(pitch[2]) * 0.5;
+    let mut occupied = vec![false; stride * nz];
+    for pair in initial["occupied"].as_array().unwrap().chunks_exact(2) {
+        occupied[num(&pair[0]) as usize..num(&pair[1]) as usize].fill(true);
+    }
+    let pivot = point(&part["machine"]["pivot_mm"]);
+    let mode = &part["machine"]["model"];
+    let mut events = Vec::new();
+    let mut visits = 0usize;
+    let mut samples = 0usize;
+    for (i, pair) in trace.as_array().unwrap().windows(2).enumerate() {
+        let move_ = &pair[1];
+        if num(&move_["nc_line"]) == 0. || !matches!(move_["kind"].as_str(), Some("entry" | "cut"))
+        {
+            continue;
+        }
+        let tool = tools[move_["tool"].as_str().unwrap()];
+        let role = tool["role"].as_str().unwrap();
+        if !matches!(role, "flat" | "ball" | "drill") {
+            return Err("milling voxel replay requires a flat, ball, or drill tool".into());
+        }
+        let radius = num(&tool["diameter_mm"]) / 2.;
+        let flute = num(&tool["flute_mm"]);
+        let slope = if role == "drill" {
+            1. / (tool["point_angle_deg"].as_f64().unwrap_or(118.) / 2.)
+                .to_radians()
+                .tan()
+        } else {
+            0.
+        };
+        let (origin, transform) = &frames[move_["op"].as_str().unwrap()];
+        let a: [f64; 5] = std::array::from_fn(|k| num(&pair[0]["q"][k]));
+        let b: [f64; 5] = std::array::from_fn(|k| num(&move_["q"][k]));
+        let delta: [f64; 5] = std::array::from_fn(|k| b[k] - a[k]);
+        let arm = norm(sub([a[0], a[1], a[2]], pivot)).max(norm(sub([b[0], b[1], b[2]], pivot)))
+            + flute
+            + radius;
+        let turn = (delta[3].abs() + delta[4].abs()).to_radians();
+        let count = ((norm([delta[0], delta[1], delta[2]]) + turn * arm) / step_size)
+            .ceil()
+            .max(1.) as usize;
+        samples = samples.saturating_add(count.saturating_add(1));
+        if samples > 150_000 {
+            return Err(
+                "milling voxel replay exceeds sweep sampling budget; increase the pitch".into(),
+            );
+        }
+        let mut gone = Vec::new();
+        for j in 0..=count {
+            let mut q: [f64; 5] =
+                std::array::from_fn(|k| a[k] + delta[k] * j as f64 / count as f64);
+            if mode == "xyz" {
+                q[3] = 0.;
+            }
+            if mode != "xyzac" {
+                q[4] = 0.;
+            }
+            let (position, axis) = forward(q, pivot);
+            let tip = convert(transform, sub(position, *origin), false);
+            let axis = convert(transform, axis, true);
+            let end: Point = std::array::from_fn(|k| tip[k] + axis[k] * flute);
+            let limits: [(usize, usize); 3] = std::array::from_fn(|k| {
+                (
+                    ((tip[k].min(end[k]) - radius - lo[k]) / pitch[k])
+                        .floor()
+                        .max(0.) as usize,
+                    ((tip[k].max(end[k]) + radius - lo[k]) / pitch[k])
+                        .ceil()
+                        .max(0.)
+                        .min(size[k] as f64) as usize,
+                )
+            });
+            visits += limits
+                .iter()
+                .map(|&(a, b)| b.saturating_sub(a))
+                .product::<usize>();
+            if visits > 12_000_000 {
+                return Err(
+                    "milling voxel replay exceeds intersection budget; increase the pitch".into(),
+                );
+            }
+            for z in limits[2].0..limits[2].1 {
+                let dz = centers[2][z] - tip[2];
+                for y in limits[1].0..limits[1].1 {
+                    let dy = centers[1][y] - tip[1];
+                    let first = z * stride + y * nx;
+                    for x in limits[0].0..limits[0].1 {
+                        let index = first + x;
+                        if !occupied[index] {
+                            continue;
+                        }
+                        let dx = centers[0][x] - tip[0];
+                        let h = dot([dx, dy, dz], axis);
+                        if h < -1e-9 || h > flute + 1e-9 {
+                            continue;
+                        }
+                        let radial = (dx * dx + dy * dy + dz * dz - h * h).max(0.);
+                        let cap = if role == "ball" {
+                            (radius - h).max(0.)
+                        } else {
+                            0.
+                        };
+                        if radial + cap * cap <= radius * radius + 1e-9
+                            && h + 1e-9 >= slope * radial.sqrt()
+                        {
+                            occupied[index] = false;
+                            gone.push(index);
+                        }
+                    }
+                }
+            }
+        }
+        if !gone.is_empty() {
+            gone.sort_unstable();
+            events.push((i + 1, runs(gone.into_iter())));
+        }
+    }
+    let mut remaining = initial.clone();
+    remaining["occupied"] = json!(runs(
+        occupied
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| v.then_some(i))
+    ));
+    Ok(json!({"initial":initial,"events":events,"remaining":remaining}))
+}

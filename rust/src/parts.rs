@@ -19,6 +19,7 @@ pub fn cutting_report(part: &Value) -> Result<Value> {
 }
 pub fn plan(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
+    crate::milling_stock::validate_snapshot(part)?;
     let reports = call("prepare_part", std::slice::from_ref(part))?;
     let trace = call(
         "build_trace",
@@ -256,6 +257,16 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
             Err(error) => result["chuck_replay_error"] = json!(error),
         }
         methods::report_progress("chuck-stock", 1., 1.);
+    } else if matches!(part["machine"]["model"].as_str(), Some("xyza" | "xyzac"))
+        || (part["machine"]["model"] == "xyz" && (part.get("milling_stock").is_some()
+            || part["inspection_stock"].get("min_mm").is_some()))
+    {
+        methods::report_progress("milling-stock", 0., 1.);
+        match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
+            Ok(stock) => result["milling_replay"] = stock,
+            Err(error) => result["milling_replay_error"] = json!(error),
+        }
+        methods::report_progress("milling-stock", 1., 1.);
     }
     Ok(result)
 }
