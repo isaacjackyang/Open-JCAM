@@ -167,18 +167,19 @@ def sample_face(part, shape, options):
     stock_top = max(q[2] for q in corners)
     clearance = stock_top + tool_offset + options["dia"] / 2 + options["safe"]
     report = {"surface_type": geometry.TypeId}
+    concave = False
     if isinstance(geometry, (part.BSplineSurface, part.BezierSurface)):
         contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance)
     else:
         contacts, concave = radial_rows(part, face, geometry, transform, options, tool_offset)
-        if concave:
-            tool = options.get("tool_assembly")
-            if tool is None:
-                raise ValueError("concave native finishing requires the selected tool assembly")
-            clearance += tool["holder_diameter_mm"] / 2
-            check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
-            report["cavity_tool"] = tool
-            report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
+    if concave or options["axis_search"]:
+        tool = options.get("tool_assembly")
+        if tool is None:
+            raise ValueError("concave native finishing requires the selected tool assembly")
+        clearance += tool["holder_diameter_mm"] / 2
+        contacts = check_cavity_access(part, in_setup(shape, transform), contacts, options, clearance)
+        report["cavity_tool"] = tool
+        report["cavity_bounds_mm"] = [[fn(q[i] for q in corners) for i in range(3)] for fn in (min, max)]
     return report | {"native_contact_rows": contacts, "native_clearance_z": clearance}
 
 
@@ -212,7 +213,7 @@ def radial_rows(part, face, geometry, transform, options, tool_offset):
                 raise ValueError("native radial face has inconsistent orientation")
             concave = sense
             normal = transform(tuple(n))
-            if normal[2] < normal_floor:
+            if normal[2] < normal_floor and not options["axis_search"]:
                 raise ValueError("native ball finishing requires an exterior approach toward setup +Z across the patch")
             if concave and tool_offset >= radius:
                 raise ValueError("ball radius and allowances exceed the concave face radius")
@@ -236,6 +237,10 @@ def in_setup(shape, transform):
     return model
 
 
+class ToolClearanceBlocked(ValueError):
+    pass
+
+
 def check_cavity_access(part, model, rows, options, clearance):
     from FreeCAD import Vector
 
@@ -246,7 +251,8 @@ def check_cavity_access(part, model, rows, options, clearance):
     allowance = options["allow"] + options["chord"] + options["nc_margin"]
     margin = options["nc_margin"] + 1e-7
     solids = model.Solids
-    budget = 20000
+    search = options["axis_search"]
+    budget = 60000 if search else 20000
 
     def gap(points):
         nonlocal budget
@@ -284,19 +290,63 @@ def check_cavity_access(part, model, rows, options, clearance):
         axis.normalize()
         mid = (a+b) * .5
         if depth == 12 or gap((mid + lo*axis, mid + hi*axis, mid + hi*axis)) < reach:
-            raise ValueError(f"native cavity {name} clearance is blocked by the source model")
+            raise ToolClearanceBlocked(f"native cavity {name} clearance is blocked by the source model")
         check(a, mid, d, axis, lo, hi, reach, name, depth + 1)
         check(mid, b, axis, e, lo, hi, reach, name, depth + 1)
 
-    for row in rows:
-        poses = [(Vector(*point) + allowance*Vector(*normal), Vector(*normal)) for point, normal in row]
+    def check_row(points, normals, directions):
+        poses = [(p + allowance*n + r*(n-axis), axis) for p, n, axis in zip(points, normals, directions)]
         start, stop = poses[0], poses[-1]
         at_clearance = [(a + (clearance-a.z)/axis.z * axis, axis) for a, axis in (start, stop)]
-        poses = [at_clearance[0], *poses, at_clearance[1]]
-        for (a, d), (b, e) in zip(poses, poses[1:]):
+        # Reject a blocked axial approach before evaluating all cutting spans.
+        spans = [(at_clearance[0], start), (stop, at_clearance[1])]
+        spans.extend(zip(poses, poses[1:]))
+        for (a, d), (b, e) in spans:
             check(a, b, d, e, r, r, r + margin + options["allow"], "ball")
             check(a, b, d, e, r, end, r + margin, "cutter and shank")
             check(a, b, d, e, end, end + tool["holder_length_mm"], tool["holder_diameter_mm"] / 2 + margin, "holder")
+
+    if not search:
+        for row in rows:
+            points, normals = zip(*[(Vector(*point), Vector(*normal)) for point, normal in row])
+            check_row(points, normals, normals)
+        return rows
+
+    candidates = [Vector(0, 0, 1)]
+    for tilt in map(math.radians, (15, 30, 45, 60, 75)):
+        for i in range(16):
+            azimuth = math.tau * i / 16
+            candidates.append(Vector(math.sin(tilt)*math.cos(azimuth), math.sin(tilt)*math.sin(azimuth), math.cos(tilt)))
+
+    prepared = []
+    previous = None
+    for i, row in enumerate(rows, 1):
+        points, normals = zip(*[(Vector(*point), Vector(*normal)) for point, normal in row])
+        if all(n.z >= 0.1 for n in normals):
+            try:
+                check_row(points, normals, normals)
+            except ToolClearanceBlocked:
+                pass
+            else:
+                prepared.append([[point, normal, normal] for point, normal in row])
+                previous = None
+                continue
+        feasible = [(min(axis.dot(n) for n in normals), axis) for axis in candidates]
+        ranked = [axis for score, axis in sorted(feasible, key=lambda item: -item[0]) if score >= 0.2]
+        if previous is not None and previous in ranked:
+            ranked.remove(previous)
+            ranked.insert(0, previous)
+        for axis in ranked:
+            try:
+                check_row(points, normals, [axis] * len(row))
+            except ToolClearanceBlocked:
+                continue
+            prepared.append([[point, normal, list(axis)] for point, normal in row])
+            previous = axis
+            break
+        else:
+            raise ValueError(f"native axis search found no safe direction for row {i}")
+    return prepared
 
 
 def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
@@ -325,7 +375,7 @@ def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
         axis = face.normalAt(u, v)
         if (point - section_point).Length > point_tol or not face.isInside(point, point_tol, True):
             raise ValueError("native spline section could not be evaluated on the trimmed face")
-        if axis.z < 0.1:
+        if axis.z < 0.1 and not options["axis_search"]:
             raise ValueError("native spline finishing requires the selected face to open toward setup +Z")
         return point, axis, point + (radius + allowance) * axis
 
@@ -369,10 +419,11 @@ def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
 
         remaining -= 3  # First cutter point and the two axial links.
         subdivide(t0, a, t1, b, 0)
-        for point, axis, center in (a, b):
-            height = (clearance - point.z - allowance * axis.z) / axis.z
-            if gap(center, center + height * axis) < required_gap:
-                raise ValueError("native spline entry or retract is blocked by the source model")
+        if not options["axis_search"]:
+            for point, axis, center in (a, b):
+                height = (clearance - point.z - allowance * axis.z) / axis.z
+                if gap(center, center + height * axis) < required_gap:
+                    raise ValueError("native spline entry or retract is blocked by the source model")
         if backwards != (a[0].x > b[0].x):
             contacts.reverse()
         return [[list(point), list(axis)] for point, axis, _ in contacts]

@@ -130,9 +130,9 @@ CLI 也接受 `{"project": PART, "step": 12, "display_mm": 0.05}` 格式的 JSON
 
 ### 原生曲面五軸球刀精修
 
-在本機工作台開啟原始 STEP／IGES，以連續五軸 A/C 機台新增刀路，選「原生曲面五軸球刀精修」和一個加工面。可選向裝夾 +Z 開放的凸／凹圓柱、球面裁片或修剪樣條面。凹面會用所選球刀的組件尺寸檢查切削、進刀與退刀間隙。設定球刀、跨距、法向留量、刀路弦差、淨空，再按「計算刀路」。樣條面依裝夾 X 分道，跨距以裝夾 Y 計算。內孔將一條截線拆成多段，刀具會先退刀再接到下一段。若原始 CAD 的鄰面會與球刀干涉，會回報無法準備刀路。可在「數位雙生模擬」核對 NC 行號、旋轉軸與取樣去料。遇到旋轉奇異姿態時需調整裝夾。
+在本機工作台開啟原始 STEP／IGES，以連續五軸 A/C 機台新增刀路，選「原生曲面五軸球刀精修」和一個加工面。可選向裝夾 +Z 開放的凸／凹圓柱、球面裁片或修剪樣條面。凹面會用所選球刀的組件尺寸檢查切削、進刀與退刀間隙。遮擋或側向倒扣可在「加工策略」勾選「搜尋替代刀軸」。每道會先檢查法線方向，再嘗試以固定傾角進出。設定球刀、跨距、法向留量、刀路弦差、淨空，再按「計算刀路」。樣條面依裝夾 X 分道，跨距以裝夾 Y 計算。內孔將一條截線拆成多段，刀具會先退刀再接到下一段。若原始 CAD 的鄰面會與球刀干涉，會回報無法準備刀路。可在「數位雙生模擬」核對 NC 行號、旋轉軸與取樣去料。遇到旋轉奇異姿態時需調整裝夾。
 
-CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。凹面須另傳 `tool_assembly`，含 `stickout_mm`、`holder_diameter_mm` 和 `holder_length_mm`。本機工作台會帶入所選刀具。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
+CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name`、`face` 的 JSON 交給 `prepare-native-face`。MCP 呼叫 `prepare_native_face` 時將相同資料放入 `request`。可選欄位包括 `model_origin_mm`、`model_axes`、`exchange_placement`、`dia`、`step`、`allow`、`chord` 和 `safe`，尺寸單位為 mm。可設 `axis_search: true` 以搜尋替代刀軸。凹面和啟用搜尋的工序須另傳 `tool_assembly`，含 `stickout_mm`、`holder_diameter_mm` 和 `holder_length_mm`。本機工作台會帶入所選刀具。將結果中的 `job` 傳給規劃與後處理。以同一份 `job` 驗證回讀的 NC。[工法範圍](docs/machining-methods.zh-TW.md)
 
 ## 選材料、設定進退刀與檢查清角
 

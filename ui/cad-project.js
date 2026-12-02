@@ -174,7 +174,16 @@ const nativeCavityErrors = {
   "native cavity park height must clear the rotating workpiece and axial approach": "停機位置的 Z 高度需避開旋轉工件，並高於進退刀點。",
   "native cavity tool assembly changed; prepare this face again": "刀具組件已變更，請重新計算原生面刀路。",
   "native cavity machining requires axial Z escape": "凹面精修需沿機床 Z 軸退避。",
+  "native ball finishing requires an exterior approach toward setup +Z across the patch": "這個曲面無法沿法線朝裝夾 +Z 進退刀。",
+  "native tool axis must face setup +Z": "刀軸需朝裝夾 +Z 進退刀。",
+  "native axis search requires the selected tool assembly": "搜尋替代刀軸需要指定刀具組件。",
+  "native axis search requires a verified tool assembly": "請重新計算並驗證搜尋替代刀軸的刀具組件。",
+  "native tool axis does not keep contact on the ball end": "所選刀軸無法讓球頭保持切削接觸。",
 };
+function nativeFaceError(message) {
+  const blocked = /^native axis search found no safe direction for row (\d+)$/.exec(message);
+  return blocked ? uiText("第 {row} 道刀路找不到有足夠間隙的刀軸。", {row:blocked[1]}) : uiText(nativeCavityErrors[message] ?? message);
+}
 async function prepareNativeFace(cad, setup, ids, job, tool) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
@@ -182,12 +191,12 @@ async function prepareNativeFace(cad, setup, ids, job, tool) {
   const token = document.querySelector('meta[name="axiscam-step"]').content;
   const request = {asset_sha256:cad.sha256, source_name:cad.source, face:ids[0], exchange_base64:cad.exchange_base64,
     exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
-    dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe};
+    dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe, axis_search:p.native_source.axis_search ?? false};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
   const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
   const result = await response.json();
-  if (!response.ok) throw Error(uiText(nativeCavityErrors[result.error] ?? result.error));
+  if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
 }
 // STL topology is built by the Python core (local workbench) or the Rust core
@@ -378,6 +387,10 @@ function cadWorkspace(host) {
   depth.step = "any";
   depth.required = true;
   label("自裝夾 Z0 量至刀尖的深度 mm", depth);
+  const search = el("input");
+  search.type = "checkbox";
+  label("搜尋替代刀軸", search);
+  search.onchange = () => { rememberPicks(); epoch++; };
   host.append(toolbar);
   if (!matching) {
     const replace = el("button", "以此版本更新目前零件模型");
@@ -403,7 +416,7 @@ function cadWorkspace(host) {
     epoch = 0,
     region = 0;
   function rememberPicks() {
-    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,tool:assigned.value,depth:depth.value,ids,rings,region});
+    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,tool:assigned.value,depth:depth.value,axisSearch:search.checked,ids,rings,region});
   }
   function showMachine() {
     const p=preferredMachine();
@@ -432,6 +445,9 @@ function cadWorkspace(host) {
     depth.disabled =
       !CAM_METHODS.methods[method.value].fields.includes("depth");
     depth.parentElement.hidden = depth.disabled;
+    search.disabled = method.value !== "native_ball_uv";
+    search.parentElement.hidden = search.disabled;
+    search.checked = previous?.axisSearch ?? false;
     if (!depth.disabled) depth.value = previous?.depth ?? newMethod(method.value).parameters.depth;
     epoch++;
     region = previous?.region ?? 0;
@@ -529,7 +545,10 @@ function cadWorkspace(host) {
         if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
         p.dia=tool.diameter_mm;
       }
-      if (key === "native_ball_uv") await prepareNativeFace(cad, s, ids, job, tool);
+      if (key === "native_ball_uv") {
+        if (search.checked) p.native_source.axis_search = true;
+        await prepareNativeFace(cad, s, ids, job, tool);
+      }
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };

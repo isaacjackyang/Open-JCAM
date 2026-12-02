@@ -851,21 +851,34 @@ def undercut_ball(ctx, p, method):
 
 
 def native_ball_uv(ctx, p, method):
-    settings = p["native_source"]["settings"]
+    source = p["native_source"]
+    settings = source["settings"]
     require(settings["dia"] == p["dia"] and settings["allow"] == p["allow"] and settings["chord"] == p["chord"]
             and settings["safe"] == p["safe"] and settings["step"] == p["native_step_mm"],
             "native cutting settings changed; prepare this face again")
     # Reserve the chord tolerance and virtual NC error along the native normal.
     allowance = p["allow"] + p["chord"] + 0.00045
+    radius = p["dia"] / 2
     clear_z = p["native_clearance_z"]
     rows = p["native_contact_rows"]
+    search = ctx.getv(source, "axis_search", False)
+    require(not search or ctx.getv(source, "cavity_tool", None) != None, "native axis search requires a verified tool assembly")
     for j in ctx.steps(len(rows)):
         row = rows[j]
         for i in ctx.steps(len(row)):
-            contact = row[i][0]
-            axis = row[i][1]
-            require(axis[2] >= 0.1, "native contact must face setup +Z")
-            tip = [contact[0] + allowance * axis[0], contact[1] + allowance * axis[1], contact[2] + allowance * axis[2]]
+            item = row[i]
+            require(len(item) == (3 if search else 2), "native contact is missing its prepared tool-axis data")
+            contact = item[0]
+            normal = item[1]
+            axis = item[2] if search else normal
+            require(axis[2] >= 0.1, "native tool axis must face setup +Z")
+            tip = [contact[0] + allowance * normal[0], contact[1] + allowance * normal[1], contact[2] + allowance * normal[2]]
+            if search:
+                require(abs(hypot(hypot(normal[0], normal[1]), normal[2]) - 1) < 1e-7
+                        and abs(hypot(hypot(axis[0], axis[1]), axis[2]) - 1) < 1e-7
+                        and normal[0]*axis[0] + normal[1]*axis[1] + normal[2]*axis[2] >= 0.2 - 1e-9,
+                        "native tool axis does not keep contact on the ball end")
+                tip = [tip[0] + radius*(normal[0]-axis[0]), tip[1] + radius*(normal[1]-axis[1]), tip[2] + radius*(normal[2]-axis[2])]
             if i == 0 or i == len(row) - 1:
                 require(clear_z >= tip[2] + p["safe"], "native face clearance is below the cut")
                 lift = (clear_z - tip[2]) / axis[2]

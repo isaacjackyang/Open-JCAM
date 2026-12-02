@@ -9,13 +9,14 @@ import sys
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
-from native_spline_fixture import generate_cavity_case, generate_spline_cases
+from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
 with TemporaryDirectory() as tmp, sync_playwright() as playwright:
     generate_spline_cases(tmp)
     generate_cavity_case(tmp)
+    generate_axis_search_cases(tmp)
     server = subprocess.Popen(
         [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
         stdout=subprocess.PIPE, text=True,
@@ -92,6 +93,31 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         assert prepared.value.ok, prepared.value.text()
         expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路", timeout=30000)
         assert page.evaluate("partDraft.operations[0].job.parameters.native_source.cavity_tool.holder_diameter_mm") == 4
+        page.get_by_role("tab", name="數位雙生模擬").click()
+        expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
+
+        part["setups"][0]["model_axes"] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}", part)
+        page.locator("#file").set_input_files(Path(tmp) / "search-undercut.step")
+        expect(page.locator("#status")).to_contain_text("已載入 search-undercut.step")
+        page.get_by_role("button", name="＋ 新增刀路").click()
+        page.get_by_label("刀路加工工法").select_option("native_ball_uv")
+        page.get_by_label("STEP 原生面").select_option(["Face1"])
+        page.get_by_label("跨距 (mm)").fill("2")
+        page.get_by_label("弦差 (mm)").fill("0.035")
+        page.get_by_label("淨空距離 (mm)").fill("1")
+        search = page.get_by_role("checkbox", name="搜尋替代刀軸")
+        expect(search).not_to_be_checked()
+        calculate = page.get_by_role("button", name="計算刀路", exact=True)
+        calculate.click()
+        expect(page.locator(".editor-feedback")).to_contain_text("無法沿法線朝裝夾 +Z 進退刀")
+        search.check()
+        calculate.click()
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路", timeout=30000)
+        op = page.evaluate("partDraft.operations[0].job.parameters")
+        assert op["native_source"]["axis_search"]
+        assert op["native_contact_rows"][0][0][1][2] < 0 < op["native_contact_rows"][0][0][2][2]
+        expect(page.get_by_role("checkbox", name="搜尋替代刀軸")).to_be_checked()
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
         assert not errors, errors

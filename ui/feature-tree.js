@@ -530,6 +530,14 @@ function toolpathEditor(stage, inspector, current) {
   for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) field(cutting, item.job, k, CAM_METHODS.common[k]);
   const p = item.job.parameters;
   const strategy = propertySection(inspector, "加工策略");
+  if (key === "native_ball_uv") {
+    const search = el("input");
+    search.type = "checkbox";
+    search.setAttribute("aria-label", "搜尋替代刀軸");
+    search.checked = p.native_source.axis_search === true;
+    search.onchange = () => { p.native_source.axis_search = search.checked; dirty(); };
+    propertyRow(strategy, "搜尋替代刀軸", search, "沿法線無法進出時，逐道嘗試其他刀軸，並檢查刀具組件與原始模型的間隙。");
+  }
   for (const k of spec.fields) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
     if (isRestGrid(key) && item.voxelRest && k === "stock_grid") continue;
@@ -574,7 +582,7 @@ function toolpathEditor(stage, inspector, current) {
       progress.fail();
       const stale = /(safe_plane_mm|z_range).*unknown field/.test(e.message);
       if (run.isConnected) {
-        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : uiText(voxelRestErrors[e.message] ?? nativeCavityErrors[e.message] ?? e.message);
+        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : nativeFaceError(voxelRestErrors[e.message] ?? e.message);
         run.disabled = item.errors.size > 0;
       }
     }

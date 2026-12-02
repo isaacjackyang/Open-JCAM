@@ -11,7 +11,7 @@ from axiscam import ac_nc, asset_store, methods, nc, feature_stock, parts
 from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
 from test_engine import ROOT, fixture, rust
-from native_spline_fixture import generate_cavity_case, generate_spline_cases
+from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
 
 
 def near_tree(test, a, b):
@@ -36,6 +36,74 @@ def segment_distance(p, a, b):
 
 
 class Methods(unittest.TestCase):
+    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    def test_native_axis_search_preserves_ball_center_and_rejects_closed_approach(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            generate_axis_search_cases(tmp)
+            tool = dict(stickout_mm=10, holder_diameter_mm=4, holder_length_mm=5)
+            for name in ("search-roof.step", "search-undercut.step", "search-undercut.igs", "search-closed.step"):
+                with self.subTest(name=name):
+                    path = Path(tmp) / name
+                    undercut = "undercut" in name
+                    request = dict(asset_sha256=asset_store.store_file(path)["sha256"], source_name=name,
+                                   face="Face1", dia=2, step=2, chord=.035, allow=.05,
+                                   safe=1, axis_search=True, tool_assembly=tool)
+                    for prepare in (prepare_native, lambda spec: rust("prepare-native-face", spec)):
+                        with self.assertRaisesRegex(ValueError, "selected tool assembly"):
+                            prepare(request | {"tool_assembly":None})
+                        if name == "search-closed.step":
+                            with self.assertRaisesRegex(ValueError, "no safe direction for row 1"):
+                                prepare(request)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "exterior approach|clearance is blocked"):
+                                prepare(request | {"axis_search":False})
+                    if name == "search-closed.step":
+                        continue
+                    outcome = prepare_native(request)
+                    near_tree(self, outcome, rust("prepare-native-face", request))
+                    job = outcome["job"]
+                    self.assertTrue(job["parameters"]["native_source"]["axis_search"])
+                    moves = methods.plan(job)["moves"]
+                    cuts = [move for move in moves if move["kind"] in ("entry", "cut")]
+                    rows = job["parameters"]["native_contact_rows"]
+                    self.assertEqual(len(cuts), sum(len(row) for row in rows))
+                    for row in rows:
+                        self.assertTrue(all(axis == row[0][2] for _, _, axis in row))
+                        self.assertTrue(any(math.dist(axis, normal) > .1 for _, normal, axis in row))
+                    for (contact, normal, axis), move in zip((q for row in rows for q in row), cuts):
+                        self.assertGreaterEqual(sum(a*b for a,b in zip(axis, normal)), .2)
+                        self.assertGreater(axis[2], 0)
+                        if undercut:
+                            self.assertLess(normal[2], 0)
+                        expected = [p + (1 + .05 + .035 + .00045)*n for p,n in zip(contact, normal)]
+                        actual = [p + d for p,d in zip(move["xyz"], move["axis"])]
+                        near_tree(self, expected, actual)
+
+                    cad = import_file(path, deflection_mm=.12)
+                    project = fixture("indexed-side.part.json")
+                    project["cad"] = cad
+                    project["machine"].update(bodies=[], collision_pairs=[])
+                    project["tools"][2].update(tool, diameter_mm=2, flute_mm=5)
+                    project["operations"] = [dict(id="shadow", setup="top", tool="T3", faces=["Face1"],
+                                                  source_sha256=cad["sha256"], job=job)]
+                    code = parts.post(project)["nc"]
+                    replay = parts.replay_nc(project, code)
+                    native = rust("replay-nc", {"project":project,"nc":code})
+                    self.assertEqual(native["readback"], replay["readback"])
+                    trace = replay["plan"]["trace"]
+                    near_tree(self, trace, native["plan"]["trace"])
+                    for previous, move in zip(trace, trace[1:]):
+                        if move["kind"] != "cut":
+                            continue
+                        center, axis = ac_nc.forward([(a+b)/2 for a,b in zip(previous["q"], move["q"])], [0,0,0])
+                        radius = math.hypot(center[0]+axis[0], center[2]+axis[2])
+                        if undercut:
+                            self.assertGreaterEqual(radius, 11.05 - 1e-6)
+                        else:
+                            self.assertLessEqual(radius, 8.95 + 1e-6)
+
     @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
     def test_native_cavity_with_verified_tool_and_park(self):
         from unittest.mock import patch

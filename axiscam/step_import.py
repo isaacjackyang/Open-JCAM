@@ -134,7 +134,13 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
         options[key] = value
     if options["step"] > options["dia"]:
         raise ValueError("native face stepover exceeds tool diameter")
+    search = request.get("axis_search", False)
+    if not isinstance(search, bool):
+        raise ValueError("native axis search must be a boolean")
+    options["axis_search"] = search
     assembly = request.get("tool_assembly")
+    if search and assembly is None:
+        raise ValueError("native axis search requires the selected tool assembly")
     if assembly is not None:
         keys = ("stickout_mm", "holder_diameter_mm", "holder_length_mm")
         if not isinstance(assembly, dict) or not all(number(assembly.get(k), .01, 10000) for k in keys):
@@ -165,6 +171,8 @@ def sample_native(data, request, reader=None, *, python=None, lib=None):
     if assembly is not None:
         source["cavity_tool"] = assembly
         source["cavity_bounds_mm"] = report.pop("cavity_bounds_mm")
+    if search:
+        source["axis_search"] = True
     parameters = report | {key: options[key] for key in ("dia", "allow", "chord", "safe")}
     parameters.update(native_source=source, native_step_mm=options["step"])
     return {"source": source, "parameters": parameters}

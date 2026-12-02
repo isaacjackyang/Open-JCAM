@@ -4110,7 +4110,7 @@
         "items": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 2,
+          "maxItems": 3,
           "items": {
             "type": "array",
             "minItems": 3,
@@ -4187,6 +4187,7 @@
           "type": "string",
           "maxLength": 128
         },
+        "axis_search": {"type": "boolean"},
         "cavity_tool": {
           "type": "object",
           "required": ["stickout_mm", "holder_diameter_mm", "holder_length_mm"],
