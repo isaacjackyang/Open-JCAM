@@ -4,8 +4,8 @@ from importlib.resources import files
 import json
 
 from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from . import core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from . import asset_store, core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
 from .jobs import Command, Jobs
 from .project_store import MAX_REVISION, revision
 
@@ -88,16 +88,41 @@ def exact_stock(project:dict,step:int|None=None,display_mm:float=.05)->dict:
     return simulate(request)
 
 @server.tool()
-def import_iges(iges_base64:str,source_name:str="model.igs",deflection_mm:float=.05)->dict:
-    """Import native IGES faces and edges with a selectable chord tolerance in mm."""
-    from .step_import import import_encoded
-    return import_encoded(iges_base64,source_name,deflection_mm=deflection_mm)
+def store_asset(data_base64: str) -> dict:
+    """Store immutable binary data locally and return its SHA-256 and byte size."""
+    return asset_store.store_encoded(data_base64)
+
 
 @server.tool()
-def import_step(step_base64: str,source_name: str="model.step",deflection_mm:float=.05) -> dict:
-    """Read STEP Part 21 file bytes (base64) into named machining faces and edges."""
-    from .step_import import import_encoded
-    return import_encoded(step_base64,source_name,deflection_mm=deflection_mm)
+def get_asset(sha256: str, offset: StrictInt = 0, max_bytes: StrictInt = asset_store.CHUNK_BYTES) -> dict:
+    """Read a base64-encoded byte range from a previously stored asset."""
+    return asset_store.get_asset(sha256, offset, max_bytes)
+
+
+def exchange_topology(encoded, digest, source_name, deflection_mm):
+    from .step_import import import_bytes, import_encoded
+
+    if (encoded is None) == (digest is None):
+        raise ValueError("provide exactly one of inline CAD data or asset_sha256")
+    if encoded is not None:
+        return import_encoded(encoded, source_name, deflection_mm=deflection_mm)
+    report = import_bytes(asset_store.read_asset(digest), source_name,
+                          deflection_mm=deflection_mm, include_original=False)
+    report["exchange_asset_sha256"] = digest
+    return report
+
+
+@server.tool()
+def import_iges(iges_base64: str | None = None, source_name: str = "model.igs",
+                deflection_mm: float = .05, asset_sha256: str | None = None) -> dict:
+    """Import native IGES faces and edges from inline bytes or a local asset."""
+    return exchange_topology(iges_base64, asset_sha256, source_name, deflection_mm)
+
+@server.tool()
+def import_step(step_base64: str | None = None, source_name: str = "model.step",
+                deflection_mm: float = .05, asset_sha256: str | None = None) -> dict:
+    """Import STEP Part 21 machining faces and edges from inline bytes or a local asset."""
+    return exchange_topology(step_base64, asset_sha256, source_name, deflection_mm)
 
 @server.tool()
 def list_capabilities() -> dict:
@@ -146,12 +171,13 @@ def simulate(project: dict) -> dict:
 
 
 @server.tool()
-def postprocess(project: dict) -> dict:
+def postprocess(project: dict, store_nc: StrictBool = False) -> dict:
     """Generate and read back supported virtual milling, turning, tapping or rotary NC."""
-    if project.get("kind")=="part":return parts.post(project)
-    result = nc.post(project)
+    result = parts.post(project) if project.get("kind") == "part" else nc.post(project)
     if "readback" not in result:
         result["readback"] = nc.verify(project, result["nc"])
+    if store_nc:
+        result["nc_asset"] = asset_store.store_asset(result.pop("nc").encode("utf-8"))
     return result
 
 
@@ -188,17 +214,18 @@ def simulate_ball_stock(motion: dict) -> dict:
 
 
 @server.tool()
-def verify_nc(project: dict, nc: str) -> dict:
+def verify_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
     """Read back linear NC text and compare motion, feed and spindle with a project."""
     from .nc import verify
 
-    return parts.verify(project,nc) if project.get("kind")=="part" else verify(project, nc)
+    text = asset_store.nc_text(nc, nc_asset_sha256)
+    return parts.verify(project, text) if project.get("kind") == "part" else verify(project, text)
 
 
 @server.tool()
-def replay_rotary_nc(project: dict, nc: str) -> dict:
+def replay_rotary_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
     """Verify a virtual milling or LinuxCNC XYZC program and return axes, source lines and programmed motion time."""
-    report = parts.replay_nc(project, nc)
+    report = parts.replay_nc(project, asset_store.nc_text(nc, nc_asset_sha256))
     report["trace"] = report.pop("plan")["trace"]
     return report
 
@@ -222,9 +249,9 @@ def plan_surface_motion(project: dict) -> dict:
 
 
 @server.tool()
-def simulate_nc_stock(project: dict, nc: str) -> dict:
+def simulate_nc_stock(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
     """Sweep the ball from verified LinuxCNC XYZAC text and locate positioning contacts by NC line."""
-    report = ac_nc.simulate(project, nc)
+    report = ac_nc.simulate(project, asset_store.nc_text(nc, nc_asset_sha256))
     report["removed_cells"] = len(report.pop("removed"))
     return report
 

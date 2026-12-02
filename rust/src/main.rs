@@ -1,6 +1,7 @@
 mod mcp;
 mod mcp_jobs;
 mod step;
+use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
 fn main() {
@@ -21,8 +22,12 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|post|verify|replay-nc|simulate-nc|project-revision|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-stl|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
+        if command == "asset-put" {
+            let path = args.get(2).ok_or("asset-put requires a local file")?;
+            return asset_store::store_file(std::path::Path::new(path));
+        }
         if command == "import-step" || command == "import-iges" {
             return step::import(
                 Some(args.get(2).ok_or("import-step requires a STEP file")?),
@@ -53,15 +58,24 @@ fn main() {
             text
         };
         let project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if command == "asset-get" {
+            return asset_store::get_asset(&project);
+        }
         if command == "project-revision" {
             return axiscam::project_store::revision(&project);
         }
-        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc")
-            && args.get(3).map(String::as_str) == Some("--nc")
-        {
-            let code = std::fs::read_to_string(args.get(4).ok_or("missing NC file")?)
-                .map_err(|e| e.to_string())?;
-            return axiscam::run(command, &serde_json::json!({"project":project,"nc":code}));
+        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc") {
+            if let Some(option) = args.get(3) {
+                if args.len() != 5 {
+                    return Err("provide only one NC file or asset option".into());
+                }
+                let code = match option.as_str() {
+                    "--nc" => std::fs::read_to_string(&args[4]).map_err(|e| e.to_string())?,
+                    "--nc-asset" => asset_store::nc_text(&serde_json::json!({"nc_asset_sha256": args[4]}))?,
+                    _ => return Err("unknown NC readback option".into()),
+                };
+                return axiscam::run(command, &serde_json::json!({"project":project,"nc":code}));
+            }
         }
         if command == "exact-stock" {
             return step::exact_stock(&project);

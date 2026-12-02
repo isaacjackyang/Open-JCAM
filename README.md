@@ -4,7 +4,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，內建 **Model Context Protocol（
 
 ## 用 AI Agent 做 CAM
 
-Python 與 Rust 版各提供相同的 30 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+Python 與 Rust 版各提供相同的 32 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -367,6 +367,7 @@ rust/target/release/open-jcam mcp
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
 | 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |
 | 讀寫本機工件修訂 | `project_revision` |
+| 登錄資產與讀取片段 | `store_asset`、`get_asset` |
 | 提交、查詢與取消長工作 | `start_job`、`get_job`、`cancel_job` |
 
 規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
@@ -380,6 +381,16 @@ rust/target/release/open-jcam mcp
 使用回傳的 `job_id` 查詢或取消。若傳入指定修訂，狀態與結果都會帶 `source_revision`。工件另存新版時，該工作仍使用原本的修訂。引擎有回報時，`get_job` 會附上最新的 `progress.stage`、`done`、`total`。其中計數對應目前階段，工作完成以 `state` 為準。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和來源重試時沿用原工作。
 
 使用指定修訂時，可加上 `"retain":true`，並記下回傳的 `job_id`。服務會在背景保存完成、失敗或取消的結果。重新開啟 Python 或 Rust MCP 後，只要兩者使用同一個 `OPEN_JCAM_DATA_DIR`，就能用原本的 ID 查詢。取回內容含來源修訂與執行引擎；失敗或取消的紀錄只帶狀態或錯誤。記錄存於資料目錄的 `jobs/`，使用預設值時位於使用者家目錄的 `.open-jcam/jobs/`。服務意外中斷且結果尚未保存時，可以用原修訂重新提交。
+
+### 以 SHA-256 傳遞 CAD 與 NC
+
+兩版 CLI 可用 `asset-put examples/sloped-plate.step` 登錄本機檔案。MCP 的 `store_asset` 接收 `data_base64`，也會傳回 `sha256` 和大小。在同一個資料目錄中，兩版 MCP 和本機工作台都能使用這些資產，同內容共用同一檔。單一資產上限為 32 MiB。
+
+- STEP／IGES 匯入時傳入 `asset_sha256` 和需要的 `source_name`。匯入結果保留拓樸和 `exchange_asset_sha256`，可存入工件 JSON。本機工作台可用該參照重新離散曲面，精確去料也會讀回原始實體。
+- 呼叫 `postprocess` 時可設 `"store_nc":true`，取得 `nc_asset` 和回讀報告。將其中的 `sha256` 作為 `nc_asset_sha256` 傳給 `verify_nc`、`replay_rotary_nc` 或 `simulate_nc_stock`。兩版 CLI 的回讀命令也支援 `--nc-asset SHA256`。
+- 需要原始 bytes 時，使用 `get_asset` 傳入 `sha256`、`offset` 與 `max_bytes`。回傳 base64 片段及下一個 `next_offset`，為 `null` 時已讀到結尾。單次最多 256 KiB。
+
+資產檔位於 `OPEN_JCAM_DATA_DIR/assets/` 或預設的 `.open-jcam/assets/`。要在另一台電腦用工件的資產參照重讀原始 CAD，請將對應的資產檔也帶過去。原有內嵌檔案格式仍可開啟。
 
 ## 模型與限制
 

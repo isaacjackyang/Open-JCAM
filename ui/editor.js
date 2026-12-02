@@ -274,7 +274,7 @@ byId('cancel').onclick=()=>byId('dialog').close();
 for(const [field,node] of Object.entries(nodes))node.onchange=()=>changeContext(field,node.value);
 byId('load').onclick=()=>byId('file').click();
 let importSequence=0;
-async function readWorkbenchCad(file,solid=0){
+async function readWorkbenchCad(file,solid=0,asset){
   let imported;
   if(/\.stl$/i.test(file.name))return stlCad(file,cadStlUnit);
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
@@ -282,14 +282,16 @@ async function readWorkbenchCad(file,solid=0){
     if(!bridge)throw Error('請以 python scripts/open_workbench.py 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
     note('正在以 Open CASCADE 讀取 '+file.name+'…');
     if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
-    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers:{'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)},body:file});
+    const headers = {'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)};
+    if (asset) headers['Content-Type'] = 'application/vnd.open-jcam.asset-sha256';
+    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers,body:asset ?? file});
     imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=solid?file.name.replace(/\.[^.]+$/,"")+"-Solid"+solid+".step":file.name;
   }else imported=JSON.parse(await file.text());
   return imported;
 }
-async function importWorkbenchFile(file,projectOnly=false,placement){const seq=++importSequence;try{
+async function importWorkbenchFile(file,projectOnly=false,placement,asset){const seq=++importSequence;try{
   if(projectOnly && !/\.json$/i.test(file.name))throw Error("請選擇 .part.json 工件專案檔。");
-  const source=await readWorkbenchCad(file);
+  const source=await readWorkbenchCad(file,0,asset);
   const imported=placement?placedCad(source,placement):source;
   if(seq!==importSequence)return;
   if(projectOnly && imported?.kind!=="part")throw Error("請選擇 .part.json 工件專案檔。");

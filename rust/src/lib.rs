@@ -351,7 +351,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
             ],
         )?;
         let mut cad = json!({});
-        for key in ["kind", "sha256", "exchange_base64", "exchange_placement"] {
+        for key in ["kind", "sha256", "exchange_base64", "exchange_asset_sha256", "exchange_placement"] {
             if let Some(v) = part["cad"].get(key) {
                 cad[key] = v.clone();
             }
@@ -637,3 +637,5 @@ mod progress_tests {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod project_store;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod asset_store;

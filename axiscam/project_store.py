@@ -17,20 +17,30 @@ def data_directory():
     return Path(os.getenv("OPEN_JCAM_DATA_DIR") or Path.home() / ".open-jcam")
 
 
-def publish_json(target, value):
-    """Publish an immutable JSON file without replacing an existing record."""
+def _publish_file(target, write, *, mode, encoding=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as stream:
+        with NamedTemporaryFile(mode=mode, encoding=encoding, dir=target.parent, delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump(value, stream, ensure_ascii=False, allow_nan=False)
+            write(stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.link(temporary, target)
     finally:
         if temporary is not None:
             temporary.unlink()
+
+
+def publish_json(target, value):
+    """Publish an immutable JSON file without replacing an existing record."""
+    _publish_file(target, lambda stream: json.dump(value, stream, ensure_ascii=False, allow_nan=False),
+                  mode="w", encoding="utf-8")
+
+
+def publish_bytes(target, data):
+    """Publish an immutable binary file without replacing an existing record."""
+    _publish_file(target, lambda stream: stream.write(data), mode="wb")
 
 
 def revision(request):

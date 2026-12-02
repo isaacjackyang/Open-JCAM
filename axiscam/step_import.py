@@ -17,7 +17,7 @@ elif "__file__" in globals():
 MAX_BYTES = 32 * 1024 * 1024
 
 
-def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0):
+def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True):
     if (
         not isinstance(deflection_mm, (float, int))
         or not math.isfinite(deflection_mm)
@@ -76,7 +76,7 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
         report = json.loads(dest.read_bytes())
     if solid:
         name = f"{Path(name).stem}-Solid{solid}.step"
-    else:
+    elif include_original:
         report["exchange_base64"] = base64.b64encode(data).decode("ascii")
     report["source"] = name
     return report
@@ -90,7 +90,7 @@ def import_file(path, reader=None, deflection_mm=0.05):
     )
 
 
-def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05):
+def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *, include_original=True):
     if not isinstance(step_base64, str) or len(step_base64) > 4 * (
         (MAX_BYTES + 2) // 3
     ):
@@ -100,6 +100,7 @@ def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05):
         source_name,
         reader=reader,
         deflection_mm=deflection_mm,
+        include_original=include_original,
     )
 
 
@@ -120,6 +121,7 @@ if __name__ == "__main__":
                 args.get("source_name", "model.step"),
                 reader_source,
                 args.get("deflection_mm", 0.05),
+                include_original=args.get("include_original", True),
             )
         json.dump(result, sys.stdout, allow_nan=False, separators=(",", ":"))
     except (ValueError, OSError, TypeError) as error:

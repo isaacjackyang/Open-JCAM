@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from . import exact_stock,stock_history, core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
+from . import asset_store, exact_stock,stock_history, core, nc, table, turn, volume, surface, surface_stock, orient, ac_nc, methods, feature_stock, parts
 
 
 def report_progress(stage, done, total):
@@ -22,6 +22,8 @@ def main():
             "verify",
             "replay-nc",
             "project-revision",
+            "asset-put",
+            "asset-get",
             "simulate-nc",
             "mcp",
             "solve",
@@ -34,7 +36,9 @@ def main():
         ],
     )
     parser.add_argument("project", nargs="?", type=Path)
-    parser.add_argument("--nc", type=Path, help="NC text file for readback")
+    nc_source = parser.add_mutually_exclusive_group()
+    nc_source.add_argument("--nc", type=Path, help="NC text file for readback")
+    nc_source.add_argument("--nc-asset", help="local NC asset SHA-256 for readback")
     parser.add_argument("--deflection-mm",type=float,default=.05)
     parser.add_argument("--stl-unit",choices=["mm","inch"],default="mm")
     parser.add_argument("--progress",action="store_true",help="write planning progress as JSON lines to stderr")
@@ -52,6 +56,11 @@ def main():
         print(json.dumps(methods.CATALOG,ensure_ascii=False))
         return
     try:
+        if args.command == "asset-put":
+            if not args.project:
+                parser.error("asset-put requires a local file")
+            print(json.dumps(asset_store.store_file(args.project)))
+            return
         if args.command=="import-stl":
             from .stl_import import import_bytes
             if not args.project:parser.error("import-stl requires an STL file")
@@ -69,19 +78,24 @@ def main():
         if not isinstance(project, dict):
             raise ValueError("expected a project object")
         progress = report_progress if args.progress or os.environ.get("AXISCAM_PROGRESS") == "1" else None
-        if args.command == "project-revision":
+        if args.command == "asset-get":
+            result = asset_store.get_asset(project.get("sha256"), project.get("offset", 0),
+                                           project.get("max_bytes", asset_store.CHUNK_BYTES))
+        elif args.command == "project-revision":
             from .project_store import revision
 
             result = revision(project)
         elif args.command == "replay-nc":
-            result = parts.replay_nc(
-                project, args.nc.read_text(encoding="utf-8") if args.nc else None, progress
-            )
+            text = args.nc.read_text(encoding="utf-8") if args.nc else None
+            if args.nc_asset:
+                text = asset_store.nc_text(None, args.nc_asset)
+            result = parts.replay_nc(project, text, progress)
         elif args.command in ("verify", "simulate-nc"):
-            if not args.nc:
-                parser.error(f"{args.command} requires --nc FILE")
+            if not args.nc and not args.nc_asset:
+                parser.error(f"{args.command} requires --nc FILE or --nc-asset SHA256")
             reader = parts.verify if project.get("kind")=="part" and args.command=="verify" else nc.verify if args.command == "verify" else ac_nc.simulate
-            result = reader(project, args.nc.read_text(encoding="utf-8"))
+            text = args.nc.read_text(encoding="utf-8") if args.nc else asset_store.nc_text(None, args.nc_asset)
+            result = reader(project, text)
         else:
             result = {
                 "method-schema": lambda j:methods.contract(j.get("method")),

@@ -1,3 +1,4 @@
+use axiscam::asset_store;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::{
@@ -7,7 +8,9 @@ use std::{
 };
 use crate::mcp_jobs::{Jobs, COMMANDS};
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
-const TOOLS: [(&str, &str, Option<&str>); 30] = [
+const TOOLS: [(&str, &str, Option<&str>); 32] = [
+    ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
+    ("get_asset", "Read a base64-encoded byte range from a previously stored asset.", None),
     (
         "project_revision",
         "Read the latest or a specified workpiece revision, or save a new revision with an expected base.",
@@ -143,18 +146,40 @@ const TOOLS: [(&str, &str, Option<&str>); 30] = [
         Some("motion"),
     ),
 ];
+fn exchange_topology(name: &str, args: &Value) -> Result<Value, String> {
+    let (key, file) = if name == "import_step" { ("step_base64", "model.step") } else { ("iges_base64", "model.igs") };
+    let inline = args.get(key).filter(|value| !value.is_null());
+    let asset = args.get("asset_sha256").filter(|value| !value.is_null());
+    let (encoded, digest) = match (inline, asset) {
+        (Some(value), None) => (value.as_str().ok_or("invalid CAD base64")?.to_owned(), None),
+        (None, Some(value)) => {
+            let digest = value.as_str().ok_or("invalid CAD asset sha256")?;
+            (asset_store::encode(&asset_store::read_asset(digest)?), Some(digest))
+        }
+        _ => return Err("provide exactly one of inline CAD data or asset_sha256".into()),
+    };
+    let mut report = crate::step::import(None, &json!({
+        "step_base64": encoded,
+        "source_name": args.get("source_name").and_then(Value::as_str).unwrap_or(file),
+        "deflection_mm": args.get("deflection_mm").cloned().unwrap_or(json!(0.05)),
+        "include_original": digest.is_none(),
+    }))?;
+    if let Some(digest) = digest {
+        report["exchange_asset_sha256"] = json!(digest);
+    }
+    Ok(report)
+}
+
 fn call(name: &str, args: &Value) -> Result<Value, String> {
     match name {
+        "store_asset" => asset_store::store_encoded(args["data_base64"].as_str().ok_or("missing asset base64")?),
+        "get_asset" => asset_store::get_asset(args),
         "machining_materials" => axiscam::run("materials", &Value::Null),
         "recommend_cutting_data" => axiscam::run("cutting-data", &args["project"]),
         "stock_history" => axiscam::run("stock-history", &args["project"]),
         "estimate_machining_time" => axiscam::run("estimate-time", &args["project"]),
         "exact_stock" => crate::step::exact_stock(args),
-        "import_iges" => crate::step::import(
-            None,
-            &json!({"step_base64":args["iges_base64"],"source_name":args.get("source_name").and_then(Value::as_str).unwrap_or("model.igs"),"deflection_mm":args.get("deflection_mm").cloned().unwrap_or(json!(0.05))}),
-        ),
-        "import_step" => crate::step::import(None, args),
+        "import_iges" | "import_step" => exchange_topology(name, args),
         "part_schema" => axiscam::run("part-schema", &Value::Null),
         "calibrate_pivot" => axiscam::run("calibrate", &args["measurements"]),
         "machining_methods" => match args.get("method") {
@@ -185,28 +210,39 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "table_motion_schema" => Ok(serde_json::from_str(axiscam::table::SCHEMA).unwrap()),
         "plan_toolpath" => axiscam::run("plan", &args["project"]),
         "postprocess" => {
+            let store = args.get("store_nc").map(|v| v.as_bool().ok_or("store_nc must be a boolean"))
+                .transpose()?.unwrap_or(false);
             let mut result = axiscam::run("post", &args["project"])?;
-            if result.get("readback").is_some() {
-                return Ok(result);
+            if result.get("readback").is_none() {
+                result["readback"] = axiscam::run(
+                    "verify",
+                    &json!({"project":args["project"],"nc":result["nc"]}),
+                )?;
             }
-            result["readback"] = axiscam::run(
-                "verify",
-                &json!({"project":args["project"],"nc":result["nc"]}),
-            )?;
+            if store {
+                let data = result.as_object_mut().ok_or("missing NC result")?;
+                let nc = data.remove("nc").ok_or("missing NC text")?;
+                let bytes = nc.as_str().ok_or("invalid NC text")?.as_bytes();
+                data.insert("nc_asset".into(), asset_store::store_asset(bytes)?);
+            }
             Ok(result)
         }
-        "simulate_nc_stock" => {
-            let mut r = axiscam::run("simulate-nc", args)?;
-            let cells = r.as_object_mut().unwrap().remove("removed").unwrap();
-            r["removed_cells"] = json!(cells.as_array().unwrap().len());
-            Ok(r)
-        }
-        "verify_nc" => axiscam::run("verify", args),
-        "replay_rotary_nc" => {
-            let mut report = axiscam::run("replay-nc", args)?;
-            let data = report.as_object_mut().unwrap();
-            let mut plan = data.remove("plan").unwrap();
-            data.insert("trace".into(), plan["trace"].take());
+        "verify_nc" | "simulate_nc_stock" | "replay_rotary_nc" => {
+            let command = match name {
+                "verify_nc" => "verify",
+                "simulate_nc_stock" => "simulate-nc",
+                _ => "replay-nc",
+            };
+            let request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
+            let mut report = axiscam::run(command, &request)?;
+            if name == "simulate_nc_stock" {
+                let cells = report.as_object_mut().unwrap().remove("removed").unwrap();
+                report["removed_cells"] = json!(cells.as_array().unwrap().len());
+            } else if name == "replay_rotary_nc" {
+                let data = report.as_object_mut().unwrap();
+                let mut plan = data.remove("plan").unwrap();
+                data.insert("trace".into(), plan["trace"].take());
+            }
             Ok(report)
         }
         "solve_table_motion" => axiscam::run("solve", &args["motion"]),
@@ -255,8 +291,47 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
         Some("tools/list") => {
             let list:Vec<_>=TOOLS.iter().map(|(name,desc,arg)|{
                 let schema=match arg{Some(k)=>json!({"type":"object","properties":{(*k):{"type":"object"}},"required":[k],"additionalProperties":false}),None=>json!({"type":"object","properties":{},"additionalProperties":false})};
-                let schema=if *name=="exact_stock"{json!({"type":"object","properties":{"project":{"type":"object"},"step":{"type":"integer","minimum":0},"display_mm":{"type":"number","default":0.05}},"required":["project"],"additionalProperties":false})}else if *name=="import_iges"{json!({"type":"object","properties":{"iges_base64":{"type":"string"},"source_name":{"type":"string","default":"model.igs"},"deflection_mm":{"type":"number","default":0.05}},"required":["iges_base64"],"additionalProperties":false})}else if *name=="import_step"{json!({"type":"object","properties":{"step_base64":{"type":"string"},"source_name":{"type":"string","default":"model.step"},"deflection_mm":{"type":"number","default":0.05}},"required":["step_base64"],"additionalProperties":false})}else if *name=="machining_methods"{json!({"type":"object","properties":{"method":{"type":"string","default":""}},"additionalProperties":false})}else if matches!(*name,"verify_nc"|"simulate_nc_stock"|"replay_rotary_nc"){json!({"type":"object","properties":{"project":{"type":"object"},"nc":{"type":"string"}},"required":["project","nc"],"additionalProperties":false})}else{schema};
                 let schema = match *name {
+                    "store_asset" => json!({
+                        "type":"object","properties":{"data_base64":{"type":"string"}},
+                        "required":["data_base64"],"additionalProperties":false,
+                    }),
+                    "get_asset" => json!({
+                        "type":"object","properties":{
+                            "sha256":{"type":"string"},
+                            "offset":{"type":"integer","minimum":0,"default":0},
+                            "max_bytes":{"type":"integer","minimum":1,"maximum":asset_store::CHUNK_BYTES,"default":asset_store::CHUNK_BYTES},
+                        },"required":["sha256"],"additionalProperties":false,
+                    }),
+                    "import_step" | "import_iges" => {
+                        let (key, file) = if *name == "import_step" { ("step_base64", "model.step") } else { ("iges_base64", "model.igs") };
+                        json!({"type":"object","properties":{
+                            (key):{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "source_name":{"type":"string","default":file},
+                            "deflection_mm":{"type":"number","default":0.05},
+                        },"additionalProperties":false})
+                    }
+                    "postprocess" => json!({
+                        "type":"object","properties":{"project":{"type":"object"},"store_nc":{"type":"boolean","default":false}},
+                        "required":["project"],"additionalProperties":false,
+                    }),
+                    "verify_nc" | "simulate_nc_stock" | "replay_rotary_nc" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},"nc":{"type":["string","null"]},
+                            "nc_asset_sha256":{"type":["string","null"]},
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "exact_stock" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},"step":{"type":"integer","minimum":0},
+                            "display_mm":{"type":"number","default":0.05},
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "machining_methods" => json!({
+                        "type":"object","properties":{"method":{"type":"string","default":""}},
+                        "additionalProperties":false,
+                    }),
                     "start_job" => json!({
                         "type":"object",
                         "properties":{

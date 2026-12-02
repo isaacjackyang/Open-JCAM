@@ -1035,6 +1035,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 44739244
+        },
+        "exchange_asset_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [

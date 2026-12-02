@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from axiscam.machine_library import library, RevisionConflict
 from axiscam.project_store import revision
 from axiscam.step_import import MAX_BYTES, import_bytes
-from axiscam import stl_import
+from axiscam import asset_store, stl_import
 from urllib.parse import unquote
 
 
@@ -86,16 +86,24 @@ def handler(html, python, lib, token):
 
                     topology = simulate(json.loads(data), python=python, lib=lib)
                 else:
+                    digest = None
+                    if self.headers.get("Content-Type") == "application/vnd.open-jcam.asset-sha256":
+                        digest = data.decode("utf-8")
+                        data = asset_store.read_asset(digest)
+                    solid = int(self.headers.get("X-AxisCAM-Solid", "0"))
                     topology = import_bytes(
                         data,
                         "model.igs" if self.path == "/iges" else "model.step",
                         python=python,
                         lib=lib,
-                        solid=int(self.headers.get("X-AxisCAM-Solid", "0")),
+                        solid=solid,
+                        include_original=digest is None,
                         deflection_mm=float(
                             self.headers.get("X-AxisCAM-Deflection", "0.05")
                         ),
                     )
+                    if digest is not None and not solid:
+                        topology["exchange_asset_sha256"] = digest
                 self.send_data(
                     200,
                     "application/json",

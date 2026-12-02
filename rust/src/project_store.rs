@@ -48,6 +48,11 @@ pub fn data_directory() -> Result<PathBuf> {
 
 /// Atomically publish an immutable JSON file without replacing an existing record.
 pub fn publish_json(target: &Path, value: &Value) -> std::io::Result<()> {
+    publish_bytes(target, value.to_string().as_bytes())
+}
+
+/// Atomically publish an immutable binary file.
+pub fn publish_bytes(target: &Path, data: &[u8]) -> std::io::Result<()> {
     let folder = target.parent().ok_or_else(|| {
         std::io::Error::new(
             ErrorKind::InvalidInput,
@@ -67,9 +72,7 @@ pub fn publish_json(target: &Path, value: &Value) -> std::io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(&temporary)?;
-    let write = file
-        .write_all(value.to_string().as_bytes())
-        .and_then(|()| file.sync_all());
+    let write = file.write_all(data).and_then(|()| file.sync_all());
     drop(file);
     let attempt = write.and_then(|()| fs::hard_link(&temporary, target));
     let _ = fs::remove_file(&temporary);

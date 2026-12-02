@@ -253,19 +253,18 @@ function cadWorkspace(host) {
     tolLabel,settingGuide("tolerance"),
     el("p", "預設 0.05 mm。較小的弦差會增加曲面刀路使用的三角面數。"),
   );
-  if (cadModel?.exchange_base64) {
+  const localReader = document.querySelector('meta[name="axiscam-step"]');
+  if (cadModel?.exchange_base64 || (localReader && cadModel?.exchange_asset_sha256)) {
     const remesh = el("button", "依弦差重新讀取曲面");
     host.append(remesh);
     remesh.onclick = () => {
       if (!tolerance.reportValidity()) return;
       const cad = cadModel;
-      const bytes = Uint8Array.from(atob(cad.exchange_base64), (c) =>
-        c.charCodeAt(0),
-      );
-      importWorkbenchFile(new File([bytes], cad.source),false,cad.exchange_placement);
+      const bytes = cad.exchange_base64 ? [Uint8Array.from(atob(cad.exchange_base64), c => c.charCodeAt(0))] : [];
+      importWorkbenchFile(new File(bytes, cad.source), false, cad.exchange_placement, cad.exchange_asset_sha256);
     };
   }
-  if (!document.querySelector('meta[name="axiscam-step"]'))
+  if (!localReader)
     host.append(
       el(
         "p",

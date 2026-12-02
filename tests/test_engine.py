@@ -1,7 +1,9 @@
 """Release qualification for the two engines, including independent analytic checks."""
 
 import asyncio
+import base64
 from copy import deepcopy
+from hashlib import sha256
 import json
 import math
 import os
@@ -231,7 +233,7 @@ class AgentIntegration(unittest.TestCase):
             ):
                 await session.initialize()
                 tools = await session.list_tools()
-                self.assertEqual(len(tools.tools), 30)
+                self.assertEqual(len(tools.tools), 32)
                 if Path("/usr/lib/freecad/lib").exists():
                     import base64
                     file=ROOT/"examples/sloped-plate.step"
@@ -384,6 +386,88 @@ class AgentIntegration(unittest.TestCase):
         for command, args in ((sys.executable, ["-m", "axiscam", "mcp"]), (str(NATIVE), ["mcp"])):
             with TemporaryDirectory() as directory:
                 asyncio.run(exercise(command, args, directory))
+
+    def test_asset_references_are_shared_by_the_two_mcp_servers(self):
+        async def exercise(directory):
+            env = {"OPEN_JCAM_DATA_DIR": directory}
+            python = StdioServerParameters(command=sys.executable, args=["-m", "axiscam", "mcp"], cwd=str(ROOT), env=env)
+            native = StdioServerParameters(command=str(NATIVE), args=["mcp"], cwd=str(ROOT), env=env)
+
+            async def call(session, name, args):
+                reply = await session.call_tool(name, args)
+                self.assertFalse(reply.isError, reply.content)
+                return json.loads(reply.content[0].text)
+
+            async with (
+                stdio_client(python) as (pr, pw), ClientSession(pr, pw) as py,
+                stdio_client(native) as (rr, rw), ClientSession(rr, rw) as rs,
+            ):
+                await py.initialize()
+                await rs.initialize()
+                source = ROOT / "examples/sloped-plate.step"
+                raw = source.read_bytes()
+                cli = subprocess.run(
+                    [sys.executable, "-m", "open_jcam", "asset-put", str(source)],
+                    cwd=ROOT, env={**os.environ, **env}, check=True, capture_output=True,
+                )
+                cad = json.loads(cli.stdout)
+                self.assertEqual(cad, {"sha256": sha256(raw).hexdigest(), "size_bytes": len(raw)})
+                self.assertEqual(await call(rs, "store_asset", {"data_base64": base64.b64encode(raw).decode()}), cad)
+                for engine in (py, rs):
+                    chunk = await call(engine, "get_asset", {"sha256": cad["sha256"], "offset": 3, "max_bytes": 11})
+                    self.assertEqual(base64.b64decode(chunk["data_base64"]), raw[3:14])
+                    self.assertEqual(chunk["next_offset"], 14)
+                    eof = await call(engine, "get_asset", {"sha256": cad["sha256"], "offset": len(raw)})
+                    self.assertIsNone(eof["next_offset"])
+                    self.assertEqual(eof["data_base64"], "")
+                    for digest, offset in (("../bad", 0), (cad["sha256"], len(raw) + 1)):
+                        reply = await engine.call_tool("get_asset", {"sha256": digest, "offset": offset})
+                        self.assertTrue(reply.isError)
+
+                part = fixture("arc.part.json")
+                draft = await call(py, "postprocess", {"project": part, "store_nc": True})
+                ref = draft["nc_asset"]
+                self.assertNotIn("nc", draft)
+                self.assertEqual(draft, await call(rs, "postprocess", {"project": part, "store_nc": True}))
+                code = parts.post(part)["nc"]
+                self.assertEqual(ref, {"sha256": sha256(code.encode()).hexdigest(), "size_bytes": len(code)})
+                request = {"project": part, "nc_asset_sha256": ref["sha256"]}
+                self.assertEqual(await call(rs, "verify_nc", request), draft["readback"])
+                timeline = await call(py, "replay_rotary_nc", request)
+                self.assertEqual(timeline["readback"], draft["readback"])
+                self.assertEqual(timeline, await call(rs, "replay_rotary_nc", request))
+                nc_cli = subprocess.run(
+                    [str(NATIVE), "verify", str(ROOT / "examples/arc.part.json"), "--nc-asset", ref["sha256"]],
+                    cwd=ROOT, env={**os.environ, **env}, check=True, capture_output=True,
+                )
+                self.assertEqual(json.loads(nc_cli.stdout), draft["readback"])
+
+                if Path("/usr/lib/freecad/lib").exists():
+                    step = {"asset_sha256": cad["sha256"], "source_name": source.name}
+                    topology = await call(rs, "import_step", step)
+                    self.assertEqual(topology, await call(py, "import_step", step))
+                    self.assertNotIn("exchange_base64", topology)
+                    self.assertEqual(topology["exchange_asset_sha256"], cad["sha256"])
+                    project = fixture("sloped-plate.part.json") | {"cad": topology}
+                    for engine in (py, rs):
+                        exact = await call(engine, "exact_stock", {"project": project, "step": 0})
+                        self.assertAlmostEqual(exact["removed_mm3"], 0)
+                    iges = ROOT / "examples/open-cylinder.igs"
+                    encoded = base64.b64encode(iges.read_bytes()).decode()
+                    asset = await call(rs, "store_asset", {"data_base64": encoded})
+                    args = {"asset_sha256": asset["sha256"], "source_name": iges.name}
+                    parsed = await call(py, "import_iges", args)
+                    self.assertEqual(parsed["kind"], "iges_topology")
+                    self.assertEqual(parsed, await call(rs, "import_iges", args))
+
+                (Path(directory) / "assets" / f"{ref['sha256']}.bin").write_bytes(b"changed")
+                for engine in (py, rs):
+                    damaged = await engine.call_tool("verify_nc", request)
+                    self.assertTrue(damaged.isError)
+                    self.assertIn("does not match its content", damaged.content[0].text)
+
+        with TemporaryDirectory() as directory:
+            asyncio.run(exercise(directory))
 
     def test_retained_jobs_reopen_in_the_other_mcp_service(self):
         async def exercise(directory):

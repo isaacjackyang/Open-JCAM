@@ -44,7 +44,10 @@ pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
 }
 
 pub fn exact_stock(request: &Value) -> Result<Value, String> {
-    let descriptor = axiscam::run("exact-stock-descriptor", request)?;
+    let mut descriptor = axiscam::run("exact-stock-descriptor", request)?;
+    if let Some(exchange) = axiscam::asset_store::exchange_asset(&descriptor["cad"])? {
+        descriptor["cad"]["exchange_base64"] = Value::String(exchange);
+    }
     let python = std::env::var("AXISCAM_FREECAD_PYTHON")
         .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
     let mut child = Command::new(python)
