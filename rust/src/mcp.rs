@@ -60,7 +60,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "prepare_native_face",
-        "Prepare a five-axis ball job for a native STEP or IGES cylinder, sphere, or trimmed spline. Supply asset_sha256, face and optional source_name, model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe. Set rest_axial=true with tool_assembly to prepare axial links for voxel_rest. Set link_search=true with axis_search, machine_travel and optional link_side_mm to plan a side exit. Side exits require a part with imported 3D stock or stock from earlier verified operations.",
+        "Prepare a five-axis ball job for a native STEP or IGES cylinder, sphere, or trimmed spline. Supply asset_sha256, face and optional source_name, model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe. Set rest_axial=true with tool_assembly to prepare axial links for voxel_rest. Set link_search=true with axis_search, machine_travel and optional link_side_mm and link_max_turns to plan a side exit. Side exits require a part with imported 3D stock or stock from earlier verified operations.",
         Some("request"),
     ),
     (

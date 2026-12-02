@@ -36,8 +36,65 @@ def side_exit_fixture(source):
     return part, request
 
 
+def baffled_exit_fixture(source):
+    part, request = side_exit_fixture(source)
+    part["milling_stock"]["bounds_mm"] = [[-13,-16,-12],[13,15,0]]
+    return part, request
+
+
 @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
 class SideExit(unittest.TestCase):
+    def test_baffles_need_multiple_verified_turns(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
+            generate_axis_search_cases(directory)
+            path = Path(directory) / "search-baffled-exit.step"
+            part, request = baffled_exit_fixture(path)
+            asset_store.store_file(path)
+            request.update(link_search=True,link_side_mm=30)
+            with self.assertRaisesRegex(ValueError,"found no safe direction"):
+                prepare_native(request)
+            with self.assertRaisesRegex(ValueError,"invalid native side exit search settings"):
+                prepare_native(request | {"link_max_turns":2.5})
+            request["link_max_turns"] = 4
+            prepared = prepare_native(request)
+            near_tree(self,prepared,rust("prepare-native-face",request))
+
+        source = prepared["source"]
+        self.assertEqual(source["link_max_turns"],4)
+        self.assertEqual(len(source["access_links"]),2)
+        self.assertTrue(all(len(link) == 5 for row in source["access_links"] for link in row))
+        job = prepared["job"]
+        moves = methods.plan(job)["moves"]
+        for path_index,(entry,retract) in enumerate(source["access_links"]):
+            row = [move for move in moves if move["path"] == path_index]
+            self.assertEqual([move["xyz"] for move in row[:5]],entry[::-1])
+            self.assertEqual([move["kind"] for move in row[:5]],["rapid","approach","approach","approach","approach"])
+            self.assertEqual([move["xyz"] for move in row[-5:]],retract)
+            self.assertTrue(all(move["kind"] == "retract" for move in row[-5:]))
+
+        op = dict(id="Baffles",tool="T3",setup="top",job=job,faces=[source["face"]],source_sha256=source["sha256"])
+        part["operations"] = [op]
+        code = parts.post(part)["nc"]
+        self.assertEqual(code,rust("post",part)["nc"])
+        replay = parts.replay_nc(part,code)["plan"]["trace"]
+        near_tree(self,replay,rust("replay-nc",{"project":part,"nc":code})["plan"]["trace"])
+        corner = source["access_links"][0][0][2]
+        low = [x-.2 for x in corner]
+        high = [x+.2 for x in corner]
+        blocked = deepcopy(part)
+        blocked["milling_stock"].update(occupied=[13,14],bounds_mm=[low,high])
+        clamped = deepcopy(part)
+        clamped["scene_objects"] = [clamp("corner",low,high)]
+        invalid = deepcopy(part)
+        invalid["operations"][0]["job"]["parameters"]["native_source"]["link_max_turns"] = 3
+        for post in (parts.post,lambda value:rust("post",value)):
+            with self.assertRaisesRegex(ValueError,"intersects remaining stock"):
+                post(blocked)
+            with self.assertRaisesRegex(ValueError,"enters fixture or machine clearance"):
+                post(clamped)
+            with self.assertRaisesRegex(ValueError,"exceeds the prepared turn allowance"):
+                post(invalid)
+
     def test_roof_blocks_direct_axis_and_stock_gates_prepared_links(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
             generate_axis_search_cases(directory)

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
 from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
 from test_native_rest import cylinder_rest_project
-from test_native_side_exit import side_exit_fixture
+from test_native_side_exit import baffled_exit_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -160,7 +160,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)
 
-        side, _ = side_exit_fixture(Path(tmp) / "search-side-exit.step")
+        side, _ = baffled_exit_fixture(Path(tmp) / "search-baffled-exit.step")
         side["tool_library_name"] = "Side exit test tools"
         page.evaluate("p => {cadTwinMode = false; openPart(p, 0, 'cad')}",side)
         page.get_by_role("button", name="＋ 新增刀路").click()
@@ -175,10 +175,16 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
         expect(escape).to_be_disabled()
         page.get_by_role("checkbox", name="搜尋替代刀軸").check()
         escape.check()
-        expect(page.get_by_label("側移上限 (mm)")).to_have_value("20")
+        distance = page.get_by_label("側移上限 (mm)")
+        turns = page.get_by_label("側移轉折上限")
+        expect(distance).to_have_value("20")
+        expect(turns).to_have_value("1")
+        distance.fill("30")
+        turns.fill("4")
         page.get_by_role("button", name="計算刀路", exact=True).click()
-        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=30000)
+        expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=90000)
         expect(page.get_by_text(re.compile(r"已驗證 [1-9]\d* 段側移進退刀"))).to_be_visible()
+        expect(page.get_by_text("單條進退刀最多 4 個轉折")).to_be_visible()
         assert page.evaluate("partDraft.operations[0].job.parameters.native_source.access_links.length") > 0
         page.get_by_role("tab", name="數位雙生模擬").click()
         expect(page.get_by_text("資料來源：已回讀 NC", exact=False)).to_be_visible(timeout=30000)

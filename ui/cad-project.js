@@ -202,7 +202,8 @@ async function prepareNativeFace(cad, setup, ids, job, tool, machine, restAxial 
     exchange_placement:cad.exchange_placement, model_axes:setup.model_axes, model_origin_mm:setup.model_origin_mm,
     dia:p.dia, step:p.native_step_mm, allow:p.allow, chord:p.chord, safe:p.safe,
     axis_search:p.native_source.axis_search ?? false, rest_axial:restAxial,
-    link_search:p.native_source.link_search ?? false, link_side_mm:p.native_source.link_side_mm ?? 20};
+    link_search:p.native_source.link_search ?? false, link_side_mm:p.native_source.link_side_mm ?? 20,
+    link_max_turns:p.native_source.link_max_turns ?? 1};
   if (tool) request.tool_assembly = {stickout_mm:tool.stickout_mm, holder_diameter_mm:tool.holder_diameter_mm,
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && machine.model === "xyzac") request.machine_travel = nativeMachineTravel(machine, setup);

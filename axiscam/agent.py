@@ -133,7 +133,7 @@ def prepare_native_face(request: dict) -> dict:
     model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe.
     Set rest_axial=true with tool_assembly to prepare verified axial links for
     use with voxel_rest on a part operation. Use link_search=true with axis_search,
-    machine_travel and optional link_side_mm for a side exit. Side exits require a
+    machine_travel and optional link_side_mm and link_max_turns for a side exit. Side exits require a
     part with imported 3D stock or stock from earlier verified operations.
     """
     from .step_import import prepare_native

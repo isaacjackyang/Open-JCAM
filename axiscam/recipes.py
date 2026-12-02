@@ -850,14 +850,20 @@ def undercut_ball(ctx, p, method):
                 ctx.pose("retract", clear, axis)
 
 
-def checked_native_side_link(ctx, link, tip, axis, clear_z, maximum):
-    require(len(link) == 2, "native side exit requires two prepared waypoints")
-    mid = link[0]
-    high = link[1]
+def checked_native_side_link(ctx, link, tip, axis, clear_z, maximum, turns):
+    require(2 <= len(link) <= turns+1, "native side exit exceeds the prepared turn allowance")
+    previous = tip
+    for i in ctx.steps(len(link)-1):
+        point = link[i]
+        lateral = hypot(point[0]-tip[0],point[1]-tip[1])
+        require(lateral <= maximum+1e-7 and point[2] >= previous[2]-1e-7
+                and hypot(point[0]-previous[0],point[1]-previous[1]) > 0.000001,
+                "invalid native side exit waypoints; prepare this face again")
+        previous = point
+    mid = previous
+    high = link[len(link)-1]
     dz = high[2]-mid[2]
-    lateral = hypot(mid[0]-tip[0],mid[1]-tip[1])
-    require(abs(high[2]-clear_z) < 1e-7 and dz > 0 and mid[2] >= tip[2]-1e-7
-            and lateral > 0.000001 and lateral <= maximum+1e-7,
+    require(abs(high[2]-clear_z) < 1e-7 and dz > 0,
             "invalid native side exit waypoints; prepare this face again")
     for k in ctx.steps(2):
         require(abs((high[k]-mid[k])-dz*axis[k]/axis[2]) < 1e-7,
@@ -887,6 +893,7 @@ def native_ball_uv(ctx, p, method):
     initial = ctx.getv(source, "initial_ac_deg", None)
     links = ctx.getv(source,"access_links",[])
     side_search = ctx.getv(source,"link_search",False)
+    turns = ctx.getv(source,"link_max_turns",1)
     require(not side_search or (search and travel != None and ctx.getv(source,"link_side_mm",0) >= 0.1),
             "native side exit search requires alternate axes and machine travel")
     require(len(links) == 0 or (side_search and len(links) == len(rows)),
@@ -918,15 +925,17 @@ def native_ball_uv(ctx, p, method):
                 clear = [tip[0] + lift * axis[0], tip[1] + lift * axis[1], clear_z]
             if i == 0:
                 if len(access[0]) > 0:
-                    clear = checked_native_side_link(ctx,access[0],tip,axis,clear_z,source["link_side_mm"])
+                    clear = checked_native_side_link(ctx,access[0],tip,axis,clear_z,source["link_side_mm"],turns)
                 ctx.pose("rapid", clear, axis)
                 if len(access[0]) > 0:
-                    ctx.pose("approach", access[0][0], axis)
+                    for k in ctx.steps(len(access[0])-1):
+                        ctx.pose("approach", access[0][len(access[0])-2-k], axis)
             ctx.pose("entry" if i == 0 else "cut", tip, axis)
             if i == len(row) - 1:
                 if len(access[1]) > 0:
-                    clear = checked_native_side_link(ctx,access[1],tip,axis,clear_z,source["link_side_mm"])
-                    ctx.pose("retract", access[1][0], axis)
+                    clear = checked_native_side_link(ctx,access[1],tip,axis,clear_z,source["link_side_mm"],turns)
+                    for k in ctx.steps(len(access[1])-1):
+                        ctx.pose("retract", access[1][k], axis)
                 ctx.pose("retract", clear, axis)
 
 

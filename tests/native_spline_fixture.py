@@ -69,6 +69,12 @@ roof = Part.makeBox(8,12,.8,V(-4,-3,-4.5))
 Part.Compound([groove,roof]).exportStep(str(folder / 'search-roof.step'))
 canopy = Part.makeBox(16,17,.8,V(-8,-5,-4.5))
 Part.Compound([groove,canopy]).exportStep(str(folder / 'search-side-exit.step'))
+short_groove = groove.common(Part.makeBox(20,1,20,V(-10,0,-14)))
+roof = Part.makeBox(26,31,.8,V(-13,-16,-4.5))
+walls = [Part.makeBox(1,31,8.3,V(x,-16,-12)) for x in (-13,12)]
+walls.append(Part.makeBox(24,1,8.3,V(-12,14,-12)))
+walls.extend([Part.makeBox(18,1,8.3,V(-12,-3,-12)),Part.makeBox(18,1,8.3,V(-6,-9,-12))])
+Part.Compound([short_groove,roof,*walls]).exportStep(str(folder / 'search-baffled-exit.step'))
 ceiling = Part.makeBox(150,150,.8,V(-75,-75,-4.5))
 Part.Compound([groove,ceiling]).exportStep(str(folder / 'search-closed.step'))
 start, mid, end = [V(10*math.cos(math.radians(d)),0,10*math.sin(math.radians(d))) for d in (-40,-25,-10)]

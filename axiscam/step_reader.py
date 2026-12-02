@@ -372,6 +372,56 @@ def continuous_row_axes(points, normals, candidates, check_span, axial_link, fol
     return None
 
 
+def side_link_routes(origin, bounds, spacing, turns, pose_at, check_span, axial_link):
+    """Search a bounded set of fixed-axis lateral waypoints below clearance."""
+    headings = ((1,0), (0,1), (-1,0), (0,-1), (1,1), (-1,1), (-1,-1), (1,-1))
+    # A neighbour may be several grid steps away, so a long straight passage
+    # uses one leg rather than spending its turn allowance at each grid node.
+    jumps = (1, 2, 4, 6, 8, 10)
+    frontier = []
+    reached = {(0,0)}
+    attempts = 0
+
+    def extend(path, length):
+        x, y = path[-1]
+        for dx, dy in headings:
+            for n in jumps:
+                cell = (x+dx*n,y+dy*n)
+                if math.hypot(*cell)*spacing > bounds+1e-9:
+                    continue
+                if cell in reached or cell in path:
+                    continue
+                if len(path) > 1:
+                    a, b = x-path[-2][0], y-path[-2][1]
+                    if a*dy == b*dx:
+                        continue
+                heappush(frontier,(len(path),length+math.hypot(dx*n,dy*n),path+(cell,)))
+
+    start = (0,0)
+    extend((start,),0)
+    while frontier and attempts < 1800:
+        depth, length, path = heappop(frontier)
+        if path[-1] in reached:
+            continue
+        a = origin if depth == 1 else pose_at(path[-2])
+        b = pose_at(path[-1])
+        attempts += 1
+        try:
+            check_span(a,b)
+        except ToolClearanceBlocked:
+            continue
+        reached.add(path[-1])
+        high = axial_link(b)
+        try:
+            check_span(b,high)
+        except ToolClearanceBlocked:
+            pass
+        else:
+            yield [origin,*(pose_at(cell) for cell in path[1:]),high]
+        if depth < turns:
+            extend(path,length)
+
+
 def check_cavity_access(part, model, rows, options, clearance):
     from FreeCAD import Vector
 
@@ -390,6 +440,12 @@ def check_cavity_access(part, model, rows, options, clearance):
 
         travel = NativeTravel(options["machine_travel"], r)
     budget = 60000 if search else 20000
+    link_boxes = []
+    if options["link_max_turns"] > 1:
+        bodies = model.childShapes() if model.ShapeType == "Compound" else [model]
+        for body in bodies:
+            box = body.BoundBox
+            link_boxes.append(((box.XMin,box.YMin,box.ZMin),(box.XMax,box.YMax,box.ZMax)))
 
     def gap(points):
         nonlocal budget
@@ -414,6 +470,15 @@ def check_cavity_access(part, model, rows, options, clearance):
             return 0
         return region.distToShape(model)[0] - flattening
 
+    def has_gap(points, required):
+        if link_boxes:
+            lo = [min(p[i] for p in points) for i in range(3)]
+            hi = [max(p[i] for p in points) for i in range(3)]
+            distance2 = (required+1e-8)**2
+            if all(sum(max(0, a[i]-hi[i], lo[i]-b[i])**2 for i in range(3)) > distance2 for a,b in link_boxes):
+                return True
+        return gap(points) >= required
+
     def check(a, b, d, e, lo, hi, reach, name, depth=0):
         first, second = a + lo*d, a + hi*d
         third, fourth = b + lo*e, b + hi*e
@@ -421,12 +486,12 @@ def check_cavity_access(part, model, rows, options, clearance):
         # The axis segment sweep differs from its two bounding triangles by
         # the spherical chord error plus the bilinear interpolation error.
         error = hi * angle**2 / 8 + (hi-lo) * (d-e).Length / 4
-        if min(gap((first, second, fourth)), gap((first, fourth, third))) >= reach + error:
+        if has_gap((first, second, fourth),reach+error) and has_gap((first, fourth, third),reach+error):
             return
         axis = d + e
         axis.normalize()
         mid = (a+b) * .5
-        if depth == 12 or gap((mid + lo*axis, mid + hi*axis, mid + hi*axis)) < reach:
+        if depth == 12 or not has_gap((mid + lo*axis, mid + hi*axis, mid + hi*axis),reach):
             raise ToolClearanceBlocked(f"native cavity {name} clearance is blocked by the source model")
         check(a, mid, d, axis, lo, hi, reach, name, depth + 1)
         check(mid, b, axis, e, lo, hi, reach, name, depth + 1)
@@ -477,7 +542,7 @@ def check_cavity_access(part, model, rows, options, clearance):
         return states, axial_link(stop)
 
     def check_side_link(pose, states, entry):
-        def validate(route):
+        def validate(route, geometry_checked=False):
             order = list(reversed(route)) if entry else route
             start = order[0]
             arrived = states
@@ -488,7 +553,7 @@ def check_cavity_access(part, model, rows, options, clearance):
                 if not arrived:
                     break
                 arrived = travel.advance(a, b, arrived)
-                if arrived:
+                if arrived and not geometry_checked:
                     check_span(a, b)
             if arrived and not entry and last_row:
                 arrived = travel.finish(order[-1], arrived)
@@ -517,6 +582,18 @@ def check_cavity_access(part, model, rows, options, clearance):
                         arrived = validate(route)
                     except ToolClearanceBlocked:
                         continue
+                    if arrived:
+                        return arrived, route
+        turns = options["link_max_turns"]
+        if turns > 1:
+            spacing = max(r,maximum/10,0.1)
+            for lift in (0, min(r, options["safe"])/2):
+                def pose_at(cell):
+                    x, y = cell
+                    return center + Vector(x*spacing,y*spacing,lift), axis
+
+                for route in side_link_routes(pose, maximum, spacing, turns, pose_at, check_span, axial_link):
+                    arrived = validate(route, geometry_checked=True)
                     if arrived:
                         return arrived, route
         raise ToolClearanceBlocked("native side exit search found no certified route")

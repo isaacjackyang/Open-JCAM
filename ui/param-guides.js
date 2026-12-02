@@ -14,6 +14,10 @@ const paramGuides = {
     g.cut("M34 40H96V9m-4 5l4-5l4 5");
     g.dim("M34 56H96");
   }],
+  link_max_turns: ["繞過隔板時允許使用的轉折點數。", g => {
+    g.body("M12 21H76V28H12Z M45 36H108V43H45Z");
+    g.cut("M43 10H90V32H29V51H103m-5-4l5 4l-5 4");
+  }],
   dia: ["實際切削直徑。指定刀庫刀具時會自動帶入刀具直徑。", g => { g.tool(60, 6, 34, 14); g.dim("M46 50H74"); g.text(48, 58, "Ø"); }],
   depth: ["從頂面（Z0）往下量到加工底部的深度。", g => { g.body("M8 14H40V52H80V14H112V56H8Z"); g.dim("M92 14V52"); g.line("M80 52H96", true); g.text(96, 36, "深度"); }],
   down: ["每一層最多往下切多深；總深度會自動分成幾層。", g => { g.body("M8 14H112V56H8Z"); for (const y of [24, 34, 44]) g.cut("M24 " + y + "H96"); g.dim("M104 24V34"); g.text(104, 20, "層深"); }],
