@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use crate::mcp_jobs::Jobs;
 use crate::retained_jobs::COMMANDS;
 const CAPS: &str = include_str!("../../axiscam/capabilities.json");
+const JOB_RESULT_MODES: &[&str] = &["inline", "summary", "assets"];
 const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
     ("get_asset", "Read a base64-encoded byte range from a previously stored asset.", None),
@@ -18,7 +19,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         "Start CAM from an inline project or a saved revision. Retained requests keep their job ID across MCP sessions.",
         None,
     ),
-    ("get_job", "Read CAM progress and the final result. Reopen or restart a retained calculation using its job ID.", None),
+    ("get_job", "Read CAM progress or a final result inline, as a summary, or as ordered JSON assets.", None),
     ("cancel_job", "Cancel a running local CAM job without publishing a partial result.", None),
     (
         "exact_stock",
@@ -353,11 +354,18 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                                 "revision_number":{"type":"integer","minimum":1,"maximum":2147483647},
                             },"required":["project_id","revision_number"],"additionalProperties":false},
                             "retain":{"type":"boolean","default":false},
+                            "result_mode":{"type":"string","enum":JOB_RESULT_MODES,"default":"inline"},
                         },
                         "required":["request_id","command"],
                         "additionalProperties":false,
                     }),
-                    "get_job" | "cancel_job" => json!({
+                    "get_job" => json!({
+                        "type":"object","properties":{
+                            "job_id":{"type":"string"},
+                            "result_mode":{"type":"string","enum":JOB_RESULT_MODES,"default":"inline"},
+                        },"required":["job_id"],"additionalProperties":false,
+                    }),
+                    "cancel_job" => json!({
                         "type":"object","properties":{"job_id":{"type":"string"}},
                         "required":["job_id"],"additionalProperties":false,
                     }),
@@ -382,11 +390,24 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                 "start_job" | "get_job" | "cancel_job" => jobs.lock()
                     .map_err(|_| "CAM jobs are unavailable".into())
                     .and_then(|mut jobs| {
-                        if name == "start_job" {
+                        let mode = match args.get("result_mode") {
+                            None => "inline",
+                            Some(mode) => mode.as_str().filter(|m| JOB_RESULT_MODES.contains(m))
+                                .ok_or("result_mode must be inline, summary or assets")?,
+                        };
+                        let mut report = if name == "start_job" {
                             jobs.start(args)
                         } else {
                             jobs.lookup(&args["job_id"], name == "cancel_job")
+                        }?;
+                        if mode != "inline" {
+                            if let Some(payload) = report.as_object_mut().and_then(|fields| fields.remove("result")) {
+                                if mode == "assets" {
+                                    report["result_assets"] = asset_store::store_report(&payload)?;
+                                }
+                            }
                         }
+                        Ok(report)
                     }),
                 "project_revision" => {
                     let mut request = args.clone();

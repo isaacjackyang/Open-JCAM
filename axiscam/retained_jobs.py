@@ -14,7 +14,7 @@ from typing import Literal, get_args
 
 from .project_store import data_directory, publish_json, revision
 
-Command = Literal["plan", "simulate", "estimate-time", "post", "replay-nc"]
+Command = Literal["plan", "simulate", "estimate-time", "post", "replay-nc", "exact-stock"]
 SAVED_JOB = re.compile(r"saved-job-[0-9]{1,20}-[0-9]{1,39}-[0-9]{1,20}")
 REQUEST_KIND = "open-jcam-job-request"
 RESULT_KIND = "open-jcam-job-result"

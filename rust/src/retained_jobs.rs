@@ -18,7 +18,14 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 
-pub const COMMANDS: &[&str] = &["plan", "simulate", "estimate-time", "post", "replay-nc"];
+pub const COMMANDS: &[&str] = &[
+    "plan",
+    "simulate",
+    "estimate-time",
+    "post",
+    "replay-nc",
+    "exact-stock",
+];
 const REQUEST_KIND: &str = "open-jcam-job-request";
 const RESULT_KIND: &str = "open-jcam-job-result";
 
@@ -79,7 +86,10 @@ fn terminal_report(target: &Path, id: &str) -> Result<Option<Value>> {
     let Some(mut data) = optional_json(target)? else {
         return Ok(None);
     };
-    let report = data["report"].take();
+    let report = data
+        .get_mut("report")
+        .map(Value::take)
+        .ok_or("invalid retained job result")?;
     if data["kind"] != RESULT_KIND
         || data["version"] != 1
         || report["job_id"] != id

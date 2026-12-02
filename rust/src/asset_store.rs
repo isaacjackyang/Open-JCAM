@@ -71,6 +71,12 @@ pub fn store_asset(data: &[u8]) -> Result<Value> {
     Ok(json!({"sha256": digest, "size_bytes": data.len()}))
 }
 
+pub fn store_report(report: &Value) -> Result<Value> {
+    let raw = serde_json::to_vec(report).map_err(|e| e.to_string())?;
+    let assets = raw.chunks(MAX_BYTES).map(store_asset).collect::<Result<Vec<_>>>()?;
+    Ok(json!({"encoding":"utf-8", "media_type":"application/json", "size_bytes":raw.len(), "assets":assets}))
+}
+
 pub fn store_file(path: &Path) -> Result<Value> {
     store_asset(&bounded_read(File::open(path).map_err(|e| e.to_string())?)?)
 }

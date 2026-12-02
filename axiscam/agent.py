@@ -2,6 +2,7 @@
 
 from importlib.resources import files
 import json
+from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
@@ -19,6 +20,19 @@ class JobRevision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: str
     revision_number: int = Field(strict=True, ge=1, le=MAX_REVISION)
+
+
+JobResultMode = Literal["inline", "summary", "assets"]
+
+
+def job_report(report, mode):
+    if mode == "inline" or "result" not in report:
+        return report
+    report = dict(report)
+    result = report.pop("result")
+    if mode == "assets":
+        report["result_assets"] = asset_store.store_report(result)
+    return report
 
 
 @server.tool()
@@ -41,15 +55,17 @@ def project_revision(
 def start_job(
     request_id: str, command: Command, project: dict | None = None,
     revision: JobRevision | None = None, retain: StrictBool = False,
+    result_mode: JobResultMode = "inline",
 ) -> dict:
     """Start CAM from an inline project or a saved revision. Retained requests keep their job ID across MCP sessions."""
-    return jobs.start(request_id, command, project, revision.model_dump() if revision else None, retain)
+    report = jobs.start(request_id, command, project, revision.model_dump() if revision else None, retain)
+    return job_report(report, result_mode)
 
 
 @server.tool()
-def get_job(job_id: str) -> dict:
-    """Read CAM progress and the final result. Reopen or restart a retained calculation using its job ID."""
-    return jobs.lookup(job_id)
+def get_job(job_id: str, result_mode: JobResultMode = "inline") -> dict:
+    """Read CAM progress or a final result inline, as a summary, or as ordered JSON assets."""
+    return job_report(jobs.lookup(job_id), result_mode)
 
 
 @server.tool()

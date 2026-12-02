@@ -2,6 +2,7 @@
 
 import base64
 from hashlib import sha256
+import json
 from pathlib import Path
 import re
 
@@ -44,6 +45,12 @@ def store_asset(data):
     except FileExistsError:
         read_asset(digest)
     return dict(sha256=digest, size_bytes=len(data))
+
+
+def store_report(report):
+    raw = json.dumps(report, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    assets = [store_asset(raw[offset:offset + MAX_BYTES]) for offset in range(0, len(raw), MAX_BYTES)]
+    return dict(encoding="utf-8", media_type="application/json", size_bytes=len(raw), assets=assets)
 
 
 def store_file(path):

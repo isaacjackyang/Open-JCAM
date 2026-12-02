@@ -652,6 +652,69 @@ class AgentIntegration(unittest.TestCase):
         with TemporaryDirectory() as directory:
             asyncio.run(exercise(directory))
 
+    def test_mcp_job_assets_reassemble_in_the_other_engine(self):
+        from axiscam import asset_store
+        from unittest.mock import patch
+
+        # A multibyte character can cross an asset boundary. Decode only after reassembly.
+        with (TemporaryDirectory() as directory,
+              patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": directory}),
+              patch.object(asset_store, "MAX_BYTES", 31)):
+            original = {"道次": "切削" * 30}
+            manifest = asset_store.store_report(original)
+            self.assertGreater(len(manifest["assets"]), 1)
+            payload = b"".join(asset_store.read_asset(item["sha256"]) for item in manifest["assets"])
+            self.assertEqual(len(payload), manifest["size_bytes"])
+            self.assertEqual(json.loads(payload), original)
+
+        async def exercise(directory):
+            env = {"OPEN_JCAM_DATA_DIR": directory}
+            python = StdioServerParameters(command=sys.executable, args=["-m", "open_jcam", "mcp"], cwd=str(ROOT), env=env)
+            native = StdioServerParameters(command=str(NATIVE), args=["mcp"], cwd=str(ROOT), env=env)
+
+            async def call(session, name, args):
+                result = await session.call_tool(name, args)
+                self.assertFalse(result.isError, result.content)
+                return json.loads(result.content[0].text)
+
+            project = fixture("indexed-side.part.json")
+            project["operations"][0]["id"] = "銑輪廓"
+            async with (stdio_client(python) as (rp, wp), stdio_client(native) as (rr, wr),
+                        ClientSession(rp, wp) as py, ClientSession(rr, wr) as rs):
+                for session in (py, rs):
+                    await session.initialize()
+                for engine, other in ((py, rs), (rs, py)):
+                    request = {"request_id": "plan-assets", "command": "plan", "project": project}
+                    started = await call(engine, "start_job", request)
+                    handle = {"job_id": started["job_id"]}
+                    async with asyncio.timeout(20):
+                        while (summary := await call(engine, "get_job", handle | {"result_mode": "summary"}))["state"] == "running":
+                            await asyncio.sleep(.02)
+                    self.assertEqual(summary["state"], "completed")
+                    self.assertNotIn("result", summary)
+                    completed = await call(engine, "start_job", request | {"result_mode": "assets"})
+                    self.assertNotIn("result", completed)
+                    manifest = completed["result_assets"]
+                    self.assertEqual(manifest["media_type"], "application/json")
+                    data = bytearray()
+                    for item in manifest["assets"]:
+                        offset = 0
+                        payload = bytearray()
+                        while offset is not None:
+                            chunk = await call(other, "get_asset", {"sha256": item["sha256"], "offset": offset, "max_bytes": 1024})
+                            payload.extend(base64.b64decode(chunk["data_base64"]))
+                            offset = chunk["next_offset"]
+                        self.assertEqual(len(payload), item["size_bytes"])
+                        self.assertEqual(sha256(payload).hexdigest(), item["sha256"])
+                        data.extend(payload)
+                    self.assertEqual(len(data), manifest["size_bytes"])
+                    inline = await call(engine, "get_job", handle)
+                    self.assertEqual(json.loads(data), inline["result"])
+                    self.assertIn("銑輪廓", data.decode("utf-8"))
+
+        with TemporaryDirectory() as directory:
+            asyncio.run(exercise(directory))
+
     def test_project_revision_shared_by_native_and_python(self):
         with TemporaryDirectory() as directory:
             env = {**os.environ, "OPEN_JCAM_DATA_DIR": directory}

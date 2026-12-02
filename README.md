@@ -430,7 +430,7 @@ rust/target/release/open-jcam mcp
 
 規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
 
-呼叫 `start_job` 時傳入 `request_id`、`command` 與完整的 `project` 或指定的 `revision`，兩種來源擇一。命令可選 `plan`、`simulate`、`estimate-time`、`post` 或 `replay-nc`。以下是在既有工件 `shaft` 的第 2 修訂產生 NC 的參數。
+呼叫 `start_job` 時傳入 `request_id`、`command` 與完整的 `project` 或指定的 `revision`，兩種來源擇一。命令可選 `plan`、`simulate`、`estimate-time`、`post`、`replay-nc` 或 `exact-stock`。以下是在既有工件 `shaft` 的第 2 修訂產生 NC 的參數。
 
 ```json
 {"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}
@@ -439,6 +439,8 @@ rust/target/release/open-jcam mcp
 使用回傳的 `job_id` 查詢或取消。若傳入指定修訂，狀態與結果都會帶 `source_revision`。工件另存新版時，該工作仍使用原本的修訂。引擎有回報時，`get_job` 會附上最新的 `progress.stage`、`done`、`total`。其中計數對應目前階段，工作完成以 `state` 為準。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和來源重試時沿用原工作。
 
 使用指定修訂時，可加上 `"retain":true`，並記下回傳的 `job_id`。背景工作可在 MCP 服務關閉後繼續，並保存完成、失敗或取消結果。重新開啟 Python 或 Rust MCP 後，使用同一個 `OPEN_JCAM_DATA_DIR` 即可用原 ID 查詢或取消。同一工件以相同 `request_id`、修訂及命令重試，會取回同一筆工作。計算程序意外退出時，下次查詢會從原修訂重新計算。記錄存於資料目錄的 `jobs/`，預設位於使用者家目錄的 `.open-jcam/jobs/`。
+
+`start_job` 和 `get_job` 可設定 `result_mode`。`summary` 只回傳狀態與進度。`assets` 在完成後提供 `result_assets`，列出完整報告的 UTF-8 位元組數與依序存放的 SHA-256 資產。用 `get_asset` 讀取各段後合併原始位元組，再解析 JSON。預設 `inline` 會內嵌報告。
 
 ### 以 SHA-256 傳遞 CAD 與 NC
 
