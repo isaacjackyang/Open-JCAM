@@ -41,7 +41,7 @@ def windows_candidates(python, lib):
     yield python or sys.executable, lib or str(Path(python or sys.executable).parent)
 
 
-def kernel_command(python, lib, source, *args):
+def kernel_command(python, lib, source, *args, script=None):
     # CPython 3.8+ on Windows uses explicit DLL search directories for .pyd files.
     # Keep directory handles alive until the worker has finished loading plug-ins.
     bootstrap = ""
@@ -53,22 +53,40 @@ def kernel_command(python, lib, source, *args):
             "Path(sys.prefix) / 'Library' / 'bin')\n"
             "_fc_handles = [os.add_dll_directory(str(d)) for d in dict.fromkeys(_fc_dirs) if d.is_dir()]\n"
         )
+    if script is not None:
+        # Windows limits command lines, including the Python source after -c.
+        script = Path(script)
+        script.write_text(bootstrap + source, encoding="utf-8")
+        return [python, str(script), *args]
     return [python, "-c", bootstrap + source, *args]
 
 
 def resolve_runtime(python=None, lib=None):
     return _resolve_runtime(python or os.getenv("AXISCAM_FREECAD_PYTHON"),
-                            lib or os.getenv("AXISCAM_FREECAD_LIB"))
+                            lib or os.getenv("AXISCAM_FREECAD_LIB"), os.getenv("CONDA_PREFIX"))
 
 
 @lru_cache(maxsize=8)
-def _resolve_runtime(python, lib):
-    if os.name == "nt":
-        candidates = windows_candidates(python, lib)
+def _resolve_runtime(python, lib, conda_prefix):
+    if python and lib:
+        candidates = [(python, lib)]
     else:
-        system_lib = Path("/usr/lib/freecad/lib")
-        candidates = [(python or ("/usr/bin/python3" if system_lib.is_dir() else sys.executable),
-                       lib or str(system_lib))]
+        candidates = []
+        if conda_prefix:
+            root = Path(conda_prefix)
+            exe = root / ("python.exe" if os.name == "nt" else "bin/python")
+            if exe.is_file() or python:
+                folders = [Path(lib)] if lib else [root / name for name in ("lib", "Library/bin", "Library/lib", "bin")]
+                candidates.extend((python or str(exe), str(folder)) for folder in folders if folder.is_dir())
+        if os.name == "nt":
+            candidates.extend(windows_candidates(python, lib))
+        else:
+            locations = [Path("/usr/lib/freecad/lib"), Path("/usr/lib/freecad-python3/lib")]
+            for folder in locations:
+                if folder.is_dir():
+                    candidates.append((python or "/usr/bin/python3", lib or str(folder)))
+            interpreter = python or sys.executable
+            candidates.append((interpreter, lib or str(Path(interpreter).parent)))
     failures = []
     probe = "import sys\nsys.path.insert(0, sys.argv[1])\nimport FreeCAD, Part"
     for exe, folder in dict.fromkeys(candidates):

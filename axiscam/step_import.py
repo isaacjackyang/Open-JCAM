@@ -61,6 +61,7 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                     "--deflection-mm",
                     str(deflection_mm),
                     *(["--solid", str(solid)] if solid else []),
+                    script=Path(tmp) / "reader.py",
                 ),
                 capture_output=True,
                 timeout=100,
@@ -210,7 +211,8 @@ def sample_native(data, request, reader=None, *, python=None, lib=None, kinemati
             (Path(tmp) / "ac_kinematics.py").write_text(kinematics_reader, encoding="utf-8")
         try:
             result = subprocess.run(kernel_command(python, lib, reader, str(source), str(dest),
-                                                   "--freecad-lib", lib, "--native-face", str(spec)),
+                                                   "--freecad-lib", lib, "--native-face", str(spec),
+                                                   script=Path(tmp) / "reader.py"),
                                     capture_output=True, timeout=100)
         except subprocess.TimeoutExpired as exc:
             raise ValueError("native face evaluation exceeded 100 seconds") from exc

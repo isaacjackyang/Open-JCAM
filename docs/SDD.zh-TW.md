@@ -469,4 +469,8 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **A65 驗收。** 173 項自動化案例通過。兩版各提交 96 道工序後關閉 MCP，背景工作皆能完成，由另一版重新取得原 ID、來源修訂及完整計算。測試也終止 Python 計算程序，再由 Rust 以同一 ID 從原修訂恢復計算。取消、失敗及請求鍵衝突皆重跑驗證。
 
-軟體待辦為跨平台驗收。
+### 跨平台安裝與 CAD 核心驗收
+
+**A66 原生執行環境（CAD-01、SIM-01、API-01、OSS-01）。** STEP／IGES 匯入、曲面準備及實體去料以暫存 UTF-8 腳本交給 FreeCAD Python，CAD 路徑和模擬資料各自用參數或標準輸入傳入。這可避開 Windows 的命令列長度限制。可用 `AXISCAM_FREECAD_PYTHON` 與 `AXISCAM_FREECAD_LIB` 指定 FreeCAD，亦可由現有 Conda 環境尋找相符的直譯器與模組。GitHub Actions 在 Linux、Windows、macOS 建置兩版入口，並在另外的 FreeCAD 環境測試 STEP、IGES 和實體去料。Linux 工作台另重建 WASM 並驗證語言切換。
+
+**A66 本機驗收。** 在新的 Linux Python 環境安裝專案，於包含中文與空格的目錄從兩版 CLI 匯入 STEP／IGES、核對原檔雜湊及拓樸，並按解析體積驗證 44.56637061 mm³ 的實體切除。`--check-freecad`、40,000 字元腳本以及工作流程語法均通過。跨平台執行狀態見工作流程。 [平台驗收](../tests/platform_kernel.py) · [GitHub Actions](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)

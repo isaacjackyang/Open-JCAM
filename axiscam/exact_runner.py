@@ -18,7 +18,7 @@ def run(descriptor, worker, python=None, lib=None):
     with tempfile.TemporaryDirectory() as tmp:
         try:
             result = subprocess.run(
-                kernel_command(python, lib, worker, tmp, lib),
+                kernel_command(python, lib, worker, tmp, lib, script=Path(tmp) / "worker.py"),
                 input=json.dumps(descriptor).encode(),
                 capture_output=True,
                 timeout=180,

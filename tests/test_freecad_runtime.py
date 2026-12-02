@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -34,3 +36,11 @@ class FreeCADRuntime(unittest.TestCase):
                 runtime.resolve_runtime(missing, tmp)
             self.assertIn(missing, str(error.exception))
             self.assertIn("--check-freecad", str(error.exception))
+
+    def test_large_kernel_script_preserves_stdin_and_arguments(self):
+        with tempfile.TemporaryDirectory(prefix="Open-JCAM CAD ") as tmp:
+            source = "#" + "x" * 40000 + "\nimport sys\nprint(sys.argv[1], sys.stdin.read())\n"
+            command = runtime.kernel_command(sys.executable, tmp, source, "tool position", script=Path(tmp) / "曲面.py")
+            self.assertLess(len(subprocess.list2cmdline(command)), 1000)
+            result = subprocess.run(command, input="42.5", text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.strip(), "tool position 42.5")
