@@ -668,7 +668,7 @@
   "原生曲面五軸球刀精修": "Five-axis ball finishing of native surfaces",
   "原生面接觸點與法線": "Native face contacts and normals",
   "原生面連接高度 Z (mm)": "Native face linking Z (mm)",
-  "從 STEP／IGES 取原生接觸點與法線。圓柱面與球面沿 UV 分道。凹面依所選刀具組件檢查可達性。修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。": "Gets native contact points and normals from STEP or IGES. Cylinders and spheres use UV passes. Concave faces are checked with the assigned tool assembly. Trimmed splines use setup X passes that stop at holes.",
+  "從 STEP／IGES 取原生接觸點與法線。圓柱面與球面沿 UV 分道。凹面依所選刀具組件檢查可達性。平面、圓錐面、環面與修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。": "Gets native contact points and normals from STEP or IGES. Cylinders and spheres use UV passes. Concave faces are checked with the assigned tool assembly. Planes, cones, tori and trimmed splines use setup X passes that stop at holes.",
   "凹面精修需要指定刀具組件。": "Assign a tool assembly for concave finishing.",
   "球刀半徑加留量超出凹面半徑。": "The ball radius and allowances exceed the concave radius.",
   "凹面精修的刀具伸出量需至少等於球刀直徑。": "Concave finishing requires stickout at least equal to the ball diameter.",

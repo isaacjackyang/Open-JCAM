@@ -177,6 +177,13 @@ def sample_face(part, shape, options):
     concave = False
     if isinstance(geometry, (part.BSplineSurface, part.BezierSurface)):
         contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance)
+    elif isinstance(geometry, (part.Plane, part.Cone, part.Toroid)):
+        # Planes, cones and tori keep their true trims: scan them like spline faces
+        # and classify concavity from the analytic principal curvatures.
+        contacts = trimmed_spline_rows(part, shape, face_index, transform, options, clearance,
+                                       periodic=True)
+        concave = analytic_concavity(part, in_setup(shape, transform).Faces[face_index - 1].Surface,
+                                     contacts, tool_offset)
     else:
         contacts, concave = radial_rows(part, face, geometry, transform, options, tool_offset)
     if concave or options["axis_search"] or options["rest_axial"]:
@@ -727,13 +734,19 @@ def check_cavity_access(part, model, rows, options, clearance):
             access_axes if any(entry or exit for entry,exit in access_axes) else [])
 
 
-def trimmed_spline_rows(part, shape, face_index, transform, options, clearance):
+def trimmed_spline_rows(part, shape, face_index, transform, options, clearance, periodic=False):
+    """Section a trimmed face by setup XZ planes and follow each section edge.
+
+    Spline faces must be non-periodic. Analytic cones and tori are periodic in
+    their parameters, but each sample is evaluated from its own (u, v), so a
+    section that crosses the seam only splits into separate passes.
+    """
     from FreeCAD import Vector
 
     model = in_setup(shape, transform)
     face = model.Faces[face_index - 1]
     surface = face.Surface
-    if surface.isUPeriodic() or surface.isVPeriodic():
+    if not periodic and (surface.isUPeriodic() or surface.isVPeriodic()):
         raise ValueError("native spline finishing requires a non-periodic face")
     box = face.BoundBox
     row_count = math.ceil(box.YLength / options["step"])
@@ -846,7 +859,57 @@ def radial_surface(part, geometry, u, v0, v1):
                 if v1 - v0 >= math.pi or a * b <= 1e-10 or min(abs(a), abs(b)) < 1e-7:
                     raise ValueError("native spherical face touches a pole")
                 return True, center, axis, curve.Radius
-    raise ValueError("native ball finishing requires an analytic cylinder or sphere")
+    raise ValueError("native ball finishing requires a plane, cylinder, cone, sphere, torus or spline face")
+
+
+def concave_radius(kind, point, normal, center, axis, major=0.0, minor=0.0):
+    """Smallest concave principal curvature radius at a contact, or None.
+
+    For a surface of revolution the parallel curvature is (n·e)/rho, with e the
+    unit radial from the axis (Meusnier); it is concave when the normal points
+    toward the axis. A torus adds its tube curvature 1/minor, concave when the
+    normal points toward the tube centre. Planes and cone generators are flat.
+    """
+    if kind == "plane":
+        return None
+    a = [v / math.sqrt(sum(w * w for w in axis)) for v in axis]
+    d = [p - c for p, c in zip(point, center)]
+    h = sum(x * y for x, y in zip(d, a))
+    radial = [x - h * y for x, y in zip(d, a)]
+    rho = math.sqrt(sum(x * x for x in radial))
+    radii = []
+    if rho > 1e-9:
+        e = [x / rho for x in radial]
+        ne = sum(x * y for x, y in zip(normal, e))
+        if ne < -1e-9:
+            radii.append(rho / -ne)
+        if kind == "torus":
+            tube = [x - major * y for x, y in zip(radial, e)]
+            tube_point = [h * x + y for x, y in zip(a, tube)]
+            length = math.sqrt(sum(x * x for x in tube_point))
+            if length > 1e-9 and sum(x * y for x, y in zip(normal, tube_point)) / length < -1e-9:
+                radii.append(minor)
+    return min(radii) if radii else None
+
+
+def analytic_concavity(part, surface, rows, tool_offset):
+    """True when any contact on a cone or torus is concave; checks the ball fits."""
+    if isinstance(surface, part.Plane):
+        return False
+    center, axis = list(surface.Center), list(surface.Axis)
+    if isinstance(surface, part.Cone):
+        kind, major, minor = "cone", 0.0, 0.0
+    else:
+        kind, major, minor = "torus", surface.MajorRadius, surface.MinorRadius
+    concave = False
+    for row in rows:
+        for point, normal, *_ in row:
+            radius = concave_radius(kind, point, normal, center, axis, major, minor)
+            if radius is not None:
+                concave = True
+                if tool_offset >= radius:
+                    raise ValueError("ball radius and allowances exceed the concave face radius")
+    return concave
 
 
 if __name__ == "__main__":
