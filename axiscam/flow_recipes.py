@@ -164,6 +164,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 or method == "mesh_radial"
                 or method == "mesh_spiral"
                 or method == "mesh_steep_shallow"
+                or method == "mesh_rest_corner"
                 or method == "surface_equidistant",
                 "wrong operation for selected CAD faces",
             )

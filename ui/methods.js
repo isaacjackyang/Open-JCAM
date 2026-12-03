@@ -17,6 +17,22 @@ function newMethod(key) {
   if (['XYZC','XYZA','XYZAC','tool_pose'].includes(spec.axes)) Object.assign(job,structuredClone(CAM_METHODS.rotary_example));
   return job;
 }
+// Climb, conventional or zigzag applies to 3-axis milling passes; the cores turn passes
+// around after planning. Drilling, tapping, turning and load-controlled paths keep theirs.
+function cutDirectionApplies(key) {
+  const spec = CAM_METHODS.methods[key];
+  return !!spec && spec.axes === "XYZ" && spec.family !== 2 && !CAM_METHODS.cut_direction.exempt.includes(key);
+}
+function cutDirectionSelect(job, changed) {
+  const def = CAM_METHODS.cut_direction.schema, control = el("select");
+  control.setAttribute("aria-label", "切削方向");
+  choices(control, Object.fromEntries(def.enum.map(v => [v, def["x-labels"][v]])), job.cut_direction ?? "planned");
+  control.onchange = () => {
+    if (control.value === "planned") delete job.cut_direction; else job.cut_direction = control.value;
+    changed();
+  };
+  return control;
+}
 function openMethod(key, imported) {
   methodKey=key;
   const job=imported || methodDrafts.get(key) || newMethod(key);
@@ -133,7 +149,7 @@ function methodPanel(host) {
   function field(owner,name,def){
     const label=el('label',def.title||name),complex=def.type==='array'||def.type==='object';
     const control=el(def.enum?'select':complex?'textarea':'input');
-    if(def.enum)choices(control,Object.fromEntries(def.enum.map(v=>[v,v])),owner[name]);
+    if(def.enum)choices(control,Object.fromEntries(def.enum.map(v=>[v,def['x-labels']?.[v]??v])),owner[name]);
     else if(complex){control.rows=3;control.value=JSON.stringify(owner[name]);}
     else {control.type='number';control.step=def.type==='integer'?1:'any';control.value=owner[name]??def.default;if(def.minimum!==undefined)control.min=def.minimum;if(def.maximum!==undefined)control.max=def.maximum;}
     inputs.set(name,control);
@@ -149,6 +165,7 @@ function methodPanel(host) {
   }
   if (key !== "native_ball_uv") for(const k of spec.fields)field(job.parameters,k,CAM_METHODS.fields[k]);
   for(const k of ['feed_mm_min','entry_feed_mm_min','spindle_rpm'])field(job,k,CAM_METHODS.common[k]);
+  if(cutDirectionApplies(key)){const label=el('label','切削方向');label.append(cutDirectionSelect(job,clear));grid.append(label);}
   if(job.limits){
     field(job,'pivot_mm',{type:'array',title:'旋轉中心 XYZ (mm)'});
     field(job,'limits',{type:'object',title:'XYZ 行程 (mm) 與 A/C 角度 (°)'});

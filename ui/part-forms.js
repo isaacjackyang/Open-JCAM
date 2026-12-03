@@ -434,7 +434,7 @@ function operationSettings(host, part, op, button, markDirty, cutting) {
     if (def.enum) {
       const l = el("label", def.title || key),
         f = el("select");
-      choices(f, Object.fromEntries(def.enum.map((v) => [v, v])), p[key]);
+      choices(f, Object.fromEntries(def.enum.map((v) => [v, def["x-labels"]?.[v] ?? v])), p[key]);
       l.append(f);
       grid.append(l);
       updates.push(() => {

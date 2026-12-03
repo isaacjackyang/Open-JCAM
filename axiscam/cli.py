@@ -18,7 +18,7 @@ def main():
     parser.add_argument(
         "command",
         choices=[
-            "materials","cutting-data","import-step","import-iges","import-stl","compare-cad","exact-stock","estimate-time","stock-history","prepare-native-face",
+            "materials","cutting-data","import-step","import-iges","import-stl","import-hypermill","compare-cad","exact-stock","estimate-time","stock-history","prepare-native-face",
             "plan",
             "simulate",
             "post",
@@ -68,6 +68,10 @@ def main():
             from .stl_import import import_bytes
             if not args.project:parser.error("import-stl requires an STL file")
             print(json.dumps(import_bytes(args.project.read_bytes(),args.project.name,args.stl_unit),ensure_ascii=False,allow_nan=False));return
+        if args.command=="import-hypermill":
+            from .hypermill import import_bytes as read_dwg
+            if not args.project:parser.error("import-hypermill requires a DWG file")
+            print(json.dumps(read_dwg(args.project.read_bytes(),args.project.name),ensure_ascii=False,allow_nan=False));return
         if args.command in ("import-step","import-iges"):
             from .step_import import import_file
             if not args.project:parser.error("import-step requires a STEP file")
