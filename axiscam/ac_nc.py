@@ -53,6 +53,67 @@ def bound(a, b, qa, qb, pivot, extent):
     return max(ea[0], eb[0]) + tip_curve + extent * (max(ea[1], eb[1]) + axis_curve)
 
 
+def post_options(project):
+    opt = {
+        k: v["default"]
+        for k, v in orient.SCHEMA["properties"]["ac_post"]["properties"].items()
+        if "default" in v
+    }
+    opt.update(project.get("ac_post", {}))
+    velocity = opt.get("axis_velocity", {})
+    acceleration = opt.get("axis_acceleration", {})
+    opt["velocity"] = [
+        velocity.get(k, opt["linear_mm_min"] if i < 3 else opt["rotary_deg_min"])
+        for i, k in enumerate(AXES)
+    ]
+    opt["acceleration"] = [acceleration.get(k) for k in AXES]
+    return opt
+
+
+def axis_minutes(delta, velocity, acceleration):
+    """Shortest time for one axis to travel delta in a block.
+
+    The post emits G61.1 (exact stop), so each block starts and ends at rest.
+    With an acceleration limit the axis follows a triangular or trapezoidal
+    speed profile; without one only the velocity limit applies.
+    """
+    if acceleration is None:
+        return delta / velocity
+    v = velocity / 60
+    if delta * acceleration <= v * v:
+        seconds = 2 * math.sqrt(delta / acceleration)
+    else:
+        seconds = delta / v + v / acceleration
+    return seconds / 60
+
+
+def block_axis_minutes(start, q, opt):
+    return max(
+        axis_minutes(abs(v - u), lim, acc)
+        for u, v, lim, acc in zip(start, q, opt["velocity"], opt["acceleration"])
+    )
+
+
+def peak_velocity(delta, minutes, acceleration):
+    """Peak axis speed (per minute) of a rest-to-rest move lasting minutes."""
+    if acceleration is None:
+        return delta / minutes
+    seconds = minutes * 60
+    disc = acceleration * acceleration * seconds * seconds - 4 * acceleration * delta
+    return (acceleration * seconds - math.sqrt(max(disc, 0))) / 2 * 60
+
+
+def tilt_deg(a):
+    return abs((a + 180) % 360 - 180)
+
+
+def singular(start, q, cone):
+    """Joint-linear block that turns C while the tool axis is near the C axis."""
+    if abs(q[4] - start[4]) <= 1e-9:
+        return False
+    return min(tilt_deg(start[3]), tilt_deg(q[3])) <= cone or start[3] * q[3] < 0
+
+
 def prepare(project, *, part_kinematics=False):
     if "method" in project:
         result=methods.plan(project)
@@ -67,11 +128,7 @@ def prepare(project, *, part_kinematics=False):
     if not part_kinematics and job["post"] != "linuxcnc":
         raise ValueError("virtual XYZAC post requires LinuxCNC")
     motion = result["motion"]
-    opt = {
-        k: v["default"]
-        for k, v in orient.SCHEMA["properties"]["ac_post"]["properties"].items()
-    }
-    opt.update(project.get("ac_post", {}))
+    opt = post_options(project)
     tool = job.get("tool_assembly")
     if "method" in job and job["method"] == "native_ball_uv":
         tool = job["parameters"]["native_source"].get("cavity_tool")
@@ -129,10 +186,19 @@ def prepare(project, *, part_kinematics=False):
             feed = job["feed_mm_min"]
         else:
             feed = opt["link_mm_min"]
+        if (
+            opt["singularity_policy"] == "reject"
+            and sample["kind"] == "cut"
+            and singular(start, q, opt["singularity_cone_deg"])
+        ):
+            raise ValueError(
+                f"pose {sample['pose']}: cut turns C within "
+                f"{opt['singularity_cone_deg']:g} deg of the C-axis singularity"
+            )
+        sample["target_mm_min"] = feed
         minutes = max(
             math.dist(previous["tip_mm"], sample["tip_mm"]) / feed,
-            max(abs(v - u) for u, v in zip(start[:3], q[:3])) / opt["linear_mm_min"],
-            max(abs(v - u) for u, v in zip(start[3:], q[3:])) / opt["rotary_deg_min"],
+            block_axis_minutes(start, q, opt),
             opt["min_block_s"] / 60,
         )
         blocks.append((sample, q, 1 / minutes))
@@ -194,6 +260,21 @@ def readback(project, nc, plan, stock_sim=False):
     ):
         raise ValueError("invalid XYZAC program envelope, spindle or block count")
     pivot = project["pivot_mm"]
+    opt = post_options(project)
+    limits = dict(
+        model=(
+            "rest_to_rest_exact_stop"
+            if any(a is not None for a in opt["acceleration"])
+            else "average_velocity"
+        ),
+        axis_limited_blocks=0,
+        min_cut_feed_ratio=None,
+        max_axis_peak_velocity=[0.0] * 5,
+        singularity_cone_deg=opt["singularity_cone_deg"],
+        singular_blocks=0,
+        singular_cut_blocks=0,
+        max_singular_c_step_deg=0.0,
+    )
     seconds = max_bound = max_tip = max_axis = 0.0
     previous = None
     trace = []
@@ -222,6 +303,8 @@ def readback(project, nc, plan, stock_sim=False):
                     f"line {number}: joint interpolation tolerance exceeded"
                 )
             seconds += 60 / f
+            if not stock_sim:
+                motion_limits(limits, sample, blocks[i - 1][0], previous, q, f, opt)
         if stock_sim:
             sources.append(number)
             positions = (
@@ -250,7 +333,31 @@ def readback(project, nc, plan, stock_sim=False):
         max_endpoint_axis_deg=max_axis,
         max_interpolation_bound_mm=max_bound,
         initial_xyzac=blocks[0][1],
+        motion_limits=limits,
     )
+
+
+def motion_limits(report, sample, before, start, q, f, opt):
+    minutes = 1 / f
+    distance = math.dist(before["tip_mm"], sample["tip_mm"])
+    target = sample["target_mm_min"]
+    if block_axis_minutes(start, q, opt) > distance / target:
+        report["axis_limited_blocks"] += 1
+    cut = sample["kind"] == "cut"
+    if cut and distance > 1e-9:
+        ratio = distance * f / target
+        if report["min_cut_feed_ratio"] is None or ratio < report["min_cut_feed_ratio"]:
+            report["min_cut_feed_ratio"] = ratio
+    for k, (u, v, acc) in enumerate(zip(start, q, opt["acceleration"])):
+        report["max_axis_peak_velocity"][k] = max(
+            report["max_axis_peak_velocity"][k], peak_velocity(abs(v - u), minutes, acc)
+        )
+    if singular(start, q, opt["singularity_cone_deg"]):
+        report["singular_blocks"] += 1
+        report["singular_cut_blocks"] += cut
+        report["max_singular_c_step_deg"] = max(
+            report["max_singular_c_step_deg"], abs(q[4] - start[4])
+        )
 
 
 def simulate(project, nc):

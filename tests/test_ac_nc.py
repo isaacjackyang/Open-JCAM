@@ -83,6 +83,72 @@ class AcPost(unittest.TestCase):
                     )
                 start = end
 
+    def test_axis_velocity_and_acceleration_limits(self):
+        # G61.1 stops every block, so each axis must fit a rest-to-rest
+        # trapezoid (or triangle) inside the programmed block time.
+        p = self.project | {
+            "ac_post": {
+                "axis_velocity": {"X": 2000, "C": 3600},
+                "axis_acceleration": {"X": 400, "Y": 500, "Z": 300, "A": 900, "C": 1800},
+            }
+        }
+        vel = [2000, 3000, 3000, 900, 3600]
+        acc = [400, 500, 300, 900, 1800]
+        python, native = nc.post(p), rust("post", p)
+        self.assertEqual(python["nc"], native["nc"])
+        report = python["readback"]["motion_limits"]
+        self.assertEqual(report["model"], "rest_to_rest_exact_stop")
+        for key, value in report.items():
+            if isinstance(value, list):
+                for u, v in zip(value, native["readback"]["motion_limits"][key]):
+                    self.assertAlmostEqual(u, v, places=9)
+            elif isinstance(value, float):
+                self.assertAlmostEqual(value, native["readback"]["motion_limits"][key], places=12)
+            else:
+                self.assertEqual(value, native["readback"]["motion_limits"][key])
+        for peak, limit in zip(report["max_axis_peak_velocity"], vel):
+            self.assertLessEqual(peak, limit * (1 + 1e-9))
+        code = python["nc"].splitlines()
+        start = axes(code[2])
+        for line in code[5:-3]:
+            end = axes(line)
+            seconds = 60 / float(line.split(" F")[1])
+            for d, v, a in zip(map(abs, (e - s for s, e in zip(start, end))), vel, acc):
+                v /= 60
+                need = 2 * math.sqrt(d / a) if d * a <= v * v else d / v + v / a
+                self.assertGreaterEqual(seconds * (1 + 1e-8) + 1e-9, need)
+            start = end
+        self.assertGreater(
+            python["readback"]["programmed_seconds"],
+            self.python["readback"]["programmed_seconds"],
+        )
+        self.assertEqual(self.python["readback"]["motion_limits"]["model"], "average_velocity")
+
+    def test_uniform_axis_velocity_matches_legacy_limits(self):
+        p = self.project | {
+            "ac_post": {
+                "axis_velocity": dict(X=3000, Y=3000, Z=3000, A=900, C=900)
+            }
+        }
+        for generate in (nc.post, lambda p: rust("post", p)):
+            self.assertEqual(generate(p)["nc"], self.python["nc"])
+
+    def test_singularity_report_and_reject(self):
+        # A 1 degree side tilt keeps the tool near the C axis, so C turns
+        # while A is inside the default 2 degree singular cone.
+        p = fixture("cavity.orientation.json") | {"side_deg": 1}
+        for generate in (nc.post, lambda p: rust("post", p)):
+            report = generate(p)["readback"]["motion_limits"]
+            self.assertGreater(report["singular_cut_blocks"], 0)
+            self.assertGreater(report["max_singular_c_step_deg"], 0)
+            self.assertLessEqual(report["max_axis_peak_velocity"][4], 900 * (1 + 1e-9))
+            strict = p | {"ac_post": {"singularity_policy": "reject"}}
+            with self.assertRaisesRegex(ValueError, "C-axis singularity"):
+                generate(strict)
+        clean = self.python["readback"]["motion_limits"]
+        self.assertEqual(clean["singular_blocks"], 0)
+        self.assertEqual(clean["singularity_cone_deg"], 2)
+
     def test_readback_rejects_tampered_program(self):
         code = self.python["nc"]
         first = code.splitlines()[5]

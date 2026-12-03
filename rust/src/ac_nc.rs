@@ -23,8 +23,67 @@ struct Block {
     sample: Sample,
     q: Joints,
     feed: f64,
+    target: f64,
+}
+/// Axis limits of the XYZAC post. Velocities are per minute; accelerations
+/// are per second squared and optional.
+struct Limits {
+    velocity: [f64; 5],
+    acceleration: [Option<f64>; 5],
+    cone: f64,
+    reject: bool,
+}
+impl Limits {
+    fn from(project: &Value, opt: &dyn Fn(&str) -> f64) -> Self {
+        let post = &project["ac_post"];
+        Limits {
+            velocity: std::array::from_fn(|i| {
+                post["axis_velocity"][AXES[i]].as_f64().unwrap_or_else(|| {
+                    opt(if i < 3 { "linear_mm_min" } else { "rotary_deg_min" })
+                })
+            }),
+            acceleration: std::array::from_fn(|i| post["axis_acceleration"][AXES[i]].as_f64()),
+            cone: opt("singularity_cone_deg"),
+            reject: post["singularity_policy"] == "reject",
+        }
+    }
+    fn block_minutes(&self, start: &Joints, q: &Joints) -> f64 {
+        (0..5)
+            .map(|k| axis_minutes((q[k] - start[k]).abs(), self.velocity[k], self.acceleration[k]))
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+/// Shortest rest-to-rest time (minutes) for one axis; G61.1 stops every block.
+fn axis_minutes(delta: f64, velocity: f64, acceleration: Option<f64>) -> f64 {
+    let Some(acc) = acceleration else {
+        return delta / velocity;
+    };
+    let v = velocity / 60.;
+    let seconds = if delta * acc <= v * v {
+        2. * (delta / acc).sqrt()
+    } else {
+        delta / v + v / acc
+    };
+    seconds / 60.
+}
+fn peak_velocity(delta: f64, minutes: f64, acceleration: Option<f64>) -> f64 {
+    let Some(acc) = acceleration else {
+        return delta / minutes;
+    };
+    let seconds = minutes * 60.;
+    let disc = acc * acc * seconds * seconds - 4. * acc * delta;
+    (acc * seconds - disc.max(0.).sqrt()) / 2. * 60.
+}
+fn tilt_deg(a: f64) -> f64 {
+    ((a + 180.).rem_euclid(360.) - 180.).abs()
+}
+/// A joint-linear block that turns C while the tool axis is near the C axis.
+fn singular(start: &Joints, q: &Joints, cone: f64) -> bool {
+    (q[4] - start[4]).abs() > 1e-9
+        && (tilt_deg(start[3]).min(tilt_deg(q[3])) <= cone || start[3] * q[3] < 0.)
 }
 struct Plan {
+    limits_axes: Limits,
     blocks: Vec<Block>,
     pivot: Point,
     extent: f64,
@@ -125,6 +184,7 @@ fn prepare_mode(project: &Value, part_kinematics: bool) -> Result<Plan> {
         })
     };
     let tol = opt("interpolation_mm");
+    let axes = Limits::from(project, &opt);
     let tool = if job["method"] == "native_ball_uv" {
         job["parameters"]["native_source"].get("cavity_tool")
     } else {
@@ -197,23 +257,31 @@ fn prepare_mode(project: &Value, part_kinematics: bool) -> Result<Plan> {
             } else {
                 opt("link_mm_min")
             };
+            let cut = poses[sample.pose]["kind"] == "cut";
+            if axes.reject && cut && singular(&prev.q, &q, axes.cone) {
+                return Err(format!(
+                    "pose {}: cut turns C within {} deg of the C-axis singularity",
+                    sample.pose, axes.cone
+                ));
+            }
             let minutes = (distance(prev.sample.tip_mm, sample.tip_mm) / speed)
-                .max(delta_max(&prev.q[..3], &q[..3]) / opt("linear_mm_min"))
-                .max(delta_max(&prev.q[3..], &q[3..]) / opt("rotary_deg_min"))
+                .max(axes.block_minutes(&prev.q, &q))
                 .max(opt("min_block_s") / 60.);
-            1. / minutes
+            (1. / minutes, speed)
         } else {
-            0.
+            (0., 0.)
         };
         let cut = poses[sample.pose]["kind"] == "cut";
         blocks.push(Block {
             sample,
             q,
-            feed,
+            feed: feed.0,
+            target: feed.1,
             cut,
         });
     }
     Ok(Plan {
+        limits_axes: axes,
         blocks,
         pivot,
         limits,
@@ -311,6 +379,11 @@ fn readback(plan: &Plan, nc: &str, stock: Option<&Value>) -> Result<Value> {
         return Err("invalid XYZAC program envelope, spindle or block count".into());
     }
     let (mut seconds, mut max_bound, mut max_tip, mut max_axis) = (0_f64, 0_f64, 0_f64, 0_f64);
+    let axes = &plan.limits_axes;
+    let mut axis_limited = 0;
+    let mut min_ratio: Option<f64> = None;
+    let mut peak = [0_f64; 5];
+    let (mut singular_blocks, mut singular_cuts, mut singular_step) = (0, 0, 0_f64);
     let mut previous = None;
     let mut trace = Vec::new();
     let mut sources = Vec::new();
@@ -345,6 +418,27 @@ fn readback(plan: &Plan, nc: &str, stock: Option<&Value>) -> Result<Value> {
                 ));
             }
             seconds += 60. / f;
+            if stock.is_none() {
+                let minutes = 1. / f;
+                let dist = distance(plan.blocks[i - 1].sample.tip_mm, b.sample.tip_mm);
+                if axes.block_minutes(&start, &q) > dist / b.target {
+                    axis_limited += 1;
+                }
+                if b.cut && dist > 1e-9 {
+                    let ratio = dist * f / b.target;
+                    if min_ratio.is_none_or(|r| ratio < r) {
+                        min_ratio = Some(ratio);
+                    }
+                }
+                for k in 0..5 {
+                    peak[k] = peak[k].max(peak_velocity((q[k] - start[k]).abs(), minutes, axes.acceleration[k]));
+                }
+                if singular(&start, &q, axes.cone) {
+                    singular_blocks += 1;
+                    singular_cuts += b.cut as usize;
+                    singular_step = singular_step.max((q[4] - start[4]).abs());
+                }
+            }
         }
         if stock.is_some() {
             sources.push(number);
@@ -383,7 +477,12 @@ fn readback(plan: &Plan, nc: &str, stock: Option<&Value>) -> Result<Value> {
     Ok(
         json!({"verification":"linuxcnc_g93_virtual_readback","feed_blocks":plan.blocks.len()-1,
         "programmed_seconds":seconds,"max_endpoint_tip_mm":max_tip,"max_endpoint_axis_deg":max_axis,
-        "max_interpolation_bound_mm":max_bound,"initial_xyzac":plan.blocks[0].q}),
+        "max_interpolation_bound_mm":max_bound,"initial_xyzac":plan.blocks[0].q,
+        "motion_limits":{
+            "model":if axes.acceleration.iter().any(Option::is_some){"rest_to_rest_exact_stop"}else{"average_velocity"},
+            "axis_limited_blocks":axis_limited,"min_cut_feed_ratio":min_ratio,"max_axis_peak_velocity":peak,
+            "singularity_cone_deg":axes.cone,"singular_blocks":singular_blocks,"singular_cut_blocks":singular_cuts,
+            "max_singular_c_step_deg":singular_step}}),
     )
 }
 pub fn simulate(project: &Value, nc: &str) -> Result<Value> {
