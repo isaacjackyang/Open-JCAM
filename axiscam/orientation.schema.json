@@ -84,6 +84,81 @@
           "minimum": 1e-05,
           "maximum": 0.00045,
           "default": 0.00045
+        },
+        "axis_velocity": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "X": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "Y": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "Z": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "A": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "C": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          }
+        },
+        "axis_acceleration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "X": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 100000
+            },
+            "Y": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 100000
+            },
+            "Z": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 100000
+            },
+            "A": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 100000
+            },
+            "C": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 100000
+            }
+          }
+        },
+        "singularity_cone_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30,
+          "default": 2
+        },
+        "singularity_policy": {
+          "enum": [
+            "axis_limited",
+            "reject"
+          ],
+          "default": "axis_limited"
         }
       }
     },
