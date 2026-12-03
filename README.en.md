@@ -1,0 +1,518 @@
+# Open-JCAM 0.10
+
+English · [繁體中文](README.md)
+
+Open-JCAM is an open-source multi-axis CAD/CAM workbench with a built-in **Model Context Protocol (MCP)** server. You can pick faces, choose tools and sequence operations in the CAD view, or hand the same workpiece project to an MCP-capable AI agent such as Hermes and ask it to call the local CAM core to compute toolpaths, run simulations, estimate machining time, and generate and read back G-code.
+
+The design documents linked below (SDD, requirements, method tables and UI specifications) are written in Traditional Chinese.
+
+## CAM with an AI agent
+
+The Python and Rust editions expose the same 34 MCP tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+
+**Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
+
+> Use open-jcam to process the attached workpiece. Plan the toolpath and run the simulation, then list the cutting time, the total programmed motion time, and which machine action times are still missing. Finally generate G-code, send it back to Open-JCAM for verification, and tell me which command was used for the arcs.
+
+The agent can call `plan_toolpath`, `simulate`, `estimate_machining_time`, `postprocess` and `verify_nc` in turn. With the example's original settings, cutting takes about **28.27 s**, programmed motion including entry, retract and positioning totals **41.95 s**, and the arcs are output as `G3`. Tool change, spindle start and spindle stop times are not configured, so the full cycle time remains incomplete.
+
+On Windows, double-click `INSTALL_HERMES_MCP.cmd` to connect Hermes. Other stdio MCP clients can use either the Python or the Rust server. [Hermes installation](#install-the-hermes-agent-mcp-on-windows) · [General connection settings and tool list](#python-rust-and-mcp)
+
+## Machining capabilities
+
+The executable workflows include ball-end surface machining from STL, simultaneous A/C toolpaths from triangle meshes, three-axis flat-end milling, virtual rotary-table kinematics, three-dimensional ball-end stock removal, XYZC mill-turn operation interlocks, three-axis linear NC drafts for five controllers, and a LinuxCNC five-axis post with NC cutting simulation for a virtual A/C dual-rotary table. The Python and Rust cores run independently. The offline HTML uses WebAssembly compiled from the same Rust core.
+
+For product goals, the user's machining intent and each verifiable test piece, see the [requirements traceability table](docs/requirements.zh-TW.md) and the [software design description](docs/SDD.zh-TW.md).
+
+The "Language" menu at the top right switches between Traditional Chinese and English. The first launch uses Traditional Chinese. To add a translation or build offline, see the [interface language notes](docs/i18n.zh-TW.md).
+
+## Start the workbench on Windows
+
+Double-click `START_UI.cmd` in the project folder. The repository ships a prebuilt workbench, so it works on first launch. The launcher prefers the project's `.venv` or a system Python 3.10 or later and opens the local workbench in your default browser; keep the Command Prompt window open while you work. Without Python it opens the offline HTML directly. STEP/IGES import and exact solid simulation need the local service and a compatible FreeCAD environment; install the Python dependencies with `python -m pip install .`.
+
+In a Git clone, double-click `UPDATE.cmd` to update from the tracking branch of the current branch, then run `START_UI.cmd` again. If the local and remote branches have diverged, the window keeps the Git messages for you to read.
+
+### Install the Hermes Agent MCP on Windows
+
+First confirm that `hermes --version` runs in the terminal where you normally start Hermes, then double-click `INSTALL_HERMES_MCP.cmd` in the project root. The installer prefers the Windows build of Hermes, installs Open-JCAM into the project's `.venv`, registers the stdio server with `hermes mcp add open-jcam`, and tests the connection with `hermes mcp test open-jcam`. Choose the tools as Hermes prompts; when reinstalling, Hermes may ask whether to update the existing registration of the same name. Afterwards, open a new Hermes conversation and type "Use open-jcam's list_capabilities to list the machining capabilities."
+
+WSL is only needed when Hermes is installed inside WSL2. If no Windows build is found, the installer tries the default WSL distribution. You can also run `INSTALL_HERMES_MCP.cmd --wsl Ubuntu` from a Windows Command Prompt to name an installed distribution. In that case the Linux-side Hermes registers the Linux executable, and the virtual environment lives under that user's data directory in `open-jcam/mcp-venv`. Both environments need Python 3.10 or later; on Ubuntu, creating the virtual environment needs python3-venv. STEP/IGES and exact stock removal need FreeCAD configured in the environment that runs the MCP server. [Hermes MCP documentation](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
+
+### Check the FreeCAD import environment on Windows
+
+From a Command Prompt in the project folder, run `START_UI.cmd --check-freecad`. Once you see `FreeCAD and Part OK` along with the Python and module paths, run `START_UI.cmd` and import `examples/drill-plate.step`. If an older version was running, close the old workbench's command window first.
+
+The workbench looks for FreeCAD in the standard install locations and on PATH, pairs the Python and native modules of the same installation, and only uses them for STEP/IGES import or exact stock removal after FreeCAD and Part actually load. If FreeCAD is not installed yet, install the Windows build from the [FreeCAD website](https://www.freecad.org/downloads.php). For a portable or custom installation, set the paths in the same Command Prompt. The example below uses `D:\CAD\FreeCAD`; the second variable must point to the folder that actually contains `FreeCAD.pyd` (usually bin or lib).
+
+```bat
+set "AXISCAM_FREECAD_PYTHON=D:\CAD\FreeCAD\bin\python.exe"
+set "AXISCAM_FREECAD_LIB=D:\CAD\FreeCAD\bin"
+START_UI.cmd --check-freecad
+```
+
+## Workpiece projects in the CAD workspace
+
+In the "CAD machining workspace", click **New workpiece project**. One project corresponds to one workpiece, and you choose its machine and tool library when you create it. The machine's axis configuration, travel and post, and the tool library's pockets, tools and holder dimensions, are all saved with the workpiece. You can start from the virtual machine, a saved machine profile, the built-in tool library or a named `.tools.json` tool library file.
+
+1. Under "Workpiece and model", load a STEP/IGES file, or choose "Set project stock" to start from a block. A project can be saved before it has any operations.
+2. Select faces or edges, a setup, a method and a tool in the CAD view, or add parametric operations from the "Method library". Adjust order and cutting conditions under "Machining operations". To reuse the tool set, name it under "Part tool library" and export it.
+3. Under "Cutting simulation", check pass-by-pass stock removal for this workpiece. XYZC workpieces show mill-turn verification and the remaining-stock section by default.
+4. Under "Export G-code", verify the whole part, then click "Verify and export part NC" to get the program. "Open workpiece project" reads a `.part.json` and returns to that workpiece's CAD view.
+
+### Local workpiece revisions
+
+In a workbench opened from `START_UI.cmd`, click "Local workpiece revisions". Enter a workpiece ID and use revision number 0 for the first save. Later saves use the revision you loaded as the base, and you can also open a specific historical revision. If another workbench or tool saves in the meantime, a stale base gets a conflict message.
+
+The local workbench, the `project-revision` command of both CLIs and the `project_revision` tool of both MCP servers share `OPEN_JCAM_DATA_DIR/projects`. With the default settings the data lives in `.open-jcam/projects` under your home directory. Writing requires a file system with hard-link support, such as NTFS or ext4. Save a full workpiece JSON with `{"project_id":"shaft","expected_revision":0,"project":…}`. Passing only `project_id` reads the latest snapshot; add `revision_number` to read a historical revision.
+
+### Carry rest stock across setups
+
+In the CAD machining feature tree, choose "Rest roughing from previous height grid" or "Planar rest machining", then pick the rest-stock source operation and the target setup. Choose "Reuse aligned height grid" or "Reproject height grid into setup". When reprojecting you can set a different cell size, translation and rotation. If the setup changes the Z direction and the source operation did not record a bottom, enter the stock bottom Z in the source setup's coordinates. The target setup's XY origin must place the transformed stock in the first quadrant, and its Z0 must reach the top of the transformed stock.
+
+Reprojection maps each material column of the original height grid into the new setup and keeps, for each cell, the highest point where material may exist. Coarse cells and tilt can make this conservative upper bound keep extra material. The CLI and MCP can set `stock_from` and `stock_transfer` on the downstream operation. An empty object works for reprojection with parallel Z or to inherit a known bottom; `stock_transfer.source_bottom_mm` sets the source bottom. Each direction allows at most 48 cells. [Acceptance and scope](docs/SDD.zh-TW.md)
+
+### Play virtual rotary tables and mill-turn twins from NC
+
+Open the CAD "Digital twin" for a virtual XYZ, XYZA or XYZAC milling workpiece. You can read back the current workpiece's NC, or load NC generated from the same workpiece. The view shows the read-back axis values, line numbers and G93/G94 command times, and drives the virtual table and tool. You can pick a pass, change speed, step, or jump straight to the result of that pass. Voxel stock removal for flat, ball and axial drills starts from the stock block or the CAD bounding box, and the view labels the sampling cell size. The workbench also keeps the planning view so you can inspect blocked operations.
+
+`python -m open_jcam replay-nc examples/indexed-side.part.json` reads back the automatically generated NC; add `--nc path/to/part.ngc` to load an existing program. The Rust CLI accepts the same command. Replay supports linear motion and XY arcs for the LinuxCNC, FANUC, Mitsubishi and Siemens virtual templates. Original GRBL supports a single-tool three-axis subset. The LinuxCNC test pieces are also checked with an independent interpreter. Acceptance against measured machine timing and OEM settings is described in the SDD. [Acceptance and to-do](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
+
+A virtual LinuxCNC XYZC machine can use the same tab. The sleeve example shows turning and live-tool operations and the controlled C angle, and each pass's details lead to the lines with tool changes, spindle commands, M66 and other actions. Synchronized threading uses G33, and mill templates that support the cycle also replay G33.1 plunges and returns. The 3D mill-turn view and Z section show the remaining stock as the tool moves. You can change speed, play pass by pass, step one position at a time, go back or jump to a single pass's result, and cut surfaces are colored by pass. The synchronization details show signed revolutions derived from S, K and M3/M4.
+
+Run `python -m open_jcam replay-nc examples/reclamp-thread.part.json` to see turning, live tooling, a flip and G33 stock removal. The Rust CLI accepts the same command, and the MCP tool is `replay_rotary_nc`. For XYZC, `chuck_replay` stores the stock in `initial_rows` and the cut intervals for each NC position in `events`. After NC readback succeeds, axis values can still be replayed when the stock is missing or the per-segment computation exceeds its budget.
+
+### Save and reuse 3D rest stock
+
+Virtual XYZA/XYZAC can compute voxel stock removal in the "Digital twin" starting from an explicit stock block or the CAD bounding box. For XYZ, first set a simulation stock with thickness. After reading back the NC, move to the position you want to hand over and click "Export current 3D stock" to save a `.stock.json`. Open the same tab on the follow-up milling workpiece and click "Import 3D stock" to continue simulating with the next NC. The stock cells stay in the original material coordinates, and the target setup may rotate or flip the part. If the stock file came from CAD, the target workpiece must use the same CAD version and model placement. Imported stock is saved with the workpiece project, and "Restore original blank" switches back.
+
+Python, Rust and MCP return `milling_replay.initial`, `events` and `remaining` in the same format. The CLI uses `replay-nc` and the MCP tool is `replay_rotary_nc`. Put `remaining` into the next workpiece's `milling_stock` to continue removal. Holes and cavities are kept at the voxel resolution.
+
+In the "Stock from previous tool" panel of "Rest roughing from previous height grid" or "Planar rest machining", set "Rest machining stock source" to "Earlier toolpaths in this project" or "Imported 3D stock". The earlier-toolpath mode computes the actual removal of earlier NC from the simulation stock, the CAD bounding box or an imported starting stock. Recomputing the rest pass follows the current operation order and trims the air moves of fixed-axis flat-end cuts using the target height grid and allowance. "Five-axis ball finishing of native surfaces" can use the same stock sources. The system can skip entire air passes and also skip confirmed air sections within a pass. Retract and rejoin checks against the original CAD, rest stock, fixtures and machine travel must pass. Deep cavities and undercuts reuse the toolpaths native finishing can produce and verifiable axial exits. [Rest settings](docs/machining-methods.zh-TW.md#依三維剩料裁切清角刀路)
+
+### Compare MTConnect telemetry
+
+Open the "Digital twin" in the CAD workspace, read back the NC, then expand "MTConnect telemetry". You can load `Position/ACTUAL` observations from MTConnectStreams XML, or enter an MTConnect `/current` URL that the browser may read cross-origin and click "Connect in read-only mode" to fetch a position snapshot every second. For cross-origin access, allow the workbench origin in the MTConnect agent's CORS settings.
+
+You can try it with the arc workpiece and the bundled telemetry file. Choose `virtual-mill`, map X, Y and Z to `x-act`, `y-act` and `z-act`, set the multipliers to −1, 1 and 25.4 and the offsets to 0, −4 and 0. Enter `2026-12-02T08:00:00Z` as the start time; the first position shows the derived tool tip (2.000, 0.000, 38.100) mm. Change the start time to `2026-12-02T08:00:00.600Z` to see the X signal become unavailable. [Arc workpiece](examples/arc.part.json) · [Telemetry example](examples/arc.mtconnect.xml)
+
+Each position aligns the NC command time with the telemetry time and shows the commanded value, measured value and deviation separately. When data is stale, missing, delayed or unavailable, the item keeps its status and omits the value. The saved JSON includes the observations, source and acquisition time, axis mapping, offsets and alignment settings, so you can compare again after reopening. The workbench's cutting results still come from simulation. One-second snapshots are meant for observation and checking; on-site coordinates and cycle times still need verification on the machine.
+
+For synchronized cutting you can also enter a "Continuous spindle angle data ID". The source can be `Position/ACTUAL` or `Angle/ACTUAL` from the XML, converted to degrees with a multiplier. When a G33 or G33.1 synchronized block is selected, the program and encoder signed angular travel are compared between the aligned start and end times. Both ends need usable observations. Relative angular travel comparison is supported; the machine's spindle index zero, controller timing and PLC waits still need on-site verification.
+
+## Multiple objects and automatic fixture avoidance
+
+In the workpiece's CAD workspace, click **Scene objects and fixtures**. You can add several STEP, IGES, STL or `.cad.json` files at once, select a part in the view or the list, mark it as a "Fixture" or a "Reference part", and give an XYZ offset. Newly added objects default to fixtures. If the original assembly already shares a coordinate system, keep the offset at 0. If the main model is a multi-solid STEP/IGES, select the solid to machine in the local workbench and click "Use as workpiece and convert remaining solids to fixtures". The workbench saves a separate STEP of the machined solid for face selection and exact stock removal.
+
+Use "Move workpiece" or "Rotate workpiece" in the workpiece window to position the main model. In the scene you can also select a fixture or reference part and enter an XYZ displacement, or align a base point to a target point on another part. After choosing a rotation center you can rotate about the model's X, Y or Z axis. [Positioning and snapping](docs/workbench-ui.zh-TW.md#移動旋轉與鎖點)
+
+- **Lift over automatically** retracts before entering a fixture's protected zone and plunges again at a machinable position after passing the fixture.
+- **Detour first** tries to go around the side of the fixture at the safe height of the specified stock block. The route must stay within axis travel and avoid other fixtures; if no side route works, it falls back to lifting.
+- **Preview fixture avoidance path** shows each operation's yellow avoidance segments and the number of shadowed cutting segments. Shadowed areas keep their material, and another operation can clear them after the fixture is moved. Pass-by-pass simulation, machining time, part NC and readback all share the recomputed toolpath.
+
+Fixture shapes use conservative bounding boxes, plus the CAD chord tolerance, the envelope of the tool and both holder sections, and the fixture safety clearance (2 mm by default). Fixed XYZ operations can lift or detour; XY arcs near fixtures are output as G1 at the method's chord tolerance and then checked.
+
+Virtual XYZA/XYZAC checks fixtures that move with the table along the actual XYZAC interpolation. On a collision it first lifts along machine +Z, then rejoins from a position confirmed to be above the stock. Specify the stock block bounds or import 3D stock so the retract height can be computed. The avoidance safe plane defaults to setup Z plus 5 mm and is raised further for rotating fixtures and stock. Blocked feed segments are listed in the twin replay.
+
+Four- and five-axis rotary-table flat or ball operations can enable "Keep cuts with verified rejoins" under "Scene objects and fixtures". In blocked passes the planner looks for continuous collision-free original feed segments and only rejoins them when the tool assembly can safely enter and leave from above the stock. Clearance can be verified with an explicit stock block or imported 3D stock. The preview and twin show the number of rejoined and left-material segments.
+
+Virtual XYZC treats scene fixtures as rotating with the chuck and workpiece. Live-tool positioning and C-axis simultaneous moves are checked by sweeping at the programmed angles; turning and synchronized threading check the full-revolution envelope of chuck fixtures. When an indexing move is blocked, the planner first tries machine +X or +Z according to the setup's retract direction; automatic rejoin needs a cylindrical stock. Live tooling can skip unreachable local cuts and marks them in the replay. Turning or synchronized cutting stops planning when blocked.
+
+In the machine profile's component JSON you can set `fixture_clearance_bodies` to list the component IDs that should be swept against scene fixtures, for example `["turret"]`. The preview and twin show the number of avoidance and left-material segments. A collision at park, exceeded travel, an unsafe rejoin or fully blocked cutting all stop planning. [Avoidance acceptance](tests/test_fixture_routing.py)
+
+## CAD surface accuracy and exact stock removal
+
+Run `python scripts/open_workbench.py` to open the local workbench. Drag an STL into the CAD workspace or import it into a workpiece project with "Open STEP / IGES / STL file": smooth regions (adjacent triangles within 30°) become selectable faces, and open boundaries and ridges become selectable edges. The topology is computed by the Python core (local workbench) or the Rust core (WebAssembly in the offline HTML), and both produce the same output. STEP (.step, .stp) and IGES (.igs, .iges) can be dragged into "STEP / IGES model" to create operations directly from faces or edges, including equidistant, radial or spiral surface machining. The original CAD bytes are saved with newly imported parts for rebuilding and exact solid comparison.
+
+**Safe plane and Z range**　Fixed-axis milling operations that support "Limit machining region" can set `safe_plane_mm` (all linking moves use this height) and `z_range` (`top_mm`, `bottom_mm`, and `bottom_mode` of `trim` or `clamp` to flatten at the lower limit), in setup coordinates. Both cores trim cuts outside the range, drop plunges that no longer cut anything, and reconnect through the safe plane; a safe plane below the machining height is rejected. The workbench sets these in the feature tree's toolpath editor and draws the planes in the 3D view.
+
+**Computation progress**　Both cores report stages while planning a part: per operation (operation i of n), assembling the machine trace, and checking fixture shadowing. Add `--progress` to the CLI or set `AXISCAM_PROGRESS=1` to print `{"progress":{"stage":…,"done":…,"total":…}}` line by line on stderr; the workbench's WebAssembly shows the same stages in its progress bar through the `env.progress` import.
+
+"Surface tessellation chord tolerance" is in millimetres. The default 0.05 mm is fine for a general preview; to check finishing detail, reduce it to suit the drawing tolerance and recompute. "Retessellate with chord tolerance" rebuilds from the original STEP/IGES. Retessellating the same source file can keep the topology IDs. STL is already a triangle mesh; to improve its original chord error, re-export from CAD. Toolpath chord tolerance, stepover, position spacing and scallop height are set per method.
+
+After importing a new version, click "Update part model to this version" in the CAD workspace. The workbench overlays faces and edges using the original STEP/IGES position, orientation and full geometry, and keeps operation selections and machining regions that have exactly one match. STL is matched by actual size and identical triangles and edge points. Operations with references that need reselecting can still be saved and reopened, but must be reselected before verification and NC output. If 3D stock exclusive to the old version was imported, you can use the original blank or import new stock. [CAD revision workflow](docs/workbench-ui.zh-TW.md#更新-cad-版本)
+
+Without a model, click "New part without model" under "Part project" to start from a 60 × 30 × 10 mm virtual block and an editable straight-slot operation. Under the simulation stock settings, enter length, width, height, minimum X/Y and top Z, then click "Apply virtual stock" to run the selected mode. The block position uses setup coordinates; both simulation modes share these settings, and they are saved with the part project.
+
+Under "Part project → Cutting simulation mode", choose "Exact · solid Boolean removal" and click "Pass-by-pass stock and rest inspection". During pass-by-pass playback, local Open CASCADE computes the solid removal at the current tool position, and the finished view shows the stock, rest material outside the finished part and missing material on the finished part. This mode subtracts finite-flute-length tool sweeps from the block. It supports fixed-XYZ flat, ball and axial drills and flat-end XY arcs. Virtual 3+1 and 3+2 indexed machining transforms fixed-orientation tool sweeps back into the first operation's setup coordinates; all operations share the same stock, and cut faces are colored per pass. The stock source follows the simulation stock settings or the CAD bounding box. In solid mode the display chord tolerance is only for drawing, and the grid size does not affect volume computation. Material cut during positioning moves is also counted as removal, and the number of contact segments is reported.
+
+Fixed-axis V-bit engraving, chamfering, deburring, countersinking, T-slots and dovetails can also play back in exact mode. Tapered cutters are built from the part tool library's tip angle, diameter and effective flute length. Older tools without a tip angle use the operation's angle. T-slots and dovetails cut according to the operation's head dimensions and can follow a straight slot cut earlier in the same project. [Form-cutter exact removal acceptance](docs/SDD.zh-TW.md#固定刀軸成形刀實體去料)
+
+For thread milling (internal and external), reaming, finish boring, flat-bottom counterbores and hole enlargement, you can enter measured cutting profiles in the part tool library. Each section is measured from the tip, with start and end distances and the diameter at both ends. Exact mode removes stock step by step along each NC toolpath and can follow a pilot hole drilled earlier. Existing tools without a profile can still be programmed and output to NC.
+
+Closed STEP/IGES targets can compute rest material outside the finished part, gouges and missing-material volumes. Open surfaces can still produce toolpaths and check the remaining stock. Older projects with only a topology mesh can add a CAD file matching the original SHA-256 in exact mode to compare against the finished part. During indexing rotations, the clearance of the rotating stock is checked first; if it cannot be confirmed, the exact computation stops.
+
+Virtual four- and five-axis simultaneous flat and ball cuts can use the "Simultaneous solid sweep tolerance" in exact mode. The default is 0.05 mm and the range is 0.001–1 mm. Inner and outer sweep solids are built from the XYZAC joint trajectory. Dense flat-end segments are merged within tolerance, and the solid keeps only the flute height that can touch the stock. The view shows the conservative remaining stock from the inner sweep; when the outer-sweep Boolean result cannot be verified, it reports a conservative removal upper bound estimated from the sweep hull volume. With a closed finished part, the volume ranges for rest material, gouges and missing material are shown as well. Drilling must keep a fixed A/C orientation. If a long toolpath exceeds the solid computation budget, increase the sweep tolerance, inspect an earlier position, or switch to 3D voxel replay in the digital twin.
+
+```sh
+python -m open_jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
+python -m open_jcam exact-stock examples/arc.part.json
+```
+
+The CLI's `exact-stock` and the MCP tool `exact_stock` also accept JSON of the form `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}`. Omitting the position outputs the finished result. When cutting includes simultaneous rotary motion, `rotary_sweep` returns the tolerance, error bound, volume range, subdivision count and the upper-bound method. Python and Rust both use the local FreeCAD/Open CASCADE geometry kernel.
+
+### Five-axis ball finishing of native surfaces
+
+Open the original STEP/IGES in the local workbench, add a toolpath on a simultaneous five-axis A/C machine, and choose "Five-axis ball finishing of native surfaces" and one face. Supported faces are convex/concave cylinders, spherical patches or trimmed spline faces open toward setup +Z. Concave faces check the cutting, entry and retract clearance with the selected ball tool's assembly dimensions. For shadowing or side undercuts, enable "Search alternative tool axes" under "Strategy". Each pass first checks the normal direction, then tries fixed tilts. When a fixed direction is blocked, the orientation can change within the pass while the ball center follows verified cutting segments. Set the ball tool, stepover, normal allowance, toolpath chord tolerance and clearance, then click "Compute toolpath". Spline faces are split into passes along setup X, and the stepover is measured in setup Y. Holes split one section line into several segments, and the tool retracts before moving to the next segment. If neighboring faces of the original CAD would collide with the ball tool, it reports that the toolpath cannot be prepared. Use the "Digital twin" to check NC line numbers, rotary axes and sampled stock removal. Near a rotary singular orientation, adjust the setup.
+
+On the CLI, first register the source file with `asset-put`, then pass JSON with `asset_sha256`, `source_name` and `face` to `prepare-native-face`. When calling the MCP tool `prepare_native_face`, put the same data in `request`. Optional fields include `model_origin_mm`, `model_axes`, `exchange_placement`, `dia`, `step`, `allow`, `chord` and `safe`, with sizes in mm. Set `axis_search: true` to search alternative tool axes. Concave faces and operations with search enabled must also pass `tool_assembly` with `stickout_mm`, `holder_diameter_mm` and `holder_length_mm`. The local workbench fills in the selected tool and machine travel. The CLI/MCP can pass `rest_axial: true` with the same `tool_assembly` to prepare in-pass rejoins, and set `voxel_rest: true` on the part operation to enable rest machining. With search enabled, the CLI/MCP can also pass `machine_travel`, where `limits` gives five lower/upper pairs in XYZAC order, `park` gives the park position in XYZAC order, `pivot_mm` is the machine's rotation center and `origin_mm` is the selected setup's machine offset. The search reselects tool axes and A/C branches that fit within travel. Pass the resulting `job` to planning and post-processing, and verify the read-back NC with the same `job`. [Method scope](docs/machining-methods.zh-TW.md)
+
+When a straight entry or retract is blocked by a top plate or undercut, enable both "Search alternative tool axes" and "Search for a side exit" under native finishing's "Strategy", and set the side-move limit in setup XY (20 mm by default). The planner can move sideways along a safe channel and then lift along the tool axis. If the channel has baffles or needs to turn, raise "Maximum side access turns" from the default 1 to at most 6. When a single side move is blocked, enable "Allow tool axis changes during entry and retract" to try one orientation change of at most 30° before lifting; the cutting axis stays unchanged. Before output, the original CAD, 3D rest stock, fixtures and travel are checked. Import 3D stock in which the channel has already been cleared, or choose "Earlier toolpaths in this project" to carry the rest stock. For CLI/MCP preparation, use `link_search: true` and the optional `link_side_mm`, `link_max_turns` and `link_axis_search`, provide `axis_search: true`, `machine_travel` and the tool assembly, and put the returned `job` into the part operation. [Deep-cavity entry and retract](docs/machining-methods.zh-TW.md#側移進退刀)
+
+When scene fixtures shadow the cut, enable "Search for cutting axes clear of fixtures" on the A/C native ball operation. Planning uses the current fixture positions, the configured clearance and geometric tolerance to search for tool axes that keep the original cutting contact points. The CLI/MCP `prepare_native_face` can pass `fixture_bounds_mm` with fixture boxes expanded in setup coordinates. [Native concave and undercut finishing](docs/machining-methods.zh-TW.md#原生凹面與倒扣精修)
+
+## Choose materials, set entry and exit moves, and check rest material
+
+Under "Part project", select an operation, expand the workpiece material and cutting conditions, choose a material group, grade and supply condition, then click "Apply material and cutting conditions". The material belongs to the whole part; speed, feed, depth of cut and stepover are computed separately for each operation's actual tool. The "Part tool library" sets the tool diameter, effective flute length, number of flutes and tool material. Switching an operation to manual settings keeps the values computed at that moment. The "Method library" can also compute trial values and write them into a single method file.
+
+The material library contains 77 grades or conditions, including 7075-T6, T651 and T7351; S45C annealed, normalized and quenched and tempered; gray cast iron, ductile iron, stainless steel, commercially pure titanium and titanium alloys; unfilled POM-C and POM-H; cured epoxy composites (unidirectional and woven CFRP, GFRP, G10 and copper-free FR-4); and dried softwood, hardwood, plywood and fiberboard. See [materials.json](axiscam/materials.json) for the full list and coefficients. New STEP parts use 6061-T6 as an editable trial material. Older projects keep their saved values.
+
+"Machine class" provides three editable limit sets, and part projects and method trials share the same material and machine lists. The small machine defaults to 3,000 rpm and 800 mm/min, the standard machine to 6,000 rpm and 2,400 mm/min, and the high-speed machine to 12,000 rpm and 4,000 mm/min. You can change the standard machine to 7,000 rpm or the high-speed machine to 8,000 rpm. Cutting feed is also limited by the machine's linear axis speed, and positioning moves use the machine's axis speed. The part file keeps both applied limits.
+
+On the same machine, choose low, standard or high under "Part cutting speed preset". Standard uses the material's starting values. Low takes 75% of the speed the machine can reach as its base, 85% of the standard feed per revolution, and 70% of the automatically computed milling depth of cut, stepover and peck depth. High tries 115% speed and 108% feed per revolution, suited to rigid machines and setups. Tapping and thread turning keep their original lead. A single method trial can save the preset and its trial inputs, and you can switch presets again after reopening. Setup profiles can store a default preset under "Machining options → Cutting strategy".
+
+In supported fixed-axis milling operations, expand "Limit machining region" to draw a polygon, pick STEP faces or a closed edge chain, or keep one side of a two-point line. "Full tool diameter" includes the tool radius and an additional clearance. "Plunge, lead-in and lead-out" each have their own options. The parameters for straight, tangent arc, perpendicular, ramp and helix go into the same toolpath, time estimate and NC.
+
+In "Pass-by-pass stock and rest inspection", click "Next pass" to cut along that pass and stop automatically at its end. You can pause, resume or choose a playback speed from 0.25× to 4×. Switch to "Fast · show completed pass" to show the accumulated stock after each pass with every click; "Previous pass" steps back. Both playback modes work for the top-surface grid and exact solids. The multiplier controls on-screen progress; the machine feed is set by the operation. Cut faces are colored by the pass that last removed material there. In "Rest material and gouges" mode, enter a tolerance and click "Locate maximum remaining stock", or click the view to see the difference. The result depends on the stock size, grid spacing and target surface resolution, which you can adjust in the inspection panel. This mode measures the XYZ top surface of a single setup.
+
+The Python and Rust CLIs both provide `materials`, `cutting-data PART.json` and `stock-history PART.json`. The corresponding MCP tools are `machining_materials`, `recommend_cutting_data` and `stock_history`.
+
+
+## Drag in a STEP file to machine it
+
+Run the following command in the Open-JCAM project root. The workbench only reads files locally, and the STEP reader uses the installed FreeCAD/Open CASCADE. On Linux this was verified with /usr/bin/python3, which can load FreeCAD. For other install locations, use `--python` and `--freecad-lib` to point to a compatible executable and module directory.
+
+```sh
+python scripts/open_workbench.py
+```
+
+1. Drag `examples/drill-plate.step` into the workbench, or click "Open STEP, IGES or project". Choose a new three-axis part and "Drilling", and enter a tip depth of **2.5 mm**.
+2. Switch to "Top view" and click the two hole-mouth circle edges on the plate top in turn. The list selects Edge10 and Edge11 at the same time. Click "Create operation from selection". The model hole centers of the test piece are (16, 28) and (28, 28) mm; the new setup uses the lower-left corner (10, 20) as its XY origin, so the two programmed holes are at **(6, 8)** and **(18, 8)**. Hole depth and tip angle come from the operation.
+3. Click "Verify part", check the result in the trace and collision report, then click "Verify and export part NC". You can save a part project containing the model, native topology IDs, setups, tools and machining parameters.
+4. To machine a surface, open `examples/sloped-plate.step`, choose "Freeform radial finishing" and click the sloped top face Face3. Drag to rotate and scroll to zoom. From the part page, "Add operation from STEP" continues with the same model.
+
+| Selected geometry | Operations you can create | Geometric conditions |
+|---|---|---|
+| One or more faces | Mesh roughing, equidistant surface, scallop limit, radial, spiral, steep/shallow finishing | Three-axis finishing must be reachable from setup +Z. Equidistant and scallop methods need a connected patch with a boundary. Local roughing created from STEP protects neighboring faces with the full model and only opens grid cells provably inside the selected faces' projection, so more material may remain near the boundary. |
+| One native edge | V-bit engraving | The curve is sampled at the import chord tolerance and must lie at setup Z0. |
+| A closed edge set, or an outline plus islands | Contour, pocket | The edge chain must be planar and lie at setup Z0. Contours support convex polygons; pockets may have concave edges and islands. |
+| One or more full circular edges | Drilling, full-retract peck drilling | The center comes from the OCCT circle; the circle axis must be parallel to setup Z and the hole mouth must be at Z0. |
+
+New parts use a virtual three-axis C-frame machine and G54. Face machining uses the top of the model bounding box as Z0, and planar edge machining uses the start height of the first selected edge. Check the coordinates under "Part setups" and the actual assemblies under "Part tool library". Each model shows its chord tolerance; direct imports default to 0.05 mm, and a single file is limited to 32 MiB. When updating an existing part's model, operations whose source-file SHA-256 changed must be reselected. The standalone HTML can open saved parts or .cad.json files offline.
+
+**Program and agent entry points**　The Python and Rust CLIs support `import-step`, `import-iges` and `--deflection-mm`. Both MCP servers' `import_step(step_base64, source_name)` take the raw STEP bytes in base64 and return the same faces, edges, surface types and circle centers. An agent can bind `faces`, `edge`, `hole_edges` or `boundary_edges`/`island_edges` in an operation, set `source_sha256`, and then call `plan_toolpath`, `simulate` and `postprocess`. The FreeCAD runtime for the CLI or MCP can be set with AXISCAM_FREECAD_PYTHON and AXISCAM_FREECAD_LIB.
+
+```sh
+python -m open_jcam import-step examples/drill-plate.step > plate.cad.json
+python -m open_jcam import-stl examples/crown.stl --stl-unit mm > crown.cad.json
+python -m open_jcam plan examples/sloped-plate.part.json --progress > plate.plan.json
+rust/target/release/open-jcam import-step examples/drill-plate.step > plate-rust.cad.json
+rust/target/release/open-jcam import-stl examples/crown.stl --stl-unit mm > crown-rust.cad.json
+rust/target/release/open-jcam plan examples/sloped-plate.part.json --progress > plate-rust.plan.json
+python -m open_jcam import-hypermill drawing.dwg > drawing.jobs.json
+rust/target/release/open-jcam import-hypermill drawing.dwg > drawing-rust.jobs.json
+```
+
+## Machining time estimates
+
+Under "Part project", click "Estimate machining time" to see cutting, entry, positioning/retract, tool change and other action times for the whole part and for each operation. The program reads the motion blocks produced by the post. Lines use distance and programmed feed, G2/G3 use the actual arc length, G93 uses the inverse-time feed, synchronized threading uses spindle speed and lead, and rigid tapping includes the return stroke.
+
+"Machine action times (s)" accepts the expected time for each tool change, manual reclamp, spindle start and stop, synchronized engagement, tap reversal, and each OEM M action including I/O waits. Actions without a time are listed with their count and a known subtotal; the estimated full cycle appears only once all are filled in. You can enter zero seconds explicitly. The M66 timeout is only used for monitoring. Acceleration, controller look-ahead smoothing, feed override and unplanned stops affect the real cycle time.
+
+```sh
+python -m open_jcam estimate-time examples/sloped-plate.part.json
+rust/target/release/open-jcam estimate-time examples/arc.part.json
+```
+
+The MCP tool `estimate_machining_time(project)` returns seconds. The programmed motion of the sloped locating plate's four operations totals **34 min 44.2 s**. The arc test piece has 28.27 s of cutting, 10.50 s of entry and 3.17 s of positioning/retract; with a 12 s tool change, 3 s spindle start and 1 s spindle stop, the part estimate is 57.95 s. These three settings are example values.
+
+## Start from a part project
+
+Open "Part project" in the offline workbench and click "Verify part". The sloped locating plate's four operations are, in order, mesh roughing, re-roughing from the previous tool's rest stock, equidistant surface finishing and peck drilling. Click any operation to see its setup, tool and STEP face selection. Next to the trace, switch to "Isometric machine assembly" to play back the positions of the holder, tool and machine components, or jump to a marked collision. After verification you can download the NC and the operation/position line map. "Load 3+1 indexed drilling" demonstrates a C-frame mill with an added A axis. "Load 3+2 sidewall" shows how faces that cannot be reached from above are machined by indexing; "Load XYZC sleeve" lets you inspect material removal pass by pass and the section after mill-turn.
+
+| Area | Verifiable workflow | Scope |
+|---|---|---|
+| Machining methods | Prepare adaptive pockets for any simple polygon with islands; check a given normal scallop limit face by face for ball finishing; try positions at candidate A/C angles for sidewalls and choose the first angle that passes. | Adaptive toolpaths are prepared by FreeCAD Adaptive2d. The scallop limit applies to the input triangles and ball tool, and is reported when it cannot be proven. Fixed indexing checks the whole selected patch. Five-axis surfacing also has a per-position search over a finite set of candidate directions, checking neighboring directions and the workpiece and fixture envelopes before handing off to A/C kinematics and travel checks. |
+| CAD and part operations | Pick native STEP faces, engraving edges, closed contours and islands; set G54–G59, the model coordinate basis, tool pockets, stickout and sequential methods. A previous operation's grid rest stock can pass to the next tool. | STEP is read by Open CASCADE; toolpath and collision computation use meshes and discretized curves at the given chord tolerance. Geometric associations keep the model SHA-256, and a new version needs reselection. Rest-stock handover needs the same cell size. Fixed-axis operations can pass a full height grid across setups when both setups share the same +Z direction, differ in XY by a multiple of 90°, and the new origin aligns with a grid corner. |
+| Digital twin and cutting simulation | In-segment sweeps for travel and specified component pairs, shank/holder contact, rotary table positioning, turning radius profiles, and 3D remaining stock for milling after turning; fit a shared rotation center from one set of measured points each for A and C. | Machine components use moving bounding boxes; components with convex_vertices_mm also check full-segment clearance with convex-hull support planes. Concave components can be split into several convex ones. The sleeve uses the initially clamped stock coordinates and a single spindle, removing voxels in rotating coordinates at the cutting points; reclamping maps back to the same voxel stock through the model basis. V threads are sampled by lead, hand, number of starts and included tip angle, and the resolution of the profile and removed volume depends on the cell size. |
+| NC, tool library and machine actions | Three-axis parts can choose five controllers; virtual LinuxCNC can mix tool changes, rigid tapping, synchronized thread turning, indexed/simultaneous moves and eight kinds of XYZC live-tool operations, reading back axes, feeds, tool numbers, M codes and wait conditions line by line. | Siemens, FANUC, Mitsubishi and LinuxCNC have virtual mill templates for indexing and simultaneous motion, and part XY arcs support G2/G3. Original GRBL uses a single preset tool and refuses multi-tool parts. The example M101–M107 and input signals only represent the bundled virtual XYZC machine. |
+
+You can run the following test pieces from the project root. The Rust CLI accepts the same subcommands.
+
+```sh
+python -m open_jcam plan examples/indexed-side.part.json
+python -m open_jcam simulate examples/sleeve.part.json
+python -m open_jcam post examples/sloped-plate.part.json > plate-output.json
+python -c "import json; print(json.load(open('plate-output.json'))['nc'], end='')" > plate.ngc
+python -m open_jcam verify examples/sloped-plate.part.json --nc plate.ngc
+python -m open_jcam calibrate examples/virtual-pivot.calibration.json
+```
+
+Use the Python bundled with an installed FreeCAD to prepare new geometry. The Linux example module path is /usr/lib/freecad/lib; pass --freecad-lib for other locations. Each command writes portable JSON, and the workbench, Python CLI and Rust CLI that use these files can run offline.
+
+```sh
+/usr/bin/python3 scripts/import_topology.py examples/sloped-plate.step plate.cad.json --deflection-mm 0.05
+/usr/bin/python3 scripts/prepare_adaptive.py examples/adaptive-source.json pocket.method.json
+```
+
+**Machine conventions for part post-processing.** Each setup's origin_mm is the position of the controller's work zero in machine coordinates, and model_origin_mm and model_axes transform the CAD into that setup. C-frame mills can choose c_frame_table_xy, where the table moves in negative X/Y and the spindle head moves along Z; moving_spindle machines assign the XYZ motion to the tool side. XYZAC is a concentric outer A and inner C table. Programs assume the machine starts at park, the tool change routine returns there, and the controller's tool length table, tool numbers and WCS match the project. Each operation returns to park before a tool change or reclamp, and a setup change outputs M0. Siemens uses numeric tool numbers with D offsets, FANUC/Mitsubishi use paired H length offsets, and GRBL uses a zeroed tool tip. All of these templates need acceptance against the actual controller series.
+
+**XYZC actions and material.** Live-tool workflows need orientation, C-axis takeover, unclamp, clamp, live-tool start/stop and release configured. An operation's before/after can call other registered actions. LinuxCNC custom M100–M199 map to machine programs, and live_start passes rpm in P. When input is set, M66 waits for the given digital input level and aborts through #5399 on timeout; input −1 means the OEM routine blocks until done. The virtual test pieces use X as radius. Turning profiles are computed at ring-cell centers; after switching to live tooling, removal uses workpiece cell centers, finite flute length and a configurable point_angle_deg. 180° is a flat bottom, and the sleeve end hole example uses 118°. Volume and section accuracy depend on cell size and sampling between positions. The actual motion of a reclamp, the internals of the tool changer and PLC signal timing must come from machine data.
+
+**Acceptance status.** The locating plate, sidewall, sleeve and pivot points in the attachments are all virtual test pieces. Releasing a real-machine digital twin and NC needs the machine model and controller version, axis directions and travel, machine and fixture geometry, tool offset tables, M code/I/O maps and measured rotation points, followed by dry runs and test cuts on the machine. Continuous five-axis deep cavities currently search a finite set of tool-axis directions. Global reachability for arbitrary undercuts, physical tool-change mechanisms and each vendor's mill-turn programs still need separate verification.
+
+**Virtual acceptance test pieces in this release**　`sleeve.part.json` and `sleeve-collision.part.json` differ only in the axial coordinate of one C-interpolated position. Each of the three chuck jaws forms a pair with the holder, shank and turret, nine pairs in total; the normal part outputs NC, while the colliding part lists the position and components and refuses output. `reclamp-thread.part.json` demonstrates an end hole and a two-start thread after a flip, reusing the same stock; `cavity.orientation.json` verifies tool-axis changes with two sidewalls; `arc.part.json` demonstrates segmented XY arcs. The tool library can set placeholders, capacity, tool life, sister-tool groups and individual offsets; the part assigns actual tools by estimated cutting minutes, and recomputing the project reproduces the same result.
+
+## Equidistant surface finishing
+
+Go to "Method library → Three-axis surface finishing → Equidistant surface finishing" to run the folded-surface example directly or import an open STL with a boundary. Click outline or hole edges to add or remove start edges, then enter the on-surface stepover, ball diameter and normal allowance. The green lines in the top view are the nominal contact lines on the workpiece, and the toolpath preview shows the compensated ball tip. With a 1 mm stepover across a slope 3 mm high and 4 mm wide horizontally, adjacent lines in the XY view are 0.8 mm apart.
+
+    python -m open_jcam plan examples/equidistant.method.json
+    python -m open_jcam post examples/equidistant.method.json
+    rust/target/release/open-jcam plan examples/equidistant.method.json
+
+Both MCP servers can look up surface_equidistant with machining_methods and get positions and nominal contact lines with plan_toolpath. All five XYZ dialects can be read back through postprocess and verify_nc. For the algorithm, distance approximation and how to read ball lift, see the [method table](docs/machining-methods.zh-TW.md).
+
+## Cutting direction: climb, conventional, zigzag
+
+Three-axis milling methods can set "Cutting direction" under "Cutting parameters" in the toolpath editor or in the method library. The job field is `cut_direction`: `planned` (the method's default, also used when omitted), `climb`, `conventional` or `zigzag`. With the spindle turning clockwise (M3), climb milling keeps the material on the right of the direction of travel.
+
+Both cores adjust the direction of each pass after the method computation without changing its shape: closed loops at the same height use the rest-clearing order (inside out or outside in), the inside or outside of a contour, or the size relationship between layers to decide whether the material is inside or outside the loop; open passes treat the side where the next pass lies (or the previous one, if there is no next) as uncut material; zigzag alternates the direction of adjacent open passes. Reversing a pass also moves its positioning and retract points. Ramping passes whose height changes (except surface finishing), arcs and passes without positioning and retract moves stay as they are.
+
+The direction of drilling, tapping, helical hole milling and thread milling is set by the hole and thread hand, turning has no climb or conventional distinction, and circular pocket rings, trochoidal, plunge, adaptive roughing and tool-center arcs have a fixed direction from their algorithm, so these methods do not show the option. Multi-axis indexed and C-axis methods do not apply it yet either.
+
+## Automatic rest corner machining
+
+The method `mesh_rest_corner` (three-axis surface finishing → automatic rest corner machining) finds corners the previous ball tool could not reach and machines only those with the current tool. Both cores drop the previous tool (`previous_dia`) and the current tool (`dia`) on an XY grid and compare the heights each ball can actually reach. Where the previous tool sits more than `rest_min` above the current tool, there is rest material. A grid point is added to the toolpath only if the current tool's ball surface at that point can reach that rest material.
+
+`rest_mode` has two options: `pencil` makes one pass along each corner; `multi` covers the whole rest band with parallel passes in both X and Y spaced at `surface_step`. Position heights are where the ball actually lands at each grid point, and intermediate points are inserted where the ball needs to rise between two points. The detection grid spacing is the smaller of `surface_step` and half the current tool's radius, with at most 250,000 grid points.
+
+Select surfaces in the feature tree to compute it; it also works with a safe plane and Z range. Deep corner columns formed by vertical sidewalls may be rest material along their whole length; for deep rest material, rough with a smaller tool first.
+
+## Import hyperMILL jobs
+
+hyperMILL for AutoCAD stores the tool table, jobs and coordinate systems inside the DWG. In the CAD workspace's feature tree, click "Import hyperMILL jobs" and choose a DWG:
+
+- Tools: ball, flat, bull-nose (currently treated as flat) and drills are added to the project tool library with their original tool numbers. The DWG does not record holder dimensions, so default values are used.
+- Jobs: each operation becomes a toolpath draft with its tool, spindle speed, feed, step-down, allowance, stepover, safe plane and Z range. Z-level roughing maps to layered mesh roughing, equidistant surface finishing maps to equidistant surface finishing, automatic rest pencil/multi-pass machining maps to automatic rest corner machining, and 2D pockets map to polygon pockets with islands. Operations without a matching method are marked "Choose method".
+- Coordinates: the safe plane and Z range keep hyperMILL's machining coordinates, and the message bar shows the origin; check the setup coordinates.
+
+The surfaces are not part of this data. Export them separately as IGES or STEP and import them, then select the machining faces for each draft and compute. Supported formats are DWG R14/2000 (AC1014, AC1015) and 2004 or later (AC1018, AC1024, AC1027, AC1032); save DWG 2007 (AC1021) as 2004 or 2013. Text encodings Big5 (CP950), GBK and CP1252 are supported. Reading is done by the Python core (`/hypermill` in the local workbench) or the Rust core (`import-hypermill` in WebAssembly), and both produce the same output.
+
+## Six method families
+
+The method library contains 75 operations that compute toolpaths. Pockets with islands, peck drilling, layered grid roughing, constant-scallop ball finishing, 3+2 positioned pockets and multi-start thread turning are all available from the workbench, Python, Rust and MCP. For each method's geometric conditions and post-processing scope, see the [method table](docs/machining-methods.zh-TW.md).
+
+Choose a category and method, expand "Edit machining parameters and geometry", make changes and click "Calculate method toolpath". When importing an STL into "Layered mesh roughing", the workbench sets the stock origin at the model's minimum XY and maximum Z, and stores the original vertices with the origin in the project. Mesh operations can use "Calculate operation stock" and "Remove rest stock with a smaller tool". The program can be downloaded once NC readback succeeds.
+
+    python -m open_jcam methods
+    python -m open_jcam method-schema examples/poly_pocket.method.json
+    python -m open_jcam plan examples/poly_pocket.method.json
+    python -m open_jcam simulate examples/mesh_rough.method.json
+    python -m open_jcam post examples/turn_thread.method.json
+
+An agent can call machining_methods to get field units, defaults, applicable machines and coordinates. Specifying a method returns that method's input schema directly. Projects use the same method and parameters, and plan_toolpath's moves contain each position's segment type, coordinates and pass. Rotary, synchronized and five-axis operations also provide rotary angles, spindle phase or tool-axis vectors. Single operations use method documents, and whole parts use part documents.
+
+## Open the workbench
+
+After double-clicking `START_UI.cmd`, add a machine under "Machines and resources → Machine profiles", choose the post style, travel and speed limits, and save it; you can set it as the default for new projects. Back in "STEP / IGES model" under CAD / CAM, select the machining geometry, choose to create a new part or add to the current one, and create operations. The operation tree on the left switches to that operation's parameters and the part verification. Existing parts keep their own machine settings and can explicitly apply a new version from the machine library. [Workspace and machine profile specification](docs/workbench-ui.zh-TW.md)
+
+After running `npm run build`, you can open `dist/Open-JCAM-Setup.html` directly in a browser. The initial view is the CAD machining workspace, where you can open STEP/IGES, click faces or edges to create operations, or start from a virtual stock. The method library sits under "CAD / CAM" on the left. "Machining simulation" opens a 60 × 30 × 10 mm block and a straight slot with a Ø6 mm flat-end mill. Drag to rotate and scroll to zoom, and play back positions and cutting progress. Without WebGL, the remaining stock is shown pass by pass in a top view. "Save machining project" saves the stock, positions, operations, tools and settings; "Export settings" saves only the setup settings.
+
+| Workspace | What you can do in this release |
+|---|---|
+| Method library | Choose methods and features, adjust geometry, allowance and travel parameters, import roughing STL, inspect positions point by point, hand over height-grid rest stock, save projects and read back NC drafts |
+| Surface finishing | Import ASCII or binary STL, adjust the vertical ball tool, X/Y pass direction, allowance and step-down per layer, check rectangular fixture and holder collisions, measure rest material and gouges, read back and export metric NC |
+| Five-axis surfacing | Derive ball tool axes from the top surface; set lead, side tilt, tilt limit and retract mode. Drag to inspect the ball orientation and A/C angles, then send to multi-axis motion to inspect the table and 3D remaining stock |
+| Machining simulation | Edit several planar center lines and depths, with overlapping cuts, different floor depths, ramp/straight plunges, retracts and material removal. DXF reads planar LINE, LWPOLYLINE without bulge, ARC and CIRCLE. Units follow the drawing or an explicit choice. Arc linearization chord tolerance is 0.01 mm |
+| Multi-axis motion | On virtual C-frame three-axis, 3+1, 3+2 and simultaneous XYZA and XYZAC machines, solve each axis position from the tool tip and unit tool-axis vector and check travel. Inspect table orientation and sections, and compute the removed volume of the spherical cutting zone in 3D stock |
+| Mill-turn handover | Check single-spindle XYZC retracts, tool changes, turning, spindle/C-axis takeover, indexing clamps, positioned/interpolated live tooling, M-code resource acquisition and completion confirmation. Each step shows its state and tool |
+| Tool library and dedicated M codes | Use the previous release's machine tool data and machine/controller mapping; mill-turn handover checks read the currently registered tools and actions directly |
+| NC output | Single-tool XYZ linear subsets for Siemens SINUMERIK, FANUC milling, Mitsubishi M series, original GRBL 1.1 and LinuxCNC. After output, the actual NC text is read back to check units, start modes, feeds, spindle speed and each position. LinuxCNC also supports virtual XYZAC G93 five-axis output |
+
+## From surface to NC
+
+1. Open "Surface finishing", choose the drawing units and import an STL. Import keeps the WCS origin and orientation, and the stock top starts at the model's highest Z. "Save surface project" keeps the triangle mesh converted to mm and the machining parameters.
+2. Under "Ball-end and parallel finishing parameters", set the tool diameter, position spacing along the pass, stepover between passes and offset allowance. A maximum step-down per layer descends layer by layer from the stock top. Every entry and retract moves along Z; the setting must match the actual tool's plunging ability.
+3. "Shank, holder and rectangular fixtures" can add named fixtures with minimum/maximum XYZ in workpiece coordinates. The shank radius uses the ball radius and the holder is a straight cylinder. The computation checks whole cutting segments, vertical entries and retracts, and traverses. The collision list gives the first colliding segment for each tool component/fixture pair. Fixtures are expanded outward by 0.0005 mm on each axis to cover metric NC coordinate rounding. NC for the project can only be generated after collisions are fixed.
+4. "Calculate stock and gouges" rebuilds the material height from the actual planned toolpath and compares it with the highest target surface at each grid center. You can reduce the sampling spacing to check convergence. The stock XY uses the model bounding box, and the bottom defaults to the model's lowest Z but can be set separately. The report covers the removal over the whole block and the gouges and rest material within the target projection.
+5. "Verify and export NC" uses the selected dialect and re-reads the motion, feed and spindle commands in the text. The surface subset uses metric units, a single tool, G54 and tool-tip coordinates. Tool length offset and machine setup assumptions are described in the next section.
+
+**Geometric scope**　The ball tool approaches from +Z. Contact heights are found from faces, edges and vertices, and the ball envelope between adjacent positions is checked with swept triangles in relative motion. Before output, 0.001 mm of ball radius margin is reserved for metric NC coordinate rounding. Sharp ridges can lift a whole pass; "Maximum within-segment lift correction" and the rest-material map help decide whether to reduce the position spacing. Surface verification is based on the imported triangle mesh; STEP tessellation error, machine accuracy and collisions with the spindle head and table components must be assessed separately. Input is limited to 20,000 faces, toolpaths to 30,000 positions, and the computation also checks the regional workload.
+
+**STEP**　The project includes an optional FreeCAD/Open CASCADE conversion tool. It tessellates solids into a surface project with mm coordinates that both engines and the browser can read. The following are the Linux install paths verified in this release; on other platforms choose a Python and module directory compatible with FreeCAD.
+
+```sh
+/usr/bin/python3 scripts/import_surface.py examples/cylindrical-cap.step cap.surface.json --freecad-lib /usr/lib/freecad/lib --deflection-mm 0.05
+python scripts/import_surface.py examples/crown.stl crown.surface.json --stl-unit mm
+python -m open_jcam surface examples/crown.surface.json
+python -m open_jcam simulate examples/crown.surface.json
+python -m open_jcam post examples/crown.surface.json
+```
+
+## From surface to virtual five-axis cutting
+
+Open "Five-axis surfacing" to work with the double-curvature test piece directly. With your own model, import an STL in "Surface finishing", set the ball tool and pass parameters, then click "Generate five-axis path from this surface". The new operation uses a virtual A/C dual-rotary table, and the table and stock dimensions are editable. Drag "Position" to see the tool tip trajectory, the cyan tool-axis arrow and the A/C angles together. "Save five-axis surface project" keeps the mesh, tool, orientation settings and travel. "View rotary table and 3D stock" opens the motion workspace, where you can save a motion project, compute material sections and jump to the end of a positioning-contact segment.
+
+| Setting | Default | Behavior |
+|---|---:|---|
+| lead_deg | 0° | Lead angle in the local tangent plane, with the direction of travel as the positive pass axis; range −45 to 45° |
+| side_deg | 0° | Side tilt about the cross product of the upward normal and the direction of travel; range −45 to 45° |
+| max_tilt_deg | 60° | Limits the total tilt of the tool axis from workpiece +Z; 0° locks a vertical ball tool; maximum 75° |
+| max_rotary_step_deg | 45° | Prevents A or C from jumping more than this between adjacent kinematic samples; range 0.01 to 180°. The start orientation is given at the first position, and positioning before the start must be planned separately |
+| retract_mode | position | Positioning retracts list positions that sweep through rest stock. Choose feed to treat retracts as cutting feed and include them in the removal. Traverses remain positioning moves |
+
+Both directions of the same row use the projection on positive X or positive Y to define the direction of travel. In the local tangent plane, the tangents of the two set angles are the tilt components, and the tool axis is then normalized. The engine takes the upward normal of the highest triangle directly below each XY position; on shared edges at the same height it takes the first face in input order, and between positions the axis rotates by spherical interpolation. This strategy covers top surfaces visible from +Z; sidewalls, undercuts, exact contact normals on native B-rep faces and automatic obstacle avoidance belong to later strategies.
+
+Using the ball center C of the original ball envelope path as reference, the tool tip after reorientation is C − r × tool axis. The engine inserts positions along the straight ball-center line to keep the ball-center deviation caused by "linear tool-tip interpolation plus spherical tool-axis interpolation" within 0.0005 mm. Each segment's upper bound is estimated as r × θ² / 8, where θ is the angle between the end tool axes in radians. This value only describes the geometric interpolation error of an ideal ball. When fixtures are specified, conservative bounding boxes of the tilted ball, shank and holder over each whole segment are checked; overlaps report the position, component and fixture name, and may include combinations that actually still have clearance. Shank-to-workpiece contact, full machine components, controller interpolation and machine accuracy still need verification; per-axis velocity and acceleration limits are handled by the LinuxCNC five-axis post (see below). A single five-axis motion document is limited to 1,024 positions.
+
+The orient command in Python and Rust accepts the same project. The output contains motion, samples, the ball-center deviation bound and the maximum sampled rotation. An MCP client can call surface_motion_schema first, then pass the project to plan_surface_motion. Pass the returned motion to simulate_ball_stock to verify a job with stock. The equivalent command-line workflow is as follows.
+
+```sh
+python -m open_jcam orient examples/freeform.orientation.json > result.json
+rust/target/release/open-jcam orient examples/freeform.orientation.json > result-rust.json
+python -c "import json; print(json.dumps(json.load(open('result.json'))['motion']))" > motion.json
+python -m open_jcam volume motion.json
+```
+
+The double-curvature test piece consists of 24 triangles and uses a Ø4 mm ball tool. With the example's 5° lead and −6° side tilt, 77 original move points are subdivided into 104 positions, the A/C solution produces 166 samples, and the in-segment ball-center deviation bound is 0.000377 mm. Simulated with 0.5 mm voxels and positioning retracts, the removal is 338.750 mm³, and three retract segments touch the remaining stock. The workbench lists positions 14, 29 and 59 counting from 1; the JSON arrays count from 0.
+
+## Simultaneous five-axis RTCP
+
+Simultaneous five-axis machine profiles must use a controller RTCP that matches the post. Older profiles can be re-saved and applied under "Machine profiles". When LinuxCNC is selected, the workbench fills in "Controller RTCP · LinuxCNC XYZAC". Part post-processing uses tool-tip XYZ and A/C orientation in workpiece coordinates, uses the controller's tool length table with G43 H, enables M428 for simultaneous toolpaths, and cancels it with M429 before returning to machine-axis positioning. The digital twin reads back the compensated machine-axis trajectory, checks travel and machine and fixture collisions, and computes stock removal along the same trajectory.
+
+This reference configuration uses an A/C table with a common rotation center, LinuxCNC `xyzac-trt-kins` and the matching M428/M429 remap. Part projects for the CLI and MCP use `machine.tcp: "linuxcnc_xyzac_trt"` and choose the `linuxcnc` post. The real machine's axis directions, rotation center, setup, tool length and park position still need machine acceptance. [LinuxCNC reference configuration](docs/SDD.zh-TW.md#2026-12-03-五軸同動-rtcp-要求)
+
+Part projects for Mitsubishi M800V/M80V can choose "Controller RTCP · Mitsubishi M800V/M80V Type 1", corresponding to `machine.tcp: "mitsubishi_m800v_type1"` and the `mitsubishi` post. Simultaneous sections select tool length compensation with G43.4 and use G94, then cancel with G49 and restore the same tool length before returning to machine-axis positioning. On the real machine, check the table coordinates, rotary interpolation and tool length switching parameters. [Mitsubishi reference configuration and acceptance](docs/SDD.zh-TW.md#三菱-m800vm80v-type-1-rtcp)
+
+Part projects for FANUC 30i/31i/32i Model A can choose "Controller RTCP · FANUC 30i Type 1", corresponding to `machine.tcp: "fanuc_30i_type1"` and the `fanuc` post. First enter the measured tool length of every tool used in the part tool library. G43.4/G49 use different Z coordinates to keep the spindle position from before the switch, and the twin readback verifies tool length, setup and rotation. [FANUC reference configuration and acceptance](docs/SDD.zh-TW.md#fanuc-30i31i32i-model-a-type-1-rtcp)
+
+Part projects for Siemens SINUMERIK 840D sl can choose "Controller RTCP · Siemens 840D sl TRAORI", corresponding to `machine.tcp: "siemens_840d_traori"` and the `siemens` post. Programs use TRAORI/TRAFOOF and reselect the setup zero and D offset after switching. Zero offset groups 5 and 6 map to G505/G506. Before running, check the machine's TRAORI kinematics settings and ORIAXESFR support. [Siemens reference configuration and acceptance](docs/SDD.zh-TW.md#siemens-sinumerik-840d-sl-traori-rtcp)
+
+## LinuxCNC five-axis post and NC cutting simulation
+
+Choose "Five-axis surfacing" with LinuxCNC and expand "Five-axis NC and readback". After "Generate LinuxCNC draft" you can see the XYZAC and G93 F value of each block, the total commanded time and the in-segment deviation bound. "Download verified NC" saves a .ngc file. "Load NC text" reopens a program already output for the same project; after editing the text, read it back again. The reader accepts this release's explicit modes and the subset in which every block has all axis words and F. If you change axis positions, feeds, spindle or modes, the system reports a mismatch. With other dialects you can still plan five-axis orientations.
+
+Projects with stock can run "Simulate remaining stock from NC". The simulation computes forward kinematics from the machine axis values in the text, rebuilds the ball center at each segment's start, end and midpoint, and sweeps voxels according to the cutting/positioning segments marked in the project. The result gives sections, the removal and the **actual NC line numbers** of positioning contacts. Selecting a line number returns to the program text. The material model is limited to an ideal ball, and values depend on the grid resolution.
+
+| ac_post option | Default | Effect on output |
+|---|---:|---|
+| linear_mm_min | 3000 mm/min | Commanded rate limit for each of X, Y and Z |
+| rotary_deg_min | 900 °/min | Commanded rate limit for each of A and C |
+| link_mm_min | 1200 mm/min | Tool-tip rate for positioning segments. Entry and cutting use the surface project's entry feed and cutting feed |
+| min_block_s | 0.02 s | Shortest commanded time allowed for each G1 block |
+| interpolation_mm | 0.00045 mm | Whole-segment deviation limit in the model, settable from 0.00001 to 0.00045 mm. Results over the limit subdivide the affected positions, with at most 20,000 axis samples per operation |
+| axis_velocity | not set | Per-axis velocity limits, for example `{"X":2000,"C":3600}`. X, Y and Z in mm/min; A and C in °/min. Axes left out use linear_mm_min or rotary_deg_min |
+| axis_acceleration | not set | Per-axis acceleration limits. X, Y and Z in mm/s²; A and C in °/s². When set, each block computes each axis's shortest time from the trapezoidal or triangular speed profile of an exact stop |
+| singularity_cone_deg | 2° | Blocks where the angle between the tool axis and the C axis is within this range while C turns are treated as singular. Blocks where A crosses 0° also count |
+| singularity_policy | axis_limited | `axis_limited` lowers that block's tool-tip feed by the C-axis velocity and acceleration limits and lists it in the report; `reject` stops generating NC at the first singular cutting block |
+
+**Virtual machine contract.** This dialect uses independent XYZAC axes, A/C without wrap-around, a shared rotation center and a +Z spindle. The post already accounts for the table geometry; the controller uses an identity/trivkins mapping, G54 coordinates align with the virtual machine axis origin, and the default G52/G92 offsets and XY coordinate rotation are zero. The program specifies G97 constant speed, mm, absolute coordinates, tool length and radius compensation cancelled, and a single tool already loaded. The program lists the first G0 orientation and assumes the machine is already there before starting; the readback report's initial_xyzac can be used for a start-up check. The approach before the first orientation, on-machine alignment and real-machine interlocks must be planned separately for the specific machine.
+
+**Interpolation and time.** After entering G93, linking, entry and cutting all use full G1 XYZAC F, with G61.1 exact stop on every block. F means "how many of this block can be completed per minute". Each block takes the longest time required by the tool-tip feed, the five axis velocity limits and the minimum block time. When axis_acceleration is set, each axis's shortest time assumes it starts and ends at rest: 2√(d/a) when the move is too short to reach the velocity limit, otherwise d/v + v/a. The reported seconds are the nominal time of all G93 blocks; without acceleration limits, the real cycle time is also affected by the controller's acceleration. Spindle start/stop and controller look-ahead are not included.
+
+The readback report's `motion_limits` lists the velocity model (`average_velocity` or `rest_to_rest_exact_stop`), the number of blocks whose tool-tip feed was lowered by axis velocity or acceleration limits, the lowest actual tool-tip feed ratio among cutting blocks, the highest peak velocity of each axis, the number of singular blocks and how many of them cut, and the largest single-block C rotation inside the singular zone.
+
+The post converts "straight tool-tip motion with spherical tool-axis interpolation" into linear machine-axis commands. For each block, it bounds the maximum deviation from the tool-tip chord using the second derivative of the forward kinematics along the straight machine-axis path, adds the tool-axis direction deviation times the ball radius (or the full axial length when a holder is set), and accounts for rounding to eight decimal places. The original fixture bounding boxes reserve another 0.00045 mm. This bound describes the additional geometric error introduced by the post; the original mesh approximation, operation allowance and the ball planning's own error are counted separately.
+
+```sh
+python -m open_jcam post examples/freeform.orientation.json > posted.json
+python -c "import json; print(json.load(open('posted.json'))['nc'],end='')" > freeform.ngc
+python -m open_jcam verify examples/freeform.orientation.json --nc freeform.ngc
+python -m open_jcam simulate-nc examples/freeform.orientation.json --nc freeform.ngc
+```
+
+The release archive includes examples/freeform.ngc, which can be loaded directly to read back the double-curvature example. The Rust CLI accepts the same commands and JSON. An agent can use postprocess, verify_nc and simulate_nc_stock in turn. Release acceptance reads the double-curvature example from both engines with LinuxCNC 2.9.4's independent rs274 interpreter, checking exact stop mode, the start position, the XYZAC of all 1,020 feed blocks and the program end. The total commanded time is 57.988 s and the in-segment deviation bound is 0.00044646 mm. The 0.5 mm voxel model measures 338.750 mm³, and 7 NC blocks report positioning contact, corresponding to 3 retract segments in the original operation. Set the RS274 environment variable to the independent interpreter's executable path to rerun that acceptance test. Full machine collision checking, real-machine axis direction and zero calibration, on-site cycle time and an OEM digital twin remain for later acceptance.
+
+## Python, Rust and MCP
+
+Python 3.10 or later can be installed from the project root. After installation, use `open-jcam` or `open-jcam-mcp`. The existing `axiscam` commands, Python import path and part project files still work.
+
+```sh
+python -m pip install .
+python -m open_jcam plan examples/slot.project.json
+python -m open_jcam simulate examples/slot.project.json
+python -m open_jcam post examples/slot.project.json
+python -m open_jcam solve examples/five-axis.motion.json
+python -m open_jcam volume examples/five-axis.motion.json
+python -m open_jcam audit examples/xyzc.sequence.json
+python -m open_jcam verify examples/slot.project.json --nc path/to/draft.nc
+```
+
+Rust uses the stable toolchain and runs from the project root. The native executable is `rust/target/release/open-jcam`. The same commands accept the same JSON; post's result object contains the nc text and the extension. verify's --nc parameter accepts a plain-text NC file.
+
+```sh
+cargo build --release --locked --manifest-path rust/Cargo.toml
+rust/target/release/open-jcam simulate examples/slot.project.json
+rust/target/release/open-jcam mcp
+```
+
+Pick either stdio MCP server. The client configuration below is for the installed Python package. For Rust, set command to the absolute path of the local open-jcam native executable and args to ["mcp"].
+
+```json
+{"mcpServers":{"open-jcam":{"command":"open-jcam-mcp","args":[]}}}
+```
+
+| Machining task | MCP tools |
+| --- | --- |
+| Query capabilities, methods and project formats | `list_capabilities`, `machining_methods`, `project_schema`, `part_schema` |
+| Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
+| Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face` |
+| Simulate cutting, check stock removal | `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
+| Check rotary table motion and mill-turn interlocks | `table_motion_schema`, `solve_table_motion`, `calibrate_pivot`, `millturn_schema`, `audit_millturn` |
+| Output and read back NC, simulate removal from NC | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc` |
+| Read and write local workpiece revisions | `project_revision` |
+| Register assets and read chunks | `store_asset`, `get_asset` |
+| Submit, query and cancel long jobs | `start_job`, `get_job`, `cancel_job` |
+
+The `request` of `compare_cad_geometry` and the CLI's `compare-cad` share `previous`, `current`, `faces` and `edges`. The first two carry `kind`, `sha256` and `exchange_base64` or `exchange_asset_sha256`, optionally with `exchange_placement`. Each selection returns `matched`, `changed` or `ambiguous`, and only a unique match includes the new version's ID.
+
+To plan a whole part, pass the full workpiece JSON as the `project` parameter of `plan_toolpath`. For readback, give `verify_nc` the same project and the `nc` text returned by `postprocess`. The CLI provides the full material grid, while the MCP simulation tools return statistical summaries.
+
+When calling `start_job`, pass `request_id`, `command`, and either the full `project` or a specific `revision`, but not both. The command can be `plan`, `simulate`, `estimate-time`, `post`, `replay-nc` or `exact-stock`. The following parameters generate NC for revision 2 of the existing workpiece `shaft`.
+
+```json
+{"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}
+```
+
+Use the returned `job_id` to query or cancel. With a specific revision, both the status and the result carry `source_revision`. When the workpiece is saved as a new revision, the job keeps using the original revision. When the engine reports progress, `get_job` includes the latest `progress.stage`, `done` and `total`; the counts refer to the current stage, and completion is given by `state`. Each MCP service runs at most two jobs at once, and retrying with the same key and source in the same service session reuses the original job.
+
+With a specific revision you can add `"retain":true` and note the returned `job_id`. The background job continues after the MCP service closes and keeps its completed, failed or cancelled result. After reopening the Python or Rust MCP server with the same `OPEN_JCAM_DATA_DIR`, you can query or cancel it by the original ID. Retrying the same workpiece with the same `request_id`, revision and command returns the same job. If the computation process exits unexpectedly, or a Windows client ends the whole process group on shutdown, the next query recomputes from the original revision. Records are stored in `jobs/` in the data directory, by default `.open-jcam/jobs/` under your home directory.
+
+`start_job` and `get_job` can set `result_mode`. `summary` returns only the state and progress. `assets` provides `result_assets` on completion, listing the UTF-8 byte count of the full report and its SHA-256 assets in order. Read each chunk with `get_asset`, concatenate the raw bytes, then parse the JSON. The default `inline` embeds the report.
+
+### Pass CAD and NC by SHA-256
+
+Both CLIs can register a local file with `asset-put examples/sloped-plate.step`. The MCP tool `store_asset` takes `data_base64` and also returns the `sha256` and size. Within the same data directory, both MCP servers and the local workbench can use these assets, and identical content shares one file. A single asset is limited to 32 MiB.
+
+- When importing STEP/IGES, pass `asset_sha256` and, if needed, `source_name`. The import result keeps the topology and `exchange_asset_sha256`, which can be saved in the workpiece JSON. The local workbench can use that reference to retessellate surfaces, and exact stock removal reads back the original solid.
+- When calling `postprocess`, set `"store_nc":true` to get `nc_asset` and the readback report. Pass its `sha256` as `nc_asset_sha256` to `verify_nc`, `replay_rotary_nc` or `simulate_nc_stock`. The readback commands of both CLIs also support `--nc-asset SHA256`.
+- When you need the raw bytes, call `get_asset` with `sha256`, `offset` and `max_bytes`. It returns a base64 chunk and the next `next_offset`; `null` means the end has been reached. At most 256 KiB per call.
+
+Asset files live in `OPEN_JCAM_DATA_DIR/assets/` or the default `.open-jcam/assets/`. To reread the original CAD from a workpiece's asset references on another computer, bring the corresponding asset files along. The existing embedded-file format still opens.
+
+## Model and limitations
+
+- Workpiece projects are based on setup coordinates and stock, and can configure tools, holders, machine components and fixtures. Without a model, a specified block can be used for virtual machining and pass-by-pass removal. Exact mode computes solid differences with FreeCAD/Open CASCADE, and finished-part deviation checks use closed STEP or IGES.
+- The virtual architecture for simultaneous five-axis uses an outer A about X and an inner C about Z, sharing the configured rotation center. Readback for supported controller RTCP recomputes the machine-axis trajectory and checks travel, fixture collisions and remaining stock. The real machine's rotation center, controller compensation, servos and OEM interlocks are subject to machine acceptance.
+- Part post-processing can arrange tool changes, offsets and M codes for the selected machine. GRBL uses the original single-tool XYZ subset, and the mill-turn example uses virtual LinuxCNC XYZC. Other controller versions, available motion modes and the corresponding acceptance entry points are listed in the specification. [SDD](docs/SDD.zh-TW.md)
+
+## Rebuild and verify
+
+Building needs Python 3.10 or later and Rust 1.89 or later. GitHub Actions runs engine and native CAD acceptance on Linux, Windows and macOS. [Integration acceptance](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
+
+```sh
+python scripts/compile_recipes.py
+rustup target add wasm32-unknown-unknown
+cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
+npm ci
+npm run build
+python -m unittest discover -s tests -v
+```
+
+The tests need the native Rust CLI built as in the previous section and the Python package installed. The workbench output is dist/Open-JCAM-Setup.html. Browser integration tests use Playwright Chromium; set CHROMIUM to an installed browser if needed, then run python tests/browser_flow.py, python tests/browser_methods.py, python tests/browser_geodesic.py and python tests/browser_parts.py.
+
+Software acceptance covers analytic straight slots, overlapping cuts, metric and inch readback for five dialects and malformed NC, A/C inverse and forward kinematics round trips, indexing motion locks, travel, ball sweeps and solid sections, mill-turn interlocks, and both MCP servers. The example straight slot's analytic value is 536.548668 mm³, and both engines give 536.560 mm³ on a 0.1 mm grid.
+
+## License
+
+The project's own source code is licensed under Apache-2.0. Third-party licenses in the release package are listed in the THIRD-PARTY directory.
