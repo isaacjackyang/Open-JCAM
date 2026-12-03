@@ -6,7 +6,7 @@
 
 | 分類 | 數量 | 工法識別碼與操作名稱 |
 |---|---:|---|
-| 平面與 2.5D 銑削 | 14 | XY 圓弧中心線 `xy_arc`、 矩形面銑 `face`、矩形內外輪廓 `rect_profile`、封閉帶島口袋 `pocket`、開口帶島口袋 `open_pocket`、直線寬槽與鍵槽 `slot`、V 刀變深刻字 `engrave`、直邊倒角 `chamfer`、直邊去毛邊 `deburr`、開口 T 形槽 `t_slot`、開口燕尾槽 `dovetail`、平面殘料清除 `rest_flat`、凸多邊形內外輪廓 `poly_profile`、任意簡單多邊形帶島口袋 `poly_pocket` |
+| 平面與 2.5D 銑削 | 14 | XY 圓弧中心線 `xy_arc`、 矩形面銑 `face`、矩形內外輪廓 `rect_profile`、封閉帶島口袋 `pocket`、開口帶島口袋 `open_pocket`、直線寬槽與鍵槽 `slot`、V 刀變深刻字 `engrave`、直邊倒角 `chamfer`、直邊去毛邊 `deburr`、開口 T 形槽 `t_slot`、開口燕尾槽 `dovetail`、平面殘料清除 `rest_flat`、多邊形內外輪廓 `poly_profile`、任意簡單多邊形帶島口袋 `poly_pocket` |
 | 孔與螺紋加工 | 13 | 定點鑽 `spot`、直鑽 `drill`、鉸孔 `ream`、定徑精搪 `bore`、平底沉座孔 `counterbore`、擴孔 `enlarge`、全退排屑鑽 `peck`、斷屑鑽 `chip_break`、沉頭孔 `countersink`、螺旋銑孔 `helix_bore`、內螺紋銑削 `thread_mill`、同步攻牙 `tap`、外螺紋銑削 `thread_external` |
 | 三軸粗加工與半精加工 | 8 | FreeCAD 帶島自適應開粗 `adaptive_pocket`、 高度格分層開粗 `zrough`、前工序高度格殘料開粗 `rest_rough`、高度格半精加工 `semi`、圓腔接觸角限制環切 `adaptive_ring`、直槽擺線粗加工 `trochoid`、直槽插銑粗加工 `plunge_mill`、三角網格分層開粗 `mesh_rough` |
 | 三軸曲面精加工 | 14 | 一般網格放射 `mesh_radial`、螺旋 `mesh_spiral`、淺陡分區 `mesh_steep_shallow`、 三角網格殘脊上限精加工 `mesh_scallop`、 三角網格沿面等距 `surface_equidistant`、 球冠等高精加工 `waterline`、球冠等殘脊精加工 `scallop`、球冠放射精加工 `radial`、球冠螺旋精加工 `spiral`、球冠淺陡分區 `steep_shallow`、雙導線曲面流線精加工 `flow`、對稱 V 谷筆式清角 `pencil`、V 谷前刀殘料精修 `pencil_rest`、三角網格自動殘料清角 `mesh_rest_corner` |
@@ -17,7 +17,7 @@
 
 | 工序 | 本版加工條件 |
 |---|---|
-| 平面 | 多邊形口袋支援簡單閉合外框及互不相交的島。輪廓偏置支援矩形及嚴格凸多邊形。開放口袋為矩形單端開口。特形槽須預開槽且兩端可從毛坯外進出。 |
+| 平面 | 多邊形口袋支援簡單閉合外框及互不相交的島。輪廓偏置支援矩形及任意簡單多邊形，凹角取刀具可達的交點，外凸角以刀心圓弧繞過，刀具放不進的窄縫會拒絕。開放口袋為矩形單端開口。特形槽須預開槽且兩端可從毛坯外進出。 |
 | 孔與螺紋 | 鑽頭、鉸刀與搪刀以刀尖終點編程，定徑加工由實際刀具提供刃形與直徑。沉頭孔使用刀尖角換算深度。同步攻牙需預鑽與主軸回授。 |
 | 粗加工與半精加工 | 方料頂面為 Z=0。三角網格依目標方格裁剪，保留每格最高面及指定基底。可交接保守剩料上界，邊界格可能重切。圓腔環切使用已知預孔；擺線與插銑使用直槽特徵。 |
 | 曲面精加工 | 等高、等殘脊、分區、放射及螺旋以解析球冠為工件。流線使用兩組對應導線，筆式精修使用對稱 V 谷。一般上表面 STL 球刀平行加工位於「曲面精加工」。 |

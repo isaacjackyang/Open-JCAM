@@ -92,6 +92,9 @@ pub fn schema(method: &str) -> Result<Value> {
     if method == "mesh_rough" {
         fields["cad_drive_count"] = json!({"type":"integer","minimum":1,"maximum":20000});
     }
+    if method == "face" {
+        fields["face_origin"] = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
+    }
     props["parameters"] = json!({"type":"object","additionalProperties":false,"properties":fields,"required":spec["fields"]});
     if matches!(
         spec["axes"].as_str(),

@@ -5536,7 +5536,7 @@
     },
     "poly_profile": {
       "family": 1,
-      "label": "凸多邊形內外輪廓",
+      "label": "多邊形內外輪廓",
       "fields": [
         "boundary",
         "dia",
@@ -5551,7 +5551,7 @@
       "machine": "xyz",
       "axes": "XYZ",
       "linear_nc": true,
-      "scope": "平底中心切削立銑刀。輪廓須為凸多邊形，口袋可含凹邊及互不相交的島。",
+      "scope": "平底中心切削立銑刀。輪廓與口袋可含凹邊；輪廓在凹角以刀具可達的交點轉向、在外凸角繞弧，刀徑放不進的窄縫會回報無法偏置。口袋可含互不相交的島。",
       "tool_role": "flat",
       "machining_region": true
     },
@@ -5573,7 +5573,7 @@
       "machine": "xyz",
       "axes": "XYZ",
       "linear_nc": true,
-      "scope": "平底中心切削立銑刀。輪廓須為凸多邊形，口袋可含凹邊及互不相交的島。",
+      "scope": "平底中心切削立銑刀。輪廓與口袋可含凹邊；輪廓在凹角以刀具可達的交點轉向、在外凸角繞弧，刀徑放不進的窄縫會回報無法偏置。口袋可含互不相交的島。",
       "tool_role": "flat",
       "machining_region": true
     },

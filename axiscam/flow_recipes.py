@@ -8,7 +8,7 @@ from .cutting_data import cutting_feed_limit, cutting_values
 from .holder import holder_nose, holder_sections
 from .fixtures import fixture_boxes, fixture_route, native_fixture_bounds, verify_fixture_trace
 from .links import apply_links
-from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
+from .regions import clip_region,clip_z_range,dot3,local_point,step_chain,step_ring
 from .stock_transfer import resample_stock_grid
 
 def check_native_binding(ctx, part, op, setup, p):
@@ -122,9 +122,16 @@ def resolve_cad(ctx, part, op, setup, p, method):
         )
         if len(holes) > 0:
             require(
-                method == "drill" or method == "peck",
-                "selected hole edges require drilling",
+                method == "drill" or method == "peck" or method == "spot"
+                or method == "chip_break" or method == "ream" or method == "bore"
+                or method == "counterbore" or method == "enlarge" or method == "countersink"
+                or method == "helix_bore" or method == "thread_mill" or method == "tap",
+                "selected hole edges require a hole operation",
             )
+            # The picked circle is the finished opening for these methods.
+            sized = (method == "ream" or method == "bore" or method == "counterbore"
+                     or method == "enlarge" or method == "countersink" or method == "helix_bore")
+            opening = 0
             centers = []
             for i in ctx.steps(len(holes)):
                 rec = ctx.lookup(cad["edges"], holes[i])
@@ -143,8 +150,22 @@ def resolve_cad(ctx, part, op, setup, p, method):
                         "duplicate STEP hole center",
                     )
                 centers.append([q[0], q[1]])
+                if sized:
+                    if i == 0:
+                        opening = 2 * circle["radius_mm"]
+                    require(abs(2 * circle["radius_mm"] - opening) < 0.000001,
+                            "selected holes must share one diameter")
             p = ctx.overlay(p, {"holes": centers})
-        if len(boundary) > 0:
+            if sized:
+                p = ctx.overlay(p, {"hole_dia": opening})
+        if len(boundary) > 0 and (method == "chamfer" or method == "deburr"):
+            require(len(islands) == 0, "edge finishing accepts one edge chain")
+            chain = step_chain(ctx, cad, boundary, setup, True)
+            line = []
+            for i in ctx.steps(len(chain)):
+                line.append([chain[i][0], chain[i][1]])
+            p = ctx.overlay(p, {"path": line})
+        elif len(boundary) > 0:
             require(
                 method == "poly_profile" or method == "poly_pocket",
                 "selected edge loop requires a polygon operation",
@@ -157,7 +178,9 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 p = ctx.overlay(p, {"poly_islands": rings})
             else:
                 require(len(islands) == 0, "profile accepts one contour")
-        if len(faces) > 0:
+        if len(faces) > 0 and method == "face":
+            p = face_from_cad(ctx, cad, faces, setup, p)
+        elif len(faces) > 0:
             require(
                 method == "mesh_rough"
                 or method == "mesh_scallop"
@@ -221,6 +244,30 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 curve.append([q[0], q[1], width])
             p = ctx.overlay(p, {"width_path": curve})
     return p
+
+
+def face_from_cad(ctx, cad, faces, setup, p):
+    # Face milling down to picked horizontal faces: their XY extent becomes the
+    # rectangle and their height below the stock top (setup Z0) the depth.
+    lo = [1e9, 1e9]
+    hi = [-1e9, -1e9]
+    level = 0
+    first = True
+    for i in ctx.steps(len(faces)):
+        tris = ctx.lookup(cad["faces"], faces[i])["triangles_mm"]
+        for j in ctx.steps(len(tris)):
+            for k in ctx.steps(3):
+                q = local_point(tris[j][k], setup)
+                if first:
+                    level = q[2]
+                    first = False
+                require(abs(q[2] - level) < 0.0001, "face milling requires flat faces normal to setup Z")
+                lo = [min(lo[0], q[0]), min(lo[1], q[1])]
+                hi = [max(hi[0], q[0]), max(hi[1], q[1])]
+    require(level < -0.000001, "picked face lies at setup Z0; set Z0 on the stock top")
+    require(hi[0] - lo[0] > 0.0001 and hi[1] - lo[1] > 0.0001, "degenerate face extent")
+    return ctx.overlay(p, {"length": hi[0] - lo[0], "width": hi[1] - lo[1],
+                           "depth": -level, "face_origin": lo})
 
 
 def rotate_about(q, pivot, a, c):

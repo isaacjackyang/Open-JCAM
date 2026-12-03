@@ -419,7 +419,7 @@
   "公差內圓滑": "Smooth within tolerance",
   "公差內線性化": "Linearize within tolerance",
   "其他動作": "Other actions",
-  "凸多邊形內外輪廓": "Inside/outside convex profile",
+  "多邊形內外輪廓": "Inside/outside polygon profile",
   "刀": "pass",
   "刀位": "Position",
   "刀位數": "Tool position count",
@@ -1085,7 +1085,7 @@
   "帶入裝夾刀庫的刀柄尺寸": "Import holder dimensions from setup tool library",
   "干涉": "Collisions",
   "平刀": "Flat end mill",
-  "平底中心切削立銑刀。輪廓須為凸多邊形，口袋可含凹邊及互不相交的島。": "Center-cutting flat end mill. Profiles must be convex. Pockets may have concave edges and disjoint islands.",
+  "平底中心切削立銑刀。輪廓與口袋可含凹邊；輪廓在凹角以刀具可達的交點轉向、在外凸角繞弧，刀徑放不進的窄縫會回報無法偏置。口袋可含互不相交的島。": "Center-cutting flat end mill. Profiles and pockets may have concave edges. Profiles meet at the reachable intersection in inside corners and arc around outside corners; a notch narrower than the cutter is reported as an offset failure. Pockets may have disjoint islands.",
   "平底中心切削立銑刀，用於兩端開放的直槽。": "Center-cutting flat end mill for a straight slot open at both ends.",
   "平底中心切削立銑刀；以矩形網格描述階梯工件，每格輸入目標頂面 Z。": "Center-cutting flat end mill. Describe the stepped part with a rectangular grid of target top Z values.",
   "平底沉座孔": "Counterboring",
@@ -2192,5 +2192,12 @@
   "拒絕並停止產生": "Reject and stop generating",
   "未設定": "Not set",
   "段 · 奇異區": "segments · singularity zone",
-  "段（切削": "segments (cutting"
+  "段（切削": "segments (cutting",
+  "依序點選位於裝夾 Z0 的相連稜邊，可為開放或封閉邊鏈。": "Pick connected edges lying in setup Z0, one after another. The chain may be open or closed.",
+  "所選平面位於裝夾 Z0。請將裝夾 Z0 設在毛坯頂面，面銑會向下銑到選面。": "The picked face lies at setup Z0. Put setup Z0 on the stock top; face milling cuts down to the picked face.",
+  "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑、孔徑與深度由工序指定。": "Pick full circular edges in the setup XY plane. Their centres set the hole positions; the operation sets tool size, hole size and depth.",
+  "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。鑽頭直徑須與圓孔相同，鑽深由工序指定。": "Pick full circular edges in the setup XY plane. Their centres set the hole positions. The drill must match the hole diameter; the operation sets the depth.",
+  "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位，完成孔徑取自所選圓邊；多個孔須同徑。": "Pick full circular edges in the setup XY plane. Their centres set the hole positions and the picked circle sets the finished diameter; all holes must share one diameter.",
+  "面銑只能選取垂直於裝夾 Z 軸的平面。": "Face milling accepts only flat faces normal to the setup Z axis.",
+  "點選要銑平的水平面，可複選。面銑範圍取選面的 XY 外框，深度量到選面高度，裝夾 Z0 須在毛坯頂面。": "Pick the horizontal faces to mill flat; several are allowed. The milled area is their XY extent and the depth reaches their height. Setup Z0 must be on the stock top."
 }
