@@ -428,6 +428,7 @@
   "刀具": "Tool",
   "刀具 ID 與實體刀位各自必須唯一。": "Tool IDs and physical tool slots must each be unique.",
   "刀具中心": "Tool center",
+  "刀角半徑 mm（圓鼻刀）": "Corner radius (mm, bull-nose)",
   "刀具伸出量 mm": "Tool stickout (mm)",
   "刀具伸出量、兩段直徑與前端導角": "Tool stickout, stepped diameters and nose chamfer",
   "刀具側": "Tool side",

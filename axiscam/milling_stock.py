@@ -103,6 +103,9 @@ def replay(part, operations, trace, *, conservative=False):
             raise ValueError("milling voxel replay requires a flat, ball, or drill tool")
         r, flute = tool["diameter_mm"] / 2, tool["flute_mm"]
         slope = 1 / math.tan(math.radians(tool.get("point_angle_deg", 118) / 2)) if role == "drill" else 0
+        # A bull-nose end mill is a flat end mill with a torus corner.
+        corner = tool.get("corner_radius_mm", 0) if role == "flat" else 0
+        core = r - corner
         origin, transform = frames[move["op"]]
         a, b = trace[i - 1]["q"], move["q"]
         delta = [v - u for u, v in zip(a, b)]
@@ -150,11 +153,21 @@ def replay(part, operations, trace, *, conservative=False):
                             if inner <= 0 or h+cell_radius > flute:
                                 continue
                             in_cylinder = radial <= inner*inner
-                            if role == "ball":
+                            if corner > 0:
+                                rho = math.sqrt(radial)
+                                tube = corner - cell_radius
+                                cut = ((tube > 0 and (rho-core)**2 + (h-corner)**2 <= tube*tube) or
+                                       (rho <= core-cell_radius and h-cell_radius >= 0) or
+                                       (in_cylinder and h-cell_radius >= corner))
+                            elif role == "ball":
                                 cut = (radial + (h-r)**2 <= inner*inner or
                                        (in_cylinder and h-cell_radius >= r))
                             else:
                                 cut = in_cylinder and h-cell_radius >= slope*(math.sqrt(radial)+cell_radius)
+                        elif corner > 0:
+                            rho = math.sqrt(radial)
+                            e, f = max(0, rho - core), max(0, corner - h)
+                            cut = rho <= r + 1e-9 and e*e + f*f <= corner*corner + 1e-9
                         else:
                             cut = radial + cap*cap <= r*r + 1e-9 and h + 1e-9 >= slope * math.sqrt(radial)
                         if cut:

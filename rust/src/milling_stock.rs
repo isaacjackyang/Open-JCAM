@@ -223,6 +223,13 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
         } else {
             0.
         };
+        // A bull-nose end mill is a flat end mill with a torus corner.
+        let corner = if role == "flat" {
+            tool["corner_radius_mm"].as_f64().unwrap_or(0.)
+        } else {
+            0.
+        };
+        let core = radius - corner;
         let (origin, transform) = &frames[move_["op"].as_str().unwrap()];
         let a: [f64; 5] = std::array::from_fn(|k| num(&pair[0]["q"][k]));
         let b: [f64; 5] = std::array::from_fn(|k| num(&move_["q"][k]));
@@ -301,12 +308,22 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
                                 continue;
                             }
                             let in_cylinder = radial <= inner * inner;
-                            if role == "ball" {
+                            if corner > 0. {
+                                let rho = radial.sqrt();
+                                let tube = corner - cell_radius;
+                                (tube > 0. && (rho - core).powi(2) + (h - corner).powi(2) <= tube * tube)
+                                    || (rho <= core - cell_radius && h - cell_radius >= 0.)
+                                    || (in_cylinder && h - cell_radius >= corner)
+                            } else if role == "ball" {
                                 radial + (h - radius).powi(2) <= inner * inner
                                     || (in_cylinder && h - cell_radius >= radius)
                             } else {
                                 in_cylinder && h - cell_radius >= slope * (radial.sqrt() + cell_radius)
                             }
+                        } else if corner > 0. {
+                            let rho = radial.sqrt();
+                            let (e, f) = ((rho - core).max(0.), (corner - h).max(0.));
+                            rho <= radius + 1e-9 && e * e + f * f <= corner * corner + 1e-9
                         } else {
                             radial + cap * cap <= radius * radius + 1e-9 && h + 1e-9 >= slope * radial.sqrt()
                         };
