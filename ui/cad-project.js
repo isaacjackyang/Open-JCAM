@@ -511,6 +511,8 @@ function cadWorkspace(host) {
     create = el("button", "從選取幾何建立工序", "primary");
   const progressHost = el("div");
   stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,progressHost,status);
+  if (partDraft.machine.model !== "xyzc")
+    cadFeaturePanel(host, cad, {fresh: () => target.value === "new", setup: () => setup.value, managed});
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],

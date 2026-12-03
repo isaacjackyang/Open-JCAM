@@ -59,6 +59,8 @@ In the "CAD machining workspace", click **New workpiece project**. One project c
 3. Under "Cutting simulation", check pass-by-pass stock removal for this workpiece. XYZC workpieces show mill-turn verification and the remaining-stock section by default.
 4. Under "Export G-code", verify the whole part, then click "Verify and export part NC" to get the program. "Open workpiece project" reads a `.part.json` and returns to that workpiece's CAD view.
 
+In the CAD view, expand "Recognize holes and pockets" on the right and click "Recognize holes and pockets". From setup +Z it finds round holes with axes parallel to Z (through, blind and counterbored), closed pockets and open steps below Z0, and the islands inside them. Holes of the same diameter and depth share one drilling operation, and counterbores add a counterbore operation. Pockets and steps become polygon pockets with the largest flat end mill the planner can fit. Review the items and click "Create checked operations"; the workbench plans every toolpath before adding them to the project. Holes whose opening is at Z0 are bound to their native circular edges.
+
 In the CAD view, check "Measure", then click a face or edge on the model or choose from the "Measure A/B" lists. One item shows the edge length, circle diameter and center, or face area and plane normal. Two items also show the point or center distance, angle, distance between parallel faces, point-to-plane distance and minimum distance. Coordinates are in the current setup's work frame. Workpiece project edits can be undone and redone with "Undo" and "Redo", or with Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) outside text fields. Opening or creating a workpiece project clears the edit history.
 
 ### Local workpiece revisions

@@ -92,3 +92,4 @@ jobs:
           python tests/browser_language.py
           python tests/browser_cad_bindings.py
           python tests/browser_cad_measure.py
+          python tests/browser_cad_features.py
