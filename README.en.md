@@ -59,6 +59,8 @@ In the "CAD machining workspace", click **New workpiece project**. One project c
 3. Under "Cutting simulation", check pass-by-pass stock removal for this workpiece. XYZC workpieces show mill-turn verification and the remaining-stock section by default.
 4. Under "Export G-code", verify the whole part, then click "Verify and export part NC" to get the program. "Open workpiece project" reads a `.part.json` and returns to that workpiece's CAD view.
 
+In the CAD view, check "Measure", then click a face or edge on the model or choose from the "Measure A/B" lists. One item shows the edge length, circle diameter and center, or face area and plane normal. Two items also show the point or center distance, angle, distance between parallel faces, point-to-plane distance and minimum distance. Coordinates are in the current setup's work frame. Workpiece project edits can be undone and redone with "Undo" and "Redo", or with Ctrl+Z and Ctrl+Y (Ctrl+Shift+Z) outside text fields. Opening or creating a workpiece project clears the edit history.
+
 ### Local workpiece revisions
 
 In a workbench opened from `START_UI.cmd`, click "Local workpiece revisions". Enter a workpiece ID and use revision number 0 for the first save. Later saves use the revision you loaded as the base, and you can also open a specific historical revision. If another workbench or tool saves in the meantime, a stale base gets a conflict message.

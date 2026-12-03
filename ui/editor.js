@@ -139,7 +139,7 @@ function render(){
   document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
   content.replaceChildren(el("h1",page===12?"CAD 加工工作區":titles[page]));
-  if(page===11||page===12)projectToolbar(content);
+  if(page===11||page===12){recordProjectHistory();projectToolbar(content);}
   if(page!==1){
     const guide=page===11?({nc:"post",simulation:"stock"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
     content.append(settingGuide(guide));
@@ -305,7 +305,7 @@ async function importWorkbenchFile(file,projectOnly=false,placement,asset){const
     }
     await validateWorkpieceFile(imported);
     if(seq!==importSequence || (projectOnly && !canReplaceProject()))return;
-    openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
+    resetProjectHistory();openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
     savedProjectText=JSON.stringify(imported);note('已開啟 '+file.name);return;
   }
   if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;treeSelection=null;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}

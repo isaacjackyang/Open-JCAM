@@ -139,6 +139,57 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   if(snap){
     marker.hidden=true;viewport.append(marker);list.disabled=true;
   }
+  // Measurement: two picks from the view or the lists report sizes, distance and angle.
+  const measurable = !objectPick && !snap;
+  const measureToggle = el("input"), measureLabel = el("label", "量測");
+  measureToggle.type = "checkbox"; measureLabel.className = "cad-frame-toggle"; measureLabel.prepend(measureToggle);
+  const measurePanel = el("div", undefined, "cad-measure"), measureOut = el("dl");
+  measurePanel.hidden = true; measureOut.setAttribute("aria-label", "量測結果");
+  const measurePicks = [null, null];
+  let measureNext = 0;
+  const measureKey = pick => pick ? pick.kind + ":" + pick.id : "";
+  const measureSelects = ["A", "B"].map((tag, i) => {
+    const label = el("label", "量測對象 " + tag), s = el("select"), none = el("option", "—");
+    none.value = ""; s.append(none);
+    for (const [kind, rows] of [["face", cad.faces], ["edge", cad.edges]])
+      for (const r of rows) {
+        const o = uiVerbatim(el("option", r.id + " · " + (r.surface || r.curve || "").replace("Part::Geom", "")));
+        o.value = kind + ":" + r.id; s.append(o);
+      }
+    s.onchange = () => {
+      const at = s.value.indexOf(":");
+      measurePicks[i] = s.value ? {kind: s.value.slice(0, at), id: s.value.slice(at + 1)} : null;
+      measureNext = i ? 0 : 1;
+      showMeasure();
+    };
+    label.append(s); measurePanel.append(label);
+    return s;
+  });
+  const measureClear = el("button", "清除量測"); measureClear.type = "button";
+  measureClear.onclick = () => { measurePicks.fill(null); measureNext = 0; showMeasure(); };
+  measurePanel.append(measureClear, measureOut);
+  function showMeasure() {
+    measureSelects.forEach((s, i) => { s.value = measureKey(measurePicks[i]); });
+    const picks = measurePicks.filter(Boolean);
+    measureOut.replaceChildren();
+    if (!picks.length) measureOut.append(el("dd", "點選模型上的面或邊，或從清單選擇；選兩個對象可量距離與夾角。"));
+    for (const [k, v] of picks.length ? measureRows(cad, picks, {toLocal, toLocalVector}) : []) {
+      const tag = /^[AB] · /.test(k) ? k.slice(0, 4) : "", dt = el("dt", tag), dd = el("dd", v);
+      dt.append(document.createTextNode(k.slice(tag.length)));
+      if (["面", "邊"].includes(k.slice(tag.length))) uiVerbatim(dd);
+      measureOut.append(dt, dd);
+    }
+    draw();
+  }
+  if (measurable) {
+    toolbar.insertBefore(measureLabel, read);
+    host.insertBefore(measurePanel, hint);
+    measureToggle.onchange = () => {
+      measurePanel.hidden = !measureToggle.checked;
+      canvas.style.cursor = measureToggle.checked ? "crosshair" : inspect ? "grab" : "crosshair";
+      showMeasure();
+    };
+  }
   if(objectPick){hint.textContent="點選零件可編輯用途和位置。橙色為治具，藍色為參考零件。";canvas.setAttribute("aria-label","場景零件預覽");}
   if (inspect) {
     list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
@@ -181,6 +232,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   // Work frame: rows of `axes` are the frame axes in model coordinates.
   const frame = (typeof cadWorkFrame === "function" && cadWorkFrame(cad)) || {label: uiText("模型原點"), origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]};
   const toLocal = p => frame.axes.map(a => a[0] * (p[0] - frame.origin[0]) + a[1] * (p[1] - frame.origin[1]) + a[2] * (p[2] - frame.origin[2]));
+  const toLocalVector = v => frame.axes.map(a => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]);
   const toModel = q => [0, 1, 2].map(i => frame.origin[i] + frame.axes[0][i] * q[0] + frame.axes[1][i] * q[1] + frame.axes[2][i] * q[2]);
   const localLo = [Infinity, Infinity, Infinity], localHi = [-Infinity, -Infinity, -Infinity];
   for (const f of (cad.frameFaces ?? (cad.faces.length ? cad.faces : drawFaces))) for (const tri of f.triangles_mm) for (const p of tri) {
@@ -407,6 +459,21 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
         ctx.fillStyle = plane.color; ctx.fillText(plane.label, c[1][0] + 6, c[1][1] + 15 * index);
       }
     }
+    if (measureToggle.checked) {
+      const anchors = [];
+      for (const pick of measurePicks) {
+        const e = pick && measureEntity(cad, pick);
+        if (!e) continue;
+        ctx.strokeStyle = "#ffd75e"; ctx.lineWidth = 3;
+        for (const [a, b] of e.segments) { const p = project(a), q = project(b); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+        const at = e.point ?? e.center;
+        if (at) { const [x, y] = project(at); anchors.push([x, y]); ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#ffd75e"; ctx.fill(); }
+      }
+      if (anchors.length === 2) {
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = "#ffd75e"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(...anchors[0]); ctx.lineTo(...anchors[1]); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -499,42 +566,42 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   canvas.onpointercancel = () => {
     drag = null;
   };
+  // Nearest visible edge within 7 screen pixels, preferring the front one.
+  function edgeNear(x, y, b) {
+    const radius = Math.ceil((7 * w) / b.width);
+    let best = radius * radius + 1, z = -Infinity, id;
+    for (let j = Math.max(0, y - radius); j <= Math.min(h - 1, y + radius); j++)
+      for (let i = Math.max(0, x - radius); i <= Math.min(w - 1, x + radius); i++) {
+        const k = j * w + i, d = (x - i) ** 2 + (y - j) ** 2;
+        if (edgeAt[k] >= 0 && (d < best || (d === best && depth[k] > z))) { best = d; z = depth[k]; id = cad.edges[edgeAt[k]].id; }
+      }
+    return id;
+  }
   canvas.onpointerup = (e) => {
     if (!drag) return;
     const click = !drag.moved;
     drag = null;
-    if (!click || inspect) return;
-    if(snap){const hit=nearestSnap(e);if(hit)snap.pick(hit.point);return;}
+    if (!click) return;
     const b = canvas.getBoundingClientRect(),
       x = Math.floor(((e.clientX - b.left) * w) / b.width),
       y = Math.floor(((e.clientY - b.top) * h) / b.height);
+    if (measurable && measureToggle.checked) {
+      if (x < 0 || x >= w || y < 0 || y >= h) return;
+      const edge = edgeNear(x, y, b), k = y * w + x;
+      const pick = edge ? {kind: "edge", id: edge}
+        : cad.faces[faceAt[k]] ? {kind: "face", id: cad.faces[faceAt[k]].id, point: unproject(x + 0.5, y + 0.5, depth[k])} : null;
+      if (!pick) return;
+      measurePicks[measureNext] = pick;
+      if (measureNext === 0) measurePicks[1] = null;
+      measureNext = 1 - measureNext;
+      showMeasure();
+      return;
+    }
+    if (inspect) return;
+    if(snap){const hit=nearestSnap(e);if(hit)snap.pick(hit.point);return;}
     if (x < 0 || x >= w || y < 0 || y >= h) return;
     if(list.disabled)return;
-    let id;
-    if (faces) id = cad.faces[faceAt[y * w + x]]?.id;
-    else {
-      const radius = Math.ceil((7 * w) / b.width);
-      let best = radius * radius + 1,
-        z = -Infinity;
-      for (
-        let j = Math.max(0, y - radius);
-        j <= Math.min(h - 1, y + radius);
-        j++
-      )
-        for (
-          let i = Math.max(0, x - radius);
-          i <= Math.min(w - 1, x + radius);
-          i++
-        ) {
-          const k = j * w + i,
-            d = (x - i) ** 2 + (y - j) ** 2;
-          if (edgeAt[k] >= 0 && (d < best || (d === best && depth[k] > z))) {
-            best = d;
-            z = depth[k];
-            id = cad.edges[edgeAt[k]].id;
-          }
-        }
-    }
+    const id = faces ? cad.faces[faceAt[y * w + x]]?.id : edgeNear(x, y, b);
     if (id) {
       const next = new Set(multi ? selected : []);
       if (multi && next.has(id)) next.delete(id);
