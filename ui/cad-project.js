@@ -3,6 +3,7 @@ const cadModes = {
   mesh_radial: "faces",
   mesh_spiral: "faces",
   mesh_steep_shallow: "faces",
+  mesh_rest_corner: "faces",
   mesh_rough: "faces",
   surface_equidistant: "faces",
   mesh_scallop: "faces",
