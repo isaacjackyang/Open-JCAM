@@ -61,7 +61,8 @@ function semantics(c){
   }
   return '';
 }
-function problem(c){if(!CAM_VALIDATE(c)){let e=CAM_VALIDATE.errors[0];return '設定格式或機型能力不符 '+(e.instancePath||'/')+' '+e.message;}return semantics(c);}
+function problem(c){if(c?.options?.cut_direction==='both')c.options.cut_direction='zigzag';// v0.10 renamed 'both' to match the method catalog
+  if(!CAM_VALIDATE(c)){let e=CAM_VALIDATE.errors[0];return '設定格式或機型能力不符 '+(e.instancePath||'/')+' '+e.message;}return semantics(c);}
 // CAD, simulation and surface work all live inside the workpiece project; the
 // sidebar only carries machine-wide settings, like a slicer's preset panel.
 const navigation = [
