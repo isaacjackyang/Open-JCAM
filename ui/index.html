@@ -98,10 +98,10 @@ summary{color:var(--ink)}summary::marker{color:var(--accent)}
 .cad-layout.with-tree{grid-template-columns:240px minmax(0,1.5fr) minmax(360px,1fr);gap:14px}
 .toolpath-editor .orca-row{grid-template-columns:minmax(88px,40%) minmax(0,1fr);gap:8px;padding:4px 2px}
 .cam-tree{border:1px solid var(--line);border-radius:6px;background:#fbfcfc;display:flex;flex-direction:column;min-width:0;align-self:start;position:sticky;top:8px;max-height:calc(100vh - 24px)}
-.tree-head{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:#f2f5f6;border-radius:6px 6px 0 0}
+.tree-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:#f2f5f6;border-radius:6px 6px 0 0}
 .tree-head strong{font-size:13px;line-height:1.2}.tree-head button{white-space:nowrap}
 .orca-value>select,.orca-value>input,.orca-input>select{width:100%;min-width:0;max-width:100%}
-.tree-head .primary{padding:3px 10px;min-height:26px;font-size:12px}
+.tree-head button{padding:3px 8px;min-height:26px;font-size:12px}.tree-head .primary{padding:3px 10px}
 .tree-autopath{display:flex;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;padding:6px 10px;font-size:12.5px;min-height:0;color:var(--ink)}
 .tree-autopath .switch{position:relative;width:30px;height:16px;border-radius:8px;background:#c4ccd0;flex:none;transition:background .15s}
 .tree-autopath .switch::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}

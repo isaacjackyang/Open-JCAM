@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from axiscam.machine_library import library, RevisionConflict
 from axiscam.step_import import MAX_BYTES, import_bytes
-from axiscam import stl_import
+from axiscam import hypermill, stl_import
 from urllib.parse import unquote
 
 
@@ -51,7 +51,7 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/stl", "/exact-stock", "/machine-library")
+                self.path not in ("/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/machine-library")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
@@ -79,6 +79,10 @@ def handler(html, python, lib, token):
                         data,
                         unquote(self.headers.get("X-AxisCAM-Name", "model.stl")),
                         self.headers.get("X-AxisCAM-Unit", "mm"),
+                    )
+                elif self.path == "/hypermill":
+                    topology = hypermill.import_bytes(
+                        data, unquote(self.headers.get("X-AxisCAM-Name", "drawing.dwg"))
                     )
                 elif self.path == "/exact-stock":
                     from axiscam.exact_stock import simulate

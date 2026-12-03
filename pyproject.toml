@@ -17,4 +17,4 @@ axiscam-mcp = "axiscam.agent:main"
 [tool.setuptools]
 packages = ["axiscam", "open_jcam"]
 [tool.setuptools.package-data]
-axiscam = ["*.json"]
+axiscam = ["*.json", "*.bin"]

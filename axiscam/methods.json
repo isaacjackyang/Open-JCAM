@@ -4097,6 +4097,26 @@
       "minimum": -360,
       "maximum": 360,
       "default": 0
+    },
+    "rest_mode": {
+      "title": "清角方式",
+      "type": "string",
+      "enum": [
+        "pencil",
+        "multi"
+      ],
+      "default": "pencil",
+      "x-labels": {
+        "pencil": "一刀清角",
+        "multi": "多刀清角"
+      }
+    },
+    "rest_min": {
+      "title": "最小殘料厚度 (mm)",
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 5,
+      "default": 0.02
     }
   },
   "common": {
@@ -5668,6 +5688,102 @@
       "tool_role": "ball",
       "machining_region": true
     },
+    "mesh_rest_corner": {
+      "family": 4,
+      "label": "自動殘料清角",
+      "fields": [
+        "surface_mesh",
+        "dia",
+        "previous_dia",
+        "rest_mode",
+        "rest_min",
+        "surface_step",
+        "allow",
+        "safe"
+      ],
+      "routine": "rest_corner",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "比較前刀與本刀在曲面上的球刀包絡，自動找出殘料角落；一刀清角沿角落走一刀，多刀清角在殘料帶內 X、Y 雙向平行走刀。",
+      "defaults": {
+        "surface_mesh": [
+          [
+            [
+              0,
+              0,
+              -1
+            ],
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              10,
+              20,
+              -6
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              -1
+            ],
+            [
+              10,
+              20,
+              -6
+            ],
+            [
+              0,
+              20,
+              -1
+            ]
+          ],
+          [
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              20,
+              0,
+              -1
+            ],
+            [
+              20,
+              20,
+              -1
+            ]
+          ],
+          [
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              20,
+              20,
+              -1
+            ],
+            [
+              10,
+              20,
+              -6
+            ]
+          ]
+        ],
+        "dia": 4,
+        "previous_dia": 10,
+        "surface_step": 0.5
+      },
+      "tool_role": "ball",
+      "machining_region": true
+    },
     "xy_arc": {
       "family": 1,
       "label": "刀心圓弧輪廓",
@@ -5849,5 +5965,30 @@
       "max_cutting_feed_mm_min"
     ],
     "additionalProperties": false
+  },
+  "cut_direction": {
+    "schema": {
+      "title": "切削方向",
+      "enum": [
+        "planned",
+        "climb",
+        "conventional",
+        "zigzag"
+      ],
+      "default": "planned",
+      "x-labels": {
+        "planned": "依工法預設",
+        "climb": "順銑",
+        "conventional": "逆銑",
+        "zigzag": "來回"
+      }
+    },
+    "exempt": [
+      "adaptive_ring",
+      "trochoid",
+      "plunge_mill",
+      "adaptive_pocket",
+      "xy_arc"
+    ]
   }
 }

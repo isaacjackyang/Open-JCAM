@@ -1,14 +1,17 @@
 mod ac_nc;
 mod access;
 mod feature_nc;
+mod direction;
 mod feature_stock;
 mod fixture;
 mod geodesic;
+pub mod hypermill;
 mod live_stock;
 pub mod methods;
 pub mod orient;
 mod parts;
 mod readback;
+mod rest_corner;
 mod scallop_mesh;
 mod stock_history;
 pub mod stl;
@@ -338,6 +341,9 @@ impl LinearOutput<'_> {
 pub fn run(command: &str, input: &Value) -> Result<Value> {
     if command == "import-stl" {
         return stl::import(input);
+    }
+    if command == "import-hypermill" {
+        return hypermill::import(input);
     }
     if command == "exact-stock-descriptor" {
         let part = input.get("project").unwrap_or(input);

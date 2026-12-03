@@ -5,6 +5,8 @@ const toolpathDrafts = new WeakMap();
 const toolpathEdits = new WeakMap();
 const toolpathDirty = new WeakSet();
 const toolpathPlans = new WeakMap();
+// Job names from an imported hyperMILL job list, by workpiece name and operation ID.
+const operationTitles = new Map();
 let treeAutoPath = false;
 try { treeAutoPath = localStorage.getItem("open-jcam.tree.autopath") === "1"; } catch { /* Storage may be unavailable. */ }
 let treeSelection = null, toolpathSerial = 0, treeCollapsed = new Set(["tools"]);
@@ -73,7 +75,7 @@ function operationWorkingCopy(part, index) {
       id: op.id, setup: op.setup, tool: op.tool, job: structuredClone(op.job),
       ids: mode && !stale ? cadIds(op, mode) : [],
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
-      region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound,
+      region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound, title: operationTitles.get(part.name + "\u0000" + op.id),
       safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
     toolpathEdits.set(op, item);
@@ -120,6 +122,11 @@ function featureTree(host, cad, matching) {
   add.type = "button";
   add.onclick = () => { try { addToolpath(cad, matching); } catch (e) { note(e.message, true); } };
   head.append(add);
+  const dwg = el("button", "匯入 hyperMILL 工單");
+  dwg.type = "button";
+  dwg.title = "讀取 DWG 內 hyperMILL 的刀庫與工單，建立刀路草稿。曲面請另外以 IGES／STEP 匯入。";
+  dwg.onclick = () => pickHyperMill(cad, matching);
+  head.append(dwg);
   host.append(head);
   const auto = el("button", undefined, "tree-autopath");
   auto.type = "button";
@@ -182,15 +189,15 @@ function featureTree(host, cad, matching) {
         const selected = treeSelection?.kind === "op" && treeSelection.index === i;
         row(tree, 2, String(i + 1),
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: op.id, method: uiText(treeMethodSpec(op.job.method)?.label || op.job.method)})),
-          uiBind(el("small"), "{tool} · Ø{dia} mm", () => ({tool: op.tool, dia: part.tools.find(t => t.id === op.tool)?.diameter_mm ?? "?"})),
+          operationTitles.has(part.name + "\u0000" + op.id) ? uiVerbatim(el("small", operationTitles.get(part.name + "\u0000" + op.id))) : uiBind(el("small"), "{tool} · Ø{dia} mm", () => ({tool: op.tool, dia: part.tools.find(t => t.id === op.tool)?.diameter_mm ?? "?"})),
           selected, () => selectTreeItem({kind: "op", index: i}), treeStatus(part, op));
       }
       for (const d of pending) {
         const selected = treeSelection?.kind === "draft" && treeSelection.uid === d.uid;
         row(tree, 2, "○",
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: d.id, method: uiText(treeMethodSpec(d.job.method)?.label || d.job.method)})),
-          d.tool ? uiBind(el("small"), "{tool} · 尚未計算", () => ({tool: d.tool})) : "尚未計算",
-          selected, () => selectTreeItem({kind: "draft", uid: d.uid}), ["draft", "草稿"]);
+          d.title ? uiVerbatim(el("small", d.title)) : d.tool ? uiBind(el("small"), "{tool} · 尚未計算", () => ({tool: d.tool})) : "尚未計算",
+          selected, () => selectTreeItem({kind: "draft", uid: d.uid}), d.manual ? ["stale", "需選工法"] : ["draft", "草稿"]);
       }
       if (!ops.length && !pending.length) row(tree, 2, "", "按「新增刀路」建立第一條刀路", null, false, null).classList.add("tree-empty");
     });
@@ -327,10 +334,11 @@ function toolpathEditor(stage, inspector, current) {
     const next = method.value, job = newMethod(next);
     job.post = projectPost(part);
     for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) job[k] = item.job[k] ?? job[k];
+    if (item.job.cut_direction && cutDirectionApplies(next)) job.cut_direction = item.job.cut_direction;
     item.geometry = true;
     if (treeGeometryMode(cad, next, item) !== mode) { item.ids = []; item.rings = []; item.region = 0; }
     if (next !== "poly_pocket") item.rings = [];
-    item.job = job; item.errors.clear();
+    item.job = job; item.errors.clear(); delete item.manual;
     if (!treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
     dirty(); render();
   };
@@ -439,7 +447,7 @@ function toolpathEditor(stage, inspector, current) {
     const [label, unit] = splitUnit(def.title || k);
     const control = el(def.enum ? "select" : "input");
     control.setAttribute("aria-label", def.title || k);
-    if (def.enum) choices(control, Object.fromEntries(def.enum.map(v => [v, v])), owner[k]);
+    if (def.enum) choices(control, Object.fromEntries(def.enum.map(v => [v, def["x-labels"]?.[v] ?? v])), owner[k]);
     else {
       control.type = "number"; control.step = def.type === "integer" ? "1" : "any";
       if (def.minimum !== undefined) control.min = def.minimum;
@@ -457,6 +465,7 @@ function toolpathEditor(stage, inspector, current) {
     propertyRow(sectionHost, uiBind(el("span"), "{label}", () => ({label: splitUnit(uiText(def.title || k))[0]})), wrap, undefined, k, def.title);
   }
   for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) field(cutting, item.job, k, CAM_METHODS.common[k]);
+  if (cutDirectionApplies(key)) propertyRow(cutting, "切削方向", cutDirectionSelect(item.job, dirty), "主軸正轉 (M3)：順銑時材料在前進方向右側。", "cut_direction", "切削方向");
   const p = item.job.parameters;
   const strategy = propertySection(inspector, "加工策略");
   for (const k of spec.fields) {
@@ -654,6 +663,7 @@ async function computeToolpath(current, ticket, progress) {
     if (item.zBottom !== "") { range.bottom_mm = item.zBottom; if (item.zMode === "clamp") range.bottom_mode = "clamp"; }
     if (Object.keys(range).length) op.z_range = range;
   }
+  if (item.title) operationTitles.set(part.name + "\u0000" + op.id, item.title);
   if (isOp) part.operations[current.index] = op; else part.operations.push(op);
   const index = isOp ? current.index : part.operations.length - 1;
   const result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);

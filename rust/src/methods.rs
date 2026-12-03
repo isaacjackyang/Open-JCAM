@@ -104,6 +104,7 @@ pub fn schema(method: &str) -> Result<Value> {
     }
     let required: Vec<_> = props.as_object().unwrap().keys().cloned().collect();
     props["cutting_setup"] = cat["cutting_setup_schema"].clone();
+    props["cut_direction"] = cat["cut_direction"]["schema"].clone();
     if matches!(spec["axes"].as_str(), Some("XYZA" | "XYZAC")) {
         for (k, v) in [("linear_mm_min", 3000), ("rotary_deg_min", 900)] {
             props[k] = json!({"type":"number","minimum":1,"maximum":100000,"default":v});
@@ -658,7 +659,11 @@ fn merge(lo: f64, hi: f64, v: &Value) -> Result<Vec<[f64; 2]>> {
     }
     Ok(out)
 }
+/// Plan a job, then apply its cutting direction (climb, conventional or zigzag).
 pub fn plan(job: &Value) -> Result<Value> {
+    crate::direction::apply(planned(job)?, job)
+}
+fn planned(job: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     validate(&schema(method)?, job, "$")?;
     if method == "mesh_scallop" {
@@ -666,6 +671,9 @@ pub fn plan(job: &Value) -> Result<Value> {
     }
     if method == "surface_equidistant" {
         return crate::geodesic::plan(&job["parameters"]);
+    }
+    if method == "mesh_rest_corner" {
+        return crate::rest_corner::plan(&job["parameters"], &mut |s, d, t| report_progress(s, d, t));
     }
     let cat: Value = serde_json::from_str(CATALOG).unwrap();
     let spec = &cat["methods"][method];

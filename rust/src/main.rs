@@ -20,7 +20,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-stl|import-hypermill|post|verify|simulate-nc|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "import-step" || command == "import-iges" {
             return step::import(
@@ -38,6 +38,12 @@ fn main() {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("model.stl");
             return axiscam::stl::import_bytes(&raw, name, unit);
+        }
+        if command == "import-hypermill" {
+            let path = args.get(2).ok_or("import-hypermill requires a DWG file")?;
+            let raw = std::fs::read(path).map_err(|e| e.to_string())?;
+            let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("drawing.dwg");
+            return axiscam::hypermill::import_bytes(&raw, name);
         }
         if command == "materials" || command == "methods" || command == "part-schema" {
             return axiscam::run(command, &Value::Null);

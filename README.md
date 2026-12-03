@@ -138,6 +138,8 @@ python -m open_jcam plan examples/sloped-plate.part.json --progress > plate.plan
 rust/target/release/open-jcam import-step examples/drill-plate.step > plate-rust.cad.json
 rust/target/release/open-jcam import-stl examples/crown.stl --stl-unit mm > crown-rust.cad.json
 rust/target/release/open-jcam plan examples/sloped-plate.part.json --progress > plate-rust.plan.json
+python -m open_jcam import-hypermill drawing.dwg > drawing.jobs.json
+rust/target/release/open-jcam import-hypermill drawing.dwg > drawing-rust.jobs.json
 ```
 
 ## 加工時間估計
@@ -199,6 +201,32 @@ python -m open_jcam calibrate examples/virtual-pivot.calibration.json
     rust/target/release/open-jcam plan examples/equidistant.method.json
 
 兩個 MCP Server 可用 machining_methods 查詢 surface_equidistant，再以 plan_toolpath 取得刀位和名義接觸線。五種 XYZ 方言均可經 postprocess 和 verify_nc 回讀。演算法、距離近似與球刀抬升的判讀見[工法表](docs/machining-methods.zh-TW.md)。
+
+## 切削方向：順銑、逆銑、來回
+
+三軸銑削工法都可在刀路編輯器的「切削參數」或工法庫設定「切削方向」，對應工單欄位 `cut_direction`：`planned`（依工法預設，省略時即此值）、`climb`（順銑）、`conventional`（逆銑）、`zigzag`（來回）。以主軸正轉 (M3) 為準，順銑時材料在刀具前進方向的右側。
+
+兩個核心在工法計算後調整每一道刀路的方向，不改變刀路形狀：同一高度的封閉環依清角順序（由內往外或由外往內）、輪廓的內外側，或上下層的大小關係判斷材料在環內或環外；開放刀路以下一道（沒有時用上一道）所在的一側當作未切材料；來回則讓相鄰的開放刀路交替方向。反轉時一併移動定位與退刀點。高度會變化的坡降刀路（曲面精加工除外）、圓弧與沒有定位和退刀的刀路維持原樣。
+
+鑽孔、攻牙、螺旋銑孔與螺紋銑削的方向由孔與螺紋旋向決定，車削沒有順逆銑之分，圓腔環切、擺線、插銑、自適應開粗與刀心圓弧的方向由演算法固定，這些工法不顯示此選項。多軸分度與 C 軸工法目前也不套用。
+
+## 自動殘料清角
+
+工法 `mesh_rest_corner`（三軸曲面精加工 → 自動殘料清角）找出前一把球刀清不到的角落，只在那裡用本刀加工。兩個核心先在 XY 網格上分別放下前刀（`previous_dia`）與本刀（`dia`），比較兩把球刀實際能切到的高度。前刀比本刀高出 `rest_min` 以上的地方就是殘料。本刀放在某點時，若球面能切到這些殘料，該點才列入刀路。
+
+`rest_mode` 有兩種：`pencil`（一刀清角）沿每個角落走一刀；`multi`（多刀清角）在整個殘料帶內以 `surface_step` 為間距，X、Y 雙向平行走刀。刀位高度是球刀在網格點的實際落點，兩點之間若球刀需要抬高，會插入中間點。偵測網格間距取 `surface_step` 與本刀半徑一半的較小值，網格點上限 250,000。
+
+在特徵樹選取曲面後即可計算，也可搭配安全平面與 Z 範圍。垂直側壁形成的深角柱可能整段都是殘料，殘料很深時請先用較小的刀開粗。
+
+## 匯入 hyperMILL 工單
+
+hyperMILL for AutoCAD 會把刀具表、工單與座標系存在 DWG 內。在 CAD 工作區的特徵樹按「匯入 hyperMILL 工單」並選擇 DWG：
+
+- 刀具：球刀、平刀、圓鼻刀（目前當平刀）與鑽頭會加入專案刀庫，保留原刀號。刀柄尺寸 DWG 沒有記錄，先以預設值帶入。
+- 工單：每個工序成為一條刀路草稿，帶入刀具、轉速、進給、下刀量、預留量、步距、安全平面與 Z 範圍。等高粗加工對應三角網格分層開粗，沿面等距精加工對應沿面等距精加工，自動殘料一刀／多刀清角對應自動殘料清角，2D 槽穴對應多邊形帶島口袋。沒有對應工法的工序標示「需選工法」。
+- 座標：安全平面與 Z 範圍沿用 hyperMILL 的加工座標，訊息列會顯示原點，請核對裝夾座標。
+
+曲面不在這份資料內，請另外把曲面輸出成 IGES 或 STEP 匯入，再為每條草稿選取加工面並計算。支援 DWG R14／2000（AC1014、AC1015）與 2004 以後的格式（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）請另存成 2004 或 2013。文字編碼支援 Big5（CP950）、GBK 與 CP1252。讀取由 Python 核心（本機工作台的 `/hypermill`）或 Rust 核心（WebAssembly 的 `import-hypermill`）各自完成，兩者輸出相同。
 
 ## 六類工法
 

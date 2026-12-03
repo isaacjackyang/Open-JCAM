@@ -2,10 +2,14 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root))
+from axiscam import hypermill  # noqa: E402
+from test_hypermill import STREAM, r2004  # noqa: E402
 with sync_playwright() as pw:
     browser = pw.chromium.launch(
         executable_path=os.environ.get("CHROMIUM"), args=["--no-sandbox"]
@@ -57,6 +61,27 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="下一步", exact=True).click()
     expect(page.locator(".twin-details")).to_contain_text("移動類型")
     page.get_by_role("tab", name="模型與選取").click()
+    # A hyperMILL job list from a DWG becomes tools and drafts. The page only moves the
+    # bytes; this answer is what the Python and Rust cores return for the same file.
+    dwg = r2004(STREAM)
+    page.evaluate("d => { hyperMillJoblist = async () => d; }", hypermill.import_bytes(dwg, "jobs.dwg"))
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="匯入 hyperMILL 工單").click()
+    chooser.value.set_files(files=[{"name": "jobs.dwg", "mimeType": "application/octet-stream", "buffer": dwg}])
+    expect(page.locator("#status")).to_contain_text("已匯入 hyperMILL 工單「測試工單」", timeout=10000)
+    expect(tree.get_by_role("treeitem").filter(has_text="需選工法")).to_have_count(1)
+    rest = tree.get_by_role("treeitem").filter(has_text="自動殘料多刀清角")
+    rest.click()
+    expect(page.get_by_label("加工工法")).to_have_value("mesh_rest_corner")
+    drafts = page.evaluate("partToolpathDrafts(partDraft).map(d=>[d.job.method,d.tool,d.job.parameters.previous_dia,d.job.parameters.rest_mode,d.safePlane,d.zBottom])")
+    assert ["mesh_rest_corner", "T7 球刀 Ø6", 10, "multi", 50, -20] in drafts, drafts
+    # Climb / conventional / zigzag is a job setting; "as planned" leaves it out.
+    direction = page.get_by_label("切削方向")
+    direction.select_option("climb")
+    picked = "partToolpathDrafts(partDraft).find(d=>d.job.method==='mesh_rest_corner').job.cut_direction"
+    assert page.evaluate(picked) == "climb"
+    direction.select_option("planned")
+    assert page.evaluate(picked) is None
     # Orca-style option tabs.
     page.get_by_role("button", name="加工選項", exact=True).click()
     tabs = page.get_by_role("tablist", name="選項分類")
