@@ -2,14 +2,14 @@
 
 ## v0.10 可執行工法
 
-共 76 個工法識別碼，另有中心線銑削、一般 STL 球刀平行掃描與網格法線五軸點銑的既有專案入口。下表的識別碼可直接用在工法專案。機台軸系為虛擬配置。
+共 77 個工法識別碼，另有中心線銑削、一般 STL 球刀平行掃描與網格法線五軸點銑的既有專案入口。下表的識別碼可直接用在工法專案。機台軸系為虛擬配置。
 
 | 分類 | 數量 | 工法識別碼與操作名稱 |
 |---|---:|---|
 | 平面與 2.5D 銑削 | 14 | XY 圓弧中心線 `xy_arc`、 矩形面銑 `face`、矩形內外輪廓 `rect_profile`、封閉帶島口袋 `pocket`、開口帶島口袋 `open_pocket`、直線寬槽與鍵槽 `slot`、V 刀變深刻字 `engrave`、直邊倒角 `chamfer`、直邊去毛邊 `deburr`、開口 T 形槽 `t_slot`、開口燕尾槽 `dovetail`、平面殘料清除 `rest_flat`、凸多邊形內外輪廓 `poly_profile`、任意簡單多邊形帶島口袋 `poly_pocket` |
 | 孔與螺紋加工 | 13 | 定點鑽 `spot`、直鑽 `drill`、鉸孔 `ream`、定徑精搪 `bore`、平底沉座孔 `counterbore`、擴孔 `enlarge`、全退排屑鑽 `peck`、斷屑鑽 `chip_break`、沉頭孔 `countersink`、螺旋銑孔 `helix_bore`、內螺紋銑削 `thread_mill`、同步攻牙 `tap`、外螺紋銑削 `thread_external` |
 | 三軸粗加工與半精加工 | 8 | FreeCAD 帶島自適應開粗 `adaptive_pocket`、 高度格分層開粗 `zrough`、前工序高度格殘料開粗 `rest_rough`、高度格半精加工 `semi`、圓腔接觸角限制環切 `adaptive_ring`、直槽擺線粗加工 `trochoid`、直槽插銑粗加工 `plunge_mill`、三角網格分層開粗 `mesh_rough` |
-| 三軸曲面精加工 | 13 | 一般網格放射 `mesh_radial`、螺旋 `mesh_spiral`、淺陡分區 `mesh_steep_shallow`、 三角網格殘脊上限精加工 `mesh_scallop`、 三角網格沿面等距 `surface_equidistant`、 球冠等高精加工 `waterline`、球冠等殘脊精加工 `scallop`、球冠放射精加工 `radial`、球冠螺旋精加工 `spiral`、球冠淺陡分區 `steep_shallow`、雙導線曲面流線精加工 `flow`、對稱 V 谷筆式清角 `pencil`、V 谷前刀殘料精修 `pencil_rest` |
+| 三軸曲面精加工 | 14 | 一般網格放射 `mesh_radial`、螺旋 `mesh_spiral`、淺陡分區 `mesh_steep_shallow`、 三角網格殘脊上限精加工 `mesh_scallop`、 三角網格沿面等距 `surface_equidistant`、 球冠等高精加工 `waterline`、球冠等殘脊精加工 `scallop`、球冠放射精加工 `radial`、球冠螺旋精加工 `spiral`、球冠淺陡分區 `steep_shallow`、雙導線曲面流線精加工 `flow`、對稱 V 谷筆式清角 `pencil`、V 谷前刀殘料精修 `pencil_rest`、三角網格自動殘料清角 `mesh_rest_corner` |
 | 分度與連續多軸 | 12 | 3+1 分度鑽孔 `index4`、3+2 定位鑽孔 `index5`、四軸圓柱包覆 `wrap_a`、連續四軸旋轉面輪廓 `rotary_a`、直紋面側刃銑削 `swarf`、五軸空間修邊 `trim5`、外露球面倒扣五軸點銑 `undercut_ball`、原生曲面五軸球刀精修 `native_ball_uv`、3+1 分度帶島口袋 `index4_pocket`、3+2 定位帶島口袋 `index5_pocket`、3+1 分度面銑 `index4_face`、3+2 定位面銑 `index5_face` |
 | 車削與 XYZC 車銑 | 16 | 車端面 `turn_face`、外徑輪廓粗精車 `turn_od`、內孔輪廓粗精搪 `turn_id`、外徑車槽 `groove_od`、內孔車槽 `groove_id`、端面車槽 `groove_face`、切斷 `part`、同步多頭車螺紋 `turn_thread`、端面動力刀鑽孔 `live_axial`、徑向動力刀鑽孔 `live_radial`、C 軸圓柱展開插補 `wrap_c`、C 軸端面極座標銑削 `polar`、端面動力刀帶島口袋 `live_face_pocket`、端面動力刀鍵槽 `live_face_slot`、徑向動力刀鍵槽 `live_radial_slot`、徑向動力刀銑平面 `live_radial_flat` |
 
@@ -62,7 +62,7 @@ surface_passes 按道次記錄 offset_mm 與名義接觸折線 contact_mm。遇�
 
 ### 輸出與驗收
 
-47 個一般 XYZ 工法支援五種方言的線性 NC。另有 20 個旋轉、車削或同步工法提供 LinuxCNC 虛擬機 NC，包含半徑模式 G8、同步螺紋 G33、剛性攻牙 G33.1 及逆時間進給 G93。8 個 XYZC 動力刀工法可在附有 OEM 動作定義的 LinuxCNC 零件專案輸出 NC。車銑事件工作區可檢查刀塔、主軸、C 軸及機台動作的交接。整件可驗證已定義的機床構件對，並接續模擬外徑車削及軸向／徑向銑削的餘料。實機調校仍需現場資料。
+48 個一般 XYZ 工法支援五種方言的線性 NC。另有 20 個旋轉、車削或同步工法提供 LinuxCNC 虛擬機 NC，包含半徑模式 G8、同步螺紋 G33、剛性攻牙 G33.1 及逆時間進給 G93。8 個 XYZC 動力刀工法可在附有 OEM 動作定義的 LinuxCNC 零件專案輸出 NC。車銑事件工作區可檢查刀塔、主軸、C 軸及機台動作的交接。整件可驗證已定義的機床構件對，並接續模擬外徑車削及軸向／徑向銑削的餘料。實機調校仍需現場資料。
 
 參數單位、範圍及機型見[機讀目錄](../axiscam/methods.json)。每個工法皆有預設試件的雙引擎測試，另核對帶島刀距、球冠殘脊、分段鑽退刀、螺紋相位、三角面裁剪、剩料傳遞及旋轉超程。[工法驗收測試](../tests/test_methods.py)
 

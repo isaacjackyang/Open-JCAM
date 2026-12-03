@@ -10,7 +10,6 @@ from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from axiscam import hypermill  # noqa: E402
 from test_hypermill import STREAM, r2004  # noqa: E402
 with sync_playwright() as pw:
     browser = pw.chromium.launch(
@@ -63,15 +62,17 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="下一步", exact=True).click()
     expect(page.locator(".twin-details")).to_contain_text("移動類型")
     page.get_by_role("tab", name="模型與選取").click()
-    # A hyperMILL job list from a DWG becomes tools and drafts. The page only moves the
-    # bytes; this answer is what the Python and Rust cores return for the same file.
+    # Import through the offline Rust engine and review the resulting tools and drafts.
     dwg = r2004(STREAM)
-    page.evaluate("d => { hyperMillJoblist = async () => d; }", hypermill.import_bytes(dwg, "jobs.dwg"))
     with page.expect_file_chooser() as chooser:
         page.get_by_role("button", name="匯入 hyperMILL 工單").click()
     chooser.value.set_files(files=[{"name": "jobs.dwg", "mimeType": "application/octet-stream", "buffer": dwg}])
     expect(page.locator("#status")).to_contain_text("已匯入 hyperMILL 工單「測試工單」", timeout=10000)
-    expect(tree.get_by_role("treeitem").filter(has_text="需選工法")).to_have_count(1)
+    manual = tree.get_by_role("treeitem").filter(has_text="需選工法")
+    expect(manual).to_have_count(1)
+    manual.click()
+    expect(page.get_by_label("加工工法")).to_have_value("")
+    expect(page.get_by_role("button", name="計算刀路", exact=True)).to_be_disabled()
     rest = tree.get_by_role("treeitem").filter(has_text="自動殘料多刀清角")
     rest.click()
     expect(page.get_by_label("加工工法")).to_have_value("mesh_rest_corner")

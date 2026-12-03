@@ -323,7 +323,7 @@ function toolpathEditor(stage, inspector, current) {
         badge.className = "tree-badge edited"; badge.textContent = uiText("已修改");
       }
     }
-    run.disabled = item.errors.size > 0;
+    run.disabled = item.manual || item.errors.size > 0;
     feedback.textContent = item.errors.size ? [...item.errors.values()][0] : "";
   }
   // Basic settings.
@@ -340,6 +340,12 @@ function toolpathEditor(stage, inspector, current) {
   propertyRow(basic, "刀路名稱", name);
   const method = el("select");
   method.setAttribute("aria-label", "刀路加工工法");
+  if (item.manual) {
+    const placeholder = el("option", "需選工法");
+    placeholder.value = "";
+    placeholder.disabled = true;
+    method.append(placeholder);
+  }
   const families = new Map();
   for (const [k, s] of treeMethodChoices(part)) {
     if (k === "native_ball_uv" && k !== key && !canPrepareNativeFace(cad)) continue;
@@ -353,7 +359,7 @@ function toolpathEditor(stage, inspector, current) {
     o.value = k;
     families.get(s.family).append(o);
   }
-  method.value = key;
+  method.value = item.manual ? "" : key;
   method.onchange = () => {
     const next = method.value, job = newMethod(next);
     job.post = projectPost(part);

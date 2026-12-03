@@ -300,7 +300,7 @@ The surfaces are not part of this data. Export them separately as IGES or STEP a
 
 ## Six method families
 
-The method library contains 75 operations that compute toolpaths. Pockets with islands, peck drilling, layered grid roughing, constant-scallop ball finishing, 3+2 positioned pockets and multi-start thread turning are all available from the workbench, Python, Rust and MCP. For each method's geometric conditions and post-processing scope, see the [method table](docs/machining-methods.zh-TW.md).
+The method library contains 77 operations that compute toolpaths. Pockets with islands, peck drilling, layered grid roughing, constant-scallop ball finishing, 3+2 positioned pockets and multi-start thread turning are all available from the workbench, Python, Rust and MCP. For each method's geometric conditions and post-processing scope, see the [method table](docs/machining-methods.zh-TW.md).
 
 Choose a category and method, expand "Edit machining parameters and geometry", make changes and click "Calculate method toolpath". When importing an STL into "Layered mesh roughing", the workbench sets the stock origin at the model's minimum XY and maximum Z, and stores the original vertices with the origin in the project. Mesh operations can use "Calculate operation stock" and "Remove rest stock with a smaller tool". The program can be downloaded once NC readback succeeds.
 

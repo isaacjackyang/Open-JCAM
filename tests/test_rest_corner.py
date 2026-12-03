@@ -7,9 +7,7 @@ import unittest
 from pathlib import Path
 
 from axiscam import methods
-
-ROOT = Path(__file__).resolve().parents[1]
-RUST = ROOT / "rust" / "target" / "release" / "open-jcam"
+from test_engine import NATIVE as RUST
 
 
 def quad(a, b, c, d):

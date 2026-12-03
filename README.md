@@ -121,7 +121,6 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 
 執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。拓樸由 Python 核心（本機工作台）或 Rust 核心（離線 HTML 的 WebAssembly）各自計算，兩者輸出相同。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
 
-
 **安全平面與 Z 範圍**　支援「限制加工範圍」的定軸銑削工序可設定 `safe_plane_mm`（所有連接移動走這個高度）與 `z_range`（`top_mm`、`bottom_mm`，`bottom_mode` 為 `trim` 修剪或 `clamp` 壓平到下限），高度以裝夾座標表示。兩個核心會裁切範圍外的切削、去掉沒有切削的空下刀，並經由安全平面重新連接；安全平面低於加工高度時拒絕計算。工作台在特徵樹的刀路編輯器設定，並在 3D 視圖畫出對應平面。
 
 **計算進度**　兩個核心規劃整件時都會回報階段：逐道工序（第 i／n 道）、組合機台軌跡、檢查治具遮蔽。CLI 加 `--progress` 或設定環境變數 `AXISCAM_PROGRESS=1`，會在 stderr 逐行輸出 `{"progress":{"stage":…,"done":…,"total":…}}`；工作台的 WebAssembly 透過 `env.progress` 匯入函式把同樣的階段顯示在進度列。
@@ -299,7 +298,7 @@ hyperMILL for AutoCAD 會把刀具表、工單與座標系存在 DWG 內。在 C
 
 ## 六類工法
 
-工法庫內有 75 個可計算刀位的工序。帶島口袋、分段鑽、網格分層粗加工、球冠等殘脊精加工、3+2 定位口袋及多頭車螺紋都能從工作台、Python、Rust 或 MCP 使用。各工法的幾何條件與後處理範圍見[工法表](docs/machining-methods.zh-TW.md)。
+工法庫內有 77 個可計算刀位的工序。帶島口袋、分段鑽、網格分層粗加工、球冠等殘脊精加工、3+2 定位口袋及多頭車螺紋都能從工作台、Python、Rust 或 MCP 使用。各工法的幾何條件與後處理範圍見[工法表](docs/machining-methods.zh-TW.md)。
 
 選擇分類與工法，展開「編輯加工參數與幾何」，修改後按「計算工法刀路」。從「三角網格分層開粗」匯入 STL 時，工作台以模型的 XY 最小點與 Z 最高點設定毛坯原點，原始頂點與原點一起存入專案。網格工序可選「計算工序剩料」和「用較小刀清除剩料」。NC 回讀成功後即可下載程式。
 
