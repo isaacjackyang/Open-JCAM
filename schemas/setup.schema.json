@@ -45,28 +45,24 @@
       "properties": {
         "cut_direction": {
           "title": "走刀方向",
-          "description": "依刀具旋向與加工側決定順、逆銑。雙向允許相鄰道次反向。",
+          "description": "依工法預設保留各工法原本的走刀方向。以主軸正轉 (M3) 為準，順銑時材料在前進方向右側，逆銑相反，來回讓相鄰道次交替方向。目前套用於三軸銑削工法。",
           "x-group": "切削方式",
           "type": "string",
           "enum": [
+            "planned",
             "climb",
             "conventional",
-            "both"
+            "zigzag"
           ],
-          "default": "climb",
+          "default": "planned",
           "x-labels": {
+            "planned": "依工法預設",
             "climb": "順銑",
             "conventional": "逆銑",
-            "both": "雙向"
+            "zigzag": "來回"
           },
           "x-modes": [
-            "mill",
-            "index4",
-            "index5",
-            "sim4",
-            "sim5",
-            "live_index",
-            "live_interp"
+            "mill"
           ]
         },
         "boundary": {
