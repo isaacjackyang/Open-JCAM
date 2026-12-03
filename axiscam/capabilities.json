@@ -159,6 +159,7 @@
       "mesh_radial",
       "mesh_spiral",
       "mesh_steep_shallow",
+      "mesh_rest_corner",
       "xy_arc"
     ],
     "workpiece": "feature-specific geometry",

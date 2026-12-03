@@ -69,6 +69,7 @@ def contract(method):
         }
     required = list(props)
     props["cutting_setup"] = CATALOG["cutting_setup_schema"]
+    props["cut_direction"] = CATALOG["cut_direction"]["schema"]
     if spec["axes"] in ("XYZA", "XYZAC"):
         props = props | {
             k: dict(type="number", minimum=1, maximum=100000, default=v)
@@ -265,6 +266,13 @@ class Context:
 
 
 def plan(project):
+    """Plan a job, then apply its cutting direction (climb, conventional or zigzag)."""
+    from . import direction
+
+    return direction.apply(planned(project), project)
+
+
+def planned(project):
     method = project.get("method")
     schema = contract(method)
     json.dumps(project, allow_nan=False)
@@ -286,6 +294,18 @@ def plan(project):
             machine="xyz",
             coordinates="XYZ",
             verification="intrinsic_mesh_ball_sweep",
+            moves=ctx.moves,
+            **report,
+        )
+    if method == "mesh_rest_corner":
+        from . import rest_corner
+
+        report = rest_corner.plan(ctx, project["parameters"])
+        return dict(
+            method=method,
+            machine="xyz",
+            coordinates="XYZ",
+            verification="mesh_ball_envelope_rest",
             moves=ctx.moves,
             **report,
         )
