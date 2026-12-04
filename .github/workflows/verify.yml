@@ -98,6 +98,32 @@ jobs:
           python -m unittest discover -s tests -p test_methods.py -v
           python tests/platform_occt.py
 
+  # Builds the committed CAD fixtures of acceptance/inputs/cad with FreeCAD; removed once they are in.
+  cad-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          channels: conda-forge
+          activate-environment: open-jcam-fixtures
+          python-version: '3.12'
+          conda-remove-defaults: true
+      - name: Build the fixtures with FreeCAD
+        run: |
+          conda install --yes 'freecad=1.1.3' 'python=3.12'
+          python tests/make_cad_fixtures.py "$RUNNER_TEMP/cad"
+          ls -l "$RUNNER_TEMP/cad"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cad-fixtures
+          path: ${{ runner.temp }}/cad
+
   workbench:
     runs-on: ubuntu-latest
     timeout-minutes: 15
