@@ -509,3 +509,44 @@ pub(crate) fn samples_for_part(job: &Value) -> Result<Value> {
             .collect(),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ball centre reconstructed from linearly interpolated NC joints stays within the
+    /// planned tolerance of a tip chord with a unit spherical interpolation of the axis.
+    #[test]
+    fn intermediate_motion_bound() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/freeform.orientation.json");
+        let mut p: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        p["pivot_mm"] = json!([8, -7, 10]);
+        let plan = prepare(&p).unwrap();
+        let (pivot, extent, tol) = (plan.pivot, plan.extent, plan.tol);
+        assert!(plan.blocks.len() > 100);
+        for pair in plan.blocks.windows(2) {
+            let (a, b) = (&pair[0].sample, &pair[1].sample);
+            let (qa, qb) = (pair[0].q, pair[1].q);
+            for t in [0.25, 0.5, 0.75] {
+                let q: Joints = std::array::from_fn(|k| qa[k] + t * (qb[k] - qa[k]));
+                let (x, y, mut z) = (q[0] - pivot[0], q[1] - pivot[1], q[2] - pivot[2]);
+                let (ar, cr) = (q[3].to_radians(), q[4].to_radians());
+                // Inverse rotation of machine XYZ plus the machine-frame ball offset.
+                z += extent;
+                let y1 = y * ar.cos() + z * ar.sin();
+                let actual = [x * cr.cos() + y1 * cr.sin(), -x * cr.sin() + y1 * cr.cos(), -y * ar.sin() + z * ar.cos()];
+                let dot: f64 = (0..3).map(|k| a.axis[k] * b.axis[k]).sum();
+                let angle = dot.clamp(-1.0, 1.0).acos();
+                let (l, r) = if angle < 1e-7 {
+                    (1.0 - t, t)
+                } else {
+                    (((1.0 - t) * angle).sin() / angle.sin(), (t * angle).sin() / angle.sin())
+                };
+                let desired: Point = std::array::from_fn(|k| {
+                    a.tip_mm[k] + t * (b.tip_mm[k] - a.tip_mm[k]) + extent * (l * a.axis[k] + r * b.axis[k]) - pivot[k]
+                });
+                assert!(distance(actual, desired) < tol, "{} >= {tol}", distance(actual, desired));
+            }
+        }
+    }
+}
