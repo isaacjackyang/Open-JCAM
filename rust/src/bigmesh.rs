@@ -1017,6 +1017,153 @@ pub fn import_file(path: &Path, source: &str, options: &Options) -> Result<Value
     Ok(document(&mesh, source, &read.sha256, options, extra))
 }
 
+// ---- STEP and IGES tessellations ----
+
+const FACET_MAGIC: &[u8; 8] = b"OJFACET1";
+
+/// Hashes every byte it reads, so the cache key follows the tessellation itself.
+struct HashRead<R> {
+    inner: R,
+    sha: Sha256,
+}
+
+impl<R: Read> Read for HashRead<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.sha.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
+/// Read the facet file the CAD reader writes beside a topology whose tessellation exceeds the
+/// inline limits: per face its number, vertex and triangle counts, float32 corners and uint32
+/// indices, ended by face number 0. Faces keep the reader's numbering, so `FaceN` is face N-1.
+fn read_facets(path: &Path, faces: usize) -> Result<(Mesh, String)> {
+    let file = File::open(path).map_err(|e| format!("cannot read CAD facets: {e}"))?;
+    let mut r = HashRead { inner: BufReader::with_capacity(1 << 20, file), sha: Sha256::new() };
+    let bad = |what: &str| format!("invalid CAD facet file: {what}");
+    let mut word = [0u8; 8];
+    r.read_exact(&mut word).map_err(|_| bad("header"))?;
+    if &word != FACET_MAGIC {
+        return Err(bad("header"));
+    }
+    let mut m = Mesh { vertices: Vec::new(), triangles: Vec::new(), face_of: Vec::new(), faces: faces as u32 };
+    let mut seen = vec![false; faces];
+    let mut buf = Vec::new();
+    loop {
+        let mut head = [0u8; 4];
+        r.read_exact(&mut head).map_err(|_| bad("truncated"))?;
+        let number = u32::from_le_bytes(head) as usize;
+        if number == 0 {
+            break;
+        }
+        let mut counts = [0u8; 8];
+        r.read_exact(&mut counts).map_err(|_| bad("truncated"))?;
+        let nv = u32::from_le_bytes(counts[..4].try_into().unwrap()) as usize;
+        let nt = u32::from_le_bytes(counts[4..].try_into().unwrap()) as usize;
+        if number > faces || seen[number - 1] {
+            return Err(bad("face numbering"));
+        }
+        seen[number - 1] = true;
+        if m.triangles.len() + nt > MAX_FACETS || nv > 3 * nt {
+            return Err("CAD tessellation exceeds 100,000,000 facets".into());
+        }
+        let base = m.vertices.len();
+        if base + nv > u32::MAX as usize {
+            return Err(bad("vertex count"));
+        }
+        buf.resize(12 * nv, 0);
+        r.read_exact(&mut buf).map_err(|_| bad("truncated"))?;
+        for c in buf.chunks_exact(12) {
+            let v = [0, 1, 2].map(|k| f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()));
+            if !v.iter().all(|x| x.is_finite()) {
+                return Err(bad("non-finite vertex"));
+            }
+            m.vertices.push(v);
+        }
+        buf.resize(12 * nt, 0);
+        r.read_exact(&mut buf).map_err(|_| bad("truncated"))?;
+        for c in buf.chunks_exact(12) {
+            let t = [0, 1, 2].map(|k| u32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()) as usize);
+            if t.iter().any(|&k| k >= nv) {
+                return Err(bad("corner index"));
+            }
+            if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
+                continue;
+            }
+            m.triangles.push(t.map(|k| (base + k) as u32));
+            m.face_of.push(number as u32 - 1);
+        }
+        report_progress("facets", number as f64, faces as f64);
+    }
+    let mut rest = [0u8; 1];
+    if r.read(&mut rest).map_err(|e| e.to_string())? != 0 {
+        return Err(bad("trailing data"));
+    }
+    if seen.iter().any(|s| !s) || m.triangles.is_empty() {
+        return Err(bad("missing faces"));
+    }
+    Ok((m, r.sha.hex()))
+}
+
+/// Cache the full tessellation of a STEP or IGES topology and return the topology with a
+/// `mesh` handle, per-face statistics and a decimated preview, like a large STL import. The
+/// B-rep edges, holes and surface types stay as the reader exported them; planar faces keep
+/// their exact triangles for face milling and pocket recognition.
+pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Result<Value> {
+    let records = cad["faces"].as_array().filter(|f| !f.is_empty()).ok_or("CAD topology has no faces")?;
+    for (i, f) in records.iter().enumerate() {
+        if f["id"].as_str() != Some(format!("Face{}", i + 1).as_str()) {
+            return Err("CAD faces must be numbered Face1, Face2, ... in order".into());
+        }
+    }
+    let nf = records.len();
+    let planar: Vec<bool> = records.iter().map(|f| f["surface"].as_str() == Some("Part::GeomPlane")).collect();
+    let (m, digest) = read_facets(facets, nf)?;
+    let key = cache_key(&digest, "mm");
+    if options.cache {
+        report_progress("write", 0.0, 1.0);
+        write_cache(&m, &key)?;
+    }
+    let mut face_tris: Vec<Vec<u32>> = vec![Vec::new(); nf];
+    for (t, &f) in m.face_of.iter().enumerate() {
+        face_tris[f as usize].push(t as u32);
+    }
+    report_progress("preview", 0.0, nf as f64);
+    let areas: Vec<f64> = face_tris.iter().map(|ts| ts.iter().map(|&t| area(&m, t as usize)).sum()).collect();
+    let total: f64 = areas.iter().sum::<f64>().max(1e-12);
+    let bounds = m.bounds();
+    let origin = bounds[0];
+    // A model with thousands of small faces gives each of them fewer preview triangles.
+    let floor = (options.preview_triangles / nf).clamp(8, 64);
+    let mut preview_count = 0usize;
+    let faces = cad["faces"].as_array_mut().unwrap();
+    for (f, record) in faces.iter_mut().enumerate() {
+        let tris = &face_tris[f];
+        let budget = ((options.preview_triangles as f64 * areas[f] / total).round() as usize).clamp(floor, FACE_PREVIEW_LIMIT);
+        let budget = if planar[f] && tris.len() <= FACE_PREVIEW_LIMIT { tris.len().max(budget) } else { budget };
+        let preview = face_preview(&m, tris, areas[f], budget, origin);
+        preview_count += preview.len();
+        let mesh = &m;
+        let box_ = bounds_of(tris.iter().flat_map(|&t| (0..3).map(move |k| mesh.corner(t as usize, k))));
+        let o = record.as_object_mut().ok_or("invalid CAD face")?;
+        o.insert("triangles_mm".into(), json!(preview));
+        o.insert("triangle_count".into(), json!(tris.len()));
+        o.insert("area_mm2".into(), json!(round6(areas[f])));
+        o.insert("bounds_mm".into(), json!(box_));
+        if f % 64 == 0 {
+            report_progress("preview", f as f64, nf as f64);
+        }
+    }
+    let o = cad.as_object_mut().ok_or("invalid CAD topology")?;
+    o.remove("mesh_facets");
+    o.insert("mesh".into(), json!({
+        "cache": key, "unit": "mm", "triangles": m.triangles.len(), "vertices": m.vertices.len(), "faces": nf,
+        "bounds_mm": [bounds[0].map(round6), bounds[1].map(round6)], "preview_triangles": preview_count,
+    }));
+    Ok(cad)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1147,5 +1294,54 @@ mod tests {
         assert_eq!(doc["edges"].as_array().unwrap().len(), 1);
         // The square border survives simplification as its four corners and the closing point.
         assert_eq!(doc["edges"][0]["points_mm"].as_array().unwrap().len(), 5);
+    }
+
+    fn facet_record(number: u32, vs: &[[f32; 3]], fs: &[[u32; 3]]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for n in [number, vs.len() as u32, fs.len() as u32] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(vs.iter().flatten().flat_map(|c| c.to_le_bytes()));
+        out.extend(fs.iter().flatten().flat_map(|c| c.to_le_bytes()));
+        out
+    }
+
+    #[test]
+    fn cad_tessellation_attaches_by_face_number() {
+        let dir = std::env::temp_dir().join(format!("ojm-facets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("facets.bin");
+        // Face2, a unit square in Z0, is written before Face1, a slanted triangle.
+        let mut raw = FACET_MAGIC.to_vec();
+        raw.extend(facet_record(2, &[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]], &[[0, 1, 2], [0, 2, 3]]));
+        raw.extend(facet_record(1, &[[0., 0., 1.], [2., 0., 1.], [0., 2., 3.]], &[[0, 1, 2], [0, 0, 1]]));
+        raw.extend(0u32.to_le_bytes());
+        std::fs::write(&path, &raw).unwrap();
+        let cad = json!({"kind": "step_topology", "faces": [
+            {"id": "Face1", "surface": "Part::GeomBSplineSurface", "edges": [], "triangles_mm": []},
+            {"id": "Face2", "surface": "Part::GeomPlane", "edges": ["Edge1"], "triangles_mm": []}],
+            "edges": [], "mesh_facets": 4});
+        let options = Options { cache: false, ..Options::default() };
+        let out = attach_cad_mesh(cad.clone(), &path, &options).unwrap();
+        // The degenerate triangle is dropped; the key follows the facet bytes.
+        assert_eq!(out["mesh"]["triangles"], 3);
+        assert_eq!(out["mesh"]["cache"], format!("{}-mm", { let mut h = Sha256::new(); h.update(&raw); h.hex() }));
+        assert_eq!(out["mesh"]["bounds_mm"], json!([[0.0, 0.0, 0.0], [2.0, 2.0, 3.0]]));
+        assert!(out.get("mesh_facets").is_none());
+        assert_eq!(out["faces"][0]["triangle_count"], 1);
+        assert_eq!(out["faces"][1]["triangles_mm"].as_array().unwrap().len(), 2);
+        assert_eq!(out["faces"][1]["area_mm2"], 1.0);
+        assert_eq!(out["faces"][1]["edges"], json!(["Edge1"]));
+        // Faces out of order in the topology, a face missing from the file or trailing bytes fail.
+        let mut swapped = cad.clone();
+        swapped["faces"].as_array_mut().unwrap().swap(0, 1);
+        assert!(attach_cad_mesh(swapped, &path, &options).is_err());
+        let mut three = cad.clone();
+        three["faces"].as_array_mut().unwrap().push(json!({"id": "Face3", "surface": "Part::GeomPlane"}));
+        assert!(attach_cad_mesh(three, &path, &options).unwrap_err().contains("missing faces"));
+        raw.push(0);
+        std::fs::write(&path, &raw).unwrap();
+        assert!(attach_cad_mesh(cad, &path, &options).unwrap_err().contains("trailing data"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

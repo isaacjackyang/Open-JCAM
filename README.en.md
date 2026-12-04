@@ -197,6 +197,18 @@ Measured with `scripts/bench_large_stl.py` on a 1 GB binary STL from `scripts/ma
 
 TEST.stl (250,366 facets), roughing plus a 100k-move radial finish: complete NC in about 16 s.
 
+### Fine-chord STEP/IGES and complex parts
+
+With the native engine built, a STEP/IGES tessellation over 60,000 facets (or over 20,000 on one face) is no longer rejected. The FreeCAD reader streams the full triangles of every B-rep face to a temporary file, and the native engine stores them in the same `meshes/` cache, keyed by a hash of the tessellation. The page receives a topology whose faces carry a decimated preview; planar faces keep their exact triangles for face milling and pocket recognition. Edges, hole circles and surface types stay as read, so drilling, profiles, pockets, chamfers, engraving, native 5-axis surface finishing and exact stock still use the original B-rep; exact stock plans its toolpath from the cache in the native core.
+
+Mesh roughing and radial, spiral and steep/shallow finishing on the selected faces run natively on the full mesh, and whole-part trace, holder interference, NC and the Z-map simulation work as for a large STL. Equidistant, scallop-limited and automatic rest-corner finishing need the full face triangles in the project and are not offered on a cached mesh. One model may hold up to 100 million facets and 20,000 B-rep faces; the original file stays within 32 MiB. The local workbench, `import-step`/`import-iges` in the Python and Rust CLIs and `import_step`/`import_iges` in both MCP servers share this path; without the native engine the 60,000-facet limit stays, with a message.
+
+```bash
+open-jcam import-step part.step --deflection-mm 0.002
+```
+
+On the same cloud container the FreeCAD reader writes out 8 million facets in about 7 s and the native engine caches them with previews in about 2 s, for a 1.6 MB page topology. Open CASCADE's own tessellation time comes on top and depends on the model.
+
 ## Choose materials, set entry and exit moves, and check rest material
 
 Under "Part project", select an operation, expand the workpiece material and cutting conditions, choose a material group, grade and supply condition, then click "Apply material and cutting conditions". The material belongs to the whole part; speed, feed, depth of cut and stepover are computed separately for each operation's actual tool. The "Part tool library" sets the tool diameter, effective flute length, number of flutes and tool material. A flat end mill with a corner radius is a bull-nose cutter: toolpaths use the flat-end contact and simulation leaves the actual corner stock. Switching an operation to manual settings keeps the values computed at that moment. The "Method library" can also compute trial values and write them into a single method file.

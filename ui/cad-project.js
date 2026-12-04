@@ -27,6 +27,8 @@ const cadModes = {
   thread_mill: "hole_edges",
   tap: "hole_edges",
 };
+// Face methods that need the faces' triangles in the project, unavailable on a cached mesh.
+const cadMeshOnlyInline = new Set(["surface_equidistant", "mesh_scallop", "mesh_rest_corner"]);
 // Methods whose tool diameter equals the picked hole: the drill cuts the hole itself.
 const cadDrillSized = new Set(["drill", "peck", "chip_break"]);
 // Methods whose finished diameter comes from the picked hole opening.
@@ -457,6 +459,8 @@ function cadWorkspace(host) {
     method,
     Object.fromEntries(
       Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac"))
+        // A cached large mesh keeps no full face triangles in the project for these methods.
+        .filter(k => !cad.mesh || !cadMeshOnlyInline.has(k))
         .map((k) => [k, CAM_METHODS.methods[k].label]),
     ),
     cadSelections.get(cad)?.method ?? "mesh_radial",

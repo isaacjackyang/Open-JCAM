@@ -116,14 +116,19 @@ def get_asset(sha256: str, offset: StrictInt = 0, max_bytes: StrictInt = asset_s
 
 
 def exchange_topology(encoded, digest, source_name, deflection_mm):
-    from .step_import import import_bytes, import_encoded
+    import base64
+
+    from .native_engine import import_cad
+    from .step_import import MAX_BYTES
 
     if (encoded is None) == (digest is None):
         raise ValueError("provide exactly one of inline CAD data or asset_sha256")
     if encoded is not None:
-        return import_encoded(encoded, source_name, deflection_mm=deflection_mm)
-    report = import_bytes(asset_store.read_asset(digest), source_name,
-                          deflection_mm=deflection_mm, include_original=False)
+        if not isinstance(encoded, str) or len(encoded) > 4 * ((MAX_BYTES + 2) // 3):
+            raise ValueError("STEP payload exceeds 32 MiB")
+        return import_cad(base64.b64decode(encoded, validate=True), source_name, deflection_mm=deflection_mm)
+    report = import_cad(asset_store.read_asset(digest), source_name,
+                        deflection_mm=deflection_mm, include_original=False)
     report["exchange_asset_sha256"] = digest
     return report
 

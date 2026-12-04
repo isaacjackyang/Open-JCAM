@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from axiscam.machine_library import library, RevisionConflict
 from axiscam.project_store import revision
-from axiscam.step_import import MAX_BYTES, import_bytes
+from axiscam.step_import import MAX_BYTES
 from axiscam import asset_store, hypermill, native_engine
 from urllib.parse import unquote
 import subprocess
@@ -169,7 +169,7 @@ def handler(html, python, lib, token):
                         digest = data.decode("utf-8")
                         data = asset_store.read_asset(digest)
                     solid = int(self.headers.get("X-AxisCAM-Solid", "0"))
-                    topology = import_bytes(
+                    topology = native_engine.import_cad(
                         data,
                         "model.igs" if self.path == "/iges" else "model.step",
                         python=python,

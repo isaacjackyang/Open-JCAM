@@ -73,9 +73,11 @@ def main():
             if not args.project:parser.error("import-hypermill requires a DWG file")
             print(json.dumps(read_dwg(args.project.read_bytes(),args.project.name),ensure_ascii=False,allow_nan=False));return
         if args.command in ("import-step","import-iges"):
-            from .step_import import import_file
+            from .native_engine import import_cad
+            from .step_import import MAX_BYTES
             if not args.project:parser.error("import-step requires a STEP file")
-            print(json.dumps(import_file(args.project,deflection_mm=args.deflection_mm),ensure_ascii=False));return
+            with args.project.open("rb") as stream:data=stream.read(MAX_BYTES+1)
+            print(json.dumps(import_cad(data,args.project.name,deflection_mm=args.deflection_mm),ensure_ascii=False));return
         project = json.loads(
             args.project.read_text(encoding="utf-8")
             if args.project

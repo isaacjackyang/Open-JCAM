@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .stl_import import MAX_BYTES, import_bytes
@@ -27,8 +28,8 @@ def binary():
     )
 
 
-def run(args, timeout=4 * 3600):
-    result = subprocess.run([str(binary()), *map(str, args)], capture_output=True, timeout=timeout)
+def run(args, timeout=4 * 3600, env=None):
+    result = subprocess.run([str(binary()), *map(str, args)], capture_output=True, timeout=timeout, env=env)
     if result.returncode:
         lines = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
         raise ValueError(lines[-1] if lines else "native engine failed")
@@ -46,3 +47,36 @@ def import_stl(path, source=None, unit="mm"):
             if not str(exc).startswith("STL exceeds"):
                 raise
     return run(["import-stl", path, "--stl-unit", unit, "--name", source])
+
+
+def import_cad(data, name, **options):
+    """Read STEP or IGES bytes. A tessellation within 60000 facets stays inline in the topology;
+    a finer or more complex one is cached as a native mesh, as a large STL is. Without the
+    native engine the reader keeps its inline limits."""
+    from .step_import import import_bytes
+
+    try:
+        binary()
+    except ValueError:
+        return import_bytes(data, name, **options)
+    with tempfile.TemporaryDirectory(prefix="open-jcam-cad-", ignore_cleanup_errors=True) as folder:
+        facets = Path(folder) / "facets.bin"
+        report = import_bytes(data, name, mesh_out=facets, **options)
+        if "mesh_facets" not in report:
+            return report
+        topology = Path(folder) / "cad.json"
+        topology.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
+        return run(["attach-cad-mesh", topology, facets])
+
+
+def exact_stock(request, python=None, lib=None):
+    """Exact B-rep removal for a part on a cached mesh: the native core plans it from the cache
+    and runs the same Open CASCADE worker as the Python core."""
+    from .freecad_runtime import resolve_runtime
+
+    python, lib = resolve_runtime(python, lib)
+    env = os.environ | {"AXISCAM_FREECAD_PYTHON": str(python), "AXISCAM_FREECAD_LIB": str(lib)}
+    with tempfile.TemporaryDirectory(prefix="open-jcam-exact-", ignore_cleanup_errors=True) as folder:
+        source = Path(folder) / "request.json"
+        source.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
+        return run(["exact-stock", source], env=env)

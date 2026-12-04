@@ -2,9 +2,27 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-/// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench.
+/// Removes the temporary facet file however the import ends.
+struct Scratch(std::path::PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench. A
+/// tessellation beyond the inline limits comes back through a facet file and goes to the
+/// native mesh cache, as a large STL does.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
-    run_reader(path, request, false)
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let facets = Scratch(std::env::temp_dir().join(format!("open-jcam-facets-{}-{stamp}.bin", std::process::id())));
+    let mut request = request.clone();
+    request["mesh_out"] = json!(facets.0.to_str().ok_or("temporary folder path is not UTF-8")?);
+    let report = run_reader(path, &request, false)?;
+    if report.get("mesh_facets").is_some() {
+        return axiscam::bigmesh::attach_cad_mesh(report, &facets.0, &axiscam::bigmesh::Options::default());
+    }
+    Ok(report)
 }
 
 fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<Value, String> {
@@ -26,6 +44,9 @@ fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<
                 .unwrap_or(0.05)
                 .to_string(),
         );
+        if let Some(out) = request["mesh_out"].as_str() {
+            command.arg(out);
+        }
     } else if native_face {
         command.arg("--native-face");
     }

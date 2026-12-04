@@ -198,13 +198,14 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 "wrong operation for selected CAD faces",
             )
             if ctx.getv(cad, "mesh", None) != None:
-                # A large STL stays in the native mesh cache; the operation names it by handle.
+                # A large STL or a finely tessellated STEP/IGES stays in the native mesh cache;
+                # the operation names it by handle.
                 require(
                     method == "mesh_rough"
                     or method == "mesh_radial"
                     or method == "mesh_spiral"
                     or method == "mesh_steep_shallow",
-                    "large STL meshes support mesh roughing and radial, spiral or steep and shallow finishing",
+                    "cached large meshes support mesh roughing and radial, spiral or steep and shallow finishing",
                 )
                 handle = {
                     "mesh_cache": cad["mesh"]["cache"],

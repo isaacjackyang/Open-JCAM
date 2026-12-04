@@ -35,7 +35,10 @@ def exchange_suffix(data, name):
     return ".igs" if iges else ".step"
 
 
-def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True):
+def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True,
+                 mesh_out=None):
+    """Read a STEP or IGES file. With `mesh_out` the full tessellation is also written there; a
+    report carrying `mesh_facets` exceeded the inline limits and needs the native mesh cache."""
     if (
         not isinstance(deflection_mm, (float, int))
         or not math.isfinite(deflection_mm)
@@ -46,6 +49,8 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
     if reader is None:
         reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")
     python, lib = resolve_runtime(python, lib)
+    # A fine tessellation of a complex part takes far longer than an inline one.
+    limit = 3600 if mesh_out else 100
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / ("model" + suffix)
         dest = Path(tmp) / "model.json"
@@ -61,13 +66,14 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                     "--deflection-mm",
                     str(deflection_mm),
                     *(["--solid", str(solid)] if solid else []),
+                    *(["--mesh-out", str(mesh_out)] if mesh_out else []),
                     script=Path(tmp) / "reader.py",
                 ),
                 capture_output=True,
-                timeout=100,
+                timeout=limit,
             )
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("STEP import exceeded 100 seconds") from exc
+            raise ValueError(f"STEP import exceeded {limit} seconds") from exc
         except OSError as exc:
             raise ValueError(
                 "FreeCAD Python runtime unavailable; set AXISCAM_FREECAD_PYTHON"
@@ -79,6 +85,11 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
             ):
                 detail = result.stderr.decode(errors="replace").strip().splitlines()[-1]
                 raise ValueError(f"FreeCAD reader import failed ({python}, {lib}): {detail}")
+            if not mesh_out and b"machining mesh limits" in result.stderr:
+                raise ValueError(
+                    "This CAD tessellation exceeds 60000 facets; import it in the desktop workbench "
+                    "(python scripts/open_workbench.py) with the native engine built, or use a coarser chord tolerance"
+                )
             raise ValueError(
                 "Open CASCADE could not read and tessellate this STEP within the model limits"
             )
@@ -278,15 +289,15 @@ def prepare_native(request, *, inline=None, python=None, lib=None):
     return prepared | {"job": job}
 
 
-def import_file(path, reader=None, deflection_mm=0.05):
+def import_file(path, reader=None, deflection_mm=0.05, mesh_out=None):
     with Path(path).open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
     return import_bytes(
-        data, Path(path).name, reader=reader, deflection_mm=deflection_mm
+        data, Path(path).name, reader=reader, deflection_mm=deflection_mm, mesh_out=mesh_out
     )
 
 
-def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *, include_original=True):
+def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *, include_original=True, mesh_out=None):
     if not isinstance(step_base64, str) or len(step_base64) > 4 * (
         (MAX_BYTES + 2) // 3
     ):
@@ -297,6 +308,7 @@ def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *,
         reader=reader,
         deflection_mm=deflection_mm,
         include_original=include_original,
+        mesh_out=mesh_out,
     )
 
 
@@ -314,6 +326,7 @@ if __name__ == "__main__":
                 sys.argv[1],
                 reader_source,
                 float(sys.argv[2]) if len(sys.argv) > 2 else 0.05,
+                sys.argv[3] if len(sys.argv) > 3 else None,
             )
         else:
             args = json.load(stream)
@@ -323,6 +336,7 @@ if __name__ == "__main__":
                 reader_source,
                 args.get("deflection_mm", 0.05),
                 include_original=args.get("include_original", True),
+                mesh_out=args.get("mesh_out"),
             )
         json.dump(result, sys.stdout, allow_nan=False, separators=(",", ":"))
     except (ValueError, OSError, TypeError) as error:

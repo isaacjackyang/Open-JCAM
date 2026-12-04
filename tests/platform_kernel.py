@@ -37,6 +37,64 @@ def check_test_part(cad):
     assert math.isclose(top, 8, abs_tol=0.06), top
 
 
+def check_fine_test_part(folder, env):
+    """At a 0.1 micron chord TEST.step tessellates far beyond the 60000 facets a project carries
+    inline: both CLIs cache the same full mesh, and the native engine finishes the spherical
+    cap from that cache."""
+    env = env | {"OPEN_JCAM_DATA_DIR": str(folder / "data")}
+    step = ROOT / "examples/TEST.step"
+    meshes = []
+    for label, cli in (("Python", [sys.executable, "-m", "open_jcam"]), ("Rust", [str(NATIVE)])):
+        start = perf_counter()
+        cad = run([*cli, "import-step", str(step), "--deflection-mm", "0.0001"], folder, env)
+        mesh = cad["mesh"]
+        assert mesh["triangles"] > 60000 and mesh["faces"] == 8 == len(cad["faces"]), mesh
+        assert all(math.isclose(a, b, abs_tol=1e-3) for a, b in
+                   zip(mesh["bounds_mm"][0] + mesh["bounds_mm"][1], [-25, -25, 0, 25, 25, 36])), mesh
+        assert (folder / "data" / "meshes" / (mesh["cache"] + ".ojm")).is_file()
+        print(f"{label} cached STEP mesh: {mesh['triangles']} facets in {perf_counter() - start:.1f} s", flush=True)
+        meshes.append((mesh, cad))
+    assert meshes[0][0] == meshes[1][0]
+    cad = meshes[1][1]
+    cap = next(f["id"] for f in cad["faces"] if f["surface"] == "Part::GeomSphere")
+    tool = dict(flute_mm=8, stickout_mm=18, holder_diameter_mm=16, holder_length_mm=25)
+    job = dict(version=1, post="linuxcnc", feed_mm_min=1200, entry_feed_mm_min=300, spindle_rpm=12000)
+    part = {
+        "kind": "part", "version": 1, "name": "TEST",
+        "setups": [{"id": "top", "wcs": 54, "origin_mm": [0, 0, 0], "model_origin_mm": [-25, -25, 36],
+                    "model_axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "escape": "Z"}],
+        "tools": [{"id": "T3", "slot": 3, "role": "ball", "diameter_mm": 4, **tool}],
+        "operations": [{
+            "id": "finish", "tool": "T3", "setup": "top", "faces": [cap], "limit_to_faces": True,
+            "source_sha256": cad["sha256"], "source_deflection_mm": cad["deflection_mm"],
+            "job": {**job, "method": "mesh_radial", "parameters": {
+                "surface_mesh": [[[0, 0, -1], [1, 0, -1], [0, 1, -1]]], "dia": 4, "allow": 0, "safe": 4,
+                "surface_step": 2, "pattern_center": [25, 25]}},
+        }],
+        "machine": {"model": "xyz", "park": [0, 0, 40, 0, 0], "pivot_mm": [0, 0, 0],
+                    "limits": [[-200, 200]] * 3 + [[-720, 720]] * 2, "linear_rate": 2400, "rotary_rate": 600,
+                    "bodies": [], "collision_pairs": [], "macros": [], "layout": "c_frame_table_xy"},
+        "cad": cad,
+    }
+    source = folder / "fine.part.json"
+    source.write_text(json.dumps(part), encoding="utf-8")
+    start = perf_counter()
+    plan = run([str(NATIVE), "plan", str(source)], folder, env)["operations"][0]["plan"]
+    cuts = [m["xyz"] for m in plan["moves"] if m["kind"] == "cut"]
+    assert len(cuts) > 1000 and plan["native_mesh"]["drive"] > 10000, plan["native_mesh"]
+    assert math.isclose(max(p[2] for p in cuts), 0.001, abs_tol=5e-4)
+    print(f"Native finish on the cached STEP cap: {len(cuts)} cuts in {perf_counter() - start:.1f} s", flush=True)
+    # Exact B-rep removal still reads the original STEP; the native core plans from the cache.
+    from axiscam.exact_stock import simulate
+
+    part["inspection_stock"] = {"min_mm": [0, 0, -36], "max_mm": [50, 50, 0], "pitch_mm": 0.5}
+    os.environ["OPEN_JCAM_DATA_DIR"] = env["OPEN_JCAM_DATA_DIR"]
+    start = perf_counter()
+    stock = simulate({"project": part, "step": 200}, python=env["AXISCAM_FREECAD_PYTHON"], lib=env["AXISCAM_FREECAD_LIB"])
+    assert stock["kernel"] == "Open CASCADE B-rep" and stock["removed_mm3"] >= 0, stock
+    print(f"Exact stock on the cached STEP part: {stock['removed_mm3']:.3f} mm3 in {perf_counter() - start:.1f} s", flush=True)
+
+
 def main():
     python, lib = resolve_runtime()
     env = os.environ | {"AXISCAM_FREECAD_PYTHON": python, "AXISCAM_FREECAD_LIB": lib}
@@ -63,6 +121,7 @@ def main():
             assert stock["kernel"] == "Open CASCADE B-rep"
             assert math.isclose(stock["removed_mm3"], 32 + 4 * math.pi, abs_tol=1e-6)
             print(f"{label} STEP, IGES and exact stock passed in {perf_counter() - start:.2f} s", flush=True)
+        check_fine_test_part(folder, env)
 
 
 if __name__ == "__main__":

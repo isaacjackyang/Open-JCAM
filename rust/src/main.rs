@@ -32,7 +32,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -43,6 +43,14 @@ fn main() {
                 Some(args.get(2).ok_or("import-step requires a STEP file")?),
                 &serde_json::json!({"deflection_mm":match args.get(3).map(String::as_str){Some("--deflection-mm")=>args.get(4).ok_or("missing chord tolerance")?.parse::<f64>().map_err(|_|"invalid chord tolerance")?,None=>0.05,_=>return Err("unknown CAD option".into())}}),
             );
+        }
+        if command == "attach-cad-mesh" {
+            // The Python STEP reader hands a tessellation beyond the inline limits to the cache.
+            let (Some(cad), Some(facets)) = (args.get(2), args.get(3)) else {
+                return Err("attach-cad-mesh requires a CAD topology JSON and its facet file".into());
+            };
+            let cad: Value = serde_json::from_str(&std::fs::read_to_string(cad).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            return axiscam::bigmesh::attach_cad_mesh(cad, std::path::Path::new(facets), &axiscam::bigmesh::Options::default());
         }
         if command == "import-stl" {
             let path = args.get(2).ok_or("import-stl requires an STL file")?;

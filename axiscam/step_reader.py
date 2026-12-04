@@ -1,11 +1,32 @@
 """Export named native STEP faces and edges for an Open-JCAM part project."""
 
-import argparse, base64, hashlib, json, math, sys, tempfile
+import argparse, base64, hashlib, json, math, struct, sys, tempfile
 from heapq import heappop, heappush
 from pathlib import Path
 
 
-def convert(path, deflection, lib, solid=0):
+# Facets a project carries inline; a larger tessellation goes to the native mesh cache.
+INLINE_FACETS = 60000
+INLINE_FACE_FACETS = 20000
+MESH_FACETS = 100_000_000
+
+
+def write_face_mesh(sink, number, vs, fs):
+    """Append one face to the facet file: face number, vertex and triangle counts, then
+    little-endian float32 XYZ and uint32 corner indices."""
+    from array import array
+
+    coords = array("f", (c for q in vs for c in (q.x, q.y, q.z)))
+    corners = array("I" if array("I").itemsize == 4 else "L", (k for tri in fs for k in tri))
+    if sys.byteorder != "little":
+        coords.byteswap()
+        corners.byteswap()
+    sink.write(struct.pack("<III", number, len(vs), len(fs)))
+    sink.write(coords.tobytes())
+    sink.write(corners.tobytes())
+
+
+def convert(path, deflection, lib, solid=0, mesh_out=None):
     if not math.isfinite(deflection) or deflection <= 0:
         raise ValueError("positive chord tolerance required")
     sys.path.insert(0, str(lib))
@@ -21,7 +42,7 @@ def convert(path, deflection, lib, solid=0):
             shape.Solids[solid-1].exportStep(str(component))
             if component.stat().st_size > 32 * 1024 * 1024:
                 raise ValueError("exported solid exceeds the exchange size limit")
-            result = convert(component, deflection, lib)
+            result = convert(component, deflection, lib, mesh_out=mesh_out)
             result["exchange_base64"] = base64.b64encode(component.read_bytes()).decode("ascii")
             return result
     if shape.isNull() or not shape.Faces:
@@ -56,22 +77,40 @@ def convert(path, deflection, lib, solid=0):
         edata.append(record)
     edge_ids = {e["id"] for e in edata}
     faces = []
-    for i, f in enumerate(shape.Faces):
-        vs, fs = f.tessellate(deflection)
-        facet_count += len(fs)
-        if not fs or len(fs) > 20000 or facet_count > 60000:
-            raise ValueError("face tessellation exceeds the machining mesh limits")
-        faces.append(
-            dict(
-                id="Face" + str(i + 1),
-                surface=f.Surface.TypeId,
-                edges=sorted(
-                    {f"Edge{shape.findSubShape(t)[1]}" for t in f.Edges} & edge_ids,
-                    key=lambda eid: int(eid[4:]),
-                ),
-                triangles_mm=[[point(vs[k]) for k in tri] for tri in fs],
+    # With a facet file the full tessellation streams to disk; once it outgrows the inline
+    # limits the faces keep no triangles and the native engine caches the mesh instead.
+    sink = open(mesh_out, "wb") if mesh_out else None
+    large = False
+    try:
+        if sink:
+            sink.write(b"OJFACET1")
+        for i, f in enumerate(shape.Faces):
+            vs, fs = f.tessellate(deflection)
+            facet_count += len(fs)
+            if not large and (len(fs) > INLINE_FACE_FACETS or facet_count > INLINE_FACETS):
+                large = True
+                for record in faces:
+                    record["triangles_mm"] = []
+            if not fs or (large and sink is None) or facet_count > MESH_FACETS:
+                raise ValueError("face tessellation exceeds the machining mesh limits")
+            if sink:
+                write_face_mesh(sink, i + 1, vs, fs)
+            faces.append(
+                dict(
+                    id="Face" + str(i + 1),
+                    surface=f.Surface.TypeId,
+                    edges=sorted(
+                        {f"Edge{shape.findSubShape(t)[1]}" for t in f.Edges} & edge_ids,
+                        key=lambda eid: int(eid[4:]),
+                    ),
+                    triangles_mm=[] if large else [[point(vs[k]) for k in tri] for tri in fs],
+                )
             )
-        )
+        if sink:
+            sink.write(struct.pack("<I", 0))
+    finally:
+        if sink:
+            sink.close()
     def bounds(item):
         b = item.BoundBox
         return [[b.XMin,b.YMin,b.ZMin],[b.XMax,b.YMax,b.ZMax]]
@@ -82,7 +121,7 @@ def convert(path, deflection, lib, solid=0):
         ids = [f"Face{shape.findSubShape(face)[1]}" for face in solid.Faces]
         if ids:
             components.append({"id": f"Solid{i+1}", "faces": ids, "bounds_mm": bounds(solid)})
-    return dict(
+    result = dict(
         components=components,
         bounds_mm=bounds(shape),
         kind="iges_topology"
@@ -94,6 +133,9 @@ def convert(path, deflection, lib, solid=0):
         faces=faces,
         edges=edata,
     )
+    if large:
+        result["mesh_facets"] = facet_count
+    return result
 
 
 def main():
@@ -104,6 +146,7 @@ def main():
     ap.add_argument("--freecad-lib", default="/usr/lib/freecad/lib")
     ap.add_argument("--solid", type=int, default=0)
     ap.add_argument("--native-face", type=Path)
+    ap.add_argument("--mesh-out", type=Path, help="facet file for a tessellation beyond the inline limits")
     a = ap.parse_args()
     if a.source.resolve() == a.output.resolve():
         ap.error("choose a different output path")
@@ -120,7 +163,7 @@ def main():
         except ValueError as error:
             sys.exit(str(error))
     else:
-        result = convert(a.source, a.deflection_mm, a.freecad_lib, a.solid)
+        result = convert(a.source, a.deflection_mm, a.freecad_lib, a.solid, a.mesh_out)
     a.output.write_text(json.dumps(result, allow_nan=False) + "\n")
 
 

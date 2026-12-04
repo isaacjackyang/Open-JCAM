@@ -945,7 +945,7 @@ fn rough(p: &Value, g: &[Vec<f64>]) -> Result<Vec<Value>> {
 pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     if !METHODS.contains(&method) {
-        return Err("large STL meshes support mesh roughing and radial, spiral or steep and shallow finishing".into());
+        return Err("cached large meshes support mesh roughing and radial, spiral or steep and shallow finishing".into());
     }
     let p = &job["parameters"];
     let handle = handle(job).ok_or("missing mesh handle")?;

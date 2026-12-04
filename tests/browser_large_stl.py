@@ -1,5 +1,6 @@
 """A large STL in the desktop workbench: native import, then native planning and posting of
-a part on the cached mesh from the shipped page; the offline page explains its limit."""
+a part on the cached mesh from the shipped page; the offline page explains its limit. A STEP
+read at a chord fine enough to exceed the inline facet limit lands in the same cache."""
 
 import json
 import os
@@ -11,10 +12,19 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_step_mesh import FAKE_PART, STEP  # noqa: E402
+
 data = tempfile.TemporaryDirectory()
 env = {**os.environ, "OPEN_JCAM_DATA_DIR": data.name}
+# The stand-in Open CASCADE module of test_step_mesh serves the workbench's STEP reader.
+occt = Path(data.name) / "occt"
+occt.mkdir()
+(occt / "FreeCAD.py").write_text("", encoding="utf-8")
+(occt / "Part.py").write_text(FAKE_PART, encoding="utf-8")
 server = subprocess.Popen(
-    [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
+    [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser",
+     "--python", sys.executable, "--freecad-lib", str(occt)],
     stdout=subprocess.PIPE,
     text=True,
     env=env,
@@ -93,6 +103,31 @@ try:
         bad["cad"]["mesh"]["cache"] = "0" * 64 + "-mm"
         failure = page.evaluate("part=>nativeCall('plan',part).then(()=>'',e=>e.message)", bad)
         assert failure, "a missing mesh cache must fail"
+
+        # A STEP at a 0.1 micron chord: 80000 dome facets go to the native mesh cache, the
+        # B-rep edges and surface types stay, and the part plans through /native.
+        page.get_by_label("曲面離散弦差 mm").fill("0.0001")
+        dome = Path(data.name) / "dome.step"
+        dome.write_bytes(STEP)
+        page.get_by_label("STEP 模型檔").set_input_files(str(dome))
+        expect(page.get_by_role("heading", name="dome.step")).to_be_visible()
+        step = page.evaluate("cadModel")
+        assert step["kind"] == "step_topology" and step["mesh"]["triangles"] == 80010, step.get("mesh")
+        assert step["faces"][0]["surface"] == "Part::GeomBSplineSurface"
+        assert any("circle" in e for e in step["edges"])
+        assert (Path(data.name) / "meshes" / (step["mesh"]["cache"] + ".ojm")).is_file()
+        offered = page.evaluate("[...document.querySelectorAll('select option')].map(o=>o.value)")
+        assert "mesh_radial" in offered and "drill" in offered, offered
+        # Methods that need full face triangles in the project are not offered on the cache.
+        assert "surface_equidistant" not in offered and "mesh_scallop" not in offered, offered
+        part = test_part(cad)
+        part["cad"] = step
+        part["setups"][0]["model_origin_mm"] = [0, 0, 34]
+        operation = part["operations"][0]
+        operation.update(faces=["Face1"], limit_to_faces=True, source_sha256=step["sha256"],
+                         source_deflection_mm=step["deflection_mm"])
+        moves = page.evaluate("part=>nativeCall('plan',part).then(r=>r.operations[0].plan.moves.length)", part)
+        assert moves > 500, moves
         assert not errors, errors
 
         # The offline page keeps its 20 MB in-page importer and points to the desktop workbench.
