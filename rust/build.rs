@@ -35,7 +35,7 @@ mod occt {
         let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
         match target.as_str() {
             "windows" => {
-                for name in ["user32", "advapi32", "gdi32"] {
+                for name in ["user32", "advapi32", "gdi32", "ws2_32", "shell32"] {
                     println!("cargo:rustc-link-lib={name}");
                 }
             }

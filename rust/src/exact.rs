@@ -849,7 +849,12 @@ fn rotary_sweeps(
 
 fn checked_cut(stock: &Shape, tools: &[&Shape], before: f64, volume_tolerance: f64) -> Option<Shape> {
     let result = stock.cut(tools).ok()?;
-    (result.is_valid() && result.volume().ok()? <= before + volume_tolerance).then_some(result)
+    let after = result.volume().ok()?;
+    // A difference removes at most the tools' combined volume. Coincident seams (a cutter
+    // starting tangent to an earlier cut's wall) can make OCCT drop the whole stock instead; that
+    // result counts as failed, so the caller retries the operands or cuts the blank afresh.
+    let reach: f64 = tools.iter().map(|t| t.volume().unwrap_or(f64::INFINITY)).sum();
+    (result.is_valid() && after <= before + volume_tolerance && before - after <= reach + volume_tolerance).then_some(result)
 }
 
 /// The stock minus the tools, or None when no valid Boolean result was found.

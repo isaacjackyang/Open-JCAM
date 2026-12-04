@@ -26,7 +26,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 
 ## Windows 啟動工作台
 
-在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式會優先使用專案的 `.venv` 或系統的 Python 3.10 以上版本，以預設瀏覽器開啟本機工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。STEP／IGES 讀取與精確實體模擬需要本機服務與相容的 FreeCAD 環境；Python 專案依賴可用 `python -m pip install .` 安裝。
+在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式會優先使用專案的 `.venv` 或系統的 Python 3.10 以上版本，以預設瀏覽器開啟本機工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。STEP／IGES 讀取與精確實體模擬需要本機服務，以及相容的 FreeCAD 環境或內建 Open CASCADE 的原生引擎（見「內建 Open CASCADE」）；Python 專案依賴可用 `python -m pip install .` 安裝。
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
@@ -150,7 +150,7 @@ python -m open_jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
 python -m open_jcam exact-stock examples/arc.part.json
 ```
 
-CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳公差、誤差界限、體積範圍、細分數與上界計算方式。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心。
+CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳公差、誤差界限、體積範圍、細分數與上界計算方式。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心；原生引擎內建 Open CASCADE 時不需要 FreeCAD。
 
 ### 原生曲面五軸球刀精修
 
@@ -206,6 +206,21 @@ open-jcam import-step part.step --deflection-mm 0.002
 ```
 
 FreeCAD 讀檔器轉出 800 萬面（同一雲端容器）約 7 秒，原生引擎寫入快取並產生預覽約 2 秒，頁面拓樸 1.6 MB；Open CASCADE 本身的三角化時間另計，依模型而定。實際 FreeCAD（CI 的 Linux、macOS、Windows）以最細的 0.001 mm 讀 TEST.step 得到約 50 萬面，含三角化與快取共 25～36 秒；在快取上精修球冠 1～3 秒，以快取規劃的精確去料前 40 個刀位 11～20 秒。
+
+### 內建 Open CASCADE：不裝 FreeCAD 也能讀 STEP 與算精確去料
+
+原生引擎可以把 Open CASCADE 7.8.1 靜態連結進來：
+
+```bash
+cargo build --release --features occt --manifest-path rust/Cargo.toml
+```
+
+第一次建置會從隨附原始碼編譯 Open CASCADE（4 核心約 20 分鐘，之後重用 `rust/target/OCCT`），執行檔約 35 MB。建好後，工作台、Python 與 Rust CLI、兩個 MCP 的 STEP／IGES 匯入與精確去料都改在引擎內完成，不必安裝 FreeCAD：
+
+- 匯入沿用 FreeCAD 的編號與名稱：面、邊、實體依 `TopExp::MapShapes` 的順序編號，曲面與曲線用 FreeCAD 的型別名稱，邊以相同的弦差離散，三角化也採同樣的參數（角度 0.1 rad）。範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、邊與每個三角形都和 FreeCAD 產生的參考檔完全相同。範例匯入只需 10～70 ms；TEST.step 以 0.001 mm 讀成 21 萬面約 4.5 秒。
+- 精確去料是 `exact_worker.py` 的 Rust 移植，包括刀具掃掠實體、同動旋轉的內外包絡與體積範圍、各面工序上色，以及與 CAD 目標的殘料、過切比較。全部 20 項解析體積驗收都通過。刀具起點和先前切面重合時，OCCT 偶爾會把整塊毛坯切空；切除量超過刀具體積總和的結果會被拒絕，改從原始毛坯重切。
+
+設 `OPEN_JCAM_CAD_KERNEL=freecad` 可改回 FreeCAD。原生五軸曲面的面取樣（`prepare-native-face`）與 CAD 版本比對（`compare-cad`）目前仍需要 FreeCAD。CI 在三個作業系統上，用 FreeCAD 1.1.3 逐面、逐三角形比對兩種讀法，並以兩種核心各跑一次精確去料驗收。
 
 ## 選材料、設定進退刀與檢查清角
 

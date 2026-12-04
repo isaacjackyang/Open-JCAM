@@ -36,6 +36,7 @@
 #include <STEPControl_Reader.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
@@ -138,6 +139,12 @@ std::vector<TopoDS_Shape> list(const std::uint64_t* ids, int n) {
     return out;
 }
 
+// As FreeCAD's Boolean operations: parallel, and leaving the operands unmodified.
+void configure(BRepAlgoAPI_BooleanOperation& op) {
+    op.SetRunParallel(Standard_True);
+    op.SetNonDestructive(Standard_True);
+}
+
 TopTools_ListOfShape occ_list(const std::vector<TopoDS_Shape>& v) {
     TopTools_ListOfShape l;
     for (const auto& s : v) l.Append(s);
@@ -230,7 +237,9 @@ std::uint64_t ojc_face(std::uint64_t wire) {
 }
 
 std::uint64_t ojc_extrude(std::uint64_t id, const double* v) {
-    return guarded([&] { return BRepPrimAPI_MakePrism(get(id), gp_Vec(v[0], v[1], v[2])).Shape(); });
+    return guarded([&] {
+        return BRepPrimAPI_MakePrism(get(id), gp_Vec(v[0], v[1], v[2])).Shape();
+    });
 }
 
 // A closed solid from faces: sewn into a shell, then oriented outward.
@@ -292,7 +301,7 @@ std::uint64_t ojc_transformed(std::uint64_t id, const double* m) {
 std::uint64_t ojc_cut(std::uint64_t stock, const std::uint64_t* tools, int n) {
     return guarded([&] {
         BRepAlgoAPI_Cut cut;
-        cut.SetRunParallel(Standard_True);
+        configure(cut);
         cut.SetArguments(occ_list({get(stock)}));
         cut.SetTools(occ_list(list(tools, n)));
         cut.Build();
@@ -306,7 +315,7 @@ std::uint64_t ojc_fuse(const std::uint64_t* parts, int n) {
         std::vector<TopoDS_Shape> v = list(parts, n);
         if (v.size() == 1) return v[0];
         BRepAlgoAPI_Fuse fuse;
-        fuse.SetRunParallel(Standard_True);
+        configure(fuse);
         fuse.SetArguments(occ_list({v[0]}));
         fuse.SetTools(occ_list(std::vector<TopoDS_Shape>(v.begin() + 1, v.end())));
         fuse.Build();
@@ -317,7 +326,11 @@ std::uint64_t ojc_fuse(const std::uint64_t* parts, int n) {
 
 std::uint64_t ojc_common(std::uint64_t a, std::uint64_t b) {
     return guarded([&] {
-        BRepAlgoAPI_Common common(get(a), get(b));
+        BRepAlgoAPI_Common common;
+        configure(common);
+        common.SetArguments(occ_list({get(a)}));
+        common.SetTools(occ_list({get(b)}));
+        common.Build();
         if (!common.IsDone()) throw std::runtime_error("Boolean common failed");
         return common.Shape();
     });
@@ -356,9 +369,23 @@ int ojc_is_valid(std::uint64_t id) {
     }, -1.0));
 }
 
-// Every shell closed: no free edges.
+// As FreeCAD's isClosed: a shell, wire or edge without free ends, or a solid whose every shell
+// is closed (BRep_Tool::IsClosed alone reads a solid's flag, which builders may leave unset).
 int ojc_is_closed(std::uint64_t id) {
-    return static_cast<int>(guarded_value([&] { return BRep_Tool::IsClosed(get(id)) ? 1.0 : 0.0; }, -1.0));
+    return static_cast<int>(guarded_value([&] {
+        TopoDS_Shape s = get(id);
+        if (s.IsNull()) return 0.0;
+        switch (s.ShapeType()) {
+            case TopAbs_SOLID:
+            case TopAbs_COMPSOLID: {
+                for (TopExp_Explorer xp(s, TopAbs_SHELL); xp.More(); xp.Next())
+                    if (!BRep_Tool::IsClosed(xp.Current())) return 0.0;
+                return 1.0;
+            }
+            default:
+                return BRep_Tool::IsClosed(s) ? 1.0 : 0.0;
+        }
+    }, -1.0));
 }
 
 // The number of subshapes of a kind (0 solid, 1 shell, 2 face, 3 wire, 4 edge, 5 vertex), in
@@ -429,7 +456,7 @@ const char* ojc_surface_type(std::uint64_t id) {
 double* ojc_tessellate(std::uint64_t id, double tolerance, int* count) {
     try {
         TopoDS_Face f = TopoDS::Face(get(id));
-        BRepMesh_IncrementalMesh mesh(f, tolerance, Standard_False, 0.5, Standard_False);
+        BRepMesh_IncrementalMesh mesh(f, tolerance, Standard_False, 0.1, Standard_False);
         TopLoc_Location loc;
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
         int nt = tri.IsNull() ? 0 : tri->NbTriangles();
@@ -439,7 +466,7 @@ double* ojc_tessellate(std::uint64_t id, double tolerance, int* count) {
         for (int k = 1; k <= nt; ++k) {
             int c[3];
             tri->Triangle(k).Get(c[0], c[1], c[2]);
-            if (reversed) std::swap(c[1], c[2]);
+            if (reversed) std::swap(c[0], c[1]);
             for (int j = 0; j < 3; ++j) {
                 gp_Pnt p = tri->Node(c[j]).Transformed(tr);
                 out[9 * (k - 1) + 3 * j] = p.X();

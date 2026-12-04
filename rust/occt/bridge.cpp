@@ -216,8 +216,8 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
     }
     out += "],\"faces\":[";
 
-    // As FreeCAD's Face.tessellate: an incremental mesh with a 0.5 rad angular deflection.
-    BRepMesh_IncrementalMesh mesh(shape, deflection, Standard_False, 0.5, Standard_False);
+    // As FreeCAD's Face.tessellate: an incremental mesh with a 0.1 rad angular deflection.
+    BRepMesh_IncrementalMesh mesh(shape, deflection, Standard_False, 0.1, Standard_False);
     Sink sink;
     if (facets_out) {
         sink.f = std::fopen(facets_out, "wb");
@@ -232,10 +232,8 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
         int nt = tri.IsNull() ? 0 : tri->NbTriangles();
         total += nt;
-        if (!large && (static_cast<std::size_t>(nt) > INLINE_FACE_FACETS || total > INLINE_FACETS)) {
-            large = true;
-            records.clear();
-        }
+        // Beyond the inline limits every face keeps its record; their triangles are dropped below.
+        if (!large && (static_cast<std::size_t>(nt) > INLINE_FACE_FACETS || total > INLINE_FACETS)) large = true;
         if (nt == 0 || (large && !sink.f) || total > MESH_FACETS)
             throw std::runtime_error("face tessellation exceeds the machining mesh limits");
         const gp_Trsf& tr = loc.Transformation();
@@ -246,7 +244,7 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
         for (int k = 1; k <= nt; ++k) {
             int a, b, c;
             tri->Triangle(k).Get(a, b, c);
-            if (reversed) std::swap(b, c);
+            if (reversed) std::swap(a, b);  // as FreeCAD flips a reversed face
             corners[3 * (k - 1)] = a - 1;
             corners[3 * (k - 1) + 1] = b - 1;
             corners[3 * (k - 1) + 2] = c - 1;

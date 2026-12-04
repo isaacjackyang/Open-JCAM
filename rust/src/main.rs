@@ -145,6 +145,13 @@ fn main() {
                 return axiscam::run(command, &serde_json::json!({"project":project,"nc":code}));
             }
         }
+        if command == "exact-run" {
+            // A prepared exact-stock descriptor, as axiscam/exact_worker.py takes it.
+            #[cfg(feature = "occt")]
+            return exact::run(&project);
+            #[cfg(not(feature = "occt"))]
+            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+        }
         if command == "exact-stock" {
             return step::exact_stock(&project);
         }

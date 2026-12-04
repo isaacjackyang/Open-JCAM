@@ -44,7 +44,7 @@ jobs:
   native-kernel:
     name: STEP, IGES and B-rep (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +71,28 @@ jobs:
         run: |
           python scripts/open_workbench.py --check-freecad
           python tests/platform_kernel.py
+          OPEN_JCAM_CAD_KERNEL=freecad python -m unittest discover -s tests -p test_exact_stock.py -v
+      # Open CASCADE linked into the native engine: STEP/IGES and exact stock without FreeCAD.
+      # The static OCCT build is cached; a fresh one takes most of an hour.
+      - name: Restore the Open CASCADE build
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: rust/target/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Build the native engine with Open CASCADE linked in
+        run: cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+      - name: Save the Open CASCADE build
+        if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/OCCT/include/Standard_Version.hxx') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: rust/target/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Compare the linked kernel with FreeCAD
+        run: |
+          python -c "import FreeCAD, Part; print('FreeCAD', FreeCAD.Version()[:3], 'Open CASCADE', Part.OCC_VERSION)" || true
+          python -m unittest discover -s tests -p test_exact_stock.py -v
+          python tests/platform_occt.py
 
   workbench:
     runs-on: ubuntu-latest

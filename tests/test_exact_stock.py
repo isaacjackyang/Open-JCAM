@@ -10,10 +10,53 @@ import unittest
 from axiscam import exact_stock, methods, parts
 from axiscam.step_import import import_file
 from axiscam.exact_runner import run
+from axiscam.freecad_runtime import resolve_runtime
 from test_engine import ROOT, NATIVE, rust
 from test_cutting_conditions import simple
 from test_fixture_routing import rotary_project
 from test_parts import rtcp_trim_project
+
+def has_freecad():
+    try:
+        resolve_runtime()
+        return True
+    except ValueError:
+        return False
+
+
+FREECAD = has_freecad()
+
+
+def linked_occt():
+    """Whether the native engine links Open CASCADE (and OPEN_JCAM_CAD_KERNEL does not select
+    FreeCAD), so the B-rep checks need no FreeCAD."""
+    if not NATIVE.is_file():
+        return False
+    p = subprocess.run([str(NATIVE), "occt-version"], capture_output=True, text=True)
+    return p.returncode == 0
+
+
+OCCT = linked_occt()
+
+
+def read_cad(path, deflection_mm=0.05):
+    """Read STEP or IGES with the engine's linked Open CASCADE, or else with FreeCAD."""
+    if not OCCT:
+        return import_file(path, deflection_mm=deflection_mm)
+    command = "import-iges" if Path(path).suffix.lower() in (".igs", ".iges") else "import-step"
+    p = subprocess.run([str(NATIVE), command, str(path), "--deflection-mm", str(deflection_mm)],
+                       capture_output=True, text=True)
+    if p.returncode:
+        raise ValueError(p.stderr)
+    return json.loads(p.stdout)
+
+
+def kernel(descriptor, worker):
+    """Run an exact-stock descriptor in the engine's linked Open CASCADE, or else in FreeCAD's
+    worker. OPEN_JCAM_CAD_KERNEL=freecad selects FreeCAD throughout."""
+    if not OCCT:
+        return run(descriptor, worker)
+    return rust("exact-run", descriptor)
 
 
 def slot_part():
@@ -107,7 +150,7 @@ def five_axis_trim_part():
     return p
 
 
-@unittest.skipUnless(Path("/usr/lib/freecad/lib").exists(), "requires native OCCT")
+@unittest.skipUnless(FREECAD or OCCT, "requires FreeCAD or a native engine built with Open CASCADE")
 class ExactStock(unittest.TestCase):
     def test_hole_finishing_subtracts_only_the_reamed_or_bored_annulus(self):
         # The first half millimetre sweeps the taper, then the full cylinder.
@@ -326,8 +369,8 @@ class ExactStock(unittest.TestCase):
                     segments=[[1,0,0,[0,0,-1,0,0],[0,0,-1,25,c],True]],
                     passes=[], setup={}, last_step=1, step=1, display_mm=.1,
                 )
-                coarse = run(request | {"sweep_mm":.1}, worker)["rotary_sweep"]
-                fine = run(request | {"sweep_mm":.025}, worker)["rotary_sweep"]
+                coarse = kernel(request | {"sweep_mm":.1}, worker)["rotary_sweep"]
+                fine = kernel(request | {"sweep_mm":.025}, worker)["rotary_sweep"]
                 for envelope in (coarse, fine):
                     low, high = envelope["removed_mm3_range"]
                     self.assertLessEqual(low,expected)
@@ -473,7 +516,7 @@ class ExactStock(unittest.TestCase):
                 display_mm=0.05,
                 setup={},
             )
-            report = run(d, worker)
+            report = kernel(d, worker)
             self.assertAlmostEqual(report["removed_mm3"], expected, places=6, msg=shape)
 
     def test_partial_slot_and_pass_boundaries(self):
@@ -512,7 +555,7 @@ class ExactStock(unittest.TestCase):
     def test_native_target_follows_workpiece_placement(self):
         p=slot_part()
         p["inspection_stock"].update(min_mm=[0,0,-5],max_mm=[24,16,0])
-        p["cad"]=import_file(ROOT / "examples/drill-plate.step")
+        p["cad"]=read_cad(ROOT / "examples/drill-plate.step")
         p["setups"][0]["model_origin_mm"]=[10,20,0]
         expected=exact_stock.simulate({"project":p,"step":0})
         # Rotate and translate both the solid and its setup. The stock comparison
@@ -537,7 +580,7 @@ class ExactStock(unittest.TestCase):
         p = slot_part()
         p["inspection_stock"].update(min_mm=[0, 0, -5], max_mm=[24, 16, 0])
         p["setups"][0]["model_origin_mm"] = [10, 20, 0]
-        p["cad"] = import_file(ROOT / "examples/drill-plate.step")
+        p["cad"] = read_cad(ROOT / "examples/drill-plate.step")
         before = exact_stock.simulate({"project": p, "step": 0})
         self.assertAlmostEqual(before["gouge_mm3"], 0)
         self.assertGreater(before["residual_mm3"], 0)
@@ -549,7 +592,7 @@ class ExactStock(unittest.TestCase):
             places=6,
         )
         path = ROOT / "examples/open-cylinder.igs"
-        coarse = import_file(path, deflection_mm=0.1)
+        coarse = read_cad(path, deflection_mm=0.1)
         fine = json.loads(
             subprocess.check_output(
                 [NATIVE, "import-iges", path, "--deflection-mm", ".001"]

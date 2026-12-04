@@ -28,7 +28,7 @@ The "Language" menu at the top right switches between Traditional Chinese and En
 
 ## Start the workbench on Windows
 
-Double-click `START_UI.cmd` in the project folder. The repository ships a prebuilt workbench, so it works on first launch. The launcher prefers the project's `.venv` or a system Python 3.10 or later and opens the local workbench in your default browser; keep the Command Prompt window open while you work. Without Python it opens the offline HTML directly. STEP/IGES import and exact solid simulation need the local service and a compatible FreeCAD environment; install the Python dependencies with `python -m pip install .`.
+Double-click `START_UI.cmd` in the project folder. The repository ships a prebuilt workbench, so it works on first launch. The launcher prefers the project's `.venv` or a system Python 3.10 or later and opens the local workbench in your default browser; keep the Command Prompt window open while you work. Without Python it opens the offline HTML directly. STEP/IGES import and exact solid simulation need the local service and either a compatible FreeCAD environment or a native engine with Open CASCADE linked in (see "Linked Open CASCADE"); install the Python dependencies with `python -m pip install .`.
 
 In a Git clone, double-click `UPDATE.cmd` to update from the tracking branch of the current branch, then run `START_UI.cmd` again. If the local and remote branches have diverged, the window keeps the Git messages for you to read.
 
@@ -152,7 +152,7 @@ python -m open_jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
 python -m open_jcam exact-stock examples/arc.part.json
 ```
 
-The CLI's `exact-stock` and the MCP tool `exact_stock` also accept JSON of the form `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}`. Omitting the position outputs the finished result. When cutting includes simultaneous rotary motion, `rotary_sweep` returns the tolerance, error bound, volume range, subdivision count and the upper-bound method. Python and Rust both use the local FreeCAD/Open CASCADE geometry kernel.
+The CLI's `exact-stock` and the MCP tool `exact_stock` also accept JSON of the form `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}`. Omitting the position outputs the finished result. When cutting includes simultaneous rotary motion, `rotary_sweep` returns the tolerance, error bound, volume range, subdivision count and the upper-bound method. Python and Rust both use the local FreeCAD/Open CASCADE geometry kernel; a native engine with Open CASCADE linked in needs no FreeCAD.
 
 ### Five-axis ball finishing of native surfaces
 
@@ -208,6 +208,21 @@ open-jcam import-step part.step --deflection-mm 0.002
 ```
 
 On the same cloud container the FreeCAD reader writes out 8 million facets in about 7 s and the native engine caches them with previews in about 2 s, for a 1.6 MB page topology. Open CASCADE's own tessellation time comes on top and depends on the model. With real FreeCAD (CI on Linux, macOS and Windows), TEST.step at the finest 0.001 mm gives about 500,000 facets in 25 to 36 s including tessellation and caching; finishing the cap from the cache takes 1 to 3 s, and exact stock over the first 40 cutter locations, planned from the cache, 11 to 20 s.
+
+### Linked Open CASCADE: STEP and exact stock without FreeCAD
+
+The native engine can link Open CASCADE 7.8.1 statically:
+
+```bash
+cargo build --release --features occt --manifest-path rust/Cargo.toml
+```
+
+The first build compiles Open CASCADE from the bundled sources (about 20 minutes on 4 cores; later builds reuse `rust/target/OCCT`), and the executable is about 35 MB. With it, STEP/IGES import and exact stock removal run inside the engine for the workbench, both CLIs and both MCP servers, with no FreeCAD installed:
+
+- Import keeps FreeCAD's numbering and names: faces, edges and solids are numbered in `TopExp::MapShapes` order, surfaces and curves carry FreeCAD's type names, edges are discretized with the same chord, and faces are tessellated with the same parameters (0.1 rad angular deflection). At 0.05 mm the cylindrical-cap and sloped-plate examples match the FreeCAD reference files face for face, edge for edge and triangle for triangle. The examples import in 10 to 70 ms; TEST.step at 0.001 mm (213,000 facets) takes about 4.5 s.
+- Exact stock is a Rust port of `exact_worker.py`: cutter sweep solids, inner and outer envelopes and volume ranges for simultaneous rotary motion, per-pass face colours, and residual and gouge comparison against the CAD target. All 20 analytic volume checks pass. When a cutter starts tangent to an earlier cut's wall, OCCT occasionally empties the whole stock; a result that removes more than the tools' combined volume is rejected and the blank is cut afresh.
+
+Set `OPEN_JCAM_CAD_KERNEL=freecad` to go back to FreeCAD. Face sampling for native 5-axis surfacing (`prepare-native-face`) and CAD revision comparison (`compare-cad`) still need FreeCAD. On all three operating systems CI compares both readers face by face and triangle by triangle against FreeCAD 1.1.3, and runs the exact stock checks with each kernel.
 
 ## Choose materials, set entry and exit moves, and check rest material
 
