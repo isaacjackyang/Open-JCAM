@@ -79,4 +79,4 @@ def exact_stock(request, python=None, lib=None):
     with tempfile.TemporaryDirectory(prefix="open-jcam-exact-", ignore_cleanup_errors=True) as folder:
         source = Path(folder) / "request.json"
         source.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
-        return run(["exact-stock", source], env=env)
+        return run(["exact-stock", source], timeout=None, env=env)

@@ -15,18 +15,13 @@ elif "__file__" in globals():
 
 def run(descriptor, worker, python=None, lib=None):
     python, lib = resolve_runtime(python, lib)
+    # No time budget: a long operation's solid Booleans take as long as they take.
     with tempfile.TemporaryDirectory() as tmp:
-        try:
-            result = subprocess.run(
-                kernel_command(python, lib, worker, tmp, lib, script=Path(tmp) / "worker.py"),
-                input=json.dumps(descriptor).encode(),
-                capture_output=True,
-                timeout=180,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError(
-                "OCCT exceeded 180 seconds; select an earlier tool position or a shorter operation"
-            ) from exc
+        result = subprocess.run(
+            kernel_command(python, lib, worker, tmp, lib, script=Path(tmp) / "worker.py"),
+            input=json.dumps(descriptor).encode(),
+            capture_output=True,
+        )
         if result.returncode:
             message = result.stderr.decode(errors="replace").strip().splitlines()
             # Name the worker line that failed, so a kernel error can be traced.
