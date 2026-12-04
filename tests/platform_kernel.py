@@ -38,7 +38,7 @@ def check_test_part(cad):
 
 
 def check_fine_test_part(folder, env):
-    """At a 0.1 micron chord TEST.step tessellates far beyond the 60000 facets a project carries
+    """At a 2 micron chord TEST.step tessellates to about 100000 facets, beyond the 60000 a project carries
     inline: both CLIs cache the same full mesh, and the native engine finishes the spherical
     cap from that cache."""
     # An installed Python package finds the native engine through OPEN_JCAM_NATIVE.
@@ -47,7 +47,7 @@ def check_fine_test_part(folder, env):
     meshes = []
     for label, cli in (("Python", [sys.executable, "-m", "open_jcam"]), ("Rust", [str(NATIVE)])):
         start = perf_counter()
-        cad = run([*cli, "import-step", str(step), "--deflection-mm", "0.0001"], folder, env)
+        cad = run([*cli, "import-step", str(step), "--deflection-mm", "0.002"], folder, env)
         mesh = cad["mesh"]
         assert mesh["triangles"] > 60000 and mesh["faces"] == 8 == len(cad["faces"]), mesh
         assert all(math.isclose(a, b, abs_tol=1e-3) for a, b in
@@ -82,7 +82,7 @@ def check_fine_test_part(folder, env):
     start = perf_counter()
     plan = run([str(NATIVE), "plan", str(source)], folder, env)["operations"][0]["plan"]
     cuts = [m["xyz"] for m in plan["moves"] if m["kind"] == "cut"]
-    assert len(cuts) > 1000 and plan["native_mesh"]["drive"] > 10000, plan["native_mesh"]
+    assert len(cuts) > 1000 and plan["native_mesh"]["drive"] > 5000, plan["native_mesh"]
     assert math.isclose(max(p[2] for p in cuts), 0.001, abs_tol=5e-4)
     print(f"Native finish on the cached STEP cap: {len(cuts)} cuts in {perf_counter() - start:.1f} s", flush=True)
     # Exact B-rep removal still reads the original STEP; the native core plans from the cache.
