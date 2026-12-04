@@ -65,8 +65,18 @@ pub fn load(handle: &Value) -> Result<Surface> {
             .ok_or("unknown mesh face")?;
         chosen[n - 1] = true;
     }
+    // The scene placement first (rotation, then offset), as the page places the preview.
+    let (shift, turn) = match handle.get("placement") {
+        Some(pl) => {
+            let r = pl["rotation"].as_array().filter(|a| a.len() == 3).ok_or("invalid mesh placement")?;
+            (vec3(&pl["offset_mm"], "mesh placement")?, [vec3(&r[0], "mesh placement")?, vec3(&r[1], "mesh placement")?, vec3(&r[2], "mesh placement")?])
+        }
+        None => ([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+    };
     let local = |v: [f32; 3]| -> [f32; 3] {
-        let u = [v[0] as f64 - origin[0], v[1] as f64 - origin[1], v[2] as f64 - origin[2]];
+        let v = [v[0] as f64, v[1] as f64, v[2] as f64];
+        let v: P = std::array::from_fn(|k| turn[k][0] * v[0] + turn[k][1] * v[1] + turn[k][2] * v[2] + shift[k]);
+        let u = [v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]];
         axes.map(|a| (u[0] * a[0] + u[1] * a[1] + u[2] * a[2]) as f32)
     };
     let pick = |want: bool| -> Vec<[[f32; 3]; 3]> {
@@ -87,14 +97,20 @@ pub fn load(handle: &Value) -> Result<Surface> {
 }
 
 /// Every face of a cached part mesh in a setup frame: the workpiece for assembly sweeps.
-pub fn workpiece(mesh: &Value, setup: &Value) -> Result<Surface> {
+pub fn workpiece(cad: &Value, setup: &Value) -> Result<Surface> {
+    let mesh = &cad["mesh"];
     let faces = mesh["faces"].as_u64().ok_or("missing mesh faces")?;
-    load(&json!({
+    let mut handle = json!({
         "mesh_cache": mesh["cache"],
         "faces": (1..=faces).map(|n| format!("Face{n}")).collect::<Vec<_>>(),
         "model_origin_mm": setup["model_origin_mm"],
         "model_axes": setup["model_axes"],
-    }))
+    });
+    if let Some(pl) = cad.get("exchange_placement") {
+        let identity = json!([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+        handle["placement"] = json!({"offset_mm": pl["offset_mm"], "rotation": pl.get("rotation").unwrap_or(&identity)});
+    }
+    load(&handle)
 }
 
 /// Shank, holder and ball sweeps of one operation's trace against a cached workpiece, with the

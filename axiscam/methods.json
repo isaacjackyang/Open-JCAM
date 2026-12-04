@@ -999,11 +999,11 @@
         "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
         "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
         "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
-        "limit_to_faces": {"type": "boolean"}
+        "limit_to_faces": {"type": "boolean"},
+        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false}
       },
       "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
       "additionalProperties": false,
-      
       "items": {
         "type": "array",
         "items": {
@@ -1104,11 +1104,11 @@
         "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
         "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
         "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
-        "limit_to_faces": {"type": "boolean"}
+        "limit_to_faces": {"type": "boolean"},
+        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false}
       },
       "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
       "additionalProperties": false,
-      
       "items": {
         "type": "array",
         "items": {

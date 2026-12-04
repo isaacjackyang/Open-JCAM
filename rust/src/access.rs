@@ -46,7 +46,7 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
             // A large cached STL: sweep against every triangle of the full-resolution mesh
             // through its spatial index, not against the decimated preview the faces carry.
             let ball = ball_checked(part, op, tool);
-            let ws = crate::meshcam::workpiece(&part["cad"]["mesh"], setup)?;
+            let ws = crate::meshcam::workpiece(&part["cad"], setup)?;
             let origin: P = std::array::from_fn(|k| setup["origin_mm"][k].as_f64().unwrap());
             hits.extend(crate::meshcam::assembly_sweep(&ws, op, trace, origin, &envelopes(tool)?, ball, flat_holder(tool))?);
             continue;

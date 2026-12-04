@@ -2250,5 +2250,10 @@
   "階梯孔": "Stepped hole",
   "（{count} 個島）": " ({count} islands)",
   "（僅鑽最小孔徑）": " (drills the smallest diameter only)",
-  "（孔口低於 Z0）": " (opening below Z0)"
+  "（孔口低於 Z0）": " (opening below Z0)",
+  "大型 STL 零件需在桌面工作台以原生引擎計算，請用 scripts/open_workbench.py 開啟。": "Parts on a large STL are computed by the native engine in the desktop workbench. Open them with scripts/open_workbench.py.",
+  "原生引擎呼叫失敗": "Native engine call failed",
+  "原生引擎沒有回應": "The native engine returned no result",
+  "此 STL 超過離線頁的 20 MB 上限。大型 STL（數百 MB 至數 GB）請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。": "This STL exceeds the offline page's 20 MB limit. Open large STL files (hundreds of MB to several GB) in the desktop workbench, scripts/open_workbench.py, where the native engine imports and machines them.",
+  "此 STL 超過離線頁的 20000 面上限。大型 STL 請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。": "This STL exceeds the offline page's 20000-facet limit. Open large STL files in the desktop workbench, scripts/open_workbench.py, where the native engine imports and machines them."
 }

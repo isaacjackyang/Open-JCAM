@@ -93,3 +93,7 @@ jobs:
           python tests/browser_cad_bindings.py
           python tests/browser_cad_measure.py
           python tests/browser_cad_features.py
+      - name: Verify large STL through the native engine in the desktop workbench
+        run: |
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          python tests/browser_large_stl.py

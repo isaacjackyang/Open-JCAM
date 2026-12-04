@@ -87,6 +87,12 @@ def native_travel_limits(ctx, travel, machine, setup):
     return {"X":limits[0], "Y":limits[1], "Z":limits[2], "A":limits[3], "C":limits[4]}
 
 
+def cad_placement(ctx, cad):
+    placement = ctx.getv(cad, "exchange_placement", {"offset_mm": [0, 0, 0]})
+    return {"offset_mm": placement["offset_mm"],
+            "rotation": ctx.getv(placement, "rotation", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])}
+
+
 def resolve_cad(ctx, part, op, setup, p, method):
     require(not ctx.getv(op,"geometry_rebind_required",False), "CAD reference belongs to another revision")
     faces = ctx.getv(op, "faces", [])
@@ -206,6 +212,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                     "model_origin_mm": setup["model_origin_mm"],
                     "model_axes": setup["model_axes"],
                     "limit_to_faces": ctx.getv(op, "limit_to_faces", False),
+                    "placement": cad_placement(ctx, cad),
                 }
                 if method == "mesh_rough":
                     p = ctx.overlay(p, {"mesh": handle, "mesh_origin": [0, 0, 0]})

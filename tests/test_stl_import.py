@@ -167,6 +167,15 @@ class NativeMesh(unittest.TestCase):
         # recipe library's 0.001 mm contact clearance.
         cuts = [m["xyz"] for m in finish["plan"]["moves"] if m["kind"] == "cut"]
         self.assertAlmostEqual(max(p[2] for p in cuts), 0.001, delta=5e-4)
+        # A scene placement moves the cached mesh with the preview: shifting the model 10 mm in X
+        # and the setup origin with it leaves the toolpath unchanged.
+        part["cad"]["exchange_placement"] = {"offset_mm": [10, 0, 0], "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
+        part["setups"][0]["model_origin_mm"] = [-15, -25, 36]
+        placed = Path(self.data.name) / "placed.part.json"
+        placed.write_text(json.dumps(part))
+        moved = self.run_cli(str(RUST), "plan", str(placed))
+        self.assertEqual([op["plan"]["moves"] for op in moved["operations"]],
+                         [op["plan"]["moves"] for op in plan["operations"]])
         nc = self.run_cli(str(RUST), "post", str(source))
         self.assertEqual((nc["post"], nc["verification"]), ("linuxcnc", "virtual_part_program"))
         self.assertIn("T3 M6", nc["nc"])

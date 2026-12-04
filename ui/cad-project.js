@@ -310,10 +310,16 @@ async function stlCad(file, unit) {
     if (!res.ok) throw Error(imported.error || "STL 匯入失敗");
     return imported;
   }
+  if (file.size > 20e6) throw Error(uiText("此 STL 超過離線頁的 20 MB 上限。大型 STL（數百 MB 至數 GB）請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。"));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
+  try {
+    return await nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
+  } catch (e) {
+    if (/exceeds \d+ facets/.test(e.message)) throw Error(uiText("此 STL 超過離線頁的 20000 面上限。大型 STL 請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。"));
+    throw e;
+  }
 }
 // The CAD view draws this setup's work coordinate system at its true position.
 let cadActiveSetup = null;

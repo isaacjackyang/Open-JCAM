@@ -524,7 +524,7 @@ function toolpathEditor(stage, inspector, current) {
   const cutting = propertySection(inspector, "切削參數");
   const advanced = [];
   function field(sectionHost, owner, k, def) {
-    const complex = def.type === "array" || def.type === "object";
+    const complex = [def.type].flat().some(t => t === "array" || t === "object");
     if (complex) { advanced.push([owner, k, def]); return; }
     const [label, unit] = splitUnit(def.title || k);
     const control = el(def.enum ? "select" : "input");

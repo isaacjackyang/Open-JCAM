@@ -147,7 +147,7 @@ function methodPanel(host) {
   }
   const inputs=new Map();
   function field(owner,name,def){
-    const label=el('label',def.title||name),complex=def.type==='array'||def.type==='object';
+    const label=el('label',def.title||name),complex=[def.type].flat().some(t=>t==='array'||t==='object');
     const control=el(def.enum?'select':complex?'textarea':'input');
     if(def.enum)choices(control,Object.fromEntries(def.enum.map(v=>[v,def['x-labels']?.[v]??v])),owner[name]);
     else if(complex){control.rows=3;control.value=JSON.stringify(owner[name]);}
