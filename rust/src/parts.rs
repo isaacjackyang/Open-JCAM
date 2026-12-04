@@ -1,8 +1,8 @@
 use crate::{feature_nc, methods, validate, Result};
 use serde_json::{json, Value};
 pub const SCHEMA: &str = include_str!("../../axiscam/part.schema.json");
-fn call(name: &str, args: &[Value]) -> Result<Value> {
-    methods::workflow(name, args)
+fn call<const N: usize>(name: &str, args: [Value; N]) -> Result<Value> {
+    methods::workflow_owned(name, args.into())
 }
 fn validate_inputs(part: &Value) -> Result<()> {
     validate(&serde_json::from_str(SCHEMA).unwrap(), part, "$")?;
@@ -15,29 +15,29 @@ fn validate_inputs(part: &Value) -> Result<()> {
 }
 pub fn cutting_report(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
-    call("part_cutting", std::slice::from_ref(part))
+    call("part_cutting", [part.clone()])
 }
 pub fn plan(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
     crate::milling_stock::validate_snapshot(part)?;
-    let reports = call("prepare_part", std::slice::from_ref(part))?;
+    let reports = call("prepare_part", [part.clone()])?;
     plan_trace(part, reports)
 }
 
 fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
     let mut trace = call(
         "build_trace",
-        &[
+        [
             reports.clone(),
             part["setups"].clone(),
             part["machine"].clone(),
         ],
     )?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
-        let mut routed = call("route_fixture_chain", &[part.clone(), reports, trace])?;
+        let mut routed = call("route_fixture_chain", [part.clone(), reports, trace])?;
         reports = routed["operations"].take();
         trace = routed["trace"].take();
-        call("verify_fixture_trace", &[part.clone(), reports.clone(), trace.clone()])?;
+        call("verify_fixture_trace", [part.clone(), reports.clone(), trace.clone()])?;
     }
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
 }
@@ -45,15 +45,15 @@ pub fn estimate_time(part: &Value) -> Result<Value> {
     let p = plan(part)?;
     let groups = call(
         "part_blocks",
-        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+        [part.clone(), p["operations"].clone(), p["trace"].clone()],
     )?;
-    call("estimate_cycle", &[part.clone(), groups])
+    call("estimate_cycle", [part.clone(), groups])
 }
 fn twin(part: &Value, p: &Value) -> Result<Value> {
     methods::report_progress("audit", 0., 1.);
     let mut report = call(
         "check_twin",
-        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+        [part.clone(), p["operations"].clone(), p["trace"].clone()],
     )?;
     if let Some(stock) =
         crate::live_stock::simulate(part, &p["operations"], &mut report["turning"])?
@@ -68,7 +68,14 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {
-    twin(part, &motion_plan(part)?)
+    let plan = motion_plan(part)?;
+    #[allow(unused_mut)]
+    let mut report = twin(part, &plan)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+        report["mesh_stock"] = stock;
+    }
+    Ok(report)
 }
 fn controller_tcp(part: &Value) -> bool {
     part["machine"]["tcp"].as_str().is_some_and(|mode| mode != "cam_axes")
@@ -89,7 +96,7 @@ fn checked_program(part: &Value) -> Result<Program> {
     }
     let nc = program(call(
         "part_blocks",
-        &[part.clone(), p["operations"].clone(), p["trace"].clone()],
+        [part.clone(), p["operations"].clone(), p["trace"].clone()],
     )?)?;
     if tcp {
         let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
@@ -290,7 +297,7 @@ pub fn verify(part: &Value, nc: &str) -> Result<Value> {
 }
 fn read_motion(part: &Value, plan: &Value, nc: Option<&str>, verify_access: bool) -> Result<(Value, Value)> {
     let p = program(call(
-        "part_blocks", &[part.clone(), plan["operations"].clone(), plan["trace"].clone()],
+        "part_blocks", [part.clone(), plan["operations"].clone(), plan["trace"].clone()],
     )?)?;
     read_program_motion(part, plan, &p, nc, verify_access)
 }
@@ -306,13 +313,13 @@ fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>
     };
     let mut groups = Vec::new();
     let mut verification = readback(p, nc, Some(&mut groups))?;
-    let trace = call("rotary_nc_trace", &[part.clone(), plan["trace"].clone(), json!(groups)])?;
+    let trace = call("rotary_nc_trace", [part.clone(), plan["trace"].clone(), json!(groups)])?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
-        call("verify_rotary_fixture_nc", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
+        call("verify_rotary_fixture_nc", [part.clone(), plan["operations"].clone(), trace.clone()])?;
     }
     if controller_tcp(part) {
         if verify_access {
-            call("verify_native_rtcp_links", &[part.clone(), plan["operations"].clone(), trace.clone()])?;
+            call("verify_native_rtcp_links", [part.clone(), plan["operations"].clone(), trace.clone()])?;
         }
         if p.enables_rtcp() {
             verification["tcp"] = part["machine"]["tcp"].clone();
@@ -351,6 +358,13 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
         plan["trace"] = trace;
         (simulation, verification)
     };
+    #[allow(unused_mut)]
+    let mut simulation = simulation;
+    // A large cached mesh: Z-map stock of the read-back NC against the full design.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+        simulation["mesh_stock"] = stock;
+    }
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
@@ -382,5 +396,5 @@ pub fn calibrate(data: &Value) -> Result<Value> {
         data,
         "$",
     )?;
-    call("calibrate", std::slice::from_ref(data))
+    call("calibrate", [data.clone()])
 }

@@ -164,7 +164,7 @@ class Context:
             self.on_progress(stage, done, total)
 
     def steps(self, n):
-        if int(n) != n or n < 0 or n > 100000:
+        if int(n) != n or n < 0 or n > 4000000:
             raise ValueError("invalid or excessive loop count")
         self.spend(n)
         return range(int(n))
@@ -286,6 +286,9 @@ def planned(project):
     if err:
         raise ValueError(f"{err.json_path}: {err.message}")
     spec = CATALOG["methods"][method]
+    params = project["parameters"]
+    if isinstance(params.get("surface_mesh"), dict) or isinstance(params.get("mesh"), dict):
+        raise ValueError("large STL meshes are machined by the native engine (open-jcam plan)")
     ctx = Context()
     if method == "mesh_scallop":
         from . import scallop_mesh

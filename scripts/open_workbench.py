@@ -14,8 +14,63 @@ sys.path.insert(0, str(ROOT))
 from axiscam.machine_library import library, RevisionConflict
 from axiscam.project_store import revision
 from axiscam.step_import import MAX_BYTES, import_bytes
-from axiscam import asset_store, hypermill, stl_import
+from axiscam import asset_store, hypermill, native_engine
 from urllib.parse import unquote
+import subprocess
+import tempfile
+import threading
+
+# Large STL uploads stream to a temporary file for the native mesh engine.
+STL_LIMIT = 8 * 1024**3
+# Engine commands the page may hand to the native binary for parts on a cached large mesh,
+# which the in-page WebAssembly core cannot read.
+NATIVE_COMMANDS = {
+    "plan", "post", "simulate", "verify", "audit", "estimate-time", "replay-nc", "simulate-nc",
+    "stock-history", "volume", "cutting-data", "orient", "surface", "solve",
+}
+NATIVE_LIMIT = 1024**3
+
+
+def receive_stl(stream, size, name, unit):
+    """Copy an upload to disk in pieces and import it with the small or the native engine."""
+    with tempfile.TemporaryDirectory(prefix="open-jcam-stl-", ignore_cleanup_errors=True) as folder:
+        path = Path(folder) / "upload.stl"
+        left = size
+        with path.open("wb") as out:
+            while left:
+                chunk = stream.read(min(left, 1 << 22))
+                if not chunk:
+                    raise ValueError("incomplete STL upload")
+                out.write(chunk)
+                left -= len(chunk)
+        return native_engine.import_stl(path, name, unit)
+
+
+def run_native(request, emit):
+    """Run one engine command in the native binary, passing its progress lines through."""
+    command, project = request.get("command"), request.get("project")
+    if command not in NATIVE_COMMANDS:
+        raise ValueError("unsupported native engine command")
+    with tempfile.TemporaryDirectory(prefix="open-jcam-native-", ignore_cleanup_errors=True) as folder:
+        source = Path(folder) / "project.json"
+        source.write_text(json.dumps(project, allow_nan=False), encoding="utf-8")
+        result = Path(folder) / "result.json"
+        with result.open("wb") as out:
+            proc = subprocess.Popen(
+                [str(native_engine.binary()), command, str(source), "--progress"],
+                stdout=out, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            )
+            last = ""
+            for line in proc.stderr:
+                line = line.strip()
+                if line.startswith('{"progress"'):
+                    emit(line)
+                elif line:
+                    last = line
+            proc.wait()
+        if proc.returncode:
+            raise ValueError(last or "native engine failed")
+        return result.read_bytes()
 
 
 def handler(html, python, lib, token):
@@ -52,15 +107,29 @@ def handler(html, python, lib, token):
         def do_POST(self):
             host = f"127.0.0.1:{self.server.server_port}"
             if (
-                self.path not in ("/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/machine-library", "/project-revision", "/prepare-native-face", "/compare-cad")
+                self.path not in ("/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision", "/prepare-native-face", "/compare-cad")
                 or self.headers.get("Host") != host
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get("X-AxisCAM-Key") != token
             ):
                 self.send_error(403)
                 return
+            if self.path == "/native":
+                self.native()
+                return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
+                if self.path == "/stl":
+                    if not 0 < size <= STL_LIMIT:
+                        raise ValueError("STL file exceeds 8 GB or is empty")
+                    topology = receive_stl(
+                        self.rfile,
+                        size,
+                        unquote(self.headers.get("X-AxisCAM-Name", "model.stl")),
+                        self.headers.get("X-AxisCAM-Unit", "mm"),
+                    )
+                    self.send_data(200, "application/json", json.dumps(topology, allow_nan=False, separators=(",", ":")).encode())
+                    return
                 limit = 2 * MAX_BYTES if self.path in ("/exact-stock", "/project-revision", "/prepare-native-face") else MAX_BYTES
                 if self.path == "/compare-cad":
                     limit = 8 * ((MAX_BYTES + 2) // 3) + 1024 * 1024
@@ -74,12 +143,6 @@ def handler(html, python, lib, token):
                     if not isinstance(update, dict):
                         raise ValueError("Invalid local workbench request")
                     topology = library(update) if self.path == "/machine-library" else revision(update)
-                elif self.path == "/stl":
-                    topology = stl_import.import_bytes(
-                        data,
-                        unquote(self.headers.get("X-AxisCAM-Name", "model.stl")),
-                        self.headers.get("X-AxisCAM-Unit", "mm"),
-                    )
                 elif self.path == "/hypermill":
                     topology = hypermill.import_bytes(
                         data, unquote(self.headers.get("X-AxisCAM-Name", "drawing.dwg"))
@@ -132,6 +195,43 @@ def handler(html, python, lib, token):
                 self.send_data(
                     422, "application/json", json.dumps({"error": str(e)}).encode()
                 )
+
+        def native(self):
+            """Stream progress lines, then the result or the error, as JSON lines."""
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= NATIVE_LIMIT:
+                    raise ValueError("native engine request exceeds size limit or is empty")
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError("incomplete native engine request")
+                request = json.loads(data)
+                if not isinstance(request, dict):
+                    raise ValueError("Invalid native engine request")
+            except (ValueError, OSError) as e:
+                self.send_data(422, "application/json", json.dumps({"error": str(e)}).encode())
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.close_connection = True
+            lock = threading.Lock()
+
+            def emit(line):
+                with lock:
+                    self.wfile.write(line.encode() + b"\n")
+                    self.wfile.flush()
+
+            try:
+                value = run_native(request, emit)
+                with lock:
+                    self.wfile.write(b'{"value":' + value.strip() + b"}\n")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except (ValueError, OSError, subprocess.SubprocessError) as e:
+                emit(json.dumps({"error": str(e)}))
 
     return Workbench
 

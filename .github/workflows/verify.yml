@@ -34,6 +34,12 @@ jobs:
           cargo test --locked --manifest-path rust/Cargo.toml
       - name: Test engine parity, workpieces and MCP
         run: python -m unittest discover -s tests -v
+      - name: Smoke-test the large STL benchmark
+        shell: bash
+        run: |
+          python -m pip install numpy
+          python scripts/make_bench_stl.py "$RUNNER_TEMP/terrain.stl" --grid 400
+          python scripts/bench_large_stl.py "$RUNNER_TEMP/terrain.stl" --step 3
 
   native-kernel:
     name: STEP, IGES and B-rep (${{ matrix.os }})
@@ -93,3 +99,7 @@ jobs:
           python tests/browser_cad_bindings.py
           python tests/browser_cad_measure.py
           python tests/browser_cad_features.py
+      - name: Verify large STL through the native engine in the desktop workbench
+        run: |
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          python tests/browser_large_stl.py

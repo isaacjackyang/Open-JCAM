@@ -87,6 +87,12 @@ def native_travel_limits(ctx, travel, machine, setup):
     return {"X":limits[0], "Y":limits[1], "Z":limits[2], "A":limits[3], "C":limits[4]}
 
 
+def cad_placement(ctx, cad):
+    placement = ctx.getv(cad, "exchange_placement", {"offset_mm": [0, 0, 0]})
+    return {"offset_mm": placement["offset_mm"],
+            "rotation": ctx.getv(placement, "rotation", [[1, 0, 0], [0, 1, 0], [0, 0, 1]])}
+
+
 def resolve_cad(ctx, part, op, setup, p, method):
     require(not ctx.getv(op,"geometry_rebind_required",False), "CAD reference belongs to another revision")
     faces = ctx.getv(op, "faces", [])
@@ -191,44 +197,66 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 or method == "surface_equidistant",
                 "wrong operation for selected CAD faces",
             )
-            mesh = []
-            for i in ctx.steps(len(faces)):
-                f = ctx.lookup(cad["faces"], faces[i])
-                tris = f["triangles_mm"]
-                for j in ctx.steps(len(tris)):
-                    tri = tris[j]
-                    mesh.append(
-                        [
-                            local_point(tri[0], setup),
-                            local_point(tri[1], setup),
-                            local_point(tri[2], setup),
-                        ]
-                    )
-            if method == "mesh_rough":
-                count = len(mesh)
-                if ctx.getv(op, "limit_to_faces", False):
-                    records = cad["faces"]
-                    for ri in ctx.steps(len(records)):
-                        record = records[ri]
-                        chosen = False
-                        for ix in ctx.steps(len(faces)):
-                            if faces[ix] == record["id"]:
-                                chosen = True
-                        if not chosen:
-                            tris = record["triangles_mm"]
-                            for ti in ctx.steps(len(tris)):
-                                f = tris[ti]
-                                mesh.append(
-                                    [
-                                        local_point(f[0], setup),
-                                        local_point(f[1], setup),
-                                        local_point(f[2], setup),
-                                    ]
-                                )
-                    p = ctx.overlay(p, {"cad_drive_count": count})
-                p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
+            if ctx.getv(cad, "mesh", None) != None:
+                # A large STL stays in the native mesh cache; the operation names it by handle.
+                require(
+                    method == "mesh_rough"
+                    or method == "mesh_radial"
+                    or method == "mesh_spiral"
+                    or method == "mesh_steep_shallow",
+                    "large STL meshes support mesh roughing and radial, spiral or steep and shallow finishing",
+                )
+                handle = {
+                    "mesh_cache": cad["mesh"]["cache"],
+                    "faces": faces,
+                    "model_origin_mm": setup["model_origin_mm"],
+                    "model_axes": setup["model_axes"],
+                    "limit_to_faces": ctx.getv(op, "limit_to_faces", False),
+                    "placement": cad_placement(ctx, cad),
+                }
+                if method == "mesh_rough":
+                    p = ctx.overlay(p, {"mesh": handle, "mesh_origin": [0, 0, 0]})
+                else:
+                    p = ctx.overlay(p, {"surface_mesh": handle})
             else:
-                p = ctx.overlay(p, {"surface_mesh": mesh})
+                mesh = []
+                for i in ctx.steps(len(faces)):
+                    f = ctx.lookup(cad["faces"], faces[i])
+                    tris = f["triangles_mm"]
+                    for j in ctx.steps(len(tris)):
+                        tri = tris[j]
+                        mesh.append(
+                            [
+                                local_point(tri[0], setup),
+                                local_point(tri[1], setup),
+                                local_point(tri[2], setup),
+                            ]
+                        )
+                if method == "mesh_rough":
+                    count = len(mesh)
+                    if ctx.getv(op, "limit_to_faces", False):
+                        records = cad["faces"]
+                        for ri in ctx.steps(len(records)):
+                            record = records[ri]
+                            chosen = False
+                            for ix in ctx.steps(len(faces)):
+                                if faces[ix] == record["id"]:
+                                    chosen = True
+                            if not chosen:
+                                tris = record["triangles_mm"]
+                                for ti in ctx.steps(len(tris)):
+                                    f = tris[ti]
+                                    mesh.append(
+                                        [
+                                            local_point(f[0], setup),
+                                            local_point(f[1], setup),
+                                            local_point(f[2], setup),
+                                        ]
+                                    )
+                        p = ctx.overlay(p, {"cad_drive_count": count})
+                    p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
+                else:
+                    p = ctx.overlay(p, {"surface_mesh": mesh})
         if eid != "":
             require(method == "engrave", "selected CAD edge requires engraving")
             record = ctx.lookup(cad["edges"], eid)
@@ -848,7 +876,7 @@ def prepare_part(ctx, part):
                 sim = ctx.child_stock(final,plan)
                 stock = sim["stock_grid"]
         total = total + len(plan["moves"])
-        require(total <= 60000, "part toolpath budget exceeded")
+        require(total <= 1000000, "part toolpath budget exceeded")
         report = {
             "id": op["id"],
             "setup": op["setup"],
@@ -1941,6 +1969,14 @@ def nc_setup(ctx, part, operation):
     return ctx.lookup(part["setups"], ctx.lookup(part["operations"], operation)["setup"])
 
 
+def nc_setup_or_none(ctx, part, operation):
+    ops = part["operations"]
+    for i in ctx.steps(len(ops)):
+        if ops[i]["id"] == operation:
+            return ctx.lookup(part["setups"], ops[i]["setup"])
+    return None
+
+
 def nc_arc_samples(ctx, q, row, origin, count):
     x = q[0]
     y = q[1]
@@ -2039,14 +2075,21 @@ def rotary_nc_trace(ctx, part, trace, groups):
     arc_duration = 0
     result = []
     group_index = 0
+    # The setup of the record's operation, looked up once per operation: copying the whole
+    # part for every NC block would make the readback quadratic on large programs.
+    setup_op = None
+    current_setup = None
     for i in ctx.steps(len(trace)):
         rec = trace[i]
+        if rec["op"] != setup_op:
+            setup_op = rec["op"]
+            current_setup = nc_setup_or_none(ctx, part, setup_op)
         if fanuc_tcp and rec["kind"] == "begin":
             tool = ctx.lookup(part["tools"],rec["tool"])
             gauge = tool["gauge_length_mm"]
             length_offset = ctx.getv(tool,"offset",tool["slot"])
         if siemens_tcp and rec["kind"] == "begin":
-            setup = nc_setup(ctx, part, rec["op"])
+            setup = current_setup
             tool = ctx.lookup(part["tools"],rec["tool"])
             siemens_work_offset = siemens_840d_wcs(setup["wcs"])
             siemens_edge = ctx.getv(tool,"offset",1)
@@ -2073,7 +2116,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                     if siemens_tcp:
                         require(siemens_frame_ready and not tcp and not inverse_time,
                                 "Siemens arc replay requires the active work offset and cutting edge")
-                    origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
+                    origin = current_setup["origin_mm"]
                     curve = nc_arc_samples(ctx, q, row, origin, pending["trace_index"] - i + 1)
                     arc = curve["samples"]
                     arc_start = i
@@ -2144,7 +2187,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                     enable = row[0][1] == 43.4
                     require(line == 0 and (enable != tcp or rec["kind"] == "begin")
                             and (not enable or rec["source"] >= 0), "invalid FANUC RTCP mode switch")
-                    origin = nc_setup(ctx,part,rec["op"])["origin_mm"]
+                    origin = current_setup["origin_mm"]
                     tip_z = fanuc_switch_check(ctx,row,q[2],origin[2],gauge,length_offset if enable else 0)
                     q = add_axis(q,2,tip_z)
                     tcp = enable
@@ -2162,7 +2205,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         if siemens_tcp:
                             require(siemens_frame_ready and (not tcp or siemens_orientation == 2),
                                     "Siemens motion requires the work offset, cutting edge and orientation mode")
-                        origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
+                        origin = current_setup["origin_mm"]
                         previous = q
                         coordinate_offset = [origin[0],origin[1],origin[2]-gauge]
                         programmed_start = q

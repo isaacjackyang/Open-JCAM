@@ -144,6 +144,18 @@ impl Machine<'_> {
             .push(json!({"kind":kind,"xyz":xyz,"path":self.path}));
         Ok(())
     }
+    /// Call a recipe function with owned arguments, which move into its frame uncopied.
+    fn invoke(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        let funcs = self.program;
+        let Some(f) = funcs.get(name) else {
+            return self.call(name, &args);
+        };
+        let mut env = Env::new();
+        for (k, v) in f[0].as_array().unwrap().iter().zip(args) {
+            env.insert(k.as_str().unwrap().into(), v);
+        }
+        Ok(self.block(&f[1], &mut env)?.unwrap_or(Value::Null))
+    }
     fn call(&mut self, name: &str, args: &[Value]) -> Result<Value> {
         let x = |i: usize| number(&args[i]);
         match name {
@@ -376,6 +388,20 @@ impl Machine<'_> {
             }
         }
     }
+    /// A variable, or a chain of indexes into one, resolved by reference without copying.
+    fn place<'e>(&mut self, e: &Value, env: &'e Env) -> Result<Option<&'e Value>> {
+        match e[0].as_str().unwrap() {
+            "var" => Ok(env.get(e[1].as_str().unwrap())),
+            "index" => {
+                let Some(base) = self.place(&e[1], env)? else {
+                    return Ok(None);
+                };
+                let key = self.expr(&e[2], env)?;
+                indexed(base, &key).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
     fn expr(&mut self, e: &Value, env: &Env) -> Result<Value> {
         let tag = e[0].as_str().unwrap();
         match tag {
@@ -397,19 +423,45 @@ impl Machine<'_> {
                 }
             }
             "index" => {
-                let key = self.expr(&e[2], env)?;
-                if e[1][0] == "var" {
-                    let a = env
-                        .get(e[1][1].as_str().unwrap())
-                        .ok_or("missing variable")?;
-                    Ok(indexed(a, &key)?.clone())
-                } else {
-                    Ok(indexed(&self.expr(&e[1], env)?, &key)?.clone())
+                if let Some(v) = self.place(e, env)? {
+                    return Ok(v.clone());
                 }
+                let key = self.expr(&e[2], env)?;
+                Ok(indexed(&self.expr(&e[1], env)?, &key)?.clone())
             }
             "choose" => {
                 let k = if self.expr(&e[1], env)? == true { 2 } else { 3 };
                 self.expr(&e[k], env)
+            }
+            "call" if matches!(e[1].as_str(), Some("len" | "getv" | "lookup")) => {
+                // Read-only builtins look into variables in place: copying a plan with a
+                // hundred thousand moves on every call would make recipe loops quadratic.
+                let Some(base) = self.place(&e[2], env)? else {
+                    let mut vals = Vec::new();
+                    for v in &e.as_array().unwrap()[2..] {
+                        vals.push(self.expr(v, env)?);
+                    }
+                    return self.call(e[1].as_str().unwrap(), &vals);
+                };
+                match e[1].as_str().unwrap() {
+                    "len" => Ok(json!(base.as_array().ok_or("expected array")?.len())),
+                    "getv" => {
+                        let key = self.expr(&e[3], env)?;
+                        match base.get(key.as_str().unwrap()) {
+                            Some(v) => Ok(v.clone()),
+                            None => self.expr(&e[4], env),
+                        }
+                    }
+                    _ => {
+                        let id = self.expr(&e[3], env)?;
+                        base.as_array()
+                            .ok_or("expected records")?
+                            .iter()
+                            .find(|v| v["id"] == id)
+                            .cloned()
+                            .ok_or("missing record reference".into())
+                    }
+                }
             }
             "call" | "list" => {
                 let start = if tag == "call" { 2 } else { 1 };
@@ -418,7 +470,7 @@ impl Machine<'_> {
                     vals.push(self.expr(v, env)?);
                 }
                 if tag == "call" {
-                    self.call(e[1].as_str().unwrap(), &vals)
+                    self.invoke(e[1].as_str().unwrap(), vals)
                 } else {
                     Ok(Value::Array(vals))
                 }
@@ -476,7 +528,7 @@ impl Machine<'_> {
                         .get_mut(s[1].as_str().unwrap())
                         .and_then(Value::as_array_mut)
                         .ok_or("expected list")?;
-                    if list.len() >= 100000 {
+                    if list.len() >= 4_000_000 {
                         return Err("recipe list budget exceeded".into());
                     }
                     list.push(v);
@@ -501,7 +553,7 @@ impl Machine<'_> {
                 }
                 "for" => {
                     let n = number(&self.expr(&s[2], env)?)?;
-                    if !(0. ..=100000.).contains(&n) || n.fract() != 0. {
+                    if !(0. ..=4000000.).contains(&n) || n.fract() != 0. {
                         return Err("invalid or excessive loop count".into());
                     }
                     self.spend(n as usize)?;
@@ -675,6 +727,16 @@ pub fn plan(job: &Value) -> Result<Value> {
 fn planned(job: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     validate(&schema(method)?, job, "$")?;
+    let p = &job["parameters"];
+    if p["surface_mesh"].is_object() || p["mesh"].is_object() {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cat: Value = serde_json::from_str(CATALOG).unwrap();
+            return crate::meshcam::plan(job, &cat["methods"][method]);
+        }
+        #[cfg(target_arch = "wasm32")]
+        return Err("large STL meshes are machined by the desktop workbench's native engine".into());
+    }
     if method == "mesh_scallop" {
         return crate::scallop_mesh::plan(&job["parameters"]);
     }
@@ -748,7 +810,7 @@ pub(crate) fn machine_program(job: &Value, result: Value) -> Result<Value> {
         program: &program,
         moves: Vec::new(),
         target_grid: None,
-        remaining: 2_000_000,
+        remaining: 40_000_000,
         path: 0,
     };
     vm.call(
@@ -768,13 +830,17 @@ pub(crate) fn machine_program(job: &Value, result: Value) -> Result<Value> {
 }
 
 pub(crate) fn workflow(name: &str, args: &[Value]) -> Result<Value> {
+    workflow_owned(name, args.to_vec())
+}
+/// A workflow recipe on arguments the caller hands over, so large plans are not copied again.
+pub(crate) fn workflow_owned(name: &str, args: Vec<Value>) -> Result<Value> {
     let program = serde_json::from_str(PROGRAM).unwrap();
     let mut vm = Machine {
         program: &program,
         moves: Vec::new(),
         target_grid: None,
-        remaining: 4_000_000,
+        remaining: 40_000_000,
         path: 0,
     };
-    vm.call(name, args)
+    vm.invoke(name, args)
 }

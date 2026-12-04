@@ -46,14 +46,31 @@ fn main() {
         }
         if command == "import-stl" {
             let path = args.get(2).ok_or("import-stl requires an STL file")?;
-            let unit = match args.get(3).map(String::as_str) {
-                Some("--stl-unit") => args.get(4).ok_or("missing STL unit")?.as_str(),
-                None => "mm",
-                _ => return Err("unknown STL option".into()),
-            };
-            let raw = std::fs::read(path).map_err(|e| e.to_string())?;
-            let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("model.stl");
-            return axiscam::stl::import_bytes(&raw, name, unit);
+            let mut options = axiscam::bigmesh::Options::default();
+            let mut name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("model.stl").to_owned();
+            let mut rest = args[3..].iter();
+            while let Some(flag) = rest.next() {
+                let value = rest.next().ok_or_else(|| format!("missing value for {flag}"))?;
+                match flag.as_str() {
+                    "--stl-unit" => options.unit = value.clone(),
+                    "--name" => name = value.clone(),
+                    "--preview-triangles" => {
+                        options.preview_triangles = value.parse().ok().filter(|n| (1000..=2_000_000).contains(n)).ok_or("preview triangles must be 1000 to 2000000")?
+                    }
+                    _ => return Err("unknown STL option".into()),
+                }
+            }
+            // Small files keep the exact document shared with the Python core; larger ones go to
+            // the native mesh engine, which caches the full mesh and returns a preview.
+            let size = std::fs::metadata(path).map_err(|e| format!("cannot open STL: {e}"))?.len();
+            if size as usize <= axiscam::stl::MAX_BYTES {
+                let raw = std::fs::read(path).map_err(|e| e.to_string())?;
+                match axiscam::stl::import_bytes(&raw, &name, &options.unit) {
+                    Err(e) if e.starts_with("STL exceeds") => {}
+                    other => return other,
+                }
+            }
+            return axiscam::bigmesh::import_file(std::path::Path::new(path), &name, &options);
         }
         if command == "import-hypermill" {
             let path = args.get(2).ok_or("import-hypermill requires a DWG file")?;

@@ -11,7 +11,42 @@ function cancelView() {
   liveView = null;
 }
 // The Rust core reports planning stages through the imported env.progress(stage, done, total).
+// A part or job on a large STL names the desktop engine's mesh cache, which the in-page
+// WebAssembly core cannot read: the local workbench runs those commands natively.
+function usesMeshCache(project) {
+  const p = project?.project ?? project;
+  const q = p?.parameters;
+  return !!(p?.cad?.mesh?.cache || q?.mesh?.mesh_cache || q?.surface_mesh?.mesh_cache);
+}
+async function desktopCall(command, project, onProgress) {
+  const bridge = document.querySelector('meta[name="axiscam-step"]');
+  if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 scripts/open_workbench.py 開啟。"));
+  const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "Content-Type": "application/json"}, body: JSON.stringify({command, project})});
+  if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buffer = "", result = null;
+  const take = line => {
+    if (!line.trim()) return;
+    const msg = JSON.parse(line);
+    if (msg.progress) {
+      const known = ["operation", "trace", "fixtures"].includes(msg.progress.stage);
+      onProgress?.({...msg.progress, stage: known ? msg.progress.stage : "other"});
+    } else result = msg;
+  };
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, {stream: true});
+    let cut;
+    while ((cut = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, cut)); buffer = buffer.slice(cut + 1); }
+  }
+  take(buffer);
+  if (!result) throw Error(uiText("原生引擎沒有回應"));
+  if (result.error) throw Error(result.error);
+  return result.value;
+}
 function nativeCall(command, project, onProgress) {
+  if (usesMeshCache(project) && !command.startsWith("import-")) return desktopCall(command, project, onProgress);
   if (!worker) {
     const source = `let modulePromise,current=0;const stages=["operation","trace","fixtures","other"];
       const imports={env:{progress:(s,done,total)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total}})}};

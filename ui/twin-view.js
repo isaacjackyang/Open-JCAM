@@ -741,6 +741,18 @@ function twinScene(host, part, cad, twin) {
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
+  const ms = sim.mesh_stock;
+  if (ms) {
+    // Z-map stock of a large cached STL against its full-resolution mesh.
+    const mm = v => v.toFixed(3);
+    issuesBox.append(el("h3", "大型 STL 剩料與過切"));
+    issuesBox.append(el("p", uiText("Z-map {nx} × {ny} 格，格距 {pitch} mm。平均殘料 {mean} mm，最大 {max} mm。", {nx: ms.grid[0], ny: ms.grid[1], pitch: mm(ms.pitch_mm), mean: mm(ms.mean_remaining_mm), max: mm(ms.max_remaining_mm)}), "editor-hint"));
+    issuesBox.append(ms.gouge_cells
+      ? el("p", uiText("過切 {cells} 格，最深 {depth} mm，位於 X{x} Y{y}。", {cells: ms.gouge_cells, depth: mm(ms.gouge_max_mm), x: mm(ms.gouge_worst_mm[0]), y: mm(ms.gouge_worst_mm[1])}), "twin-hit")
+      : el("p", "完整網格上未偵測到過切。", "twin-ok"));
+    if (ms.rapid_into_stock) issuesBox.append(el("p", uiText("快速移動切入材料：{op} · #{sample}", ms.rapid_into_stock), "twin-hit"));
+    if (ms.skipped.length) issuesBox.append(el("p", uiText("未模擬的工序：{ops}", {ops: ms.skipped.map(s => s.op).join("、")}), "editor-hint"));
+  }
   if (cov.fixture_clearance_bodies?.length && part.scene_objects?.some(o => o.role === "fixture")) {
     issuesBox.append(el("p", uiText("已對場景治具檢查的機件：{bodies}", {bodies:cov.fixture_clearance_bodies.join("、")}), "editor-hint"));
   }

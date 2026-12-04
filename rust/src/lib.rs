@@ -1,4 +1,10 @@
 mod ac_nc;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bigmesh;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod meshcam;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod zmap;
 mod access;
 mod feature_nc;
 mod direction;
@@ -37,7 +43,21 @@ fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
     {
         return bad("unsupported value");
     }
-    match spec["type"].as_str() {
+    // A list of types (inline facets or a cached-mesh handle) validates as the one the data has.
+    let kind = match &spec["type"] {
+        Value::Array(list) => {
+            let have = match data {
+                Value::Object(_) => "object",
+                Value::Array(_) => "array",
+                Value::String(_) => "string",
+                Value::Number(_) => "number",
+                _ => "other",
+            };
+            Some(list.iter().filter_map(Value::as_str).find(|&t| t == have).ok_or_else(|| format!("{at}: unsupported type"))?)
+        }
+        other => other.as_str(),
+    };
+    match kind {
         Some("object") => {
             let obj = data
                 .as_object()
@@ -73,7 +93,7 @@ fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
                 .as_f64()
                 .ok_or_else(|| format!("{at}: expected number"))?;
             if !n.is_finite()
-                || (spec["type"] == "integer" && n.fract() != 0.0)
+                || (kind == Some("integer") && n.fract() != 0.0)
                 || spec["minimum"].as_f64().is_some_and(|m| n < m)
                 || spec["maximum"].as_f64().is_some_and(|m| n > m)
             {

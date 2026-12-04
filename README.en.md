@@ -164,6 +164,39 @@ When a straight entry or retract is blocked by a top plate or undercut, enable b
 
 When scene fixtures shadow the cut, enable "Search for cutting axes clear of fixtures" on the A/C native ball operation. Planning uses the current fixture positions, the configured clearance and geometric tolerance to search for tool axes that keep the original cutting contact points. The CLI/MCP `prepare_native_face` can pass `fixture_bounds_mm` with fixture boxes expanded in setup coordinates. [Native concave and undercut finishing](docs/machining-methods.zh-TW.md#原生凹面與倒扣精修)
 
+## Machining large STL files (hundreds of MB to several GB)
+
+In the local workbench started with `python scripts/open_workbench.py`, STL files over 20 MB or 20000 facets go to the native Rust engine. The upload streams to a temporary file; the engine hashes it with SHA-256 while reading, welds vertices, splits faces at 30°, and caches the full mesh in single precision under `meshes/` in the data directory (each file and unit is processed once). The page receives a topology whose faces carry a decimated preview, about 150,000 triangles in total. Face selection and operations work as for any STL.
+
+Operations refer to the mesh by its cache key instead of storing triangles in the project. Mesh roughing and radial, spiral and steep/shallow finishing run on all cores in the native core with an XY spatial index (box and top height per bin and per 16 x 16 bins), with the same contact and swept-lift checks as the method library. Whole-part planning, the machine trace, shank and holder interference against the full mesh, NC posting and "Cutting simulation" all run natively: when the page sees a cache key it sends the computation to the local workbench's `/native` endpoint and the progress bar updates as usual. A part may have up to 1 million cutter locations.
+
+Mesh operations created in the workbench set `limit_to_faces`: the unselected faces become check surfaces. Roughing stays clear of them, and finishing cuts only the selected faces and does not gouge the others. Scene placement applies to the cached mesh as well.
+
+For a large STL, "Cutting simulation" also reports `mesh_stock`: a Z-map (one height per cell) cut by the actual tool shape (flat, bull-nose, ball, drill) move by move and compared with the full mesh. It lists the volume each operation removed, the largest and mean leftover and its location, the number of gouged cells and the deepest gouge, and whether a rapid cuts stock. Each move is split into pieces no longer than a cell and only heights the tool actually reaches are used, so the simulated stock never lies below the real cut and a reported gouge is real to within the cell pitch.
+
+The offline HTML keeps its 20 MB / 20000-facet limit and points to the local workbench when a large file is chosen. CLI:
+
+```bash
+open-jcam import-stl big.stl --stl-unit mm
+```
+
+```bash
+open-jcam simulate part.json --progress
+```
+
+**Performance (cloud container, 4 cores, 15 GB memory)**
+
+Measured with `scripts/bench_large_stl.py` on a 1 GB binary STL from `scripts/make_bench_stl.py` (a 200 x 150 mm undulating terrain with a round pocket, 20,034,444 facets in 2061 faces): mesh roughing with a 10 mm flat end mill and 1 mm radial finishing with a 6 mm ball, both with the unselected faces as check surfaces.
+
+| Step | Time | Peak memory | Result |
+|---|---|---|---|
+| Import | 13 s | 0.95 GB | 441 MB cache |
+| Part planning | 98 s | 2.4 GB | 664 roughing and 344,982 finishing cutter locations |
+| Cutting simulation | 128 s | 3.9 GB | Z-map of 1000 x 762 cells (0.21 mm), no gouges, mean leftover 0.027 mm |
+| NC output | 125 s | 3.9 GB | 297,301 lines, with interference check and read-back |
+
+TEST.stl (250,366 facets), roughing plus a 100k-move radial finish: complete NC in about 16 s.
+
 ## Choose materials, set entry and exit moves, and check rest material
 
 Under "Part project", select an operation, expand the workpiece material and cutting conditions, choose a material group, grade and supply condition, then click "Apply material and cutting conditions". The material belongs to the whole part; speed, feed, depth of cut and stepover are computed separately for each operation's actual tool. The "Part tool library" sets the tool diameter, effective flute length, number of flutes and tool material. A flat end mill with a corner radius is a bull-nose cutter: toolpaths use the flat-end contact and simulation leaves the actual corner stock. Switching an operation to manual settings keeps the values computed at that moment. The "Method library" can also compute trial values and write them into a single method file.

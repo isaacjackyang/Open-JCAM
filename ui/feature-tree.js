@@ -524,7 +524,7 @@ function toolpathEditor(stage, inspector, current) {
   const cutting = propertySection(inspector, "切削參數");
   const advanced = [];
   function field(sectionHost, owner, k, def) {
-    const complex = def.type === "array" || def.type === "object";
+    const complex = [def.type].flat().some(t => t === "array" || t === "object");
     if (complex) { advanced.push([owner, k, def]); return; }
     const [label, unit] = splitUnit(def.title || k);
     const control = el(def.enum ? "select" : "input");
@@ -869,7 +869,7 @@ async function computeToolpath(current, ticket, progress) {
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
-    if (key === "mesh_rough") op.limit_to_faces = true;
+    if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;

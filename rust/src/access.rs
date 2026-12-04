@@ -4,6 +4,25 @@ type P = [f64; 3];
 fn point(v: &Value) -> P {
     std::array::from_fn(|k| v[k].as_f64().unwrap())
 }
+/// Swept envelopes of a tool: (slot, name, height of the band's bottom above the tip, radius).
+pub(crate) type Envelope = (usize, &'static str, f64, f64);
+fn envelopes(tool: &Value) -> Result<Vec<Envelope>> {
+    let r = tool["diameter_mm"].as_f64().unwrap() / 2.;
+    let mut envelopes = vec![(0, "shank", tool["flute_mm"].as_f64().unwrap(), r)];
+    envelopes.extend(
+        crate::fixture::holder_bands(tool)?
+            .into_iter()
+            .map(|[lo, _, r]| (1, "holder", lo, r)),
+    );
+    envelopes.push((2, "ball", r, r));
+    Ok(envelopes)
+}
+fn ball_checked(part: &Value, op: &Value, tool: &Value) -> bool {
+    op["plan"].get("indexed_ac").is_some() || (part.get("cad").is_some() && tool["role"] == "ball")
+}
+fn flat_holder(tool: &Value) -> bool {
+    !tool["holder_front_step"].is_null() || tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) > 0.
+}
 pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>> {
     let mut hits = Vec::new();
     for op in reports.as_array().unwrap() {
@@ -22,6 +41,16 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
             .iter()
             .find(|s| s["id"] == op["tool"])
             .unwrap();
+        #[cfg(not(target_arch = "wasm32"))]
+        if part["cad"]["mesh"].is_object() && op["plan"]["indexed_workpiece"].is_null() {
+            // A large cached STL: sweep against every triangle of the full-resolution mesh
+            // through its spatial index, not against the decimated preview the faces carry.
+            let ball = ball_checked(part, op, tool);
+            let ws = crate::meshcam::workpiece(&part["cad"], setup)?;
+            let origin: P = std::array::from_fn(|k| setup["origin_mm"][k].as_f64().unwrap());
+            hits.extend(crate::meshcam::assembly_sweep(&ws, op, trace, origin, &envelopes(tool)?, ball, flat_holder(tool))?);
+            continue;
+        }
         let p = &op["job"]["parameters"];
         let mut tris = Vec::new();
         if let Some(mesh) = op["plan"]["indexed_workpiece"].as_array() {
@@ -75,14 +104,8 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
         let index = crate::geodesic::FacetIndex::new(&bounds, (0..facets.len()).collect());
         let mut candidates = Vec::new();
         let mut prev = None;
-        let r = tool["diameter_mm"].as_f64().unwrap() / 2.;
-        let mut envelopes = vec![(0, "shank", tool["flute_mm"].as_f64().unwrap(), r)];
-        envelopes.extend(
-            crate::fixture::holder_bands(tool)?
-                .into_iter()
-                .map(|[lo, _, r]| (1, "holder", lo, r)),
-        );
-        envelopes.push((2, "ball", r, r));
+        let envelopes = envelopes(tool)?;
+        let check_ball = ball_checked(part, op, tool);
         let mut seen = [false; 3];
         let mut budget = 2000000;
         for (i, m) in trace.as_array().unwrap().iter().enumerate() {
@@ -96,11 +119,7 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
             prev = Some(q);
             for &(j, name, z, r) in &envelopes {
                 let r = r + m["arc_tolerance_mm"].as_f64().unwrap_or(0.);
-                if seen[j]
-                    || (name == "ball"
-                        && op["plan"].get("indexed_ac").is_none()
-                        && !(part.get("cad").is_some() && tool["role"] == "ball"))
-                {
+                if seen[j] || (name == "ball" && !check_ball) {
                     continue;
                 }
                 candidates.clear();
@@ -128,8 +147,7 @@ pub fn check(part: &Value, reports: &Value, trace: &Value) -> Result<Vec<Value>>
                     if budget < 0 {
                         return Err("assembly sweep exceeds budget".into());
                     }
-                    let flat =
-                        name == "holder" && (!tool["holder_front_step"].is_null() || tool["holder_chamfer_mm"].as_f64().unwrap_or(0.) > 0.);
+                    let flat = name == "holder" && flat_holder(tool);
                     if facet.swept_cap_contact(a, q, r, flat)
                         >= a[2] + z + if name == "ball" { 1e-6 } else { -1e-6 }
                     {
