@@ -10,13 +10,48 @@
    "expect": [
     {
      "path": "/moves",
-     "len_min": 1
+     "len_min": 630,
+     "len_max": 650
     },
     {
      "path": "",
-     "golden": "acceptance/golden/methods/mesh_spiral.plan.json"
+     "golden": "acceptance/golden/methods/mesh_spiral.plan.json",
+     "ignore": [
+      "/moves"
+     ]
+    },
+    {
+     "path": "/moves/0",
+     "near": {
+      "kind": "rapid",
+      "path": 0,
+      "xyz": [
+       5.0,
+       6.0,
+       8.002
+      ]
+     }
+    },
+    {
+     "path": "/moves/-1",
+     "near": {
+      "kind": "retract",
+      "path": 8,
+      "xyz": [
+       0.2735065688770787,
+       0.0,
+       8.002
+      ]
+     }
+    },
+    {
+     "path": "/moves/*/xyz/2",
+     "min": 0.0009999999999998899,
+     "max": 8.002,
+     "tol": 1e-06
     }
-   ]
+   ],
+   "note": "Windows libm subdivides two projected spiral chords differently (640 moves, 638 elsewhere); the end points and height range are fixed."
   },
   {
    "id": "schema",

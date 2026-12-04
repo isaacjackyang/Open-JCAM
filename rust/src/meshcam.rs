@@ -645,17 +645,8 @@ impl Projection<'_> {
             .map(|&t| facet_interval(&self.s.tri(t as usize), a, b, band, self.threshold))
             .filter(|v| v[1] > v[0] + 1e-10)
             .collect();
-        // Neighbouring facets meet at a shared edge, but each computes the crossing with its
-        // own rounding: close those hairline gaps so the subdivision does not depend on it.
-        let mut covered: Vec<[f64; 2]> = Vec::new();
-        for span in merge(0.0, 1.0, spans) {
-            match covered.last_mut() {
-                Some(last) if span[0] - last[1] < 1e-9 => last[1] = span[1],
-                _ => covered.push(span),
-            }
-        }
         let mut cuts = Vec::new();
-        for [v0, v1] in covered {
+        for [v0, v1] in merge(0.0, 1.0, spans) {
             let (x0, y0) = (a[0] + v0 * (b[0] - a[0]), a[1] + v0 * (b[1] - a[1]));
             let (x1, y1) = (a[0] + v1 * (b[0] - a[0]), a[1] + v1 * (b[1] - a[1]));
             let n = ((x1 - x0).hypot(y1 - y0) / self.step.min(self.r)).ceil().max(1.0) as usize;

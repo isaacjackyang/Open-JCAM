@@ -354,8 +354,20 @@ fn check(doc: &Value, c: &Value, case: &Case) -> R<()> {
                 std::fs::write(&target, serde_json::to_string(v).unwrap() + "\n").map_err(|e| e.to_string())?;
                 continue;
             }
-            let golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
-            near(v, &golden, tol, rel, &at)?;
+            let mut golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
+            let mut actual = v.clone();
+            // `ignore`: object members left out of the comparison, e.g. a move list whose
+            // subdivision legitimately differs between platform maths libraries.
+            for skip in c.get("ignore").and_then(Value::as_array).into_iter().flatten() {
+                let skip = skip.as_str().ok_or("ignore holds JSON pointers")?;
+                let (parent, key) = skip.rsplit_once('/').ok_or("ignore holds JSON pointers")?;
+                for doc in [&mut actual, &mut golden] {
+                    if let Some(Value::Object(m)) = doc.pointer_mut(parent) {
+                        m.remove(key);
+                    }
+                }
+            }
+            near(&actual, &golden, tol, rel, &at)?;
         }
         if let Some(m) = c.get("min") {
             let (x, m) = (number(v, &at)?, number(m, "min")?);

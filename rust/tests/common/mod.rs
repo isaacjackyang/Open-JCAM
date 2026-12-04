@@ -243,3 +243,45 @@ pub fn b64(data: &[u8]) -> String {
 pub fn b64_decode(text: &str) -> Vec<u8> {
     axiscam::stl::base64_decode(text).unwrap()
 }
+
+/// The catalog example job of a machining method (methods.example, recorded in acceptance/).
+pub fn example(method: &str) -> Value {
+    let path = root().join("acceptance/inputs/methods").join(format!("{method}.job.json"));
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap()
+}
+
+/// `example(method)` with parameter changes and an optional cut direction.
+pub fn job(method: &str, mode: Option<&str>, params: Value) -> Value {
+    let mut project = example(method);
+    for (k, v) in params.as_object().unwrap() {
+        project["parameters"][k] = v.clone();
+    }
+    if let Some(mode) = mode {
+        project["cut_direction"] = json!(mode);
+    }
+    project
+}
+
+pub fn xyz(m: &Value) -> [f64; 3] {
+    [num(&m["xyz"][0]), num(&m["xyz"][1]), num(&m["xyz"][2])]
+}
+
+/// Each feed pass: an entry and the cuts after it.
+pub fn passes(result: &Value) -> Vec<Vec<[f64; 3]>> {
+    let (mut out, mut cur): (Vec<Vec<[f64; 3]>>, Option<Vec<[f64; 3]>>) = (Vec::new(), None);
+    for m in result["moves"].as_array().unwrap() {
+        if m["kind"] == "entry" {
+            cur = Some(vec![xyz(m)]);
+        } else if m["kind"] == "cut" && cur.is_some() {
+            cur.as_mut().unwrap().push(xyz(m));
+        } else if let Some(c) = cur.take() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Signed XY area of a polyline that returns to its start (positive counter-clockwise).
+pub fn area(pts: &[[f64; 3]]) -> f64 {
+    pts.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() / 2.0
+}

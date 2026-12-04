@@ -20,6 +20,7 @@ A file is one case, or `{"basis": "...", "cases": [...]}` whose cases share the 
 | `requires` | `["occt"]`: skipped when the engine was built without Open CASCADE. |
 | `error` | The command must fail and its error must contain this text (`""` for any error). |
 | `expect` | Checks on the JSON result. |
+| `note` | Free text, e.g. why a check is looser than a full golden. |
 
 Placeholders inside `input` (an object whose first key starts with `$`):
 
@@ -35,7 +36,7 @@ A check selects values with `path`, a JSON pointer in which `*` matches every el
 |---|---|
 | `equals` | Exactly this JSON value. |
 | `near` | Numbers within `tol` (default 1e-7) or `rel` × expected; objects and arrays element by element. |
-| `golden` | `near` against a recorded file in `golden/`. `ACCEPTANCE_RECORD=1` rewrites the file from the current output instead; review such changes like code. |
+| `golden` | `near` against a recorded file in `golden/`; `ignore` lists object members (JSON pointers) left out. `ACCEPTANCE_RECORD=1` rewrites the file from the current output instead; review such changes like code. |
 | `min`, `max` | Numeric bounds (with `tol`). |
 | `len`, `len_min`, `len_max` | Length of an array, string or object. |
 | `contains`, `excludes` | Substring, array element or object key. |
