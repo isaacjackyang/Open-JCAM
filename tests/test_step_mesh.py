@@ -136,8 +136,10 @@ class CachedStepMesh(unittest.TestCase):
         (self.lib / "Part.py").write_text(FAKE_PART, encoding="utf-8")
         self.step = folder / "dome.step"
         self.step.write_bytes(STEP)
-        self.saved = {k: os.environ.get(k) for k in ("OPEN_JCAM_DATA_DIR", "OPEN_JCAM_NATIVE")}
-        os.environ.update(OPEN_JCAM_DATA_DIR=str(folder / "data"), OPEN_JCAM_NATIVE=str(RUST))
+        self.saved = {k: os.environ.get(k) for k in ("OPEN_JCAM_DATA_DIR", "OPEN_JCAM_NATIVE", "OPEN_JCAM_CAD_KERNEL")}
+        # The stand-in Part module stands for FreeCAD, also when the engine links Open CASCADE.
+        os.environ.update(OPEN_JCAM_DATA_DIR=str(folder / "data"), OPEN_JCAM_NATIVE=str(RUST),
+                          OPEN_JCAM_CAD_KERNEL="freecad")
         self.env = {**os.environ, "AXISCAM_FREECAD_PYTHON": sys.executable, "AXISCAM_FREECAD_LIB": str(self.lib)}
         self.env.pop("PYTHONPATH", None)
 

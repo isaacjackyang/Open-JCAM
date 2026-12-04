@@ -10,10 +10,12 @@ def simulate(request, *, python=None, lib=None):
     if not isinstance(request, dict):
         raise ValueError("expected a part or an exact-stock request")
     project = request.get("project", request)
-    if isinstance(project, dict) and isinstance(project.get("cad"), dict) and "mesh" in project["cad"]:
-        # The Python core cannot read a cached large mesh; the native core plans from it.
-        from .native_engine import exact_stock
+    from .native_engine import exact_stock, has_occt
 
+    cached = isinstance(project, dict) and isinstance(project.get("cad"), dict) and "mesh" in project["cad"]
+    # The Python core cannot read a cached large mesh; the native core plans from it. A native
+    # engine with Open CASCADE linked in also runs every Boolean without a FreeCAD runtime.
+    if cached or (python is None and lib is None and has_occt()):
         return exact_stock(request, python, lib)
     report = parts.motion_plan(project)
     d = exact_geometry(parts.Context(), project, report["operations"], report["trace"])

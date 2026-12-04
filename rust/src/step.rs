@@ -10,10 +10,44 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether the linked Open CASCADE kernel serves CAD work: built with the `occt` feature and
+/// not overridden by OPEN_JCAM_CAD_KERNEL=freecad (which keeps the FreeCAD runtime).
+#[cfg(feature = "occt")]
+pub fn linked_kernel() -> bool {
+    std::env::var("OPEN_JCAM_CAD_KERNEL").as_deref() != Ok("freecad")
+}
+
 /// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench. Every
 /// tessellation comes back through a facet file and goes to the native mesh cache, as a large
 /// STL does, so all mesh methods run natively; small parts also keep their triangles inline.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
+    #[cfg(feature = "occt")]
+    if linked_kernel() {
+        // Open CASCADE is linked in: no FreeCAD runtime is involved. OPEN_JCAM_CAD_KERNEL=freecad
+        // keeps the FreeCAD reader.
+        let deflection = request["deflection_mm"].as_f64().unwrap_or(0.05);
+        let solid = request["solid"].as_u64().unwrap_or(0) as u32;
+        return match path {
+            Some(file) => {
+                use std::io::Read;
+                let mut data = Vec::new();
+                std::fs::File::open(file)
+                    .and_then(|f| f.take(crate::occt::MAX_BYTES as u64 + 1).read_to_end(&mut data))
+                    .map_err(|e| e.to_string())?;
+                let name = std::path::Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or("model.step");
+                crate::occt::import(&data, name, deflection, solid, true)
+            }
+            None => {
+                let encoded = request["step_base64"].as_str().ok_or("missing STEP base64")?;
+                if encoded.len() > 4 * ((crate::occt::MAX_BYTES + 2) / 3) {
+                    return Err("STEP payload exceeds 32 MiB".into());
+                }
+                let data = axiscam::stl::base64_decode(encoded).map_err(|_| "invalid STEP base64")?;
+                let name = request["source_name"].as_str().unwrap_or("model.step");
+                crate::occt::import(&data, name, deflection, solid, request["include_original"].as_bool().unwrap_or(true))
+            }
+        };
+    }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let facets = Scratch(std::env::temp_dir().join(format!("open-jcam-facets-{}-{stamp}.bin", std::process::id())));
     let mut request = request.clone();
@@ -111,6 +145,10 @@ pub fn exact_stock(request: &Value) -> Result<Value, String> {
     let mut descriptor = axiscam::run("exact-stock-descriptor", request)?;
     if let Some(exchange) = axiscam::asset_store::exchange_asset(&descriptor["cad"])? {
         descriptor["cad"]["exchange_base64"] = Value::String(exchange);
+    }
+    #[cfg(feature = "occt")]
+    if linked_kernel() {
+        return crate::exact::run(&descriptor);
     }
     run_occt(&descriptor, include_str!("../../axiscam/exact_worker.py"))
 }

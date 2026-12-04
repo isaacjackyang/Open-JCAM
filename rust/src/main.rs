@@ -1,4 +1,10 @@
 mod mcp;
+#[cfg(feature = "occt")]
+mod brep;
+#[cfg(feature = "occt")]
+mod exact;
+#[cfg(feature = "occt")]
+mod occt;
 mod mcp_jobs;
 mod retained_jobs;
 mod step;
@@ -43,6 +49,24 @@ fn main() {
                 Some(args.get(2).ok_or("import-step requires a STEP file")?),
                 &serde_json::json!({"deflection_mm":match args.get(3).map(String::as_str){Some("--deflection-mm")=>args.get(4).ok_or("missing chord tolerance")?.parse::<f64>().map_err(|_|"invalid chord tolerance")?,None=>0.05,_=>return Err("unknown CAD option".into())}}),
             );
+        }
+        if command == "occt-version" {
+            // Whether Open CASCADE is linked in, so STEP and IGES need no FreeCAD runtime.
+            #[cfg(feature = "occt")]
+            return if std::env::var("OPEN_JCAM_CAD_KERNEL").as_deref() == Ok("freecad") {
+                Err("OPEN_JCAM_CAD_KERNEL=freecad selects the FreeCAD reader".into())
+            } else {
+                Ok(serde_json::json!({"occt": occt::version()}))
+            };
+            #[cfg(not(feature = "occt"))]
+            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+        }
+        if command == "import-cad" {
+            // A STEP or IGES import request as JSON: step_base64, source_name, deflection_mm,
+            // solid and include_original, as the workbench and the Python CLI send it.
+            let path = args.get(2).ok_or("import-cad requires a request JSON file")?;
+            let request: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            return step::import(None, &request);
         }
         if command == "attach-cad-mesh" {
             // The Python STEP reader hands a tessellation beyond the inline limits to the cache.

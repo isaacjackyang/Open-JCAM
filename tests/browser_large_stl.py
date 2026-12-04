@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_step_mesh import FAKE_PART, STEP  # noqa: E402
 
 data = tempfile.TemporaryDirectory()
-env = {**os.environ, "OPEN_JCAM_DATA_DIR": data.name}
+env = {**os.environ, "OPEN_JCAM_DATA_DIR": data.name, "OPEN_JCAM_CAD_KERNEL": "freecad"}
 # The stand-in Open CASCADE module of test_step_mesh serves the workbench's STEP reader.
 occt = Path(data.name) / "occt"
 occt.mkdir()

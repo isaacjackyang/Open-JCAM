@@ -73,17 +73,50 @@ def import_stl(path, source=None, unit="mm"):
     return run(["import-stl", path, "--stl-unit", unit, "--name", source])
 
 
+_OCCT = {}
+
+
+def has_occt():
+    """Whether the native engine links Open CASCADE, so STEP and IGES need no FreeCAD runtime.
+    OPEN_JCAM_CAD_KERNEL=freecad keeps the FreeCAD reader."""
+    if os.environ.get("OPEN_JCAM_CAD_KERNEL") == "freecad":
+        return False
+    try:
+        path = str(binary())
+    except ValueError:
+        return False
+    if path not in _OCCT:
+        try:
+            run(["occt-version"], timeout=60)
+            _OCCT[path] = True
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            _OCCT[path] = False
+    return _OCCT[path]
+
+
 def import_cad(data, name, **options):
     """Read STEP or IGES bytes. Every tessellation is cached as a native mesh, as a large STL
     is, so all mesh methods run in the native engine; within 60000 facets the faces also keep
-    their exact triangles inline. Without the native engine the reader keeps its inline
+    their exact triangles inline. A native engine built with Open CASCADE reads the file
+    itself; otherwise the FreeCAD reader runs and, without the native engine, keeps its inline
     limits and the topology carries no mesh handle."""
-    from .step_import import import_bytes
+    import base64
+    from .step_import import MAX_BYTES as CAD_BYTES, import_bytes
 
     try:
         binary()
     except ValueError:
         return import_bytes(data, name, **options)
+    if has_occt():
+        if not 0 < len(data) <= CAD_BYTES:
+            raise ValueError("expected an IGES or STEP Part 21 file within 32 MiB")
+        request = {"step_base64": base64.b64encode(data).decode("ascii"), "source_name": name,
+                   "deflection_mm": options.get("deflection_mm", 0.05), "solid": options.get("solid", 0),
+                   "include_original": options.get("include_original", True)}
+        with tempfile.TemporaryDirectory(prefix="open-jcam-cad-", ignore_cleanup_errors=True) as folder:
+            source = Path(folder) / "request.json"
+            source.write_text(json.dumps(request), encoding="utf-8")
+            return run(["import-cad", source])
     with tempfile.TemporaryDirectory(prefix="open-jcam-cad-", ignore_cleanup_errors=True) as folder:
         facets = Path(folder) / "facets.bin"
         report = import_bytes(data, name, mesh_out=facets, **options)
@@ -95,12 +128,14 @@ def import_cad(data, name, **options):
 
 
 def exact_stock(request, python=None, lib=None):
-    """Exact B-rep removal for a part on a cached mesh: the native core plans it from the cache
-    and runs the same Open CASCADE worker as the Python core."""
-    from .freecad_runtime import resolve_runtime
+    """Exact B-rep removal in the native core: with Open CASCADE linked in, the Booleans run in
+    the engine itself; otherwise it runs the same FreeCAD worker as the Python core."""
+    env = None
+    if not has_occt():
+        from .freecad_runtime import resolve_runtime
 
-    python, lib = resolve_runtime(python, lib)
-    env = os.environ | {"AXISCAM_FREECAD_PYTHON": str(python), "AXISCAM_FREECAD_LIB": str(lib)}
+        python, lib = resolve_runtime(python, lib)
+        env = os.environ | {"AXISCAM_FREECAD_PYTHON": str(python), "AXISCAM_FREECAD_LIB": str(lib)}
     with tempfile.TemporaryDirectory(prefix="open-jcam-exact-", ignore_cleanup_errors=True) as folder:
         source = Path(folder) / "request.json"
         source.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
