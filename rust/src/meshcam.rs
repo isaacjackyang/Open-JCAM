@@ -464,11 +464,12 @@ struct Moves {
     list: Vec<Value>,
     path: usize,
     last_kind: &'static str,
+    last_xyz: P,
 }
 
 impl Moves {
     fn new() -> Self {
-        Moves { list: Vec::new(), path: 0, last_kind: "" }
+        Moves { list: Vec::new(), path: 0, last_kind: "", last_xyz: [f64::NAN; 3] }
     }
     fn put(&mut self, kind: &'static str, xyz: P) -> Result<()> {
         if self.list.len() >= MAX_MOVES {
@@ -477,10 +478,15 @@ impl Moves {
         if xyz.iter().any(|v| !v.is_finite() || v.abs() > 100000.0) {
             return Err("invalid cutter coordinate".into());
         }
+        // A path that continues from its own end point would repeat it as a zero-length cut.
+        if kind == "cut" && xyz == self.last_xyz {
+            return Ok(());
+        }
         if kind == "rapid" && !self.list.is_empty() && self.last_kind != "rapid" {
             self.path += 1;
         }
         self.last_kind = kind;
+        self.last_xyz = xyz;
         self.list.push(json!({"kind": kind, "xyz": xyz, "path": self.path}));
         Ok(())
     }

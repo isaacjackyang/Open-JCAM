@@ -169,6 +169,10 @@ def cutter(a, b, tool, arc):
         u = a + Z * r
         v = b + Z * r
         solids = flat_sweep(u, v, r, h - r)
+        # A repeated cutter location (a path continuing from the same point) has no length;
+        # OCCT returns a null cylinder for it, and the ball sphere alone is the sweep.
+        if d.Length < 1e-7:
+            return solids + [Part.makeSphere(r, u)]
         solids.extend(
             [
                 Part.makeSphere(r, u),
