@@ -22,9 +22,9 @@ lang: zh-TW
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格、B-rep（內建 Open CASCADE） | 不再新增功能；只修會讓驗收誤判的錯誤 |
 | 入口 | `open-jcam` CLI、`open-jcam mcp`（stdio MCP）、WebAssembly 離線工作台 | Python CLI 與 MCP 有原生引擎時轉交 Rust；之後移除 |
-| 本機工作台主機 | 待移植為 `open-jcam serve`（第 12 節 G1） | `scripts/open_workbench.py` 暫為薄主機，計算一律交給原生引擎 |
+| 本機工作台主機 | `open-jcam serve`（第 12 節 G1 已完成） | `scripts/open_workbench.py` 只在沒有原生執行檔時作遺留主機，G4 移除 |
 | CAD 核心 | `--features occt` 連結 Open CASCADE 7.8.1 | FreeCAD 路徑只作過渡期的獨立比對基準（`OPEN_JCAM_CAD_KERNEL=freecad`） |
-| 驗收 | `cargo test` 與以原生執行檔為對象的外部驗收 | 既有 Python 測試暫作驅動與對照，逐步改為 Rust 或語言無關的驗收檔 |
+| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 驗收檔）及 Node Playwright 瀏覽器測試，皆以原生執行檔為對象（G2 已完成） | 既有 Python 測試只作移除前的對照 |
 
 **開發方式**　採規格驅動開發（Spec-Driven Development）。先定義行為、失敗情境、單位、公差和可重跑案例，再寫設計決議與程式。新功能只在 Rust 實作。驗收基準採解析解、獨立參考解譯器、量測或公開參考資料；凍結的 Python 結果與 FreeCAD 只在移除前作交叉比對，不得充當唯一基準。共享 CAD 函式庫須標明來源，該函式庫的結果不能充當獨立基準。
 
@@ -225,13 +225,15 @@ M0 驗證設定契約與機型配對，M2 納入實體刀庫與第一批方言�
 | G9 效能預算 | 固定參考硬體，公開匯入、規劃、模擬、回讀與播放的時間與記憶體上限 | CI 以基準工件量測並在超出預算時失敗 |
 | G10 穩健性 | STEP、IGES、STL、DWG 與 NC 解析器模糊測試；輸出可重現（同輸入同位元組）；異常輸入不崩潰、不產生部分結果 | 模糊測試持續運行無崩潰；重算 NC 位元組相同 |
 
+**現況**　G1 已完成：`open-jcam serve` 提供離線頁面、上傳、修訂、精確去料、原生面、CAD 比對與工作進度，`START_UI.cmd` 先找原生執行檔；23 支瀏覽器整合測試（`tests/browser/*.test.cjs`）以 Node Playwright 對頁面與原生主機執行，CI 在 Windows、Linux、macOS 的原生核心工作中執行，不安裝 Python。G2 已完成：Python 對照測試的原生呼叫錄為 `acceptance/recorded/`（每案在錄製時已對照 Python 參考核心或測試所述性質），依賴本機資產庫或快取的流程改寫為 `rust/tests/*.rs`；`acceptance/methods/` 每個工法一檔；大型 STL 效能冒煙測試改為 `node scripts/bench-large-stl.cjs`。
+
 **順序**　G1、G2 先行，使產品不再需要 Python；G3 接著發行；G4 在 G1～G3 完成後執行。G5～G10 依實機取得情況並行，每完成一個機型與控制器組合就更新相容表。
 
 ## v0.10 軟體驗收
 
 | 區塊 | 驗收條件 | 可重現的試件 |
 |---|---|---|
-| CAD 與工序 | 拖入原始 STEP 可在可旋轉視圖點可見面、單邊、孔口圓及封閉外框／島。工序綁定原生識別碼。更換模型後，舊關聯應阻擋驗證與 NC 輸出。直接從雙孔板建檔後不得混入範例工序。 | tests/browser_step.py、examples/drill-plate.step、examples/sloped-plate.step |
+| CAD 與工序 | 拖入原始 STEP 可在可旋轉視圖點可見面、單邊、孔口圓及封閉外框／島。工序綁定原生識別碼。更換模型後，舊關聯應阻擋驗證與 NC 輸出。直接從雙孔板建檔後不得混入範例工序。 | tests/browser/step.test.cjs、examples/drill-plate.step、examples/sloped-plate.step |
 | 工法 | 網格放射、螺旋與淺陡分區的切削段不得跨越選面間隙；連續刀軸搜尋需通過雙壁深腔，無解可回報。 | tests/test_release10.py、examples/cavity.orientation.json |
 | 數位雙生 | 輸出已配置配對及各工序工件檢查範圍。單一刀位差異須觸發卡爪碰撞。翻面與螺紋應沿用前序材料，再走同一螺紋的移除量為零。 | examples/sleeve-collision.part.json、examples/reclamp-thread.part.json |
 | NC／刀庫 | 順逆 XY 圓弧五種樣板經回讀，LinuxCNC 參考解譯器辨識圓弧。累積壽命不足或占位超出容量須回報，換用姊妹刀後帶入該把刀的刀長補正。可用表單安排工序前後 M 動作。 | examples/arc.part.json、tests/test_release10.py |
@@ -296,7 +298,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 | 軟體驗收 | 重建離線工作台，通過 97 項自動化測試及 13 支 Chromium 瀏覽器整合測試。涵蓋 Python／Rust、MCP、原生 CAD、選面選邊、工法、估時、避讓、模擬及 NC 回讀。 |
 | 需求與後續 | 需求追溯表彙整 19 項功能需求及 3 項跨區塊約定。真機校驗、控制器／PLC 配對、空跑與試切仍待現場資料。 |
 
-軟體驗收可在建妥兩套引擎、FreeCAD 及測試依賴後以 `python -m unittest discover -s tests -v` 重跑。瀏覽器案例在 tests 目錄的 `browser_*.py`，每支可獨立執行。[建置方式](../README.md#重建與驗收) · [需求與驗收入口](requirements.zh-TW.md)
+軟體驗收以 `cargo test --release --features occt`（在 `rust/`）重跑，含 `acceptance/` 驗收檔。瀏覽器案例在 `tests/browser/*.test.cjs`，以 `node tests/browser/run.cjs [名稱]` 執行，每支可獨立執行。[建置方式](../README.md#重建與驗收) · [需求與驗收入口](requirements.zh-TW.md)
 
 ### 2026-12-02 進度與待辦
 
@@ -597,6 +599,6 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A85 驗收。** 不裝 FreeCAD 時，範例圓柱、迴轉面（IGES）與平面取得接觸道次，刀軸搜尋、機台行程、側移與道內重接均可完成；同一檔案的兩版比對全部對應原編號，移位後全部標為變更，負行列式擺放、無效編號與雜湊不符被拒絕。CI 以任何可解析的 FreeCAD 產生試件，比對內建核心與 FreeCAD 工作程式的面取樣（容差 1e-7）與 CAD 比對結果。[CAD 比對](../tests/test_cad_rebind.py) · [面取樣](../tests/test_methods.py) · [側移](../tests/test_native_side_exit.py) · [道內重接](../tests/test_native_rest.py)
 
-**效能。** 1 GB STL（20,034,444 面、2061 面）在 4 核心、15 GB 記憶體的容器：匯入 13 秒（0.95 GB）；開粗加 344,982 刀位放射精修的整件規劃 98 秒（2.4 GB）；切削模擬 128 秒（3.9 GB，無過切，平均殘料 0.027 mm）；NC 輸出 125 秒（297,301 行）。殘料最大 5.8 mm 位於合成凹槽壁上 0.06 mm 的階梯凹口，任何 Ø6 刀具都進不去。可用 `scripts/make_bench_stl.py` 與 `scripts/bench_large_stl.py` 重跑；CI 以 40 萬面地形做冒煙測試。原生精修已保證切削段的球頭間隙，載入面涵蓋整個工件時，組件檢查只對連接移動掃掠球頭，刀桿與刀柄仍檢查全部刀位。
+**效能。** 1 GB STL（20,034,444 面、2061 面）在 4 核心、15 GB 記憶體的容器：匯入 13 秒（0.95 GB）；開粗加 344,982 刀位放射精修的整件規劃 98 秒（2.4 GB）；切削模擬 128 秒（3.9 GB，無過切，平均殘料 0.027 mm）；NC 輸出 125 秒（297,301 行）。殘料最大 5.8 mm 位於合成凹槽壁上 0.06 mm 的階梯凹口，任何 Ø6 刀具都進不去。可用 `node scripts/bench-large-stl.cjs --make` 產生測試檔並以 `node scripts/bench-large-stl.cjs` 重跑；CI 以 40 萬面地形做冒煙測試。原生精修已保證切削段的球頭間隙，載入面涵蓋整個工件時，組件檢查只對連接移動掃掠球頭，刀桿與刀柄仍檢查全部刀位。
 
 **限制。** 大型網格支援網格開粗與放射、螺旋、陡緩區精修；其他工法需較小的 STL 或 STEP。Z-map 只表示每格最高的材料，倒扣與側壁下方不在範圍內，多軸工序不模擬。整件軌跡仍以 JSON 值保存，記憶體約每刀位 8 KB，百萬刀位的零件需要相應記憶體。

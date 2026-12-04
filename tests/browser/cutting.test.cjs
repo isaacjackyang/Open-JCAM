@@ -29,7 +29,7 @@ h.run(async ({ cleanup }) => {
     await text('工件材料與切削條件 · 7075-T6').click();
   };
 
-  await btn('工件專案').click();
+  await btn('加工工序').click();
   const p = h.fixture('arc.part.json');
   p.operations[0].job = h.example('face');
   Object.assign(p.operations[0].job.parameters, { width: 8, length: 20, depth: 1 });
@@ -123,7 +123,7 @@ h.run(async ({ cleanup }) => {
   await btn('預覽限制刀路').click();
   await expect(region).toContainText('綠線為限制後');
 
-  await btn('工法庫').click();
+  await page.evaluate('gotoPage(10)');
   await text('依材料帶入工法起始值').click();
   await get('試算加工速度檔位', true).selectOption('low');
   await text('這份工法檔的試算機台').click();

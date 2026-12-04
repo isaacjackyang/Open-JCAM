@@ -76,7 +76,10 @@ h.run(async ({ cleanup }) => {
   await page.locator('#post').selectOption('grbl');
   h.assert((await saved(page, () => button('回讀並匯出 NC').click())).name.endsWith('.nc'), 'NC file name');
   const project = await saved(page, () => button('儲存曲面專案').click());
+  // Reopening the project re-renders the page; wait for it before choosing the next STL.
+  const before = await page.locator('input[accept=".stl"]').elementHandle();
   await page.locator('#file').setInputFiles(project.path);
+  await page.waitForFunction((input) => !input.isConnected, before);
   const model = binaryStl([[[0, 0, 0], [1, 0, 0.5], [0, 1, 0.5]]]);
   await page.getByLabel('STL 長度單位').selectOption('inch');
   await page.locator('input[accept=".stl"]').setInputFiles(h.file('units.stl', model));

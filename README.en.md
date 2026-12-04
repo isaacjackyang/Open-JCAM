@@ -34,9 +34,9 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
 | CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 34 tools | The Python CLI/MCP is frozen, hands off to the native engine when present, and will be removed |
-| Local workbench | `START_UI.cmd` still uses a Python script as a thin host and hands computation to the native engine | Replace with a native `open-jcam serve` that needs no Python |
+| Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | `scripts/open_workbench.py` is a legacy host used only without a native executable, to be removed |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1 | FreeCAD remains only for cross-checking during the transition |
-| Acceptance | `cargo test` plus comparison tests driven from Python against the native executable | Move to Rust integration tests and language-neutral acceptance files |
+| Acceptance | `cargo test` (Rust integration tests and the language-neutral files in `acceptance/`) and Node Playwright browser tests, all against the native executable | The Python tests remain as a cross-check until removal |
 
 The criterion for "industrially usable" and the ten gates (native workbench host, acceptance port, signed releases, Python removal, method coverage, real machines and controllers, full-machine collision, revision and tool traceability, performance budgets, parser robustness) are in [SDD section 12](docs/SDD.zh-TW.md#12工業化目標與路線). Until a machine and controller combination has passed real-machine measurement, dry runs and test cuts, the compatibility table marks it as virtually verified only.
 
@@ -141,7 +141,7 @@ In the machine profile's component JSON you can set `fixture_clearance_bodies` t
 
 ## CAD surface accuracy and exact stock removal
 
-Run `START_UI.cmd` or `python scripts/open_workbench.py` to open the local workbench. Drag an STL into the CAD workspace or import it into a workpiece project with "Open STEP / IGES / STL file": smooth regions (adjacent triangles within 30°) become selectable faces, and open boundaries and ridges become selectable edges. For now the topology of small STL files is computed by frozen Python code in the workbench host, with the same output as the Rust core (WebAssembly in the offline HTML, and the native engine); large STL files always go to the native engine. STEP (.step, .stp) and IGES (.igs, .iges) can be dragged into "STEP / IGES model" to create operations directly from faces or edges, including equidistant, radial or spiral surface machining. The original CAD bytes are saved with newly imported parts for rebuilding and exact solid comparison.
+Run `START_UI.cmd` or `open-jcam serve` to open the local workbench. Drag an STL into the CAD workspace or import it into a workpiece project with "Open STEP / IGES / STL file": smooth regions (adjacent triangles within 30°) become selectable faces, and open boundaries and ridges become selectable edges. For now the topology of small STL files is computed by frozen Python code in the workbench host, with the same output as the Rust core (WebAssembly in the offline HTML, and the native engine); large STL files always go to the native engine. STEP (.step, .stp) and IGES (.igs, .iges) can be dragged into "STEP / IGES model" to create operations directly from faces or edges, including equidistant, radial or spiral surface machining. The original CAD bytes are saved with newly imported parts for rebuilding and exact solid comparison.
 
 **Safe plane and Z range**　Fixed-axis milling operations that support "Limit machining region" can set `safe_plane_mm` (all linking moves use this height) and `z_range` (`top_mm`, `bottom_mm`, and `bottom_mode` of `trim` or `clamp` to flatten at the lower limit), in setup coordinates. Both cores trim cuts outside the range, drop plunges that no longer cut anything, and reconnect through the safe plane; a safe plane below the machining height is rejected. The workbench sets these in the feature tree's toolpath editor and draws the planes in the 3D view.
 
@@ -182,7 +182,7 @@ When scene fixtures shadow the cut, enable "Search for cutting axes clear of fix
 
 ## Machining large STL files (hundreds of MB to several GB)
 
-In the local workbench started with `python scripts/open_workbench.py`, STL files over 20 MB or 20000 facets go to the native Rust engine. The upload streams to a temporary file; the engine hashes it with SHA-256 while reading, welds vertices, splits faces at 30°, and caches the full mesh in single precision under `meshes/` in the data directory (each file and unit is processed once). The page receives a topology whose faces carry a decimated preview, about 150,000 triangles in total. Face selection and operations work as for any STL.
+In the local workbench started with `open-jcam serve`, STL files over 20 MB or 20000 facets go to the native Rust engine. The upload streams to a temporary file; the engine hashes it with SHA-256 while reading, welds vertices, splits faces at 30°, and caches the full mesh in single precision under `meshes/` in the data directory (each file and unit is processed once). The page receives a topology whose faces carry a decimated preview, about 150,000 triangles in total. Face selection and operations work as for any STL.
 
 Operations refer to the mesh by its cache key instead of storing triangles in the project. Mesh roughing and radial, spiral and steep/shallow finishing run on all cores in the native core with an XY spatial index (box and top height per bin and per 16 x 16 bins), with the same contact and swept-lift checks as the method library. Whole-part planning, the machine trace, shank and holder interference against the full mesh, NC posting and "Cutting simulation" all run natively: when the page sees a cache key it sends the computation to the local workbench's `/native` endpoint and the progress bar updates as usual. A part may have up to 1 million cutter locations.
 
@@ -202,7 +202,7 @@ open-jcam simulate part.json --progress
 
 **Performance (cloud container, 4 cores, 15 GB memory)**
 
-Measured with `scripts/bench_large_stl.py` on a 1 GB binary STL from `scripts/make_bench_stl.py` (a 200 x 150 mm undulating terrain with a round pocket, 20,034,444 facets in 2061 faces): mesh roughing with a 10 mm flat end mill and 1 mm radial finishing with a 6 mm ball, both with the unselected faces as check surfaces.
+Measured with `node scripts/bench-large-stl.cjs` on a 1 GB binary STL from `node scripts/bench-large-stl.cjs --make` (a 200 x 150 mm undulating terrain with a round pocket, 20,034,444 facets in 2061 faces): mesh roughing with a 10 mm flat end mill and 1 mm radial finishing with a 6 mm ball, both with the unselected faces as check surfaces.
 
 | Step | Time | Peak memory | Result |
 |---|---|---|---|
@@ -262,10 +262,10 @@ The CLI provides `materials`, `cutting-data PART.json` and `stock-history PART.j
 
 ## Drag in a STEP file to machine it
 
-Run the following command in the Open-JCAM project root. The workbench only reads files locally, and STEP/IGES are read by the Open CASCADE linked into the native engine. On the legacy FreeCAD path, `--python` and `--freecad-lib` point to the executable and module directory.
+Run the following command in the Open-JCAM project root (or `START_UI.cmd` on Windows). The workbench only reads files locally, and STEP/IGES are read by the Open CASCADE linked into the native engine. `--port` sets the port and `--no-browser` skips opening a browser.
 
 ```sh
-python scripts/open_workbench.py
+rust/target/release/open-jcam serve
 ```
 
 1. Drag `examples/drill-plate.step` into the workbench, or click "Open STEP, IGES or project". Choose a new three-axis part and "Drilling", and enter a tip depth of **2.5 mm**.
@@ -585,7 +585,7 @@ npm run build
 python -m unittest discover -s tests -v
 ```
 
-The workbench output is dist/Open-JCAM-Setup.html. The Python tests in `tests/` drive the native executable and compare it against analytic values, a reference interpreter and (during the transition) FreeCAD; they will be rewritten step by step as Rust integration tests and language-neutral acceptance files. Browser integration tests use Playwright Chromium; set CHROMIUM to an installed browser if needed, then run python tests/browser_flow.py, python tests/browser_methods.py, python tests/browser_geodesic.py and python tests/browser_parts.py.
+The workbench output is dist/Open-JCAM-Setup.html. `cargo test` (in `rust/`) runs the Rust integration tests and the language-neutral files in `acceptance/` against the built native executable; with `--features occt` it also runs the STEP/IGES and B-rep cases. Browser integration tests run on Node Playwright Chromium against the offline page and `open-jcam serve`, with no Python: after `npm ci` and `npx playwright install chromium`, run `node tests/browser/run.cjs`, optionally with names to run a subset; CHROMIUM selects an installed browser and OPEN_JCAM_ENGINE the executable. The Python tests in `tests/` remain only as a cross-check until removal.
 
 Software acceptance covers analytic straight slots, overlapping cuts, metric and inch readback for five dialects and malformed NC, A/C inverse and forward kinematics round trips, indexing motion locks, travel, ball sweeps and solid sections, mill-turn interlocks, and the MCP server. The example straight slot's analytic value is 536.548668 mm³, and the 0.1 mm grid gives 536.560 mm³.
 

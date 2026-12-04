@@ -30,9 +30,9 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
 | CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 34 個工具 | Python CLI／MCP 凍結，有原生引擎時轉交，之後移除 |
-| 本機工作台 | `START_UI.cmd` 仍以 Python 腳本當薄主機，計算交給原生引擎 | 改為原生 `open-jcam serve`，免裝 Python |
+| 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | `scripts/open_workbench.py` 只在沒有原生執行檔時作遺留主機，之後移除 |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1 | FreeCAD 只留作過渡期的交叉比對 |
-| 驗收 | `cargo test` 加上以 Python 驅動、對原生執行檔的對照測試 | 改為 Rust 整合測試與語言無關的驗收檔 |
+| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | Python 測試保留為對照，之後移除 |
 
 「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
 
@@ -139,7 +139,7 @@ CLI 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 
 
 ## CAD 曲面精度與精確去料
 
-執行 `START_UI.cmd` 或 `python scripts/open_workbench.py` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。小型 STL 的拓樸暫由工作台主機的凍結 Python 程式計算，與 Rust 核心（離線 HTML 的 WebAssembly、原生引擎）輸出相同；大型 STL 一律由原生引擎處理。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
+執行 `START_UI.cmd` 或 `open-jcam serve` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。小型 STL 的拓樸暫由工作台主機的凍結 Python 程式計算，與 Rust 核心（離線 HTML 的 WebAssembly、原生引擎）輸出相同；大型 STL 一律由原生引擎處理。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
 
 **安全平面與 Z 範圍**　支援「限制加工範圍」的定軸銑削工序可設定 `safe_plane_mm`（所有連接移動走這個高度）與 `z_range`（`top_mm`、`bottom_mm`，`bottom_mode` 為 `trim` 修剪或 `clamp` 壓平到下限），高度以裝夾座標表示。兩個核心會裁切範圍外的切削、去掉沒有切削的空下刀，並經由安全平面重新連接；安全平面低於加工高度時拒絕計算。工作台在特徵樹的刀路編輯器設定，並在 3D 視圖畫出對應平面。
 
@@ -180,7 +180,7 @@ CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name
 
 ## 大型 STL 加工（數百 MB 至數 GB）
 
-以 `python scripts/open_workbench.py` 開啟本機工作台後，超過 20 MB 或 20000 面的 STL 由 Rust 原生引擎處理：上傳串流寫入暫存檔，邊讀邊算 SHA-256、焊接頂點、以 30° 分面，完整網格以單精度存進資料目錄 `meshes/` 的快取（同一檔案、同一單位只算一次），頁面只收到每面附抽稀預覽的拓樸，總計約 15 萬個三角面。選面、建立工序與一般 STL 相同。
+以 `open-jcam serve` 開啟本機工作台後，超過 20 MB 或 20000 面的 STL 由 Rust 原生引擎處理：上傳串流寫入暫存檔，邊讀邊算 SHA-256、焊接頂點、以 30° 分面，完整網格以單精度存進資料目錄 `meshes/` 的快取（同一檔案、同一單位只算一次），頁面只收到每面附抽稀預覽的拓樸，總計約 15 萬個三角面。選面、建立工序與一般 STL 相同。
 
 工序以快取代號引用網格，不再把三角面放進專案。網格分層開粗與放射、螺旋、陡緩區精修在原生核心以 XY 空間索引（每格及每 16 × 16 格的包絡盒與最高點）多核心計算，接觸與掃掠抬刀的檢查與工法庫相同。整件規劃、組合機台軌跡、刀桿與刀柄對完整網格的干涉、NC 後處理與「切削模擬」都在原生引擎執行；頁面偵測到快取代號，就把計算送到本機工作台的 `/native`，進度列照常更新。每個零件最多 100 萬個刀位。
 
@@ -200,7 +200,7 @@ open-jcam simulate part.json --progress
 
 **效能（4 核心、15 GB 記憶體的雲端容器）**
 
-以 `scripts/make_bench_stl.py` 產生的 1 GB 二進位 STL（200 × 150 mm 起伏地形加圓形凹槽，20,034,444 面，分成 2061 面），以 `scripts/bench_large_stl.py` 量測：Ø10 平刀網格開粗加 Ø6 球刀 1 mm 放射精修，兩道都以未選的面為檢查面。
+以 `node scripts/bench-large-stl.cjs --make` 產生的 1 GB 二進位 STL（200 × 150 mm 起伏地形加圓形凹槽，20,034,444 面，分成 2061 面），以 `node scripts/bench-large-stl.cjs` 量測：Ø10 平刀網格開粗加 Ø6 球刀 1 mm 放射精修，兩道都以未選的面為檢查面。
 
 | 步驟 | 時間 | 峰值記憶體 | 結果 |
 |---|---|---|---|
@@ -260,10 +260,10 @@ CLI 提供 `materials`、`cutting-data PART.json` 與 `stock-history PART.json`�
 
 ## 拖入 STEP 做加工
 
-在 Open-JCAM 專案根目錄執行下列命令。工作台只在本機讀取檔案，STEP／IGES 由原生引擎內建的 Open CASCADE 讀取。舊的 FreeCAD 路徑可用 `--python` 與 `--freecad-lib` 指定執行檔及模組目錄。
+在 Open-JCAM 專案根目錄執行下列命令（或在 Windows 執行 `START_UI.cmd`）。工作台只在本機讀取檔案，STEP／IGES 由原生引擎內建的 Open CASCADE 讀取。`--port` 指定連接埠，`--no-browser` 不自動開啟瀏覽器。
 
 ```sh
-python scripts/open_workbench.py
+rust/target/release/open-jcam serve
 ```
 
 1. 將 `examples/drill-plate.step` 拖進工作台，或按「開啟 STEP 或專案」。選「新建三軸零件」與「直鑽」，輸入刀尖深度 **2.5 mm**。
@@ -583,7 +583,7 @@ npm run build
 python -m unittest discover -s tests -v
 ```
 
-工作台輸出為 dist/Open-JCAM-Setup.html。`tests/` 的 Python 測試驅動原生執行檔並對照解析值、參考解譯器與（過渡期的）FreeCAD；將逐步改寫為 Rust 整合測試與語言無關的驗收檔。瀏覽器整合測試使用 Playwright Chromium，可透過 CHROMIUM 指定已安裝的瀏覽器，再執行 python tests/browser_flow.py、python tests/browser_methods.py、python tests/browser_geodesic.py 及 python tests/browser_parts.py。
+工作台輸出為 dist/Open-JCAM-Setup.html。`cargo test`（在 `rust/`）執行 Rust 整合測試與 `acceptance/` 的語言無關驗收檔，對象是建置好的原生執行檔；加上 `--features occt` 時也跑 STEP／IGES 與 B-rep 案例。瀏覽器整合測試以 Node 的 Playwright Chromium 對離線頁面與 `open-jcam serve` 執行，不需要 Python：`npm ci`、`npx playwright install chromium` 後執行 `node tests/browser/run.cjs`，可加名稱只跑部分測試；CHROMIUM 可指定已安裝的瀏覽器，OPEN_JCAM_ENGINE 可指定執行檔。`tests/` 的 Python 測試只作移除前的對照。
 
 軟體驗收涵蓋解析直槽、交疊加工、五種方言公英制回讀與錯誤 NC、A/C 逆解正解回算、分度禁動、行程、球體掃掠與實體剖面、車銑互鎖，以及 MCP Server。範例直槽解析值為 536.548668 mm³，0.1 mm 網格結果為 536.560 mm³。
 

@@ -308,8 +308,60 @@ fn near(a: &Value, b: &Value, tol: f64, rel: f64, at: &str) -> R<()> {
             }
         }
         _ if a == b => Ok(()),
+        (Value::String(x), Value::String(y)) => near_text(x, y, tol, rel).map_err(|e| format!("{at}: {e}")),
         _ => Err(format!("{at}: {} != {}", short(a), short(b))),
     }
+}
+
+/// Text such as NC compares word for word; its numbers may differ by `tol`, `rel` or one unit in
+/// their last printed digit, the rounding a last-bit difference of the platform's maths library
+/// can flip.
+fn near_text(a: &str, b: &str, tol: f64, rel: f64) -> R<()> {
+    fn tokens(s: &str) -> Vec<(bool, &str)> {
+        let bytes = s.as_bytes();
+        let (mut out, mut i, mut start) = (Vec::new(), 0, 0);
+        while i < bytes.len() {
+            let sign = bytes[i] == b'-' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+            if bytes[i].is_ascii_digit() || sign {
+                if start < i {
+                    out.push((false, &s[start..i]));
+                }
+                let begin = i;
+                i += 1;
+                while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                    i += 1;
+                }
+                out.push((true, &s[begin..i]));
+                start = i;
+            } else {
+                i += 1;
+            }
+        }
+        if start < bytes.len() {
+            out.push((false, &s[start..]));
+        }
+        out
+    }
+    let (x, y) = (tokens(a), tokens(b));
+    let differ = |i: usize| {
+        let around = |t: &[(bool, &str)]| t[i.saturating_sub(3)..(i + 3).min(t.len())].iter().map(|t| t.1).collect::<String>();
+        Err(format!("text differs at {:?} != {:?}", around(&x), around(&y)))
+    };
+    if x.len() != y.len() {
+        return differ(x.iter().zip(&y).position(|(p, q)| p.1 != q.1).unwrap_or(x.len().min(y.len())));
+    }
+    for (i, (p, q)) in x.iter().zip(&y).enumerate() {
+        if p == q {
+            continue;
+        }
+        let parsed = (p.0 && q.0).then(|| (p.1.parse::<f64>(), q.1.parse::<f64>()));
+        let Some((Ok(u), Ok(v))) = parsed else { return differ(i) };
+        let digits = q.1.split_once('.').map_or(0, |(_, d)| d.len()) as i32;
+        if (u - v).abs() > tol.max(rel * v.abs()).max(10f64.powi(-digits) * 1.000001) {
+            return differ(i);
+        }
+    }
+    Ok(())
 }
 
 fn short(v: &Value) -> String {

@@ -36,7 +36,20 @@ def freecad_runtime():
 # Any FreeCAD the engine could use builds the regression models: a system install or conda's.
 RUNTIME = freecad_runtime()
 FREECAD = RUNTIME is not None
-MODELS = FREECAD or all((COMMITTED / f).is_file() for names in SETS.values() for f in names)
+
+
+def linked_engine():
+    """The built native engine when it links Open CASCADE, else None."""
+    import sys
+    engine = Path(__file__).resolve().parents[1] / "rust/target/release" / ("open-jcam.exe" if sys.platform == "win32" else "open-jcam")
+    if engine.is_file() and subprocess.run([str(engine), "occt-version"], capture_output=True).returncode == 0:
+        return engine
+    return None
+
+
+# The committed models need a reader: FreeCAD, or the engine's linked Open CASCADE.
+MODELS = FREECAD or (linked_engine() is not None
+                     and all((COMMITTED / f).is_file() for names in SETS.values() for f in names))
 
 
 def run_freecad(source, *args, **options):
@@ -153,9 +166,8 @@ def native_cad(import_file, prepare_native):
     import os
     import sys
 
-    engine = Path(__file__).resolve().parents[1] / "rust/target/release" / ("open-jcam.exe" if sys.platform == "win32" else "open-jcam")
-    linked = engine.is_file() and subprocess.run([str(engine), "occt-version"], capture_output=True).returncode == 0
-    if FREECAD or not linked:
+    engine = linked_engine()
+    if FREECAD or engine is None:
         return import_file, prepare_native
 
     def run(args, payload=None):
