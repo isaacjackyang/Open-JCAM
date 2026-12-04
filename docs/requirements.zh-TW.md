@@ -42,12 +42,12 @@
 | R19 | 能管理刀庫、刀具與刀柄，讓干涉檢查反映真實外形。大刀柄夾小刀時，前段可選較小直徑。 | 有刀位、刀具組件與伸出量。已確認導角位在夾持刀柄靠刀尖的端面，從伸出量終點起算。兩段直徑可勾選，肩部為直角，僅前端有導角。[圖解與尺寸](workbench-ui.zh-TW.md#兩段直徑刀柄與前端導角) · [驗收](../tests/test_surface.py) |
 | R20 | 單一 STL 數百 MB 到 1–2 GB 是常態，核心要能匯入並加工複雜零件。 | 本機工作台把大檔交給 Rust 原生引擎：串流匯入、單精度快取完整網格，頁面只收抽稀預覽。網格開粗與放射、螺旋、陡緩區精修以空間索引多核心計算，整件軌跡、刀柄干涉、NC 與 Z-map 剩料過切都對完整網格執行。1 GB（2000 萬面）STL 匯入約 13 秒、記憶體 1 GB 內，整件規劃、模擬與 NC 各約 2 分鐘。離線頁限 20 MB。[驗收](../tests/test_stl_import.py) · [工作台驗收](../tests/browser_large_stl.py) |
 | R21 | STEP／IGES 複雜零件以細弦差三角化時，同樣要能加工。 | 有原生引擎時每個 STEP／IGES 都存進原生網格快取，60,000 面內的零件同時在專案內保留完整三角面；B-rep 邊、圓孔與曲面種類保留。鑽孔、輪廓、原生五軸與精確去料用原始 B-rep，全部網格工法（含沿面等距、殘脊上限、自動殘料清角與分度沿面精修）在快取上原生計算。上限 1 億面、20,000 個 B-rep 面，弦差最細 0.001 mm，原檔 32 MiB。[驗收](../tests/test_step_mesh.py) · [核心驗收](../tests/platform_kernel.py) |
-| R22 | 不安裝 FreeCAD 也能讀 STEP／IGES 並計算精確去料。 | 原生引擎以 `--features occt` 靜態連結 Open CASCADE 7.8.1。匯入沿用 FreeCAD 的面、邊、實體編號，以及曲面、曲線名稱和三角化參數；精確去料以 Rust 執行相同的掃掠實體與布林運算。`OPEN_JCAM_CAD_KERNEL=freecad` 可改回 FreeCAD。原生面取樣與 CAD 版本比對仍需要 FreeCAD。[驗收](../tests/test_exact_stock.py) · [讀檔比對](../tests/platform_occt.py) |
+| R22 | 不安裝 FreeCAD 也能讀 STEP／IGES、計算精確去料、準備原生曲面精修並比對 CAD 版本。 | 原生引擎以 `--features occt` 靜態連結 Open CASCADE 7.8.1。匯入沿用 FreeCAD 的面、邊、實體編號，以及曲面、曲線名稱和三角化參數；精確去料以 Rust 執行相同的掃掠實體與布林運算。原生面取樣與 CAD 版本比對同樣在引擎內計算。`OPEN_JCAM_CAD_KERNEL=freecad` 可改回 FreeCAD。[驗收](../tests/test_exact_stock.py) · [讀檔比對](../tests/platform_occt.py) |
 
 ## 跨區塊要求與交付約定
 
 | 編號 | 決定 | 可查核的交付 |
 |---|---|---|
-| X01 | 專案名稱 Open-JCAM，完整功能開源，提供 Python 和 Rust，讓 AI Agent 透過 MCP 操作。採 SDD，依功能逐項補齊四區塊。 | 公開 GitHub、Apache-2.0。兩版 MCP 支援指定修訂的背景工序、精確去料、跨服務接續與虛擬 NC 回放。STEP／IGES、NC 和大型工作結果可用兩版共用的 SHA-256 資產傳遞。CLI、MCP 和本機工作台共用工件快照。[工具清單](../README.md#pythonrust-與-mcp) · [驗收](../tests/test_engine.py) |
+| X01 | 專案名稱 Open-JCAM，完整功能開源，以單一 Rust 原生引擎（內建 Open CASCADE）交付可工業用的完整 CAM，讓 AI Agent 透過 MCP 操作。採 SDD，依功能逐項補齊四區塊。2026-12-04 起 Python 版凍結，只做 Rust。 | 公開 GitHub、Apache-2.0。原生 MCP（`open-jcam mcp`）支援指定修訂的背景工序、精確去料、跨服務接續與虛擬 NC 回放。STEP／IGES、NC 和大型工作結果以 SHA-256 資產傳遞。CLI、MCP 和本機工作台共用工件快照。凍結的 Python 套件只做轉交，依 SDD 第 12 節關卡 G4 移除。[工具清單](../README.md#原生引擎cli-與-mcp) · [工業化路線](SDD.zh-TW.md#12工業化目標與路線) · [驗收](../tests/test_engine.py) |
 | X02 | Windows 可直接啟動、更新，在另一台電腦可從 GitHub 接續。要看畫面時提供截圖，等明確要求才製作壓縮包。 | 在本機 clone 的專案根目錄執行 [START_UI.cmd](../START_UI.cmd) 或 [UPDATE.cmd](../UPDATE.cmd)。F 盤目錄取決於使用者的 clone 位置。執行環境與裝置是否保持運作屬工作階段條件。使用者指定工作額度耗盡時暫停。 |
 | X03 | 先完成虛擬軟體驗收。實際機型、控制器版本與機台資料現在沒有，之後再補。 | 待提供軸向／行程、機床與夾具尺寸、刀補表、OEM M 碼與 I/O 對照、旋轉中心量測點，再做實機校驗、空跑和試切。完整原生曲面五軸、全機型碰撞覆蓋及線上遙測仍屬產品目標。[SDD 驗收規格](SDD.zh-TW.md) |
