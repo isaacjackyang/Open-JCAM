@@ -80,7 +80,7 @@ function staticServer(dir = path.join(ROOT, 'dist')) {
 }
 
 async function launch() {
-  return chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
+  return chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 }
 
 /** A page that collects uncaught page errors in page.errors. */
