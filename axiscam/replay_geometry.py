@@ -55,6 +55,10 @@ def replay_tool(ctx, tool, job, rotary, exact):
     angle = ctx.getv(tool, "point_angle_deg", ctx.getv(p, "angle", 118))
     shape = {"tool": tool["id"], "shape": role, "radius_mm": radius,
              "flute_mm": flute, "angle_deg": angle}
+    corner = ctx.getv(tool, "corner_radius_mm", 0)
+    if role == "flat" and corner > 0:
+        require(not exact, "exact stock does not model corner-radius cutters; use voxel or height-grid replay")
+        shape = ctx.overlay(shape, {"corner_radius_mm": corner})
     thread = method == "thread_mill" or method == "thread_external"
     hole_finish = method == "ream" or method == "bore" or method == "counterbore" or method == "enlarge"
     if exact and (thread or hole_finish):

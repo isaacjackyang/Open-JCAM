@@ -372,11 +372,11 @@ function partPanel(host){
     };
   }
   const examples=el('div',undefined,'row actions');host.append(examples);
-  button(examples,'載入斜面定位板',()=>openPart(structuredClone(CAM_PART)));
-  button(examples,'載入 3+1 分度鑽孔',()=>openPart(structuredClone(CAM_FOURTH)));
-  button(examples,'載入 3+2 側壁',()=>openPart(structuredClone(CAM_INDEXED)));
-  button(examples,'載入 XYZC 干涉試件',()=>openPart(structuredClone(CAM_COLLISION)));
-  button(examples,'載入 XYZC 軸套',()=>openPart(structuredClone(CAM_SLEEVE)));
+  button(examples,'載入斜面定位板',()=>{resetProjectHistory();openPart(structuredClone(CAM_PART));});
+  button(examples,'載入 3+1 分度鑽孔',()=>{resetProjectHistory();openPart(structuredClone(CAM_FOURTH));});
+  button(examples,'載入 3+2 側壁',()=>{resetProjectHistory();openPart(structuredClone(CAM_INDEXED));});
+  button(examples,'載入 XYZC 干涉試件',()=>{resetProjectHistory();openPart(structuredClone(CAM_COLLISION));});
+  button(examples,'載入 XYZC 軸套',()=>{resetProjectHistory();openPart(structuredClone(CAM_SLEEVE));});
 }
 
 function chuckStockSection(host, stock, currentRow) {

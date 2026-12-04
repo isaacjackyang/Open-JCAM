@@ -63,6 +63,12 @@ def contract(method):
         props["parameters"]["properties"] = fields | {
             "cad_drive_count": {"type": "integer", "minimum": 1, "maximum": 20000}
         }
+    if method == "face":
+        # A face picked from CAD shifts the rectangle to the face's XY corner.
+        props["parameters"]["properties"] = fields | {
+            "face_origin": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000},
+                            "minItems": 2, "maxItems": 2}
+        }
     if spec["axes"] in ("XYZC", "XYZA", "XYZAC", "tool_pose"):
         props = props | {
             k: table.SCHEMA["properties"][k] for k in ("pivot_mm", "limits")

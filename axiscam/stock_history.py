@@ -5,6 +5,34 @@ from . import parts
 from .replay_geometry import stock_geometry, playback_segments
 
 
+def bull_drop(rho, r, corner):
+    """Height of a bull-nose cutter's lower surface above its tip at radial distance rho."""
+    core = r - corner
+    if rho <= core:
+        return 0
+    e = rho - core
+    return corner - sqrt(max(0, corner * corner - e * e))
+
+
+def bull_tip(z0, vz, length, along, off, start, end, r, corner):
+    """Lowest cutter tip over a grid centre along a straight move.
+
+    The tip height plus the lower-surface offset is convex in the path
+    parameter, so a fixed ternary search finds its minimum.
+    """
+    def height(s):
+        return z0 + s * vz / length + bull_drop(hypot(off, s - along), r, corner)
+
+    a, b = start, end
+    for _ in range(60):
+        third = (b - a) / 3
+        if height(a + third) <= height(b - third):
+            b = b - third
+        else:
+            a = a + third
+    return min(height((a + b) / 2), height(start), height(end))
+
+
 def history(request):
     part = request.get("project", request)
     plan = parts.plan(part)
@@ -72,6 +100,7 @@ def history(request):
         if kind == "drill" and length > 1e-9 and cutting:
             raise ValueError("drill replay requires axial feed")
         slope = 1 / tan(radians(shape["angle_deg"] / 2)) if kind == "drill" else 0
+        corner = shape.get("corner_radius_mm", 0)
         change = []
         for i, x, y in cells(
             min(a[0], b[0]) - r,
@@ -111,6 +140,8 @@ def history(request):
                 tip += r - sqrt(max(0, h2 - (s - along) ** 2))
             if kind == "drill":
                 tip += slope * hypot(off, s - along)
+            if kind == "flat" and corner > 0:
+                tip = bull_tip(a[2], vz, length, along, off, start, end, r, corner) if length else min(a[2], b[2]) + bull_drop(abs(off), r, corner)
             z = max(lo[2], tip)
             if z < actual[i] - 1e-9:
                 change.extend([i, z])

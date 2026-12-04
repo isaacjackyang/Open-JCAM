@@ -65,6 +65,7 @@ function projectToolbar(host){
     library:p.tool_library_name||uiText("專案內刀庫"),tools:p.tools.length,operations:p.operations.length
   })));
   row.append(info,actions);head.append(row);host.append(head);
+  projectHistoryButtons(actions);
   projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
@@ -130,6 +131,7 @@ function projectRevisionDialog(host, key) {
         savedProjectText = JSON.stringify(saved.project);
         lastProjectRevision = {id: saved.project_id, number: saved.revision};
         dialog.close();
+        resetProjectHistory();
         openPart(saved.project, 0, "cad");
       } else {
         lastProjectRevision = {id: saved.project_id, number: saved.revision};
@@ -222,7 +224,7 @@ function newProjectDialog(host){
       if(geometry.value==="model")part.cad=structuredClone(cadModel);
       await validateWorkpiece(part);
       if(!dialog.open||!canReplaceProject())return;
-      dialog.close();importSequence++;openPart(part,0,"cad");savedProjectText=JSON.stringify(part);note("已建立工件專案「"+part.name+"」。");
+      dialog.close();importSequence++;resetProjectHistory();openPart(part,0,"cad");savedProjectText=JSON.stringify(part);note("已建立工件專案「"+part.name+"」。");
     }catch(e){status.textContent=e.message;}finally{create.disabled=false;}
   };
   dialog.onclose=()=>dialog.remove();dialog.showModal();name.focus();

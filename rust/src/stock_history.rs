@@ -8,6 +8,35 @@ struct Shape {
     shape: String,
     radius_mm: f64,
     angle_deg: f64,
+    #[serde(default)]
+    corner_radius_mm: f64,
+}
+
+/// Height of a bull-nose cutter's lower surface above its tip at radial distance `rho`.
+fn bull_drop(rho: f64, r: f64, corner: f64) -> f64 {
+    let core = r - corner;
+    if rho <= core {
+        return 0.;
+    }
+    let e = rho - core;
+    corner - (corner * corner - e * e).max(0.).sqrt()
+}
+
+/// Lowest bull-nose tip over a grid centre along a straight move; the
+/// tip plus lower-surface offset is convex in the path parameter.
+#[allow(clippy::too_many_arguments)]
+fn bull_tip(z0: f64, vz: f64, length: f64, along: f64, off: f64, start: f64, end: f64, r: f64, corner: f64) -> f64 {
+    let height = |s: f64| z0 + s * vz / length + bull_drop(off.hypot(s - along), r, corner);
+    let (mut a, mut b) = (start, end);
+    for _ in 0..60 {
+        let third = (b - a) / 3.;
+        if height(a + third) <= height(b - third) {
+            b -= third;
+        } else {
+            a += third;
+        }
+    }
+    height((a + b) / 2.).min(height(start)).min(height(end))
 }
 #[derive(Deserialize)]
 struct Geometry {
@@ -208,6 +237,14 @@ pub fn history(request: &Value) -> Result<Value> {
                 }
                 if shape.shape == "drill" {
                     z += slope * off.hypot(s - along);
+                }
+                if shape.shape == "flat" && shape.corner_radius_mm > 0. {
+                    let c = shape.corner_radius_mm;
+                    z = if length > 0. {
+                        bull_tip(a[2], vz, length, along, off, start, end, r, c)
+                    } else {
+                        a[2].min(b[2]) + bull_drop(off.abs(), r, c)
+                    };
                 }
                 z = z.max(lo[2]);
                 if z < actual[i] - 1e-9 {

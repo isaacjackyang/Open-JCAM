@@ -22,7 +22,7 @@ def local_point(q, setup):
     return [dot3(u, axes[0]), dot3(u, axes[1]), dot3(u, axes[2])]
 
 
-def step_ring(ctx, cad, ids, setup, at_zero):
+def step_chain(ctx, cad, ids, setup, at_zero):
     curves = []
     for i in ctx.steps(len(ids)):
         vertices = ctx.lookup(cad["edges"], ids[i])["points_mm"]
@@ -43,34 +43,53 @@ def step_ring(ctx, cad, ids, setup, at_zero):
     for i in ctx.steps(len(curves) - 1):
         pending.append(i + 1)
     for i in ctx.steps(len(curves) - 1):
-        end = path[-1]
-        chosen = -1
-        rev = False
-        for j in ctx.steps(len(pending)):
-            row = curves[pending[j]]
-            a = row[0]
-            b = row[-1]
-            forward = (
-                hypot(a[0] - end[0], a[1] - end[1]) < 0.00001
-                and abs(a[2] - end[2]) < 0.00001
-            )
-            backward = (
-                hypot(b[0] - end[0], b[1] - end[1]) < 0.00001
-                and abs(b[2] - end[2]) < 0.00001
-            )
-            if forward or backward:
-                require(chosen == -1, "branched STEP boundary")
-                chosen = j
-                rev = backward
-        require(chosen >= 0, "disconnected STEP boundary")
-        row = curves[pending[chosen]]
-        for j in ctx.steps(len(row) - 1):
-            path.append(row[len(row) - 2 - j] if rev else row[j + 1])
-        remaining = []
-        for j in ctx.steps(len(pending)):
-            if j != chosen:
-                remaining.append(pending[j])
-        pending = remaining
+        # Extend the end first; an open chain may also grow at its start.
+        joined = False
+        for side in ctx.steps(2):
+            if not joined:
+                end = path[-1] if side == 0 else path[0]
+                chosen = -1
+                rev = False
+                for j in ctx.steps(len(pending)):
+                    row = curves[pending[j]]
+                    a = row[0]
+                    b = row[-1]
+                    forward = (
+                        hypot(a[0] - end[0], a[1] - end[1]) < 0.00001
+                        and abs(a[2] - end[2]) < 0.00001
+                    )
+                    backward = (
+                        hypot(b[0] - end[0], b[1] - end[1]) < 0.00001
+                        and abs(b[2] - end[2]) < 0.00001
+                    )
+                    if forward or backward:
+                        require(chosen == -1, "branched STEP boundary")
+                        chosen = j
+                        rev = backward
+                if chosen >= 0:
+                    joined = True
+                    row = curves[pending[chosen]]
+                    if side == 0:
+                        for j in ctx.steps(len(row) - 1):
+                            path.append(row[len(row) - 2 - j] if rev else row[j + 1])
+                    else:
+                        grown = []
+                        for j in ctx.steps(len(row) - 1):
+                            grown.append(row[j] if rev else row[len(row) - 1 - j])
+                        for j in ctx.steps(len(path)):
+                            grown.append(path[j])
+                        path = grown
+                    remaining = []
+                    for j in ctx.steps(len(pending)):
+                        if j != chosen:
+                            remaining.append(pending[j])
+                    pending = remaining
+        require(joined, "disconnected STEP boundary")
+    return path
+
+
+def step_ring(ctx, cad, ids, setup, at_zero):
+    path = step_chain(ctx, cad, ids, setup, at_zero)
     require(
         len(path) >= 4
         and abs(path[0][2] - path[-1][2]) < 0.00001

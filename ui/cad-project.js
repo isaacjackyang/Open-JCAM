@@ -8,12 +8,49 @@ const cadModes = {
   surface_equidistant: "faces",
   mesh_scallop: "faces",
   native_ball_uv: "faces",
+  face: "faces",
   engrave: "edge",
+  chamfer: "boundary_edges",
+  deburr: "boundary_edges",
   poly_profile: "boundary_edges",
   poly_pocket: "boundary_edges",
+  spot: "hole_edges",
   drill: "hole_edges",
   peck: "hole_edges",
+  chip_break: "hole_edges",
+  ream: "hole_edges",
+  bore: "hole_edges",
+  counterbore: "hole_edges",
+  enlarge: "hole_edges",
+  countersink: "hole_edges",
+  helix_bore: "hole_edges",
+  thread_mill: "hole_edges",
+  tap: "hole_edges",
 };
+// Methods whose tool diameter equals the picked hole: the drill cuts the hole itself.
+const cadDrillSized = new Set(["drill", "peck", "chip_break"]);
+// Methods whose finished diameter comes from the picked hole opening.
+const cadOpeningSized = new Set(["ream", "bore", "counterbore", "enlarge", "countersink", "helix_bore"]);
+// Parameters the engine recomputes from the picked geometry.
+function cadDerivedField(key, k) {
+  return (key === "face" && (k === "length" || k === "width" || k === "depth")) ||
+    (cadOpeningSized.has(key) && k === "hole_dia");
+}
+function cadHint(key, mode) {
+  if (key === "native_ball_uv") return "原生五軸精修一次可選取一個面。";
+  if (key === "face") return "點選要銑平的水平面，可複選。面銑範圍取選面的 XY 外框，深度量到選面高度，裝夾 Z0 須在毛坯頂面。";
+  if (key === "chamfer" || key === "deburr") return "依序點選位於裝夾 Z0 的相連稜邊，可為開放或封閉邊鏈。";
+  if (mode === "hole_edges") return cadOpeningSized.has(key)
+    ? "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位，完成孔徑取自所選圓邊；多個孔須同徑。"
+    : cadDrillSized.has(key)
+      ? "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。鑽頭直徑須與圓孔相同，鑽深由工序指定。"
+      : "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑、孔徑與深度由工序指定。";
+  return ({
+    faces: "在中央 3D 視圖點選要加工的面，可複選。",
+    edge: "在中央 3D 視圖點選一條加工邊。",
+    boundary_edges: "依序點選構成外框的邊；口袋可再新增島邊界。",
+  })[mode];
+}
 let cadDeflection = 0.05, cadStlUnit = "mm";
 let cadModel = null,
   cadRevision = 0;
@@ -155,9 +192,30 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
     p.seed_edges = [seed];
   }
   if (p.poly_islands) p.poly_islands = [];
+  if (key === "face") {
+    const a = [Infinity, Infinity], b = [-Infinity, -Infinity];
+    let level = null;
+    for (const t of patch)
+      for (const v of t) {
+        const q = local(v);
+        level ??= q[2];
+        if (Math.abs(q[2] - level) > 1e-4) throw Error("面銑只能選取垂直於裝夾 Z 軸的平面。");
+        for (let i = 0; i < 2; i++) { a[i] = Math.min(a[i], q[i]); b[i] = Math.max(b[i], q[i]); }
+      }
+    if (!(level < -1e-6)) throw Error("所選平面位於裝夾 Z0。請將裝夾 Z0 設在毛坯頂面，面銑會向下銑到選面。");
+    p.length = b[0] - a[0];
+    p.width = b[1] - a[1];
+    p.depth = -level;
+  }
   if (mode === "hole_edges") {
     const circle = cad.edges.find((e) => e.id === ids[0]).circle;
-    if (circle) p.dia = 2 * circle.radius_mm;
+    if (circle && cadDrillSized.has(key)) p.dia = 2 * circle.radius_mm;
+    if (circle && cadOpeningSized.has(key)) {
+      p.hole_dia = 2 * circle.radius_mm;
+      // Keep an editable pilot smaller than the picked opening.
+      if (p.pilot !== undefined && p.pilot >= p.hole_dia)
+        p.pilot = +(p.hole_dia * ({ream: 0.97, bore: 0.9, enlarge: 0.9}[key] ?? 0.5)).toFixed(3);
+    }
   }
 }
 function canPrepareNativeFace(cad) {
@@ -453,6 +511,8 @@ function cadWorkspace(host) {
     create = el("button", "從選取幾何建立工序", "primary");
   const progressHost = el("div");
   stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,progressHost,status);
+  if (partDraft.machine.model !== "xyzc")
+    cadFeaturePanel(host, cad, {fresh: () => target.value === "new", setup: () => setup.value, managed});
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],
@@ -486,7 +546,7 @@ function cadWorkspace(host) {
       choices(assigned,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"])),tools.find(t=>t.id===previous?.tool)?.id??tools[0]?.id);
     }
     depth.disabled =
-      !CAM_METHODS.methods[method.value].fields.includes("depth");
+      !CAM_METHODS.methods[method.value].fields.includes("depth") || method.value === "face";
     depth.parentElement.hidden = depth.disabled;
     search.disabled = method.value !== "native_ball_uv";
     search.parentElement.hidden = search.disabled;
@@ -550,13 +610,8 @@ function cadWorkspace(host) {
       status.textContent = "";
     }, camera, matching?(partDraft.scene_objects??[]).map(sceneFace):[]);
     cadCameras.set(cad,readCamera);
-    if (mode === "hole_edges")
-      pick.append(
-        el(
-          "p",
-          "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑與鑽深由工序指定。",
-        ),
-      );
+    if (mode === "hole_edges" || key === "face" || key === "chamfer" || key === "deburr")
+      pick.append(el("p", cadHint(key, mode)));
   }
   assigned.onchange=()=>{epoch++;rememberPicks();create.disabled=!ready();};
   method.onchange = () => configure();
@@ -585,7 +640,7 @@ function cadWorkspace(host) {
       prepareCadJob(cad, s, key, job, ids, fresh || (!part.operations.length && (!managed || locate.value==="geometry")));
       const tool = managed ? part.tools.find(t=>t.id===assigned.value) : availableTool(part,job);
       if(managed && p.dia!==undefined){
-        if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
+        if(mode==="hole_edges" && cadDrillSized.has(key) && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
         p.dia=tool.diameter_mm;
       }
       if (key === "native_ball_uv") {

@@ -484,12 +484,7 @@ function toolpathEditor(stage, inspector, current) {
   if (mode) {
     const geometry = propertySection(inspector, "加工幾何");
     geometryRead = el("p", undefined, "geometry-read");
-    geometry.append(geometryRead, el("p", ({
-      faces: key === "native_ball_uv" ? "原生五軸精修一次可選取一個面。" : "在中央 3D 視圖點選要加工的面，可複選。",
-      edge: "在中央 3D 視圖點選一條加工邊。",
-      boundary_edges: "依序點選構成外框的邊；口袋可再新增島邊界。",
-      hole_edges: "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑與鑽深由工序指定。",
-    })[mode], "editor-hint"));
+    geometry.append(geometryRead, el("p", cadHint(key, mode), "editor-hint"));
   }
   function showGeometry() {
     if (!geometryRead) return;
@@ -634,7 +629,7 @@ function toolpathEditor(stage, inspector, current) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
     if (isRestGrid(key) && item.voxelSource && k === "stock_grid") continue;
     if (k === "dia" && item.tool) continue; // The assigned physical tool determines the cutting diameter.
-    if (mode && treeDerivedFields.has(k)) continue;
+    if (mode && (treeDerivedFields.has(k) || cadDerivedField(key, k))) continue;
     field(strategy, p, k, CAM_METHODS.fields[k]);
   }
   if (!strategy.querySelector(".orca-row")) strategy.append(el("p", "此工法的幾何由模型選取決定。", "editor-hint"));
@@ -850,7 +845,7 @@ async function computeToolpath(current, ticket, progress) {
     tool = part.tools.find(t => t.id === item.tool);
     if (!tool || tool.role !== spec.tool_role) throw Error("請選擇適用這道工序的刀具。");
     if (job.parameters.dia !== undefined) {
-      if (mode === "hole_edges" && Math.abs(job.parameters.dia - tool.diameter_mm) > 1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
+      if (mode === "hole_edges" && cadDrillSized.has(key) && Math.abs(job.parameters.dia - tool.diameter_mm) > 1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
       job.parameters.dia = tool.diameter_mm;
     }
   } else tool = availableTool(part, job);

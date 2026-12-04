@@ -45,6 +45,10 @@ def planar(ctx, p, method):
     x0 = -r if method == "face" else pad
     x1 = l + r if method == "face" or method == "open_pocket" else l - pad
     require(w > 2 * pad and x1 > x0, "cutter does not fit boundary")
+    # A face picked from CAD starts at its own XY corner.
+    shift = ctx.getv(p, "face_origin", [0, 0])
+    ox = shift[0]
+    oy = shift[1]
     for k in ctx.steps(layers):
         z = -min(total, (k + 1) * p["down"])
         if method == "rect_profile":
@@ -63,7 +67,7 @@ def planar(ctx, p, method):
             require(p["step"] <= p["dia"], "stepover exceeds cutter diameter")
             rows = ceil((w - 2 * pad) / p["step"])
             for i in ctx.steps(rows + 1):
-                y = pad + (w - 2 * pad) * i / rows
+                y = pad + (w - 2 * pad) * i / rows + oy
                 blocked = []
                 if method != "face":
                     for j in ctx.steps(len(p["islands"])):
@@ -76,7 +80,7 @@ def planar(ctx, p, method):
                         if dy < pad:
                             dx = sqrt(max(0, pad * pad - dy * dy))
                             blocked.append([b[0] - dx, b[2] + dx])
-                spans = ctx.spans(x0, x1, blocked, [[x0, x1]])
+                spans = ctx.spans(x0 + ox, x1 + ox, blocked, [[x0 + ox, x1 + ox]])
                 for h in ctx.steps(len(spans)):
                     s = spans[h] if i % 2 == 0 else spans[-h - 1]
                     a = s[0] if i % 2 == 0 else s[1]
@@ -1088,6 +1092,80 @@ def line_spans(ctx, ring, y, rad):
     return [spans, blocked]
 
 
+def point_segment(q, a, b):
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    t = ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    t = max(0, min(1, t))
+    return hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy)
+
+
+def segment_gap(a, b, c, d):
+    if intersect2(a, b, c, d):
+        return 0
+    if hypot(b[0] - a[0], b[1] - a[1]) < 1e-12:
+        return point_segment(a, c, d)
+    return min(point_segment(a, c, d), point_segment(b, c, d),
+               point_segment(c, a, b), point_segment(d, a, b))
+
+
+def offset_contour(ctx, ring, orient, inset, tol):
+    # Closed tool-centre path at |inset| from a simple polygon. Corners where the
+    # offset edges meet use their intersection; corners the cutter wraps around
+    # use an arc about the vertex within the chord tolerance.
+    n = len(ring)
+    rad = abs(inset)
+    path = []
+    starts = []
+    ends = []
+    for i in ctx.steps(n):
+        a = ring[i - 1]
+        b = ring[i]
+        c = ring[(i + 1) % n]
+        len1 = hypot(b[0] - a[0], b[1] - a[1])
+        len2 = hypot(c[0] - b[0], c[1] - b[1])
+        n1 = [orient * (a[1] - b[1]) / len1, orient * (b[0] - a[0]) / len1]
+        n2 = [orient * (b[1] - c[1]) / len2, orient * (c[0] - b[0]) / len2]
+        turn = orient * cross2(a, b, c) / (len1 * len2)
+        starts.append(len(path))
+        if inset * turn < -1e-9:
+            s = atan2(inset * n1[1], inset * n1[0])
+            sweep = atan2(inset * n2[1], inset * n2[0]) - s
+            if sweep > pi:
+                sweep = sweep - 2 * pi
+            if sweep < -pi:
+                sweep = sweep + 2 * pi
+            count = max(1, ceil(abs(sweep) / (2 * acos(max(0, 1 - tol / rad)))))
+            for k in ctx.steps(count + 1):
+                angle = s + sweep * k / count
+                path.append([b[0] + rad * cos(angle), b[1] + rad * sin(angle)])
+        else:
+            d = 1 + n1[0] * n2[0] + n1[1] * n2[1]
+            require(d > 1e-8, "unresolved profile corner")
+            path.append([b[0] + inset * (n1[0] + n2[0]) / d, b[1] + inset * (n1[1] + n2[1]) / d])
+        ends.append(len(path) - 1)
+    # Each offset edge keeps its source direction; a reversed edge means the
+    # cutter cannot follow that part of the contour.
+    for i in ctx.steps(n):
+        a = ring[i]
+        b = ring[(i + 1) % n]
+        u = path[ends[i]]
+        v = path[starts[(i + 1) % n]]
+        require((v[0] - u[0]) * (b[0] - a[0]) + (v[1] - u[1]) * (b[1] - a[1]) > -1e-9,
+                "cutter does not fit offset contour")
+    m = len(path)
+    for i in ctx.steps(m):
+        u = path[i]
+        v = path[(i + 1) % m]
+        for j in ctx.steps(n):
+            require(segment_gap(u, v, ring[j], ring[(j + 1) % n]) >= rad - tol - 1e-7,
+                    "cutter does not fit offset contour")
+    require(crossing(ctx, ring, path[0][0], path[0][1]) == (inset > 0),
+            "cutter does not fit offset contour")
+    path.append(path[0])
+    return path
+
+
 def polygon(ctx, p, method):
     ring = p["boundary"]
     n = len(ring)
@@ -1097,34 +1175,7 @@ def polygon(ctx, p, method):
     require(total > 0, "floor allowance consumes depth")
     if method == "poly_profile":
         inset = rad if p["offset"] == "inside" else -rad
-        path = []
-        for i in ctx.steps(n):
-            a = ring[i - 1]
-            b = ring[i]
-            c = ring[(i + 1) % n]
-            require(
-                orient * cross2(a, b, c) > 1e-8,
-                "profile requires a strictly convex boundary",
-            )
-            len1 = hypot(b[0] - a[0], b[1] - a[1])
-            len2 = hypot(c[0] - b[0], c[1] - b[1])
-            n1 = [orient * (a[1] - b[1]) / len1, orient * (b[0] - a[0]) / len1]
-            n2 = [orient * (b[1] - c[1]) / len2, orient * (c[0] - b[0]) / len2]
-            d = 1 + n1[0] * n2[0] + n1[1] * n2[1]
-            require(d > 1e-8, "unresolved profile corner")
-            path.append(
-                [b[0] + inset * (n1[0] + n2[0]) / d, b[1] + inset * (n1[1] + n2[1]) / d]
-            )
-        for i in ctx.steps(n):
-            for j in ctx.steps(n):
-                a = ring[j]
-                b = ring[(j + 1) % n]
-                require(
-                    orient * cross2(a, b, path[i]) / hypot(b[0] - a[0], b[1] - a[1])
-                    >= inset - 1e-7,
-                    "cutter does not fit offset contour",
-                )
-        path.append(path[0])
+        path = offset_contour(ctx, ring, orient, inset, 0.001)
         for k in ctx.steps(ceil(total / p["down"])):
             z = -min(total, (k + 1) * p["down"])
             pts = []

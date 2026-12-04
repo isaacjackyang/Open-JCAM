@@ -27,6 +27,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         ["holder_chamfer_mm", "刀柄前端導角軸向長度 mm", "number"],
         ["holder_chamfer_angle_deg", "導角與刀軸夾角 °", "number"],
         ["point_angle_deg", "刀尖角 °", "optionalNumber"],
+        ["corner_radius_mm", "刀角半徑 mm（圓鼻刀）", "optionalNumber"],
         ["remaining_min", "可用壽命 min", "optionalNumber"],
         ["sister_group", "姊妹刀群組", "optionalText"],
         ["offset", "刀長補正號", "optionalNumber"],
