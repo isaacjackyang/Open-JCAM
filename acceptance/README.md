@@ -37,7 +37,7 @@ A check selects values with `path`, a JSON pointer in which `*` matches every el
 | `equals` | Exactly this JSON value. |
 | `near` | Numbers within `tol` (default 1e-7) or `rel` × expected; objects and arrays element by element. |
 | `golden` | `near` against a recorded file in `golden/`; `ignore` lists object members (JSON pointers) left out. `ACCEPTANCE_RECORD=1` rewrites the file from the current output instead; review such changes like code. |
-| `fingerprint` | For outputs too large to keep: a recorded file in `golden/` that summarises every array longer than 8 elements (length, count, sum, absolute sum and index-weighted mean of its numbers, minimum, maximum, a SHA-256 of its strings and keys, and its first and last elements), recursively. Compared with `near` at `tol` 1e-6 and `rel` 1e-8; `ACCEPTANCE_RECORD=1` rewrites it. |
+| `fingerprint` | For outputs too large to keep: a recorded file in `golden/` that summarises every array longer than 8 elements (length, count, sum, absolute sum and index-weighted mean of its numbers, minimum, maximum, a SHA-256 of its strings and keys, and its first and last elements), recursively. Compared with `near` at `tol` 1e-6 and `rel` 1e-8 unless the check gives others; `ignore` leaves members out as for `golden` (the recorded exact stock cases leave out `/faces`, whose triangles follow each platform's floating point through the Boolean and the mesher, and keep the volumes, bounds and passes). `ACCEPTANCE_RECORD=1` rewrites it. |
 | `min`, `max` | Numeric bounds (with `tol`). |
 | `len`, `len_min`, `len_max` | Length of an array, string or object. |
 | `contains`, `excludes` | Substring, array element or object key. |

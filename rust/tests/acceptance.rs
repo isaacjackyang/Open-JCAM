@@ -409,17 +409,7 @@ fn check(doc: &Value, c: &Value, case: &Case) -> R<()> {
             }
             let mut golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
             let mut actual = v.clone();
-            // `ignore`: object members left out of the comparison, e.g. a move list whose
-            // subdivision legitimately differs between platform maths libraries.
-            for skip in c.get("ignore").and_then(Value::as_array).into_iter().flatten() {
-                let skip = skip.as_str().ok_or("ignore holds JSON pointers")?;
-                let (parent, key) = skip.rsplit_once('/').ok_or("ignore holds JSON pointers")?;
-                for doc in [&mut actual, &mut golden] {
-                    if let Some(Value::Object(m)) = doc.pointer_mut(parent) {
-                        m.remove(key);
-                    }
-                }
-            }
+            ignore(c, &mut [&mut actual, &mut golden])?;
             near(&actual, &golden, tol, rel, &at)?;
         }
         if let Some(g) = c.get("fingerprint").and_then(Value::as_str) {
@@ -429,7 +419,9 @@ fn check(doc: &Value, c: &Value, case: &Case) -> R<()> {
                 std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
                 std::fs::write(&target, serde_json::to_string(&print).unwrap() + "\n").map_err(|e| e.to_string())?;
             } else {
-                let golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
+                let mut golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
+                let mut print = print;
+                ignore(c, &mut [&mut print, &mut golden])?;
                 near(&print, &golden, c.get("tol").and_then(Value::as_f64).unwrap_or(1e-6), c.get("rel").and_then(Value::as_f64).unwrap_or(1e-8), &at)?;
             }
         }
@@ -604,6 +596,22 @@ fn acceptance_files() {
 /// become their length, the count, sum, absolute sum, index-weighted mean, minimum and maximum
 /// of their numbers, a digest of their text, booleans and nulls, and summaries of their first
 /// and last elements; objects and short arrays keep their shape.
+/// `ignore`: object members left out of a golden or fingerprint comparison, e.g. a move list whose
+/// subdivision legitimately differs between platform maths libraries, or the triangles of an
+/// exact stock, which follow the platform's floating point through the Boolean and the mesher.
+fn ignore(c: &Value, docs: &mut [&mut Value]) -> R<()> {
+    for skip in c.get("ignore").and_then(Value::as_array).into_iter().flatten() {
+        let skip = skip.as_str().ok_or("ignore holds JSON pointers")?;
+        let (parent, key) = skip.rsplit_once('/').ok_or("ignore holds JSON pointers")?;
+        for doc in docs.iter_mut() {
+            if let Some(Value::Object(m)) = doc.pointer_mut(parent) {
+                m.remove(key);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn fingerprint(v: &Value) -> Value {
     fn leaves(v: &Value, nums: &mut Vec<f64>, text: &mut String) {
         match v {

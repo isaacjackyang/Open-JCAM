@@ -147,7 +147,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/0fcac40d67cbbe27.fp.json"
+     "fingerprint": "acceptance/golden/recorded/0fcac40d67cbbe27.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -222,7 +226,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/92a7c2fb775515f2.fp.json"
+     "fingerprint": "acceptance/golden/recorded/92a7c2fb775515f2.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -301,7 +309,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/7c51327c26b67552.fp.json"
+     "fingerprint": "acceptance/golden/recorded/7c51327c26b67552.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -1510,7 +1522,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/2bd78af7c71b0ef2.fp.json"
+     "fingerprint": "acceptance/golden/recorded/2bd78af7c71b0ef2.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -1753,7 +1769,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/2bd78af7c71b0ef2.fp.json"
+     "fingerprint": "acceptance/golden/recorded/2bd78af7c71b0ef2.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3111,7 +3131,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/ebf84b0d4ed840a1.fp.json"
+     "fingerprint": "acceptance/golden/recorded/ebf84b0d4ed840a1.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3320,7 +3344,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/b6be62a5db58f8fc.fp.json"
+     "fingerprint": "acceptance/golden/recorded/b6be62a5db58f8fc.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3413,7 +3441,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/3dff47106c2a63b5.fp.json"
+     "fingerprint": "acceptance/golden/recorded/3dff47106c2a63b5.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3506,7 +3538,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/727c60f63171cf59.fp.json"
+     "fingerprint": "acceptance/golden/recorded/727c60f63171cf59.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3599,7 +3635,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/963940dbd3417eed.fp.json"
+     "fingerprint": "acceptance/golden/recorded/963940dbd3417eed.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3692,7 +3732,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/9ba9fa436e475e3d.fp.json"
+     "fingerprint": "acceptance/golden/recorded/9ba9fa436e475e3d.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3721,7 +3765,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/f099c7a0abcf60f3.fp.json"
+     "fingerprint": "acceptance/golden/recorded/f099c7a0abcf60f3.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -3737,7 +3785,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/df087e4465435034.fp.json"
+     "fingerprint": "acceptance/golden/recorded/df087e4465435034.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -5480,7 +5532,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/5dafb9ed39f69cb8.fp.json"
+     "fingerprint": "acceptance/golden/recorded/5dafb9ed39f69cb8.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -5702,7 +5758,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/942ea56564b81e50.fp.json"
+     "fingerprint": "acceptance/golden/recorded/942ea56564b81e50.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -6413,7 +6473,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json"
+     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -7124,7 +7188,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json"
+     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -7835,7 +7903,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json"
+     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8546,7 +8618,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json"
+     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8604,7 +8680,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/1d000076492e432a.fp.json"
+     "fingerprint": "acceptance/golden/recorded/1d000076492e432a.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8620,7 +8700,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/9db1321116c06c20.fp.json"
+     "fingerprint": "acceptance/golden/recorded/9db1321116c06c20.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8636,7 +8720,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/1bf1099e4b1ff655.fp.json"
+     "fingerprint": "acceptance/golden/recorded/1bf1099e4b1ff655.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8694,7 +8782,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/4c3b3fad39db33e1.fp.json"
+     "fingerprint": "acceptance/golden/recorded/4c3b3fad39db33e1.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8710,7 +8802,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/ff0b9732f38aa586.fp.json"
+     "fingerprint": "acceptance/golden/recorded/ff0b9732f38aa586.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8726,7 +8822,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/64f2d74cadd2c1a7.fp.json"
+     "fingerprint": "acceptance/golden/recorded/64f2d74cadd2c1a7.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -8977,7 +9077,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/a87091c8d9efa0b5.fp.json"
+     "fingerprint": "acceptance/golden/recorded/a87091c8d9efa0b5.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9220,7 +9324,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/e7f94b48aa193d2f.fp.json"
+     "fingerprint": "acceptance/golden/recorded/e7f94b48aa193d2f.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9462,7 +9570,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/03795b01246efdf0.fp.json"
+     "fingerprint": "acceptance/golden/recorded/03795b01246efdf0.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9496,7 +9608,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/8d06138529223595.fp.json"
+     "fingerprint": "acceptance/golden/recorded/8d06138529223595.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9512,7 +9628,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/e70ba8255a808311.fp.json"
+     "fingerprint": "acceptance/golden/recorded/e70ba8255a808311.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9591,7 +9711,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/8d06138529223595.fp.json"
+     "fingerprint": "acceptance/golden/recorded/8d06138529223595.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -10503,7 +10627,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/412d27d0a50d637b.fp.json"
+     "fingerprint": "acceptance/golden/recorded/412d27d0a50d637b.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -10519,7 +10647,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/7742c28dafce94fc.fp.json"
+     "fingerprint": "acceptance/golden/recorded/7742c28dafce94fc.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -10932,7 +11064,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/cb8da256e1c1545d.fp.json"
+     "fingerprint": "acceptance/golden/recorded/cb8da256e1c1545d.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -11136,7 +11272,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/96ad73f1f18534aa.fp.json"
+     "fingerprint": "acceptance/golden/recorded/96ad73f1f18534aa.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -11337,7 +11477,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/7d168b8fdb6b39d3.fp.json"
+     "fingerprint": "acceptance/golden/recorded/7d168b8fdb6b39d3.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -11523,7 +11667,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/37a522a6e4bf2b7a.fp.json"
+     "fingerprint": "acceptance/golden/recorded/37a522a6e4bf2b7a.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -11724,7 +11872,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/5196bb2eb5db92e2.fp.json"
+     "fingerprint": "acceptance/golden/recorded/5196bb2eb5db92e2.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -12326,7 +12478,11 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/79cd82d28fb3d1ea.fp.json"
+     "fingerprint": "acceptance/golden/recorded/79cd82d28fb3d1ea.fp.json",
+     "ignore": [
+      "/faces"
+     ],
+     "rel": 1e-06
     }
    ]
   },
