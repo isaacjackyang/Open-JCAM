@@ -77,8 +77,9 @@ def convert(path, deflection, lib, solid=0, mesh_out=None):
         edata.append(record)
     edge_ids = {e["id"] for e in edata}
     faces = []
-    # With a facet file the full tessellation streams to disk; once it outgrows the inline
-    # limits the faces keep no triangles and the native engine caches the mesh instead.
+    # With a facet file the full tessellation streams to disk for the native mesh cache, which
+    # machines every STEP part. Within the inline limits the faces also keep their exact
+    # triangles; beyond them they keep none and the native engine adds a preview.
     sink = open(mesh_out, "wb") if mesh_out else None
     large = False
     try:
@@ -133,7 +134,7 @@ def convert(path, deflection, lib, solid=0, mesh_out=None):
         faces=faces,
         edges=edata,
     )
-    if large:
+    if sink:
         result["mesh_facets"] = facet_count
     return result
 
@@ -146,7 +147,7 @@ def main():
     ap.add_argument("--freecad-lib", default="/usr/lib/freecad/lib")
     ap.add_argument("--solid", type=int, default=0)
     ap.add_argument("--native-face", type=Path)
-    ap.add_argument("--mesh-out", type=Path, help="facet file for a tessellation beyond the inline limits")
+    ap.add_argument("--mesh-out", type=Path, help="facet file of the full tessellation for the native mesh cache")
     a = ap.parse_args()
     if a.source.resolve() == a.output.resolve():
         ap.error("choose a different output path")

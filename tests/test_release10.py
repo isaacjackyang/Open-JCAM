@@ -285,9 +285,15 @@ class VirtualRelease(unittest.TestCase):
     def test_native_step_holes_and_setup(self):
         path = ROOT / "examples/drill-plate.step"
         cad = import_file(path)
-        self.assertEqual(
-            cad, json.loads(subprocess.check_output([NATIVE, "import-step", path]))
-        )
+        with tempfile.TemporaryDirectory() as data:
+            native = json.loads(subprocess.check_output(
+                [NATIVE, "import-step", path], env=os.environ | {"OPEN_JCAM_DATA_DIR": data}))
+        # The native engine also caches the tessellation; the faces keep the same triangles.
+        self.assertTrue(native.pop("mesh")["exact_faces"])
+        for f in native["faces"]:
+            for key in ("triangle_count", "area_mm2", "bounds_mm"):
+                f.pop(key)
+        self.assertEqual(cad, native)
         for f in cad["faces"]:
             self.assertLessEqual(set(f["edges"]), {e["id"] for e in cad["edges"]})
         project = fixture("sloped-plate.part.json")

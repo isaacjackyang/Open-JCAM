@@ -1102,7 +1102,7 @@
         },
         "mesh": {
           "type": "object",
-          "description": "A large STL kept in the native mesh cache; faces carry a decimated preview.",
+          "description": "A mesh in the native mesh cache: a large STL or a STEP/IGES tessellation. Faces carry a decimated preview unless exact_faces.",
           "required": ["cache", "unit", "triangles", "vertices", "faces", "bounds_mm"],
           "properties": {
             "cache": {"type": "string", "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
@@ -1112,6 +1112,7 @@
             "faces": {"type": "integer", "minimum": 1, "maximum": 20000},
             "bounds_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": -10000, "maximum": 10000}}},
             "preview_triangles": {"type": "integer", "minimum": 1},
+            "exact_faces": {"type": "boolean", "description": "Every face also carries its exact triangles inline."},
             "edges_truncated": {"type": "integer", "minimum": 0},
             "bytes": {"type": "integer", "minimum": 1},
             "facets": {"type": "integer", "minimum": 1},

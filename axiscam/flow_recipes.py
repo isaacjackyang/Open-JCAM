@@ -198,15 +198,8 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 "wrong operation for selected CAD faces",
             )
             if ctx.getv(cad, "mesh", None) != None:
-                # A large STL or a finely tessellated STEP/IGES stays in the native mesh cache;
-                # the operation names it by handle.
-                require(
-                    method == "mesh_rough"
-                    or method == "mesh_radial"
-                    or method == "mesh_spiral"
-                    or method == "mesh_steep_shallow",
-                    "cached large meshes support mesh roughing and radial, spiral or steep and shallow finishing",
-                )
+                # A large STL or any STEP/IGES read with the native engine stays in the native
+                # mesh cache; the operation names it by handle and every mesh method runs natively.
                 handle = {
                     "mesh_cache": cad["mesh"]["cache"],
                     "faces": faces,
@@ -394,17 +387,27 @@ def indexed_trial(ctx, part, op, setup, job, ac):
     a = radians(ac[0])
     c = radians(ac[1])
     p = job["parameters"]
-    faces = p["surface_mesh"]
-    target = []
-    for j in ctx.steps(len(faces)):
-        tri = faces[j]
-        target.append(
-            [
-                rotate_about(tri[0], local, a, c),
-                rotate_about(tri[1], local, a, c),
-                rotate_about(tri[2], local, a, c),
-            ]
+    cached = ctx.getv(part["cad"], "mesh", None) != None
+    if cached:
+        # The indexed part comes from the whole tessellation, so every face must carry its
+        # exact triangles; the cached drive faces turn in the native engine.
+        require(
+            ctx.getv(part["cad"]["mesh"], "exact_faces", False),
+            "indexed finishing of a cached mesh needs a tessellation within 60000 facets",
         )
+        target = ctx.overlay(p["surface_mesh"], {"index": {"pivot_mm": local, "ac_deg": ac}})
+    else:
+        faces = p["surface_mesh"]
+        target = []
+        for j in ctx.steps(len(faces)):
+            tri = faces[j]
+            target.append(
+                [
+                    rotate_about(tri[0], local, a, c),
+                    rotate_about(tri[1], local, a, c),
+                    rotate_about(tri[2], local, a, c),
+                ]
+            )
     candidate = ctx.overlay(
         job, {"parameters": ctx.overlay(p, {"surface_mesh": target})}
     )

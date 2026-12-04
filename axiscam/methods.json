@@ -993,7 +993,7 @@
     },
     "mesh": {
       "type": ["array", "object"],
-      "description": "Facets inline, or a large STL in the native mesh cache by handle.",
+      "description": "Facets inline, or a large STL or STEP/IGES tessellation in the native mesh cache by handle.",
       "properties": {
         "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
         "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
@@ -1098,14 +1098,15 @@
     },
     "surface_mesh": {
       "type": ["array", "object"],
-      "description": "Facets inline, or a large STL in the native mesh cache by handle.",
+      "description": "Facets inline, or a large STL or STEP/IGES tessellation in the native mesh cache by handle.",
       "properties": {
         "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
         "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
         "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
         "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
         "limit_to_faces": {"type": "boolean"},
-        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false}
+        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false},
+        "index": {"type": "object", "description": "An indexed trial: the setup-frame part turned about the pivot by C, then A, after the setup frame.", "properties": {"pivot_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "ac_deg": {"type": "array", "items": {"type": "number", "minimum": -360, "maximum": 360}, "minItems": 2, "maxItems": 2}}, "required": ["pivot_mm", "ac_deg"], "additionalProperties": false}
       },
       "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
       "additionalProperties": false,

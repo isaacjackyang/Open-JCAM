@@ -10,9 +10,9 @@ impl Drop for Scratch {
     }
 }
 
-/// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench. A
-/// tessellation beyond the inline limits comes back through a facet file and goes to the
-/// native mesh cache, as a large STL does.
+/// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench. Every
+/// tessellation comes back through a facet file and goes to the native mesh cache, as a large
+/// STL does, so all mesh methods run natively; small parts also keep their triangles inline.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let facets = Scratch(std::env::temp_dir().join(format!("open-jcam-facets-{}-{stamp}.bin", std::process::id())));

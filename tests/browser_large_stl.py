@@ -118,8 +118,8 @@ try:
         assert (Path(data.name) / "meshes" / (step["mesh"]["cache"] + ".ojm")).is_file()
         offered = page.evaluate("[...document.querySelectorAll('select option')].map(o=>o.value)")
         assert "mesh_radial" in offered and "drill" in offered, offered
-        # Methods that need full face triangles in the project are not offered on the cache.
-        assert "surface_equidistant" not in offered and "mesh_scallop" not in offered, offered
+        # Every mesh method runs natively on the cache, equidistant and scallop finishing included.
+        assert {"surface_equidistant", "mesh_scallop", "mesh_rest_corner"} <= set(offered), offered
         part = test_part(cad)
         part["cad"] = step
         part["setups"][0]["model_origin_mm"] = [0, 0, 34]
@@ -128,6 +128,11 @@ try:
                          source_deflection_mm=step["deflection_mm"])
         moves = page.evaluate("part=>nativeCall('plan',part).then(r=>r.operations[0].plan.moves.length)", part)
         assert moves > 500, moves
+        operation["job"] = {**operation["job"], "method": "surface_equidistant", "parameters": {
+            "surface_mesh": operation["job"]["parameters"]["surface_mesh"], "seed_edges": [[0, 0]],
+            "surface_step": 4, "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4}}
+        plan = page.evaluate("part=>nativeCall('plan',part).then(r=>r.operations[0].plan)", part)
+        assert plan["native_mesh"]["drive"] == 80000 and len(plan["moves"]) > 100, plan["native_mesh"]
         assert not errors, errors
 
         # The offline page keeps its 20 MB in-page importer and points to the desktop workbench.

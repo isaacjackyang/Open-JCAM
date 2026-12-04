@@ -1,4 +1,8 @@
-"""A STEP tessellation beyond the inline limits goes to the native mesh cache.
+"""Every STEP tessellation read with the native engine goes to its mesh cache.
+
+Within the inline limits the faces also keep their exact triangles; beyond them they carry a
+preview. Every mesh method, equidistant, scallop and rest-corner finishing included, runs
+natively on the cache.
 
 FreeCAD is not needed: a stand-in `Part` module serves the reader a 50 x 50 mm block whose top
 is a dome rising from Z30 to Z34, tessellated on a grid that refines with the chord tolerance.
@@ -154,12 +158,56 @@ class CachedStepMesh(unittest.TestCase):
         return native_engine.import_cad(STEP, "dome.step", python=sys.executable, lib=str(self.lib),
                                         deflection_mm=deflection)
 
-    def test_coarse_tessellation_stays_inline(self):
+    def test_coarse_tessellation_is_cached_and_keeps_its_exact_faces(self):
         cad = self.read(0.05)
-        self.assertNotIn("mesh", cad)
+        inline = import_bytes(STEP, "dome.step", python=sys.executable, lib=str(self.lib))
+        self.assertNotIn("mesh", inline)
         self.assertNotIn("mesh_facets", cad)
+        self.assertEqual((cad["mesh"]["triangles"], cad["mesh"]["exact_faces"]), (42, True))
         self.assertEqual(len(cad["faces"][0]["triangles_mm"]), 2 * 4 * 4)
-        self.assertEqual(cad, import_bytes(STEP, "dome.step", python=sys.executable, lib=str(self.lib)))
+        self.assertEqual([f["triangles_mm"] for f in cad["faces"]], [f["triangles_mm"] for f in inline["faces"]])
+        self.assertEqual(cad["edges"], inline["edges"])
+
+    def test_facet_planners_match_on_the_cache_and_inline(self):
+        # Equidistant, scallop and rest-corner finishing on the cached dome plan as on the same
+        # faces inline, up to the cache's single precision.
+        cad = self.read(0.02)
+        self.assertTrue(cad["mesh"]["exact_faces"])
+        origin = [0, 0, 34]
+        inline = [[[q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]] for q in t] for t in cad["faces"][0]["triangles_mm"]]
+        handle = {"mesh_cache": cad["mesh"]["cache"], "faces": ["Face1"], "model_origin_mm": origin,
+                  "model_axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "limit_to_faces": True}
+        job = dict(version=1, post="linuxcnc", feed_mm_min=1500, entry_feed_mm_min=300, spindle_rpm=12000)
+        cases = {
+            "surface_equidistant": {"seed_edges": [[0, 0]], "surface_step": 2, "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4},
+            "mesh_scallop": {"seed_edges": [[0, 0]], "scallop": 0.05, "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4},
+            "mesh_rest_corner": {"dia": 4, "previous_dia": 10, "rest_mode": "pencil", "rest_min": 0.02,
+                                 "surface_step": 1, "allow": 0, "safe": 4},
+        }
+        folder = Path(self.tmp.name)
+        for method, params in cases.items():
+            plans = []
+            for mesh in (inline, handle):
+                source = folder / f"{method}.json"
+                source.write_text(json.dumps({**job, "method": method, "parameters": {**params, "surface_mesh": mesh}}))
+                plans.append(self.cli(str(RUST), "plan", str(source)))
+            a, b = (p["moves"] for p in plans)
+            self.assertGreater(len(a), 2, method)
+            if method == "mesh_rest_corner":
+                # The same rest is detected; refining a pass between grid nodes may insert a few
+                # more points in single precision.
+                u, v = plans
+                self.assertEqual((u["rest_nodes"], u["rest_passes"]), (v["rest_nodes"], v["rest_passes"]))
+                self.assertAlmostEqual(u["max_rest_mm"], v["max_rest_mm"], delta=1e-5)
+                self.assertEqual(len({m["path"] for m in a}), len({m["path"] for m in b}))
+                self.assertLess(abs(len(a) - len(b)), 0.05 * len(a))
+                continue
+            self.assertEqual(len(a), len(b), method)
+            for u, v in zip(a, b):
+                self.assertEqual(u["kind"], v["kind"], method)
+                for x, y in zip(u["xyz"], v["xyz"]):
+                    self.assertAlmostEqual(x, y, delta=1e-3, msg=method)
+            self.assertEqual(plans[1]["native_mesh"]["drive"], len(inline))
 
     def test_fine_tessellation_is_cached_and_machined_natively(self):
         # At the finest chord, 0.001 mm, 200 x 200 grid cells: 80000 dome facets, beyond the
@@ -232,11 +280,59 @@ class CachedStepMesh(unittest.TestCase):
         self.assertLess(stock["mean_remaining_mm"], 0.5)
         nc = self.cli(str(RUST), "post", str(source))
         self.assertIn("T2 M6", nc["nc"])
-        # Methods that need the full face triangles in the project say so on a cached mesh.
-        part["operations"][1]["job"]["method"] = "surface_equidistant"
+        # Equidistant and rest-corner finishing also run on the full cached dome, which no
+        # project could carry inline; the Python CLI hands cached parts to the native engine.
+        part["operations"][1]["job"] = {**job, "method": "surface_equidistant", "parameters": {
+            "surface_mesh": placeholder, "seed_edges": [[0, 0]], "surface_step": 4, "subdivisions": 1,
+            "dia": 4, "allow": 0, "safe": 4}}
+        part["operations"].append({"id": "rest", "tool": "T2", "setup": "top", "faces": ["Face1"], "job": {
+            **job, "method": "mesh_rest_corner", "parameters": {
+                "surface_mesh": placeholder, "dia": 4, "previous_dia": 10, "rest_mode": "pencil", "rest_min": 0.02,
+                "surface_step": 1, "allow": 0, "safe": 4}}, "source_sha256": cad["sha256"],
+            "source_deflection_mm": cad["deflection_mm"]})
         source.write_text(json.dumps(part))
+        plan = self.cli(sys.executable, "-m", "axiscam", "plan", str(source))
+        _, equidistant, rest = plan["operations"]
+        self.assertEqual(equidistant["plan"]["native_mesh"]["drive"], 80000)
+        self.assertGreater(sum(m["kind"] == "cut" for m in equidistant["plan"]["moves"]), 100)
+        self.assertEqual(rest["plan"]["method"], "mesh_rest_corner")
+
+    def test_indexed_finishing_turns_the_cached_faces(self):
+        # The indexed side finish picks the same A/C index and path from the cache as inline.
+        from collections import namedtuple
+        from axiscam.step_reader import write_face_mesh
+
+        V = namedtuple("V", "x y z")
+        part = json.loads((ROOT / "examples/indexed-side.part.json").read_text(encoding="utf-8"))
+        folder = Path(self.tmp.name)
+        facets, topology = folder / "facets.bin", folder / "cad.json"
+        with facets.open("wb") as sink:
+            sink.write(b"OJFACET1")
+            for n, face in enumerate(part["cad"]["faces"], 1):
+                tris = face["triangles_mm"]
+                write_face_mesh(sink, n, [V(*q) for t in tris for q in t], [(3 * k, 3 * k + 1, 3 * k + 2) for k in range(len(tris))])
+            sink.write((0).to_bytes(4, "little"))
+        topology.write_text(json.dumps(part["cad"]))
+        cached = native_engine.run(["attach-cad-mesh", topology, facets])
+        self.assertTrue(cached["mesh"]["exact_faces"])
+        plans = []
+        for cad in (part["cad"], cached):
+            source = folder / "indexed.part.json"
+            source.write_text(json.dumps({**part, "cad": cad}))
+            plans.append(self.cli(str(RUST), "plan", str(source))["operations"][0]["plan"])
+        inline, native = plans
+        self.assertEqual(native["indexed_ac"], inline["indexed_ac"])
+        self.assertNotEqual(inline["indexed_ac"], [0, 0])
+        self.assertEqual(native["indexed_workpiece"], inline["indexed_workpiece"])
+        self.assertEqual(len(native["moves"]), len(inline["moves"]))
+        for u, v in zip(inline["moves"], native["moves"]):
+            for x, y in zip(u["xyz"], v["xyz"]):
+                self.assertAlmostEqual(x, y, delta=1e-3)
+        # Without the exact faces the turned workpiece is unknown, so no index is tried.
+        cached["mesh"]["exact_faces"] = False
+        source.write_text(json.dumps({**part, "cad": cached}))
         out = subprocess.run([str(RUST), "plan", str(source)], env=self.env, capture_output=True, text=True)
-        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("within 60000 facets", out.stderr)
 
     def test_corrupt_facet_file_is_rejected(self):
         cad = json.loads(json.dumps(self.read(0.05)))

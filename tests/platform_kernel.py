@@ -37,6 +37,38 @@ def check_test_part(cad):
     assert math.isclose(top, 8, abs_tol=0.06), top
 
 
+def check_cached_facet_planners(folder, env):
+    """With the native engine every STEP part is cached; at the default chord TEST.step stays
+    within the inline limits, so its faces keep their exact triangles. Equidistant and scallop
+    finishing on the spherical cap plan the same from the cache as from those triangles."""
+    env = env | {"OPEN_JCAM_DATA_DIR": str(folder / "data"), "OPEN_JCAM_NATIVE": str(NATIVE)}
+    cad = run([str(NATIVE), "import-step", str(ROOT / "examples/TEST.step")], folder, env)
+    assert cad["mesh"]["exact_faces"], cad["mesh"]
+    check_test_part(cad)
+    cap = next(f for f in cad["faces"] if f["surface"] == "Part::GeomSphere")
+    origin = [-25, -25, 36]
+    inline = [[[q[k] - origin[k] for k in range(3)] for q in t] for t in cap["triangles_mm"]]
+    handle = {"mesh_cache": cad["mesh"]["cache"], "faces": [cap["id"]], "model_origin_mm": origin,
+              "model_axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
+    # The cache starts at the first open boundary edge, as the page picks it on inline faces.
+    seen = {}
+    for i, t in enumerate(inline):
+        for j in range(3):
+            key = tuple(sorted((tuple(t[j]), tuple(t[(j + 1) % 3]))))
+            seen[key] = None if key in seen else [i, j]
+    seed = next(v for v in seen.values() if v)
+    job = dict(version=1, post="linuxcnc", feed_mm_min=1200, entry_feed_mm_min=300, spindle_rpm=12000)
+    for method, params in (("surface_equidistant", {"surface_step": 1.5}), ("mesh_scallop", {"scallop": 0.05})):
+        params = {**params, "seed_edges": [seed], "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4}
+        start = perf_counter()
+        a, b = (run([str(NATIVE), "plan"], folder, env, {**job, "method": method, "parameters": {**params, "surface_mesh": mesh}})
+                for mesh in (inline, handle))
+        assert len(a["moves"]) == len(b["moves"]) > 10, (len(a["moves"]), len(b["moves"]))
+        gap = max(abs(x - y) for u, v in zip(a["moves"], b["moves"]) for x, y in zip(u["xyz"], v["xyz"]))
+        assert gap < 1e-3, gap
+        print(f"{method} on the cached cap matches inline: {len(b['moves'])} moves in {perf_counter() - start:.1f} s", flush=True)
+
+
 def check_fine_test_part(folder, env):
     """At the finest chord, 0.001 mm, TEST.step tessellates to several hundred thousand facets, beyond the 60000 a project carries
     inline: both CLIs cache the same full mesh, and the native engine finishes the spherical
@@ -128,6 +160,7 @@ def main():
             assert stock["kernel"] == "Open CASCADE B-rep"
             assert math.isclose(stock["removed_mm3"], 32 + 4 * math.pi, abs_tol=1e-6)
             print(f"{label} STEP, IGES and exact stock passed in {perf_counter() - start:.2f} s", flush=True)
+        check_cached_facet_planners(folder, env)
         check_fine_test_part(folder, env)
 
 

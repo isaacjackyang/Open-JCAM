@@ -36,6 +36,30 @@ def run(args, timeout=4 * 3600, env=None):
     return json.loads(result.stdout)
 
 
+def uses_mesh_cache(project):
+    """Whether a part or job refers to the native mesh cache, which only the native engine reads."""
+    if not isinstance(project, dict):
+        return False
+    cad = project.get("cad")
+    if isinstance(cad, dict) and isinstance(cad.get("mesh"), dict):
+        return True
+    p = project.get("parameters")
+    return isinstance(p, dict) and any(isinstance(p.get(k), dict) for k in ("mesh", "surface_mesh"))
+
+
+def delegate(command, project, progress=False):
+    """Run a part or job command in the native engine, for projects on the mesh cache."""
+    with tempfile.TemporaryDirectory(prefix="open-jcam-", ignore_cleanup_errors=True) as folder:
+        source = Path(folder) / "project.json"
+        source.write_text(json.dumps(project, allow_nan=False), encoding="utf-8")
+        if not progress:
+            return run([command, source])
+        result = subprocess.run([str(binary()), command, str(source), "--progress"], stdout=subprocess.PIPE)
+        if result.returncode:
+            raise ValueError("native engine failed")
+        return json.loads(result.stdout)
+
+
 def import_stl(path, source=None, unit="mm"):
     """Import an STL file of any supported size."""
     path = Path(path)
@@ -50,9 +74,10 @@ def import_stl(path, source=None, unit="mm"):
 
 
 def import_cad(data, name, **options):
-    """Read STEP or IGES bytes. A tessellation within 60000 facets stays inline in the topology;
-    a finer or more complex one is cached as a native mesh, as a large STL is. Without the
-    native engine the reader keeps its inline limits."""
+    """Read STEP or IGES bytes. Every tessellation is cached as a native mesh, as a large STL
+    is, so all mesh methods run in the native engine; within 60000 facets the faces also keep
+    their exact triangles inline. Without the native engine the reader keeps its inline
+    limits and the topology carries no mesh handle."""
     from .step_import import import_bytes
 
     try:

@@ -1107,9 +1107,10 @@ fn read_facets(path: &Path, faces: usize) -> Result<(Mesh, String)> {
 }
 
 /// Cache the full tessellation of a STEP or IGES topology and return the topology with a
-/// `mesh` handle, per-face statistics and a decimated preview, like a large STL import. The
-/// B-rep edges, holes and surface types stay as the reader exported them; planar faces keep
-/// their exact triangles for face milling and pocket recognition.
+/// `mesh` handle and per-face statistics, like a large STL import. Faces the reader exported
+/// with their triangles keep them (`exact_faces` when all do); the others get a decimated
+/// preview, except planar faces, which keep their exact triangles for face milling and pocket
+/// recognition. The B-rep edges, holes and surface types stay as the reader exported them.
 pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Result<Value> {
     let records = cad["faces"].as_array().filter(|f| !f.is_empty()).ok_or("CAD topology has no faces")?;
     for (i, f) in records.iter().enumerate() {
@@ -1119,6 +1120,8 @@ pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Resu
     }
     let nf = records.len();
     let planar: Vec<bool> = records.iter().map(|f| f["surface"].as_str() == Some("Part::GeomPlane")).collect();
+    let inline: Vec<bool> = records.iter().map(|f| f["triangles_mm"].as_array().is_some_and(|t| !t.is_empty())).collect();
+    let exact = inline.iter().all(|&k| k);
     let (m, digest) = read_facets(facets, nf)?;
     let key = cache_key(&digest, "mm");
     if options.cache {
@@ -1142,12 +1145,16 @@ pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Resu
         let tris = &face_tris[f];
         let budget = ((options.preview_triangles as f64 * areas[f] / total).round() as usize).clamp(floor, FACE_PREVIEW_LIMIT);
         let budget = if planar[f] && tris.len() <= FACE_PREVIEW_LIMIT { tris.len().max(budget) } else { budget };
-        let preview = face_preview(&m, tris, areas[f], budget, origin);
-        preview_count += preview.len();
         let mesh = &m;
         let box_ = bounds_of(tris.iter().flat_map(|&t| (0..3).map(move |k| mesh.corner(t as usize, k))));
         let o = record.as_object_mut().ok_or("invalid CAD face")?;
-        o.insert("triangles_mm".into(), json!(preview));
+        if inline[f] {
+            preview_count += o["triangles_mm"].as_array().map_or(0, |t| t.len());
+        } else {
+            let preview = face_preview(&m, tris, areas[f], budget, origin);
+            preview_count += preview.len();
+            o.insert("triangles_mm".into(), json!(preview));
+        }
         o.insert("triangle_count".into(), json!(tris.len()));
         o.insert("area_mm2".into(), json!(round6(areas[f])));
         o.insert("bounds_mm".into(), json!(box_));
@@ -1160,6 +1167,7 @@ pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Resu
     o.insert("mesh".into(), json!({
         "cache": key, "unit": "mm", "triangles": m.triangles.len(), "vertices": m.vertices.len(), "faces": nf,
         "bounds_mm": [bounds[0].map(round6), bounds[1].map(round6)], "preview_triangles": preview_count,
+        "exact_faces": exact,
     }));
     Ok(cad)
 }

@@ -39,8 +39,9 @@ def exchange_suffix(data, name):
 
 def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_mm=0.05, solid=0, include_original=True,
                  mesh_out=None):
-    """Read a STEP or IGES file. With `mesh_out` the full tessellation is also written there; a
-    report carrying `mesh_facets` exceeded the inline limits and needs the native mesh cache."""
+    """Read a STEP or IGES file. With `mesh_out` the full tessellation is also written there for
+    the native mesh cache and the report carries `mesh_facets`; faces keep their triangles inline
+    only within the inline limits."""
     if (
         not isinstance(deflection_mm, (float, int))
         or not math.isfinite(deflection_mm)

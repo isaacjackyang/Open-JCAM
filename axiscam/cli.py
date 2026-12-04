@@ -87,6 +87,11 @@ def main():
         if not isinstance(project, dict):
             raise ValueError("expected a project object")
         progress = report_progress if args.progress or os.environ.get("AXISCAM_PROGRESS") == "1" else None
+        from . import native_engine
+        if args.command in ("plan", "simulate", "post", "estimate-time", "cutting-data") and native_engine.uses_mesh_cache(project):
+            # Large STL and STEP/IGES parts read with the native engine live in its mesh cache.
+            print(json.dumps(native_engine.delegate(args.command, project, progress is not None), separators=(",", ":"), allow_nan=False))
+            return
         if args.command == "asset-get":
             result = asset_store.get_asset(project.get("sha256"), project.get("offset", 0),
                                            project.get("max_bytes", asset_store.CHUNK_BYTES))
