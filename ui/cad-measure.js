@@ -34,6 +34,33 @@ function segmentSegment3(a, b, c, d) {
   return mNorm(mSub(mLerp(a, b, s), mLerp(c, d, t)));
 }
 
+// Closest distance between segment pq and triangle abc; 0 when the segment crosses it.
+function segmentTriangle3(p, q, a, b, c) {
+  const e1 = mSub(b, a), e2 = mSub(c, a), d = mSub(q, p), h = mCross(d, e2), det = mDot(e1, h);
+  if (Math.abs(det) > 1e-14) {
+    const s = mSub(p, a), u = mDot(s, h) / det, k = mCross(s, e1), v = mDot(d, k) / det, t = mDot(e2, k) / det;
+    if (u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1) return 0;
+  }
+  return Math.min(pointTriangle3(p, a, b, c), pointTriangle3(q, a, b, c),
+    segmentSegment3(p, q, a, b), segmentSegment3(p, q, b, c), segmentSegment3(p, q, c, a));
+}
+
+// Closest distance between two triangles: an edge of one meets or is nearest to the other.
+function triangleTriangle3(t, u) {
+  let d = Infinity;
+  for (let i = 0; i < 3 && d > 0; i++) {
+    d = Math.min(d, segmentTriangle3(t[i], t[(i + 1) % 3], ...u), segmentTriangle3(u[i], u[(i + 1) % 3], ...t));
+  }
+  return d;
+}
+
+function boxOf(points) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+  return [lo, hi];
+}
+const boxGap = (a, b) => Math.hypot(...[0, 1, 2].map(k => Math.max(0, a[0][k] - b[1][k], b[0][k] - a[1][k])));
+
 // Facts about one picked face or edge. `point` is an optional picked surface point.
 function measureEntity(cad, pick) {
   if (pick.kind === "edge") {
@@ -89,8 +116,15 @@ function entityDistance(a, b) {
   };
   for (const p of a.points) best = Math.min(best, toPrim(p, b));
   for (const p of b.points) best = Math.min(best, toPrim(p, a));
-  if (a.kind === "edge" && b.kind === "edge")
-    for (const [p, q] of a.segments) for (const [r, s] of b.segments) best = Math.min(best, segmentSegment3(p, q, r, s));
+  // Interior closest points: every pair of primitives, skipping pairs whose boxes are already farther.
+  const items = e => prims(e).map(x => ({x, box: boxOf(x)}));
+  const A = items(a), B = items(b);
+  const pair = (x, y) => x.length === 2 && y.length === 2 ? segmentSegment3(...x, ...y)
+    : x.length === 2 ? segmentTriangle3(...x, ...y) : y.length === 2 ? segmentTriangle3(...y, ...x) : triangleTriangle3(x, y);
+  for (const i of A) {
+    if (best <= 1e-12) break;
+    for (const j of B) if (boxGap(i.box, j.box) < best) best = Math.min(best, pair(i.x, j.x));
+  }
   return best;
 }
 

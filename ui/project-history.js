@@ -41,8 +41,22 @@ function restoreProjectHistory(entry) {
   projectHistory.current = entry;
   render();
 }
+// Edits that change the project without a re-render (a renamed part, a toggled
+// option) are recorded on their change event and before every undo or redo.
+let projectHistoryControls = null;
+function refreshProjectHistoryButtons() {
+  if (!projectHistoryControls?.undo.isConnected) return;
+  projectHistoryControls.undo.disabled = !projectHistory.past.length;
+  projectHistoryControls.redo.disabled = !projectHistory.future.length;
+}
+document.addEventListener("change", () => {
+  if ((page !== 11 && page !== 12) || !projectHistory.current) return;
+  recordProjectHistory();
+  refreshProjectHistoryButtons();
+});
 function undoProject() {
   const h = projectHistory;
+  recordProjectHistory();
   if (!h.past.length) return false;
   h.future.push(h.current);
   restoreProjectHistory(h.past.pop());
@@ -51,6 +65,7 @@ function undoProject() {
 }
 function redoProject() {
   const h = projectHistory;
+  recordProjectHistory();
   if (!h.future.length) return false;
   h.past.push(h.current);
   restoreProjectHistory(h.future.pop());
@@ -61,8 +76,8 @@ function projectHistoryButtons(parent) {
   const undo = projectButton(parent, "復原", undoProject), redo = projectButton(parent, "重做", redoProject);
   undo.title = "復原上一個工件修改（Ctrl+Z）";
   redo.title = "重做工件修改（Ctrl+Y／Ctrl+Shift+Z）";
-  undo.disabled = !projectHistory.past.length;
-  redo.disabled = !projectHistory.future.length;
+  projectHistoryControls = {undo, redo};
+  refreshProjectHistoryButtons();
 }
 document.addEventListener("keydown", e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || (page !== 11 && page !== 12)) return;

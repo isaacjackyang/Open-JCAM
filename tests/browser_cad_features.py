@@ -45,6 +45,13 @@ with sync_playwright() as pw:
     assert not step["closed"] and step["depth"] == 3 and len(step["islands"]) == 1
     assert all(math.hypot(x - 54, y - 22) <= 2.6 for x, y in step["islands"][0])
     assert not pockets["BossTop"]["closed"] and pockets["BossTop"]["depth"] == 2
+    # A countersink (cone from Ø10 to Ø6, then a Ø6 bore) has no flat shoulder: it is not a counterbore.
+    from feature_fixture import circle, grid_face
+    sink = {"kind": "step_topology", "source": "sink.step", "sha256": "sink", "deflection_mm": 0.05,
+            "faces": [grid_face("Top", 0, 0, 20, 20, 0, lambda x, y: math.hypot(x - 10, y - 10) > 5)],
+            "edges": [circle("K1", 10, 10, 5, 0), circle("K2", 10, 10, 3, -2), circle("K3", 10, 10, 3, -10)]}
+    countersink = page.evaluate("([cad,s])=>recognizeCadFeatures(cad,s).holes", [sink, FRAME])
+    assert [(h["kind"], h["dia"], h["through"]) for h in countersink] == [("stepped", 6, True)], countersink
     proposals = page.evaluate("([cad,s])=>featureProposals(recognizeCadFeatures(cad,s)).map(p=>[p.kind,p.drill??null,p.label])", [CAD, FRAME])
     assert len(proposals) == 7, proposals
     drills = sorted(p[1] for p in proposals if p[0] == "holes")

@@ -117,6 +117,31 @@ with sync_playwright() as pw:
     page.locator("body").click(position={"x": 5, "y": 5})
     page.keyboard.press("Control+z")
     expect(btn("rough")).to_be_visible()
+    # A rename that does not re-render is still its own history step.
+    name = page.get_by_label("零件名稱")
+    before = name.input_value()
+    name.fill("改名後的零件")
+    name.blur()
+    expect(undo).to_be_enabled()
+    undo.click()
+    expect(page.get_by_label("零件名稱")).to_have_value(before)
+    expect(btn("rough")).to_be_visible()
+    redo.click()
+    expect(page.get_by_label("零件名稱")).to_have_value("改名後的零件")
+    expect(btn("rough")).to_be_visible()
+
+    # Shortest distances reach interior points of edges and triangles, and crossings read 0.
+    gaps = page.evaluate("""()=>{
+      const tri=(id,t)=>({id,surface:"Part::GeomPlane",edges:[],triangles_mm:[t]});
+      const cad={deflection_mm:0.05,faces:[tri("T",[[-1,-1,0],[1,-1,0],[0,1,0]]),tri("V",[[0,0,-1],[0.2,0,1],[-0.2,0,1]]),
+        tri("U",[[-3,0,1],[3,0,1],[0,0.5,3]])],
+        edges:[{id:"E",curve:"Part::GeomLine",points_mm:[[-2,0,1],[2,0,1]]}]};
+      const row=(a,b)=>Object.fromEntries(measureRows(cad,[a,b]))["最短距離 mm"];
+      return [row({kind:"edge",id:"E"},{kind:"face",id:"T"}),row({kind:"face",id:"T"},{kind:"face",id:"V"}),
+        row({kind:"face",id:"T"},{kind:"face",id:"U"})];
+    }""")
+    # Triangle U is lowest along an edge at Z1 whose end vertices lie outside T; only the edge interior is 1 mm away.
+    assert gaps == ["1.000", "0.000", "1.000"], gaps
     assert not errors, errors
     browser.close()
 print("browser CAD measure passed")

@@ -138,10 +138,17 @@ function recognizeCadFeatures(cad, setup) {
     const r = Math.min(...radii), R = Math.max(...radii);
     const steps = s.circles.filter(c => Math.abs(c.r - R) > 1e-4 && Math.abs(c.r - r) > 1e-4);
     if (radii.length === 1) holes.push({...hole, kind: "hole", dia: 2 * r});
-    else if (radii.length === 2 && Math.abs(top.r - R) <= 1e-4 && Math.abs(bottom.r - r) <= 1e-4 && !steps.length) {
-      const step = Math.min(...s.circles.filter(c => Math.abs(c.r - R) <= 1e-4).map(c => c.z));
-      holes.push({...hole, kind: "counterbore", dia: 2 * r, bore: 2 * R, step});
-    } else holes.push({...hole, kind: "stepped", dia: 2 * r});
+    else {
+      // A counterbore has its large circle at the opening and again at a flat shoulder,
+      // where the small bore starts and continues down. A countersink's cone has no shoulder.
+      const big = s.circles.filter(c => Math.abs(c.r - R) <= 1e-4), small = s.circles.filter(c => Math.abs(c.r - r) <= 1e-4);
+      const step = Math.min(...big.map(c => c.z));
+      const shoulder = step < top.z - featureTol && small.some(c => Math.abs(c.z - step) <= featureTol) &&
+        small.some(c => c.z < step - featureTol);
+      if (radii.length === 2 && Math.abs(top.r - R) <= 1e-4 && Math.abs(bottom.r - r) <= 1e-4 && !steps.length && shoulder)
+        holes.push({...hole, kind: "counterbore", dia: 2 * r, bore: 2 * R, step});
+      else holes.push({...hole, kind: "stepped", dia: 2 * r});
+    }
   }
   // Pockets: horizontal faces below Z0, open toward +Z.
   const pockets = [];
@@ -317,7 +324,10 @@ function cadFeaturePanel(host, cad, options) {
     make.disabled = true;
     status.textContent = uiText("正在建立並計算刀路…");
     try {
-      const {part, s, fresh} = prepared;
+      // Work on a copy so a failed attempt leaves nothing behind for the next one.
+      const {cad: model, ...rest} = prepared.part, part = structuredClone(rest);
+      part.cad = model;
+      const s = part.setups.find(x => x.id === prepared.s.id), fresh = prepared.fresh;
       const first = part.operations.length;
       const created = await featureOperations(cad, part, s, chosen, options.managed, fresh);
       await nativeCall("plan", part);
