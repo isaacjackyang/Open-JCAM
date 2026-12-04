@@ -121,6 +121,9 @@ jobs:
           echo "FreeCAD module in $FREECAD_LIB"
           python tests/make_cad_fixtures.py "$RUNNER_TEMP/cad"
           ls -l "$RUNNER_TEMP/cad"
+          tar -czf "$RUNNER_TEMP/cad.tgz" -C "$RUNNER_TEMP/cad" .
+          sha256sum "$RUNNER_TEMP/cad.tgz"
+          base64 -w 100 "$RUNNER_TEMP/cad.tgz" | sed 's/^/FIXTURE:/'
       - uses: actions/upload-artifact@v4
         with:
           name: cad-fixtures
