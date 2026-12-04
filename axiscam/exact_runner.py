@@ -29,9 +29,16 @@ def run(descriptor, worker, python=None, lib=None):
             ) from exc
         if result.returncode:
             message = result.stderr.decode(errors="replace").strip().splitlines()
+            # Name the worker line that failed, so a kernel error can be traced.
+            where = [line.strip() for line in message if line.strip().startswith('File "') and "worker.py" in line]
+            at = ""
+            if where:
+                parts = where[-1].split(", ")
+                at = f" ({parts[-1].removeprefix('in ')} line {parts[1].removeprefix('line ')})" if len(parts) >= 3 else ""
             raise ValueError(
                 "OCCT: "
                 + (message[-1][:500] if message else "solid modelling kernel failed")
+                + at
             )
         return json.loads((Path(tmp) / "result.json").read_bytes())
 
