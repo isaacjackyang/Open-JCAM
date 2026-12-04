@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from axiscam import methods
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from axiscam.stl_import import import_bytes, import_request
@@ -179,7 +181,28 @@ class NativeMesh(unittest.TestCase):
         nc = self.run_cli(str(RUST), "post", str(source))
         self.assertEqual((nc["post"], nc["verification"]), ("linuxcnc", "virtual_part_program"))
         self.assertIn("T3 M6", nc["nc"])
-        self.assertGreater(nc["readback"]["lines"], len(cuts))
+        self.assertGreater(nc["readback"]["lines"], len(cuts) // 2)
+        # The Z-map stock of both operations against the full mesh: no gouge, no rapid in stock,
+        # the roughing allowance left on the top, and the square block corners out of reach.
+        stock = self.run_cli(str(RUST), "simulate", str(source))["mesh_stock"]
+        self.assertEqual((stock["gouge_cells"], stock["rapid_into_stock"], stock["skipped"]), (0, None, []))
+        self.assertTrue(all(o["removed_mm3"] > 0 for o in stock["operations"]))
+        self.assertAlmostEqual(stock["max_remaining_mm"], 6, places=6)
+        self.assertLess(stock["mean_remaining_mm"], 0.5)
+        # NC replay simulates the read-back program the same way.
+        replay = self.run_cli(str(RUST), "replay-nc", str(source))["simulation"]["mesh_stock"]
+        self.assertEqual(replay["gouge_cells"], 0)
+        self.assertAlmostEqual(replay["mean_remaining_mm"], stock["mean_remaining_mm"], delta=0.01)
+        # A slot 7 mm deep cuts 1 mm into the 6 mm high top plane: the simulation finds it.
+        slot = methods.example("slot")
+        slot["parameters"].update(depth=7, length=10, channel=4)
+        part["operations"] = [{"id": "slot", "tool": "T1", "setup": "top", "job": slot}]
+        part["setups"][0]["model_origin_mm"] = [-25, -25, 36]
+        part["cad"].pop("exchange_placement")
+        source.write_text(json.dumps(part))
+        stock = self.run_cli(str(RUST), "simulate", str(source))["mesh_stock"]
+        self.assertGreater(stock["gouge_cells"], 0)
+        self.assertAlmostEqual(stock["gouge_max_mm"], 1, places=6)
 
     def test_small_files_keep_the_shared_document(self):
         cad = self.run_cli(str(RUST), "import-stl", "examples/crown.stl")

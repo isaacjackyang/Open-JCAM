@@ -125,9 +125,15 @@ pub fn assembly_sweep(
     ball: bool,
     flat_holder: bool,
 ) -> Result<Vec<Value>> {
+    // Native finishing lifts every cut until a ball of the tool's radius plus a margin clears
+    // every facet it loaded; when that was the whole workpiece the ball test of those cuts
+    // repeats the planner's own, so only links and other moves are swept.
+    let native = &op["plan"]["native_mesh"];
+    let planned_cuts_clear = native["triangles"].as_u64() == Some(ws.tris.len() as u64)
+        && native["ball_clearance_mm"].as_f64().is_some_and(|c| c > 0.0)
+        && envelopes.iter().any(|e| e.1 == "ball" && native["ball_radius_mm"].as_f64().is_some_and(|r| (r - e.3).abs() < 1e-9));
     let ix = Index::new(ws);
-    let facets: Vec<surface::Facet> = (0..ws.tris.len()).map(|t| surface::Facet::new(ws.tri(t))).collect();
-    let rows: Vec<(usize, P, P, f64, &Value)> = {
+    let rows: Vec<(usize, P, P, f64, &Value, bool)> = {
         let mut prev = None;
         let mut rows = Vec::new();
         for (i, m) in trace.as_array().ok_or("missing trace")?.iter().enumerate() {
@@ -137,7 +143,7 @@ pub fn assembly_sweep(
             let q: P = std::array::from_fn(|k| m["q"][k].as_f64().unwrap_or(0.0) - origin[k]);
             let a = prev.unwrap_or(q);
             prev = Some(q);
-            rows.push((i, a, q, m["arc_tolerance_mm"].as_f64().unwrap_or(0.0), &m["source"]));
+            rows.push((i, a, q, m["arc_tolerance_mm"].as_f64().unwrap_or(0.0), &m["source"], m["kind"] == "cut"));
         }
         rows
     };
@@ -148,7 +154,10 @@ pub fn assembly_sweep(
         }
         let flat = name == "holder" && flat_holder;
         let first = |k: usize| -> Option<usize> {
-            let (_, a, q, pad, _) = rows[k];
+            let (_, a, q, pad, _, cut) = rows[k];
+            if name == "ball" && cut && planned_cuts_clear {
+                return None;
+            }
             let r = r0 + pad;
             let (a2, q2) = ([a[0], a[1]], [q[0], q[1]]);
             let limit = a[2] + z + if name == "ball" { 1e-6 } else { -1e-6 };
@@ -167,7 +176,7 @@ pub fn assembly_sweep(
                     if found.get().is_some_and(|f| f < t) || !reach(ix.top[t], ix.segment_gap(t, a2, q2)) {
                         return;
                     }
-                    if facets[t].swept_cap_contact(a, q, r, flat) >= limit {
+                    if surface::Facet::new(ws.tri(t)).swept_cap_contact(a, q, r, flat) >= limit {
                         found.set(Some(t));
                     }
                 },
@@ -181,7 +190,7 @@ pub fn assembly_sweep(
             let n = chunk.min(rows.len() - k);
             let found = par_map(n, |i| Ok(first(k + i)))?;
             if let Some((i, t)) = found.iter().enumerate().find_map(|(i, f)| f.map(|t| (i, t))) {
-                let (sample, _, _, _, source) = rows[k + i];
+                let (sample, _, _, _, source, _) = rows[k + i];
                 hits.push(json!({"op": op["id"], "source": source, "sample": sample, "pair": [name, "workpiece"], "facet": t}));
                 break;
             }
@@ -238,7 +247,12 @@ pub struct Index {
     /// The same per tile of TILE x TILE bins, so wide queries skip whole regions.
     tiles: Vec<[f32; 5]>,
     tnx: usize,
+    /// Triangles spanning more than WIDE bins along X or Y (a solid's flat bottom or sides):
+    /// kept out of the bins, whose union boxes they would blow up, and tested once per query.
+    wide: Vec<u32>,
 }
+
+const WIDE: usize = 64;
 
 const TILE: usize = 16;
 const EMPTY: [f32; 5] = [f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
@@ -273,8 +287,10 @@ impl Index {
         let nx = ((span[0] / bin).floor() as usize + 1).min(4097);
         let ny = ((span[1] / bin).floor() as usize + 1).min(4097);
         let cell = |v: f32, o: f64, n: usize| (((v as f64 - o) / bin).floor().max(0.0) as usize).min(n - 1);
+        let wide_box = |b: &[f32; 4]| cell(b[1], lo[0], nx) - cell(b[0], lo[0], nx) > WIDE || cell(b[3], lo[1], ny) - cell(b[2], lo[1], ny) > WIDE;
+        let wide: Vec<u32> = (0..boxes.len() as u32).filter(|&t| wide_box(&boxes[t as usize])).collect();
         let mut start = vec![0u32; nx * ny + 1];
-        for b in &boxes {
+        for b in boxes.iter().filter(|b| !wide_box(b)) {
             for j in cell(b[2], lo[1], ny)..=cell(b[3], lo[1], ny) {
                 for i in cell(b[0], lo[0], nx)..=cell(b[1], lo[0], nx) {
                     start[j * nx + i + 1] += 1;
@@ -287,6 +303,9 @@ impl Index {
         let mut fill = start.clone();
         let mut items = vec![0u32; start[nx * ny] as usize];
         for (t, b) in boxes.iter().enumerate() {
+            if wide_box(b) {
+                continue;
+            }
             for j in cell(b[2], lo[1], ny)..=cell(b[3], lo[1], ny) {
                 for i in cell(b[0], lo[0], nx)..=cell(b[1], lo[0], nx) {
                     let k = j * nx + i;
@@ -312,7 +331,7 @@ impl Index {
                 tiles[k] = union(tiles[k], &bins[j * nx + i]);
             }
         }
-        Index { lo, bin, nx, ny, start, items, boxes, top, bins, tiles, tnx }
+        Index { lo, bin, nx, ny, start, items, boxes, top, bins, tiles, tnx, wide }
     }
     /// XY distance from a point to a triangle's box.
     fn gap(&self, t: usize, x: f64, y: f64) -> f64 {
@@ -333,6 +352,12 @@ impl Index {
     /// for a bound that only tightens: every facet of a skipped bin fails it as well.
     pub fn rect_pruned(&self, x0: f64, x1: f64, y0: f64, y1: f64, mut keep: impl FnMut(&[f32; 5]) -> bool, mut f: impl FnMut(usize)) {
         let (i0, i1, j0, j1) = (self.cell(x0, 0), self.cell(x1, 0), self.cell(y0, 1), self.cell(y1, 1));
+        for &t in &self.wide {
+            let b = self.boxes[t as usize];
+            if (b[0] as f64) <= x1 && (b[1] as f64) >= x0 && (b[2] as f64) <= y1 && (b[3] as f64) >= y0 && keep(&[b[0], b[1], b[2], b[3], self.top[t as usize]]) {
+                f(t as usize);
+            }
+        }
         for tj in j0 / TILE..=j1 / TILE {
             for ti in i0 / TILE..=i1 / TILE {
                 let tile = &self.tiles[tj * self.tnx + ti];
@@ -386,6 +411,14 @@ impl Index {
                 out.extend_from_slice(&self.items[self.start[k] as usize..self.start[k + 1] as usize]);
             }
         }
+        let pad = self.bin * 1.5;
+        let (x0, x1, y0, y1) = (a[0].min(b[0]) - pad, a[0].max(b[0]) + pad, a[1].min(b[1]) - pad, a[1].max(b[1]) + pad);
+        for &t in &self.wide {
+            let w = self.boxes[t as usize];
+            if (w[0] as f64) <= x1 && (w[1] as f64) >= x0 && (w[2] as f64) <= y1 && (w[3] as f64) >= y0 {
+                out.push(t);
+            }
+        }
         out.sort_unstable();
         out.dedup();
     }
@@ -394,7 +427,7 @@ impl Index {
 // ---- Parallel helper ----
 
 /// Map `f` over 0..n on all cores; results come back in index order.
-fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
+pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
     let threads = std::thread::available_parallelism().map_or(1, |v| v.get()).min(n.max(1));
     if threads <= 1 {
         return (0..n).map(f).collect();
@@ -570,8 +603,11 @@ impl Projection<'_> {
     fn line(&self, a: [f64; 2], b: [f64; 2], band: u8) -> Result<Vec<Cut>> {
         let mut near = Vec::new();
         self.ix.along(a, b, &mut near);
+        // Only the selected faces are cut; the others, loaded with limit_to_faces, are check
+        // surfaces that the ball contact below keeps the cutter clear of.
         let spans: Vec<[f64; 2]> = near
             .iter()
+            .filter(|&&t| (t as usize) < self.s.drive)
             .map(|&t| facet_interval(&self.s.tri(t as usize), a, b, band, self.threshold))
             .filter(|v| v[1] > v[0] + 1e-10)
             .collect();
@@ -591,9 +627,9 @@ impl Projection<'_> {
     }
 }
 
-fn surface_bounds(s: &Surface) -> (P, P) {
+fn surface_bounds(tris: &[[[f32; 3]; 3]]) -> (P, P) {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for t in &s.tris {
+    for t in tris {
         for p in t {
             for k in 0..3 {
                 lo[k] = lo[k].min(p[k] as f64);
@@ -607,10 +643,12 @@ fn surface_bounds(s: &Surface) -> (P, P) {
 /// Radial, spiral and steep/shallow finishing (recipe mesh_patterns).
 fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
     let ix = Index::new(s);
-    let (lo, hi) = surface_bounds(s);
+    // Patterns span the selected faces; the safe height clears every loaded face.
+    let (lo, hi) = surface_bounds(&s.tris[..s.drive]);
+    let top = surface_bounds(&s.tris).1;
     let dia = number(&p["dia"], "dia")?;
     let allow = number(&p["allow"], "allow")?;
-    let safe = hi[2] + number(&p["safe"], "safe")? + allow + 0.002;
+    let safe = top[2] + number(&p["safe"], "safe")? + allow + 0.002;
     let step = number(&p["surface_step"], "surface_step")?;
     if step > dia {
         return Err("mesh stepover exceeds cutter diameter".into());
@@ -741,10 +779,13 @@ fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
         let mut top = vec![f64::NEG_INFINITY; nx * ny];
         let mut flags = vec![0u8; if drive > 0 { nx * ny } else { 0 }];
         for t in w * per..((w + 1) * per).min(tris) {
+            // The cache keeps single precision while documents round bounds to 1e-6 mm, so a
+            // stock top set from the bounds may sit a hair under the model: allow 0.001 mm.
             let tri = s.tri(t).map(|q| [q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]]);
-            if tri[0][2].max(tri[1][2]).max(tri[2][2]) > 0.0 {
+            if tri.iter().any(|q| q[2] > 1e-3) {
                 return Err("model exceeds stock top Z=0".into());
             }
+            let tri = tri.map(|q| [q[0], q[1], q[2].min(0.0)]);
             let bx = [tri[0][0].min(tri[1][0]).min(tri[2][0]), tri[0][0].max(tri[1][0]).max(tri[2][0])];
             let by = [tri[0][1].min(tri[1][1]).min(tri[2][1]), tri[0][1].max(tri[1][1]).max(tri[2][1])];
             // Cells whose closed square meets the triangle's box, as the recipe's candidate test.
@@ -770,6 +811,9 @@ fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
                         let c = contains_xy(&tri, x + cell, y + cell);
                         let d = contains_xy(&tri, x, y + cell);
                         flags[k] |= (a && b1 && c) as u8 | ((a && c && d) as u8) << 1 | ((a && b1 && d) as u8) << 2 | ((b1 && c && d) as u8) << 3;
+                        // A dense scan has triangles far smaller than a cell, so one covering a
+                        // whole half cell is rare: the cell centre over a selected face counts too.
+                        flags[k] |= (contains_xy(&tri, x + cell / 2.0, y + cell / 2.0) as u8) << 4;
                     }
                     let mut f = clip(&tri, 0, x, 1.0);
                     f = clip(&f, 0, x + cell, -1.0);
@@ -799,7 +843,7 @@ fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
                 .map(|i| {
                     let k = j * nx + i;
                     let f = flags[k];
-                    if drive == 0 || (f & 3 == 3) || (f & 12 == 12) { top[k] } else { 0.0 }
+                    if drive == 0 || (f & 3 == 3) || (f & 12 == 12) || (f & 16 != 0) { top[k] } else { 0.0 }
                 })
                 .collect()
         })
@@ -915,6 +959,9 @@ pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
         result["target_grid"] = json!(grid);
         moves
     } else {
+        // Every cut keeps a ball of this radius clear of all loaded facets by this margin.
+        result["native_mesh"]["ball_radius_mm"] = json!(number(&p["dia"], "dia")? / 2.0);
+        result["native_mesh"]["ball_clearance_mm"] = json!(number(&p["allow"], "allow")? + 0.001);
         patterns(p, method, &s)?
     };
     result["moves"] = Value::Array(moves);
@@ -939,6 +986,36 @@ mod tests {
         }
         let drive = tris.len();
         Surface { tris, drive }
+    }
+
+    #[test]
+    fn wide_triangles_stay_out_of_the_bins_and_in_every_query() {
+        // A dense 20 x 20 mm terrain over a solid bottom of two triangles spanning it all.
+        let mut tris = Vec::new();
+        let z = |x: f32, y: f32| -1.0 + 0.3 * (x * 0.7).sin() * (y * 0.5).cos();
+        for j in 0..200 {
+            for i in 0..200 {
+                let (x, y) = (i as f32 * 0.1, j as f32 * 0.1);
+                tris.push([[x, y, z(x, y)], [x + 0.1, y, z(x + 0.1, y)], [x + 0.1, y + 0.1, z(x + 0.1, y + 0.1)]]);
+                tris.push([[x, y, z(x, y)], [x + 0.1, y + 0.1, z(x + 0.1, y + 0.1)], [x, y + 0.1, z(x, y + 0.1)]]);
+            }
+        }
+        tris.push([[0.0, 0.0, -5.0], [20.0, 20.0, -5.0], [20.0, 0.0, -5.0]]);
+        tris.push([[0.0, 0.0, -5.0], [0.0, 20.0, -5.0], [20.0, 20.0, -5.0]]);
+        let s = Surface { drive: tris.len(), tris };
+        let ix = Index::new(&s);
+        assert_eq!(ix.wide, vec![80000, 80001]);
+        assert!(ix.bins.iter().all(|b| b[1] - b[0] < 1.0), "bin boxes stay local");
+        let mut got = Vec::new();
+        ix.rect(5.0, 5.3, 7.0, 7.2, |t| got.push(t));
+        assert!(got.contains(&80000) && got.contains(&80001));
+        let mut line = Vec::new();
+        ix.along([1.0, 1.0], [19.0, 3.0], &mut line);
+        assert!(line.contains(&80000));
+        for (x, y) in [(5.05, 7.31), (12.4, 3.3), (0.2, 19.7)] {
+            let brute = (0..s.tris.len()).map(|t| surface::contact(x, y, &s.tri(t), 2.0)).fold(f64::NEG_INFINITY, f64::max);
+            assert_eq!(drop_ball(&s, &ix, x, y, 2.0), brute);
+        }
     }
 
     #[test]
@@ -1006,6 +1083,26 @@ mod tests {
                 assert_eq!(got, want, "{a:?} {b:?} {r}");
             }
         }
+    }
+
+    #[test]
+    fn dense_selected_faces_keep_their_cells_when_others_bound_the_roughing() {
+        // A 10 mm floor at Z-1 in 0.1 mm triangles is selected; a block beside it only bounds.
+        let mut tris = Vec::new();
+        for j in 0..100 {
+            for i in 0..100 {
+                let (x, y) = (i as f32 * 0.1, j as f32 * 0.1);
+                tris.push([[x, y, -1.0], [x + 0.1, y, -1.0], [x + 0.1, y + 0.1, -1.0]]);
+                tris.push([[x, y, -1.0], [x + 0.1, y + 0.1, -1.0], [x, y + 0.1, -1.0]]);
+            }
+        }
+        let drive = tris.len();
+        tris.push([[12.0, 0.0, -0.5], [14.0, 0.0, -0.5], [14.0, 10.0, -0.5]]);
+        let s = Surface { tris, drive };
+        let p = json!({"mesh_origin": [0, 0, 0], "nx": 28, "ny": 20, "cell": 0.5, "base": -5});
+        let g = heightfield(&p, &s).unwrap();
+        assert_eq!(g[10][10], -1.0, "selected floor");
+        assert_eq!(g[10][26], 0.0, "bounding block stays at the stock top");
     }
 
     #[test]

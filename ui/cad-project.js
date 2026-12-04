@@ -660,7 +660,8 @@ function cadWorkspace(host) {
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };
       bindCad(op, mode, ids, cad);
-      if (key === "mesh_rough") op.limit_to_faces = true;
+      // On a large cached STL the unselected faces are check surfaces for finishing too.
+      if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
       if (rings.length) op.island_edges = structuredClone(rings);
       part.operations.push(op);
       status.textContent = "";

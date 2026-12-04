@@ -68,7 +68,14 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {
-    twin(part, &motion_plan(part)?)
+    let plan = motion_plan(part)?;
+    #[allow(unused_mut)]
+    let mut report = twin(part, &plan)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+        report["mesh_stock"] = stock;
+    }
+    Ok(report)
 }
 fn controller_tcp(part: &Value) -> bool {
     part["machine"]["tcp"].as_str().is_some_and(|mode| mode != "cam_axes")
@@ -351,6 +358,13 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
         plan["trace"] = trace;
         (simulation, verification)
     };
+    #[allow(unused_mut)]
+    let mut simulation = simulation;
+    // A large cached mesh: Z-map stock of the read-back NC against the full design.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+        simulation["mesh_stock"] = stock;
+    }
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});

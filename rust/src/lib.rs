@@ -3,6 +3,8 @@ mod ac_nc;
 pub mod bigmesh;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod meshcam;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod zmap;
 mod access;
 mod feature_nc;
 mod direction;

@@ -2255,5 +2255,11 @@
   "原生引擎呼叫失敗": "Native engine call failed",
   "原生引擎沒有回應": "The native engine returned no result",
   "此 STL 超過離線頁的 20 MB 上限。大型 STL（數百 MB 至數 GB）請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。": "This STL exceeds the offline page's 20 MB limit. Open large STL files (hundreds of MB to several GB) in the desktop workbench, scripts/open_workbench.py, where the native engine imports and machines them.",
-  "此 STL 超過離線頁的 20000 面上限。大型 STL 請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。": "This STL exceeds the offline page's 20000-facet limit. Open large STL files in the desktop workbench, scripts/open_workbench.py, where the native engine imports and machines them."
+  "此 STL 超過離線頁的 20000 面上限。大型 STL 請用桌面工作台 scripts/open_workbench.py 開啟，由原生引擎匯入與加工。": "This STL exceeds the offline page's 20000-facet limit. Open large STL files in the desktop workbench, scripts/open_workbench.py, where the native engine imports and machines them.",
+  "大型 STL 剩料與過切": "Large STL leftover and gouges",
+  "Z-map {nx} × {ny} 格，格距 {pitch} mm。平均殘料 {mean} mm，最大 {max} mm。": "Z-map of {nx} × {ny} cells at {pitch} mm. Mean leftover {mean} mm, largest {max} mm.",
+  "過切 {cells} 格，最深 {depth} mm，位於 X{x} Y{y}。": "Gouges in {cells} cells, deepest {depth} mm at X{x} Y{y}.",
+  "完整網格上未偵測到過切。": "No gouges found against the full mesh.",
+  "快速移動切入材料：{op} · #{sample}": "Rapid move cuts stock: {op} · #{sample}",
+  "未模擬的工序：{ops}": "Operations not simulated: {ops}"
 }

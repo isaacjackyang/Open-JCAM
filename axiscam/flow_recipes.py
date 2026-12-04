@@ -1969,6 +1969,14 @@ def nc_setup(ctx, part, operation):
     return ctx.lookup(part["setups"], ctx.lookup(part["operations"], operation)["setup"])
 
 
+def nc_setup_or_none(ctx, part, operation):
+    ops = part["operations"]
+    for i in ctx.steps(len(ops)):
+        if ops[i]["id"] == operation:
+            return ctx.lookup(part["setups"], ops[i]["setup"])
+    return None
+
+
 def nc_arc_samples(ctx, q, row, origin, count):
     x = q[0]
     y = q[1]
@@ -2067,14 +2075,21 @@ def rotary_nc_trace(ctx, part, trace, groups):
     arc_duration = 0
     result = []
     group_index = 0
+    # The setup of the record's operation, looked up once per operation: copying the whole
+    # part for every NC block would make the readback quadratic on large programs.
+    setup_op = None
+    current_setup = None
     for i in ctx.steps(len(trace)):
         rec = trace[i]
+        if rec["op"] != setup_op:
+            setup_op = rec["op"]
+            current_setup = nc_setup_or_none(ctx, part, setup_op)
         if fanuc_tcp and rec["kind"] == "begin":
             tool = ctx.lookup(part["tools"],rec["tool"])
             gauge = tool["gauge_length_mm"]
             length_offset = ctx.getv(tool,"offset",tool["slot"])
         if siemens_tcp and rec["kind"] == "begin":
-            setup = nc_setup(ctx, part, rec["op"])
+            setup = current_setup
             tool = ctx.lookup(part["tools"],rec["tool"])
             siemens_work_offset = siemens_840d_wcs(setup["wcs"])
             siemens_edge = ctx.getv(tool,"offset",1)
@@ -2101,7 +2116,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                     if siemens_tcp:
                         require(siemens_frame_ready and not tcp and not inverse_time,
                                 "Siemens arc replay requires the active work offset and cutting edge")
-                    origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
+                    origin = current_setup["origin_mm"]
                     curve = nc_arc_samples(ctx, q, row, origin, pending["trace_index"] - i + 1)
                     arc = curve["samples"]
                     arc_start = i
@@ -2172,7 +2187,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                     enable = row[0][1] == 43.4
                     require(line == 0 and (enable != tcp or rec["kind"] == "begin")
                             and (not enable or rec["source"] >= 0), "invalid FANUC RTCP mode switch")
-                    origin = nc_setup(ctx,part,rec["op"])["origin_mm"]
+                    origin = current_setup["origin_mm"]
                     tip_z = fanuc_switch_check(ctx,row,q[2],origin[2],gauge,length_offset if enable else 0)
                     q = add_axis(q,2,tip_z)
                     tcp = enable
@@ -2190,7 +2205,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         if siemens_tcp:
                             require(siemens_frame_ready and (not tcp or siemens_orientation == 2),
                                     "Siemens motion requires the work offset, cutting edge and orientation mode")
-                        origin = nc_setup(ctx, part, rec["op"])["origin_mm"]
+                        origin = current_setup["origin_mm"]
                         previous = q
                         coordinate_offset = [origin[0],origin[1],origin[2]-gauge]
                         programmed_start = q

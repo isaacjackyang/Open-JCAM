@@ -869,7 +869,7 @@ async function computeToolpath(current, ticket, progress) {
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
-    if (key === "mesh_rough") op.limit_to_faces = true;
+    if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;
