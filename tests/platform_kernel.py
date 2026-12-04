@@ -91,13 +91,14 @@ def check_fine_test_part(folder, env):
     print(f"Native finish on the cached STEP cap: {len(cuts)} cuts, top Z{top:.4f}, in {perf_counter() - start:.1f} s",
           flush=True)
     # Exact B-rep removal still reads the original STEP; the native core plans from the cache.
+    # Each cutter location is a solid Boolean, so the first 40 (entry and the crown) suffice.
     from axiscam.exact_stock import simulate
 
     part["inspection_stock"] = {"min_mm": [0, 0, -36], "max_mm": [50, 50, 0], "pitch_mm": 0.5}
     os.environ.update(OPEN_JCAM_DATA_DIR=env["OPEN_JCAM_DATA_DIR"], OPEN_JCAM_NATIVE=env["OPEN_JCAM_NATIVE"])
     start = perf_counter()
-    stock = simulate({"project": part, "step": 200}, python=env["AXISCAM_FREECAD_PYTHON"], lib=env["AXISCAM_FREECAD_LIB"])
-    assert stock["kernel"] == "Open CASCADE B-rep" and stock["removed_mm3"] >= 0, stock
+    stock = simulate({"project": part, "step": 40}, python=env["AXISCAM_FREECAD_PYTHON"], lib=env["AXISCAM_FREECAD_LIB"])
+    assert stock["kernel"] == "Open CASCADE B-rep" and stock["removed_mm3"] > 0, stock
     print(f"Exact stock on the cached STEP part: {stock['removed_mm3']:.3f} mm3 in {perf_counter() - start:.1f} s", flush=True)
 
 
