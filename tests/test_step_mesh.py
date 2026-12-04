@@ -170,6 +170,48 @@ class CachedStepMesh(unittest.TestCase):
         self.assertEqual([f["triangles_mm"] for f in cad["faces"]], [f["triangles_mm"] for f in inline["faces"]])
         self.assertEqual(cad["edges"], inline["edges"])
 
+    def test_python_tools_hand_cached_parts_to_the_native_engine(self):
+        # A STEP part read with the native engine lives in its mesh cache, also when small. The
+        # Python MCP tools and the Python CLI's NC readback hand it to the native engine.
+        from axiscam import agent
+
+        cad = self.read(0.05)
+        self.assertIn("mesh", cad)
+        job = dict(version=1, post="linuxcnc", feed_mm_min=1500, entry_feed_mm_min=300, spindle_rpm=12000)
+        part = {
+            "kind": "part", "version": 1, "name": "dome",
+            "setups": [{"id": "top", "wcs": 54, "origin_mm": [0, 0, 0], "model_origin_mm": [0, 0, 34],
+                        "model_axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "escape": "Z"}],
+            "tools": [{"id": "T1", "slot": 1, "role": "flat", "diameter_mm": 6, "flute_mm": 12,
+                       "stickout_mm": 20, "holder_diameter_mm": 20, "holder_length_mm": 30}],
+            "operations": [{"id": "rough", "tool": "T1", "setup": "top", "faces": ["Face1"], "limit_to_faces": True,
+                            "source_sha256": cad["sha256"], "source_deflection_mm": cad["deflection_mm"], "job": {
+                **job, "method": "mesh_rough", "parameters": {
+                    "mesh": [[[0, 0, -1], [1, 0, -1], [0, 1, -1]]], "mesh_origin": [0, 0, 0], "nx": 51, "ny": 51,
+                    "cell": 1, "base": -6, "dia": 6, "step": 3, "down": 3, "side": 0.3, "floor": 0.3, "safe": 4}}}],
+            "machine": {"model": "xyz", "park": [0, 0, 40, 0, 0], "pivot_mm": [0, 0, 0],
+                        "limits": [[-200, 200]] * 3 + [[-720, 720]] * 2, "linear_rate": 2400,
+                        "rotary_rate": 600, "bodies": [], "collision_pairs": [], "macros": [],
+                        "layout": "c_frame_table_xy"},
+            "cad": cad,
+        }
+        plan = agent.plan_toolpath(part)
+        self.assertEqual(plan["operations"][0]["plan"]["native_mesh"]["drive"], 32)
+        post = agent.postprocess(part)
+        self.assertIn("T1 M6", post["nc"])
+        verify = agent.verify_nc(part, nc=post["nc"])
+        self.assertEqual((verify["verification"], verify["lines"]), ("part_machine_word_readback", post["nc"].count("\n")))
+        self.assertIn("trace", agent.replay_rotary_nc(part, nc=post["nc"]))
+        self.assertGreater(agent.estimate_machining_time(part)["programmed_motion_s"], 0)
+        self.assertIn("operations", agent.recommend_cutting_data(part))
+        folder = Path(self.tmp.name)
+        source, program = folder / "dome.part.json", folder / "dome.ngc"
+        source.write_text(json.dumps(part))
+        program.write_text(post["nc"])
+        self.assertEqual(self.cli(sys.executable, "-m", "axiscam", "verify", str(source), "--nc", str(program)), verify)
+        replay = self.cli(sys.executable, "-m", "axiscam", "replay-nc", str(source), "--nc", str(program))
+        self.assertEqual(replay, self.cli(str(RUST), "replay-nc", str(source), "--nc", str(program)))
+
     def test_facet_planners_match_on_the_cache_and_inline(self):
         # Equidistant, scallop and rest-corner finishing on the cached dome plan as on the same
         # faces inline, up to the cache's single precision.

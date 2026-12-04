@@ -88,9 +88,20 @@ def main():
             raise ValueError("expected a project object")
         progress = report_progress if args.progress or os.environ.get("AXISCAM_PROGRESS") == "1" else None
         from . import native_engine
-        if args.command in ("plan", "simulate", "post", "estimate-time", "cutting-data") and native_engine.uses_mesh_cache(project):
+        if native_engine.uses_mesh_cache(project) and args.command in (
+                "plan", "simulate", "post", "estimate-time", "cutting-data", "stock-history",
+                "verify", "simulate-nc", "replay-nc"):
             # Large STL and STEP/IGES parts read with the native engine live in its mesh cache.
-            print(json.dumps(native_engine.delegate(args.command, project, progress is not None), separators=(",", ":"), allow_nan=False))
+            text = None
+            if args.command in ("verify", "simulate-nc", "replay-nc"):
+                if args.command != "replay-nc" and not args.nc and not args.nc_asset:
+                    parser.error(f"{args.command} requires --nc FILE or --nc-asset SHA256")
+                if args.nc:
+                    text = args.nc.read_text(encoding="utf-8")
+                elif args.nc_asset:
+                    text = asset_store.nc_text(None, args.nc_asset)
+            print(json.dumps(native_engine.delegate(args.command, project, progress is not None, nc=text),
+                             separators=(",", ":"), allow_nan=False))
             return
         if args.command == "asset-get":
             result = asset_store.get_asset(project.get("sha256"), project.get("offset", 0),

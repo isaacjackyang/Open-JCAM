@@ -25,6 +25,18 @@ class JobRevision(BaseModel):
 JobResultMode = Literal["inline", "summary", "assets"]
 
 
+def _cached(project):
+    """Parts on the native mesh cache (large STL, and STEP/IGES read with the native engine) are
+    planned and checked by the native engine; the Python core cannot read the cache."""
+    from .native_engine import uses_mesh_cache
+    return uses_mesh_cache(project)
+
+
+def _native(command, project, nc=None):
+    from .native_engine import delegate
+    return delegate(command, project, nc=nc)
+
+
 def job_report(report, mode):
     if mode == "inline" or "result" not in report:
         return report
@@ -82,17 +94,23 @@ def machining_materials() -> dict:
 @server.tool()
 def recommend_cutting_data(project:dict) -> dict:
     """Calculate operation starting values using the selected workpiece grade and assigned tools."""
+    if _cached(project):
+        return _native("cutting-data", project)
     return parts.cutting_report(project)
 
 @server.tool()
 def stock_history(project:dict) -> dict:
     """Return reversible stock-removal events on the part inspection grid."""
     from .stock_history import history
+    if _cached(project):
+        return _native("stock-history", project)
     return history(project)
 
 @server.tool()
 def estimate_machining_time(project:dict)->dict:
     """Estimate programmed motion plus configured tool and machine delays, by operation."""
+    if _cached(project):
+        return _native("estimate-time", project)
     return parts.estimate_time(project)
 
 @server.tool()
@@ -186,6 +204,8 @@ def project_schema() -> dict:
 @server.tool()
 def plan_toolpath(project: dict) -> dict:
     """Compute tool locations, joint angles or synchronized spindle phase for a catalog operation or mesh/centerline project."""
+    if _cached(project):
+        return _native("plan", project)
     if project.get("kind")=="part":return parts.plan(project)
     if "method" in project:
         return methods.plan(project)
@@ -199,10 +219,11 @@ def plan_toolpath(project: dict) -> dict:
 @server.tool()
 def simulate(project: dict) -> dict:
     """Simulate final stock and return the measured volume and grid dimensions."""
-    if project.get("kind")=="part":return parts.simulate(project)
+    if project.get("kind")=="part":
+        return _native("simulate", project) if _cached(project) else parts.simulate(project)
     if "method" in project:
-        report=feature_stock.simulate(project)
-        report.pop("stock_z_mm")
+        report=feature_stock.simulate(project) if not _cached(project) else _native("simulate", project)
+        report.pop("stock_z_mm", None)
         return report
     if project.get("strategy") == "ball_parallel":
         result = surface_stock.simulate(project)
@@ -220,9 +241,12 @@ def simulate(project: dict) -> dict:
 @server.tool()
 def postprocess(project: dict, store_nc: StrictBool = False) -> dict:
     """Generate and read back supported virtual milling, turning, tapping or rotary NC."""
-    result = parts.post(project) if project.get("kind") == "part" else nc.post(project)
+    if _cached(project):
+        result = _native("post", project)
+    else:
+        result = parts.post(project) if project.get("kind") == "part" else nc.post(project)
     if "readback" not in result:
-        result["readback"] = nc.verify(project, result["nc"])
+        result["readback"] = _native("verify", project, result["nc"]) if _cached(project) else nc.verify(project, result["nc"])
     if store_nc:
         result["nc_asset"] = asset_store.store_asset(result.pop("nc").encode("utf-8"))
     return result
@@ -266,13 +290,16 @@ def verify_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None 
     from .nc import verify
 
     text = asset_store.nc_text(nc, nc_asset_sha256)
+    if _cached(project):
+        return _native("verify", project, text)
     return parts.verify(project, text) if project.get("kind") == "part" else verify(project, text)
 
 
 @server.tool()
 def replay_rotary_nc(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
     """Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history."""
-    report = parts.replay_nc(project, asset_store.nc_text(nc, nc_asset_sha256))
+    text = asset_store.nc_text(nc, nc_asset_sha256)
+    report = _native("replay-nc", project, text) if _cached(project) else parts.replay_nc(project, text)
     report["trace"] = report.pop("plan")["trace"]
     return report
 
@@ -298,7 +325,8 @@ def plan_surface_motion(project: dict) -> dict:
 @server.tool()
 def simulate_nc_stock(project: dict, nc: str | None = None, nc_asset_sha256: str | None = None) -> dict:
     """Sweep the ball from verified LinuxCNC XYZAC text and locate positioning contacts by NC line."""
-    report = ac_nc.simulate(project, asset_store.nc_text(nc, nc_asset_sha256))
+    text = asset_store.nc_text(nc, nc_asset_sha256)
+    report = _native("simulate-nc", project, text) if _cached(project) else ac_nc.simulate(project, text)
     report["removed_cells"] = len(report.pop("removed"))
     return report
 

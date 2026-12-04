@@ -47,11 +47,16 @@ def uses_mesh_cache(project):
     return isinstance(p, dict) and any(isinstance(p.get(k), dict) for k in ("mesh", "surface_mesh"))
 
 
-def delegate(command, project, progress=False):
-    """Run a part or job command in the native engine, for projects on the mesh cache."""
+def delegate(command, project, progress=False, nc=None):
+    """Run a part or job command in the native engine, for projects on the mesh cache. NC
+    readback commands (verify, simulate-nc, replay-nc) take the NC text in `nc`."""
     with tempfile.TemporaryDirectory(prefix="open-jcam-", ignore_cleanup_errors=True) as folder:
         source = Path(folder) / "project.json"
         source.write_text(json.dumps(project, allow_nan=False), encoding="utf-8")
+        if nc is not None:
+            program = Path(folder) / "program.nc"
+            program.write_text(nc, encoding="utf-8")
+            return run([command, source, "--nc", program])
         if not progress:
             return run([command, source])
         result = subprocess.run([str(binary()), command, str(source), "--progress"], stdout=subprocess.PIPE)
