@@ -19,31 +19,50 @@ mod step;
 use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
+/// Ends the process once the result is written, without running C++ static destructors. Open
+/// CASCADE tears its type registry down at exit in an order that reads freed type names, which
+/// crashed the engine after a successful STEP or IGES read on hosts whose glibc picks the AVX-512
+/// strcmp (CI); nothing the engine needs runs at exit, and Rust values are dropped before this.
+fn finish(code: i32) -> ! {
+    use std::io::Write;
+    let _ = io::stdout().flush();
+    let _ = io::stderr().flush();
+    #[cfg(all(feature = "occt", not(target_arch = "wasm32")))]
+    {
+        extern "C" {
+            fn _exit(code: i32) -> !;
+        }
+        unsafe { _exit(code) }
+    }
+    #[allow(unreachable_code)]
+    std::process::exit(code)
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("mcp") {
         if let Err(e) = mcp::serve() {
             eprintln!("{e}");
-            std::process::exit(2);
+            finish(2);
         }
-        return;
+        finish(0);
     }
     #[cfg(not(target_arch = "wasm32"))]
     if args.get(1).map(String::as_str) == Some("serve") {
         if let Err(e) = serve::main(&args[2..]) {
             eprintln!("{e}");
-            std::process::exit(2);
+            finish(2);
         }
-        return;
+        finish(0);
     }
     if args.get(1).map(String::as_str) == Some("retained-worker") {
         let result = args.get(2).ok_or_else(|| "missing retained job ID".to_owned())
             .and_then(|id| retained_jobs::run_worker(id));
         if let Err(error) = result {
             eprintln!("{error}");
-            std::process::exit(2);
+            finish(2);
         }
-        return;
+        finish(0);
     }
     if std::env::var("AXISCAM_PROGRESS").as_deref() == Ok("1") || args.iter().any(|a| a == "--progress") {
         axiscam::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
@@ -198,10 +217,13 @@ fn main() {
         axiscam::run(command, &project)
     })();
     match result {
-        Ok(v) => println!("{v}"),
+        Ok(v) => {
+            println!("{v}");
+            finish(0)
+        }
         Err(e) => {
             eprintln!("{e}");
-            std::process::exit(2)
+            finish(2)
         }
     }
 }
