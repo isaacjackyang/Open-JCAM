@@ -1,5 +1,8 @@
 // Prepare native cylinder and trimmed spline passes from the CAD feature tree.
 'use strict';
+// Native face preparation and the A/C axis search are CPU-bound; the Windows runner with the
+// MSVC-built kernel needs well over a minute for the larger searches.
+const SEARCH = 5 * 60 * 1000;
 const h = require('./harness.cjs');
 const { expect } = h;
 
@@ -42,11 +45,11 @@ h.run(async ({ cleanup }) => {
   };
   const prepared = async () => {
     const [reply] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith('/prepare-native-face'), { timeout: 90000 }),
+      page.waitForResponse((r) => r.url().endsWith('/prepare-native-face'), { timeout: SEARCH }),
       calculate.click(),
     ]);
     h.assert(reply.ok(), await reply.text());
-    await page.waitForFunction("partDraft.operations.length || document.querySelector('.editor-feedback').textContent", null, { timeout: 90000 });
+    await page.waitForFunction("partDraft.operations.length || document.querySelector('.editor-feedback').textContent", null, { timeout: SEARCH });
     h.assert(await page.evaluate('partDraft.operations.length') === 1, await feedback.innerText().catch(() => ''));
   };
 
@@ -121,9 +124,9 @@ h.run(async ({ cleanup }) => {
   await newPass('STEP 原生面', null, { '跨距 (mm)': '1.2', '弦差 (mm)': '0.04', '淨空距離 (mm)': '1' }, 'setup');
   await search.check();
   await calculate.click();
-  await page.waitForFunction("partDraft.operations.length || document.querySelector('.editor-feedback').textContent", null, { timeout: 90000 });
+  await page.waitForFunction("partDraft.operations.length || document.querySelector('.editor-feedback').textContent", null, { timeout: SEARCH });
   h.assert(await page.evaluate('partDraft.operations.length') === 1, await feedback.innerText().catch(() => ''));
-  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: 90000 });
+  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });
   const plan = await page.evaluate(async () => (await nativeCall('plan', partDraft)).operations[0].plan);
   expect(plan.motion.ball_center_offset_mm).toBe(0.6);
   h.assert(plan.moves.slice(1).some((b, i) => b.kind === 'cut' && dist(plan.moves[i].axis, b.axis) > 0.1), 'the axis turns mid-pass');
@@ -144,7 +147,7 @@ h.run(async ({ cleanup }) => {
   await distance.fill('30');
   await turns.fill('4');
   await calculate.click();
-  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: 90000 });
+  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });
   await expect(page.getByText(/已驗證 [1-9]\d* 段側移進退刀/)).toBeVisible();
   await expect(page.getByText('單條進退刀最多 4 個轉折')).toBeVisible();
   h.assert(await page.evaluate('partDraft.operations[0].job.parameters.native_source.access_links.length') > 0, 'access links');
@@ -162,7 +165,7 @@ h.run(async ({ cleanup }) => {
   await changeAxis.check();
   await distance.fill('3');
   await calculate.click();
-  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: 90000 });
+  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });
   await expect(page.getByText('已驗證 4 段進退刀途中換姿')).toBeVisible();
   await expect(changeAxis).toBeChecked();
   await twin();
@@ -176,7 +179,7 @@ h.run(async ({ cleanup }) => {
   await search.check();
   await fixtureAxes.check();
   await calculate.click();
-  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: 90000 });
+  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });
   await expect(page.getByText('已納入 1 個場景治具搜尋刀軸')).toBeVisible();
   await expect(fixtureAxes).toBeChecked();
   const stats = await page.evaluate(async () => (await nativeCall('plan', partDraft)).operations[0].plan.fixture_routing);
