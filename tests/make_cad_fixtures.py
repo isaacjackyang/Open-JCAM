@@ -10,7 +10,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-PRELUDE = "import sys\nfrom pathlib import Path\n"
+PRELUDE = (
+    "import os, sys\nfrom pathlib import Path\n"
+    "sys.path.insert(0, os.environ.get('FREECAD_LIB', str(Path(sys.prefix) / 'lib')))\n"
+)
 
 SCRIPTS = {
     'spline': """
