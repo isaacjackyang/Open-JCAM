@@ -23,6 +23,20 @@ def run(command, cwd, env, request=None):
     return json.loads(result.stdout)
 
 
+def check_test_part(cad):
+    """The default test part: a 50 x 50 x 30 mm block, a spherical cap rising to Z36 from a
+    30 mm opening on top, and a rational B-spline dome recess 42 mm across and 8 mm deep below."""
+    surfaces = sorted(f["surface"] for f in cad["faces"])
+    assert surfaces == ["Part::GeomBSplineSurface"] + ["Part::GeomPlane"] * 6 + ["Part::GeomSphere"], surfaces
+    points = [p for f in cad["faces"] for t in f["triangles_mm"] for p in t]
+    lo = [min(p[k] for p in points) for k in range(3)]
+    hi = [max(p[k] for p in points) for k in range(3)]
+    assert all(math.isclose(a, b, abs_tol=1e-3) for a, b in zip(lo + hi, [-25, -25, 0, 25, 25, 36])), (lo, hi)
+    dome = next(f for f in cad["faces"] if f["surface"] == "Part::GeomBSplineSurface")
+    top = max(p[2] for t in dome["triangles_mm"] for p in t)
+    assert math.isclose(top, 8, abs_tol=0.06), top
+
+
 def main():
     python, lib = resolve_runtime()
     env = os.environ | {"AXISCAM_FREECAD_PYTHON": python, "AXISCAM_FREECAD_LIB": lib}
@@ -44,6 +58,7 @@ def main():
                 cad = run([*cli, method, str(source)], folder, env)
                 assert cad["kind"] == kind and cad["sha256"] == hashlib.sha256(raw).hexdigest()
                 assert cad["faces"] and cad["edges"]
+            check_test_part(run([*cli, "import-step", str(ROOT / "examples/TEST.step")], folder, env))
             stock = run([*cli, "exact-stock"], folder, env, part)
             assert stock["kernel"] == "Open CASCADE B-rep"
             assert math.isclose(stock["removed_mm3"], 32 + 4 * math.pi, abs_tol=1e-6)
