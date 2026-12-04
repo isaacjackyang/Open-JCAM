@@ -422,13 +422,14 @@ fn chains(mut segments: Lines) -> Vec<Vec<(Edge, Edge, usize)>> {
 pub(crate) fn plan(params: &Value) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(params["surface_mesh"].clone()).map_err(|e| e.to_string())?;
-    plan_on(params, &mesh, 1)
+    plan_on(params, &mesh, 1, 1)
 }
 
 /// Plan on facets given apart from the parameters, such as a cached mesh's selected faces.
-/// `scale` multiplies the workload budgets: 1 for inline faces, as the recipe library has it;
+/// `scale` multiplies the size budgets (facets, refined triangles, contours, cutter locations)
+/// and `work` the contact-test budgets: 1 for inline faces, as the recipe library has them;
 /// the native engine allows more on a cached mesh.
-pub(crate) fn plan_on(params: &Value, mesh: &[Tri], scale: usize) -> Result<Value> {
+pub(crate) fn plan_on(params: &Value, mesh: &[Tri], scale: usize, work: usize) -> Result<Value> {
     let seeds: Vec<[usize; 2]> = params["seed_edges"]
         .as_array()
         .unwrap()
@@ -451,7 +452,7 @@ pub(crate) fn plan_on(params: &Value, mesh: &[Tri], scale: usize) -> Result<Valu
         .collect::<Result<Vec<_>>>()?;
     let boxes: Vec<_> = mesh.iter().copied().map(bounds).collect();
     let index = FacetIndex::new(&boxes, (0..mesh.len()).collect());
-    let patch = patch(mesh, &seeds, &boxes, &index, scale)?;
+    let patch = patch(mesh, &seeds, &boxes, &index, work)?;
     let refined = refine(
         mesh,
         patch,
@@ -532,7 +533,7 @@ pub(crate) fn plan_on(params: &Value, mesh: &[Tri], scale: usize) -> Result<Valu
                     lift[i] = lift[i].max(h);
                     lift[i + 1] = lift[i + 1].max(h);
                 }
-                if cost > 2_000_000 * scale {
+                if cost > 2_000_000 * work {
                     return Err("operation workload exceeds budget".into());
                 }
             }

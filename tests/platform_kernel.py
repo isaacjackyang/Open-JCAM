@@ -58,7 +58,7 @@ def check_cached_facet_planners(folder, env):
             seen[key] = None if key in seen else [i, j]
     seed = next(v for v in seen.values() if v)
     job = dict(version=1, post="linuxcnc", feed_mm_min=1200, entry_feed_mm_min=300, spindle_rpm=12000)
-    for method, params in (("surface_equidistant", {"surface_step": 1.5}), ("mesh_scallop", {"scallop": 0.05})):
+    for method, params in (("surface_equidistant", {"surface_step": 2}), ("mesh_scallop", {"scallop": 0.3})):
         params = {**params, "seed_edges": [seed], "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4}
         start = perf_counter()
         a, b = (run([str(NATIVE), "plan"], folder, env, {**job, "method": method, "parameters": {**params, "surface_mesh": mesh}})

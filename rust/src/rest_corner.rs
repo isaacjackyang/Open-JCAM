@@ -163,12 +163,13 @@ fn offsets() -> Vec<(i64, i64)> {
 pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(p["surface_mesh"].clone()).map_err(|e| e.to_string())?;
-    plan_on(p, &mesh, progress, 1)
+    plan_on(p, &mesh, progress, 1, 1)
 }
 
 /// Plan on facets given apart from the parameters, such as a cached mesh's selected faces.
-/// `scale` multiplies the workload budgets: 1 for inline faces; more on a cached mesh.
-pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64), scale: usize) -> Result<Value> {
+/// `scale` multiplies the grid and cutter-location budgets and `work` the contact-test budget:
+/// 1 for inline faces; more on a cached mesh.
+pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64), scale: usize, work: usize) -> Result<Value> {
     let num = |k: &str| p[k].as_f64().ok_or(format!("missing {k}"));
     let r = num("dia")? / 2.;
     let big = num("previous_dia")? / 2.;
@@ -198,7 +199,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
         return Err("rest detection grid exceeds budget; increase the stepover".into());
     }
     let mut field = Field::new(mesh, lo, big + allow + 0.001, allow);
-    field.limit = CONTACT_LIMIT * scale as u64;
+    field.limit = CONTACT_LIMIT * work as u64;
     let xs: Vec<f64> = (0..nx).map(|i| lo[0] + i as f64 * g).collect();
     let ys: Vec<f64> = (0..ny).map(|j| lo[1] + j as f64 * g).collect();
     let mut small = Vec::with_capacity(ny);

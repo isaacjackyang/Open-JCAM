@@ -51,11 +51,11 @@ fn covers(tri: Tri, segments: &[Segment], r: f64, budget: &mut i64, depth: usize
 pub fn plan(p: &Value) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(p["surface_mesh"].clone()).map_err(|e| e.to_string())?;
-    plan_on(p, &mesh, 1)
+    plan_on(p, &mesh, 1, 1)
 }
 
 /// Plan on facets given apart from the parameters, such as a cached mesh's selected faces.
-pub fn plan_on(p: &Value, mesh: &[Tri], scale: usize) -> Result<Value> {
+pub fn plan_on(p: &Value, mesh: &[Tri], scale: usize, work: usize) -> Result<Value> {
     let h = p["scallop"].as_f64().unwrap();
     let r = p["dia"].as_f64().unwrap() / 2.;
     if h <= 0.001 || h >= r {
@@ -68,7 +68,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], scale: usize) -> Result<Value> {
     }
     for _ in 0..5 {
         job["surface_step"] = json!(step);
-        let mut result = geodesic::plan_on(&job, mesh, scale)?;
+        let mut result = geodesic::plan_on(&job, mesh, scale, work)?;
         let moves = result["moves"].as_array().unwrap();
         let ball = |m: &Value| -> P {
             let q = &m["xyz"];
@@ -84,7 +84,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], scale: usize) -> Result<Value> {
             .map(|m| (ball(&m[0]), ball(&m[1])))
             .collect();
         let mut ok = true;
-        let mut budget = 8_000_000 * scale as i64;
+        let mut budget = 8_000_000 * work as i64;
         for &f in mesh {
             let n = geodesic::normal(f)?;
             let t = f

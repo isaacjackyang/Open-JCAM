@@ -19,8 +19,11 @@ pub const MAX_GRID: usize = 2000;
 /// Methods that accept a cached-mesh handle.
 pub const METHODS: [&str; 7] =
     ["mesh_rough", "mesh_radial", "mesh_spiral", "mesh_steep_shallow", "surface_equidistant", "mesh_scallop", "mesh_rest_corner"];
-/// How many times the inline workload budgets the recipe planners get on a cached mesh.
+/// How many times the inline budgets the recipe planners get on a cached mesh: size budgets
+/// (refined triangles, grid nodes, cutter locations), which bound memory, and contact-test
+/// budgets, which only bound time on the desktop.
 const FACET_PLANNER_SCALE: usize = 50;
+const FACET_PLANNER_WORK: usize = 1000;
 /// Methods planned by the recipe planners on the selected faces alone.
 const FACET_PLANNERS: [&str; 3] = ["surface_equidistant", "mesh_scallop", "mesh_rest_corner"];
 
@@ -1005,13 +1008,13 @@ pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
         drop(s);
         let mut p = p.clone();
         let mut result = match method {
-            "mesh_rest_corner" => crate::rest_corner::plan_on(&p, &mesh, &mut |st, d, t| report_progress(st, d, t), FACET_PLANNER_SCALE)?,
+            "mesh_rest_corner" => crate::rest_corner::plan_on(&p, &mesh, &mut |st, d, t| report_progress(st, d, t), FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?,
             _ => {
                 p["seed_edges"] = json!([first_boundary(&mesh)?]);
                 if method == "mesh_scallop" {
-                    crate::scallop_mesh::plan_on(&p, &mesh, FACET_PLANNER_SCALE)?
+                    crate::scallop_mesh::plan_on(&p, &mesh, FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?
                 } else {
-                    crate::geodesic::plan_on(&p, &mesh, FACET_PLANNER_SCALE)?
+                    crate::geodesic::plan_on(&p, &mesh, FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?
                 }
             }
         };
