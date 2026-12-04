@@ -1,4 +1,6 @@
 mod ac_nc;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bigmesh;
 mod access;
 mod feature_nc;
 mod direction;

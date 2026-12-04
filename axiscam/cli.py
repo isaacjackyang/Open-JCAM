@@ -65,9 +65,9 @@ def main():
             print(json.dumps(asset_store.store_file(args.project)))
             return
         if args.command=="import-stl":
-            from .stl_import import import_bytes
+            from .native_engine import import_stl
             if not args.project:parser.error("import-stl requires an STL file")
-            print(json.dumps(import_bytes(args.project.read_bytes(),args.project.name,args.stl_unit),ensure_ascii=False,allow_nan=False));return
+            print(json.dumps(import_stl(args.project,args.project.name,args.stl_unit),ensure_ascii=False,allow_nan=False));return
         if args.command=="import-hypermill":
             from .hypermill import import_bytes as read_dwg
             if not args.project:parser.error("import-hypermill requires a DWG file")
