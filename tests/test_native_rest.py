@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from axiscam import ac_nc, asset_store, milling_stock, parts
 from axiscam.step_import import import_file, prepare_native
-from native_spline_fixture import FREECAD, generate_cavity_case
+from native_spline_fixture import MODELS, generate_cavity_case
+from native_spline_fixture import native_cad
+import_file, prepare_native = native_cad(import_file, prepare_native)
 from test_engine import ROOT, fixture, rust
 from test_methods import near_tree
 
@@ -49,7 +51,7 @@ def cutting_rows(trace):
     return [row for row in trace if row["kind"] in ("entry", "cut")]
 
 
-@unittest.skipUnless(FREECAD, "requires FreeCAD")
+@unittest.skipUnless(MODELS, "requires FreeCAD or the committed CAD models")
 class NativeRest(unittest.TestCase):
     def test_deep_trough_rejoins_within_a_single_pass(self):
         project = fixture("indexed-side.part.json")

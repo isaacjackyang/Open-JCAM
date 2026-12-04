@@ -15,25 +15,22 @@ jobs:
   engines:
     name: Engines and MCP (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install Open-JCAM
-        run: python -m pip install .
-      - name: Build and test Rust
+      # Unit, integration and acceptance tests against the built executable; no Python.
+      - name: Build and test the native engine
         run: |
           rustup default stable
           cargo build --release --locked --manifest-path rust/Cargo.toml
-          cargo test --locked --manifest-path rust/Cargo.toml
-      - name: Test engine parity, workpieces and MCP
-        run: python -m unittest discover -s tests -v
+          cargo test --release --locked --manifest-path rust/Cargo.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Smoke-test the large STL benchmark
         shell: bash
         run: |
@@ -49,85 +46,45 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          miniforge-version: latest
-          channels: conda-forge
-          activate-environment: open-jcam-kernel
-          python-version: '3.12'
-          conda-remove-defaults: true
-      - name: Install FreeCAD and Open-JCAM
-        run: |
-          conda install --yes 'freecad=1.1.3' 'python=3.12'
-          python -m pip install .
-      - name: Build native Rust bridge
-        run: cargo build --release --locked --manifest-path rust/Cargo.toml
-      - name: Check CAD and precise simulation with the installed kernel
-        run: |
-          python scripts/open_workbench.py --check-freecad
-          python tests/platform_kernel.py
-          OPEN_JCAM_CAD_KERNEL=freecad python -m unittest discover -s tests -p test_exact_stock.py -v
-          OPEN_JCAM_CAD_KERNEL=freecad python -m unittest discover -s tests -p test_cad_rebind.py -v
-      # Open CASCADE linked into the native engine: STEP/IGES and exact stock without FreeCAD.
-      # The static OCCT build is cached; a fresh one takes most of an hour.
+      # Open CASCADE linked into the native engine: STEP/IGES, exact stock, native faces and CAD
+      # revisions without FreeCAD. The static OCCT build is cached; a fresh one takes most of an hour.
       - name: Restore the Open CASCADE build
         id: occt
         uses: actions/cache/restore@v4
         with:
           path: rust/target/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v1
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v2
       - name: Build the native engine with Open CASCADE linked in
-        run: cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+        shell: bash
+        run: |
+          rustup default stable
+          cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
       - name: Save the Open CASCADE build
         if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/OCCT/include/Standard_Version.hxx') != ''
         uses: actions/cache/save@v4
         with:
           path: rust/target/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v1
-      - name: Compare the linked kernel with FreeCAD
-        run: |
-          python -c "import FreeCAD, Part; print('FreeCAD', FreeCAD.Version()[:3], 'Open CASCADE', Part.OCC_VERSION)" || true
-          python -m unittest discover -s tests -p test_exact_stock.py -v
-          python -m unittest discover -s tests -p test_cad_rebind.py -v
-          python -m unittest discover -s tests -p "test_native_*.py" -v
-          python -m unittest discover -s tests -p test_methods.py -v
-          python tests/platform_occt.py
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v2
+      - name: Test with the linked kernel, CAD acceptance cases included
+        shell: bash
+        run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
 
-  # Builds the committed CAD fixtures of acceptance/inputs/cad with FreeCAD; removed once they are in.
-  cad-fixtures:
+  # The Python reference core until it is removed (SDD §12 G4); the native engine no longer needs it.
+  python-reference:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: actions/setup-python@v5
         with:
-          miniforge-version: latest
-          channels: conda-forge
-          activate-environment: open-jcam-fixtures
           python-version: '3.12'
-          conda-remove-defaults: true
-      - name: Build the fixtures with FreeCAD
+      - name: Test the Python reference core against the native engine
         run: |
-          conda install --yes 'freecad=1.1.3' 'python=3.12'
-          export FREECAD_LIB="$(dirname "$(find "$CONDA_PREFIX" -name 'FreeCAD*.so' | head -1)")"
-          echo "FreeCAD module in $FREECAD_LIB"
-          python tests/make_cad_fixtures.py "$RUNNER_TEMP/cad"
-          ls -l "$RUNNER_TEMP/cad"
-          tar -czf "$RUNNER_TEMP/cad.tgz" -C "$RUNNER_TEMP/cad" .
-          sha256sum "$RUNNER_TEMP/cad.tgz"
-          base64 -w 100 "$RUNNER_TEMP/cad.tgz" | sed 's/^/FIXTURE:/'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cad-fixtures
-          path: ${{ runner.temp }}/cad
+          python -m pip install .
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          python -m unittest discover -s tests -v
 
   workbench:
     runs-on: ubuntu-latest

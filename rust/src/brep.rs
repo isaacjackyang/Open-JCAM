@@ -59,6 +59,7 @@ extern "C" {
     fn ojc_child(id: u64, i: i32) -> u64;
     fn ojc_is_inside(id: u64, p: *const f64, tolerance: f64, check_face: i32) -> i32;
     fn ojc_distance(a: u64, b: u64) -> f64;
+    fn ojc_face_contains(id: u64, u: f64, v: f64, tolerance: f64) -> i32;
     fn ojc_edge_range(id: u64, out: *mut f64) -> i32;
     fn ojc_edge_value(id: u64, t: f64, out: *mut f64) -> i32;
     fn ojc_pcurve(face: u64, edge: u64, out: *mut f64) -> i32;
@@ -312,6 +313,10 @@ impl Shape {
     /// FreeCAD's isInside(p, tolerance, check_face).
     pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
         Ok(status(unsafe { ojc_is_inside(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
+    }
+    /// Whether the surface parameter (u, v) of a face lies inside or on its trimming boundary.
+    pub fn face_contains(&self, u: f64, v: f64, tolerance: f64) -> Result<bool> {
+        Ok(status(unsafe { ojc_face_contains(self.0, u, v, tolerance) })? == 1)
     }
     /// FreeCAD's distToShape(other)[0].
     pub fn distance(&self, other: &Shape) -> Result<f64> {

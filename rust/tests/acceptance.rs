@@ -1,7 +1,7 @@
 //! Runs the language-neutral acceptance files in `acceptance/` against the native executable.
 //! The format is described in `acceptance/README.md`.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -369,6 +369,17 @@ fn check(doc: &Value, c: &Value, case: &Case) -> R<()> {
             }
             near(&actual, &golden, tol, rel, &at)?;
         }
+        if let Some(g) = c.get("fingerprint").and_then(Value::as_str) {
+            let print = fingerprint(v);
+            if std::env::var("ACCEPTANCE_RECORD").as_deref() == Ok("1") {
+                let target = root().join(g);
+                std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+                std::fs::write(&target, serde_json::to_string(&print).unwrap() + "\n").map_err(|e| e.to_string())?;
+            } else {
+                let golden: Value = serde_json::from_slice(&read_file(g)?).map_err(|e| e.to_string())?;
+                near(&print, &golden, c.get("tol").and_then(Value::as_f64).unwrap_or(1e-6), c.get("rel").and_then(Value::as_f64).unwrap_or(1e-8), &at)?;
+            }
+        }
         if let Some(m) = c.get("min") {
             let (x, m) = (number(v, &at)?, number(m, "min")?);
             if x < m - tol {
@@ -534,4 +545,52 @@ fn acceptance_files() {
         failures.len()
     );
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// A compact, order-sensitive summary of a large result: arrays longer than eight elements
+/// become their length, the count, sum, absolute sum, index-weighted mean, minimum and maximum
+/// of their numbers, a digest of their text, booleans and nulls, and summaries of their first
+/// and last elements; objects and short arrays keep their shape.
+fn fingerprint(v: &Value) -> Value {
+    fn leaves(v: &Value, nums: &mut Vec<f64>, text: &mut String) {
+        match v {
+            Value::Number(n) => nums.push(n.as_f64().unwrap_or(0.0)),
+            Value::String(s) => {
+                text.push_str(s);
+                text.push('\u{1f}');
+            }
+            Value::Array(a) => a.iter().for_each(|x| leaves(x, nums, text)),
+            Value::Object(m) => m.iter().for_each(|(k, x)| {
+                text.push_str(k);
+                text.push(':');
+                leaves(x, nums, text)
+            }),
+            other => {
+                text.push_str(&other.to_string());
+                text.push('\u{1f}');
+            }
+        }
+    }
+    match v {
+        Value::Array(a) if a.len() > 8 => {
+            let (mut nums, mut text) = (Vec::new(), String::new());
+            leaves(v, &mut nums, &mut text);
+            let n = nums.len().max(1) as f64;
+            json!({
+                "$len": a.len(),
+                "$numbers": nums.len(),
+                "$sum": nums.iter().sum::<f64>(),
+                "$abs": nums.iter().map(|x| x.abs()).sum::<f64>(),
+                "$moment": nums.iter().enumerate().map(|(i, x)| (i + 1) as f64 * x).sum::<f64>() / n,
+                "$min": nums.iter().cloned().fold(f64::INFINITY, f64::min).min(f64::MAX),
+                "$max": nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max).max(f64::MIN),
+                "$text": axiscam::stl::sha256_hex(text.as_bytes()),
+                "$first": fingerprint(&a[0]),
+                "$last": fingerprint(&a[a.len() - 1]),
+            })
+        }
+        Value::Array(a) => Value::Array(a.iter().map(fingerprint).collect()),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), fingerprint(x))).collect()),
+        other => other.clone(),
+    }
 }

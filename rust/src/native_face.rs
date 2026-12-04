@@ -810,7 +810,11 @@ impl Spline<'_> {
         let section_point = edge.edge_value(t)?;
         let (u, v) = self.face.surface_parameter(section_point)?;
         let (point, axis) = self.face.face_point(u, v)?;
-        if dist(point, section_point) > self.point_tol || !self.face.is_inside(point, self.point_tol, true)? {
+        // The 3D classifier can miss a point on a trimmed spline face's boundary (a section
+        // edge ends there); the UV classifier of the face decides those.
+        if dist(point, section_point) > self.point_tol
+            || !(self.face.is_inside(point, self.point_tol, true)? || self.face.face_contains(u, v, self.point_tol)?)
+        {
             return value("native spline section could not be evaluated on the trimmed face");
         }
         if axis[2] < 0.1 && !self.o.axis_search {

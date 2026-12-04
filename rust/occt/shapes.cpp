@@ -36,6 +36,8 @@
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <gp_Pnt2d.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_Curve.hxx>
@@ -695,6 +697,14 @@ int ojc_is_inside(std::uint64_t id, const double* p, double tolerance, int check
         BRepClass3d_SolidClassifier c(get(id));
         c.Perform(pnt(p), tolerance);
         return (c.State() == TopAbs_IN || (check_face && c.IsOnAFace())) ? 1.0 : 0.0;
+    }, -1.0));
+}
+
+// Whether the surface parameter (u, v) lies inside or on the trimming boundary of a face.
+int ojc_face_contains(std::uint64_t id, double u, double v, double tolerance) {
+    return static_cast<int>(guarded_value([&] {
+        BRepClass_FaceClassifier c(TopoDS::Face(get(id)), gp_Pnt2d(u, v), tolerance);
+        return (c.State() == TopAbs_IN || c.State() == TopAbs_ON) ? 1.0 : 0.0;
     }, -1.0));
 }
 

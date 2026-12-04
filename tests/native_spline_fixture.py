@@ -1,8 +1,29 @@
 """Build native trimmed patches and troughs for geometry and workbench regressions."""
 
+import shutil
 import subprocess
+from pathlib import Path
 
 from axiscam.freecad_runtime import kernel_command, resolve_runtime
+
+# The models below, built once with FreeCAD 1.1.3 by tests/make_cad_fixtures.py.
+COMMITTED = Path(__file__).resolve().parents[1] / "acceptance/inputs/cad"
+SETS = {
+    "spline": ["trim.step", "trim.igs", "blocked.step"],
+    "cavity": ["trough.step", "trough.igs", "bowl.step"],
+    "axis_search": ["search-roof.step", "search-side-exit.step", "search-closed.step", "search-continuous.step",
+                    "search-swivel.step", "search-baffled-exit.step", "search-undercut.step", "search-undercut.igs"],
+    "caps": ["cap.step", "cap.igs", "seam.step", "inside.step"],
+}
+
+
+def committed(name, directory):
+    """Copy a committed model set into directory; False when it is not in the checkout."""
+    if not all((COMMITTED / f).is_file() for f in SETS[name]):
+        return False
+    for f in SETS[name]:
+        shutil.copy(COMMITTED / f, Path(directory) / f)
+    return True
 
 
 def freecad_runtime():
@@ -15,6 +36,7 @@ def freecad_runtime():
 # Any FreeCAD the engine could use builds the regression models: a system install or conda's.
 RUNTIME = freecad_runtime()
 FREECAD = RUNTIME is not None
+MODELS = FREECAD or all((COMMITTED / f).is_file() for names in SETS.values() for f in names)
 
 
 def run_freecad(source, *args, **options):
@@ -25,6 +47,8 @@ def run_freecad(source, *args, **options):
 
 
 def generate_spline_cases(directory):
+    if committed('spline', directory):
+        return
     run_freecad("""
 import sys
 from pathlib import Path
@@ -46,6 +70,8 @@ Part.Compound([patch, obstacle]).exportStep(str(folder / 'blocked.step'))
 
 
 def generate_cavity_case(directory):
+    if committed('cavity', directory):
+        return
     run_freecad("""
 import math
 from pathlib import Path
@@ -70,6 +96,8 @@ patch.exportStep(str(folder / 'bowl.step'))
 
 
 def generate_axis_search_cases(directory):
+    if committed('axis_search', directory):
+        return
     run_freecad("""
 import math
 from pathlib import Path
@@ -116,3 +144,33 @@ bottom = extrude_arc(start, mid, end, V(x,0,-13), V(-x,0,-13)).common(Part.makeB
 covers = [Part.makeBox(10.3,42,.7,V(x,-20,-3.6)) for x in (-18.3,8)]
 Part.Compound([bottom,*covers]).exportStep(str(folder / 'search-continuous.step'))
 """, directory)
+
+
+def native_cad(import_file, prepare_native):
+    """The engine's linked Open CASCADE in place of FreeCAD for reading models and sampling
+    faces, when no FreeCAD runtime is installed; otherwise the given reference functions."""
+    import json
+    import os
+    import sys
+
+    engine = Path(__file__).resolve().parents[1] / "rust/target/release" / ("open-jcam.exe" if sys.platform == "win32" else "open-jcam")
+    linked = engine.is_file() and subprocess.run([str(engine), "occt-version"], capture_output=True).returncode == 0
+    if FREECAD or not linked:
+        return import_file, prepare_native
+
+    def run(args, payload=None):
+        p = subprocess.run([str(engine), *args], input=payload, capture_output=True, text=True, env=os.environ.copy())
+        if p.returncode:
+            raise ValueError(p.stderr.strip())
+        return json.loads(p.stdout)
+
+    def read(path, reader=None, deflection_mm=0.05, mesh_out=None):
+        command = "import-iges" if Path(path).suffix.lower() in (".igs", ".iges") else "import-step"
+        return run([command, str(path), "--deflection-mm", str(deflection_mm)])
+
+    def prepare(request, *, inline=None, python=None, lib=None):
+        if inline is not None:
+            request = request | {"exchange_base64": inline}
+        return run(["prepare-native-face"], json.dumps(request))
+
+    return read, prepare

@@ -77,6 +77,27 @@ fn main() {
             #[cfg(not(feature = "occt"))]
             return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
         }
+        if command == "brep-distance" {
+            // Test oracle: least distance from each point to a STEP or IGES shape, with the
+            // linked Open CASCADE (BRepExtrema). Usage: brep-distance <model> <points.json>.
+            #[cfg(feature = "occt")]
+            {
+                let model = std::path::Path::new(args.get(2).ok_or("brep-distance requires a STEP or IGES file")?);
+                let text = std::fs::read_to_string(args.get(3).ok_or("brep-distance requires a JSON list of points")?)
+                    .map_err(|e| e.to_string())?;
+                let points: Vec<[f64; 3]> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                let iges = model.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("igs") || e.eq_ignore_ascii_case("iges"));
+                let shape = brep::Shape::read(model, iges).map_err(|e| e.to_string())?;
+                let mut distances = Vec::with_capacity(points.len());
+                for p in points {
+                    distances.push(brep::Shape::vertex(p).and_then(|v| v.distance(&shape)).map_err(|e| e.to_string())?);
+                }
+                let min = distances.iter().cloned().fold(f64::INFINITY, f64::min);
+                return Ok(serde_json::json!({"distances_mm": distances, "min_mm": min}));
+            }
+            #[cfg(not(feature = "occt"))]
+            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+        }
         if command == "import-cad" {
             // A STEP or IGES import request as JSON: step_base64, source_name, deflection_mm,
             // solid and include_original, as the workbench and the Python CLI send it.

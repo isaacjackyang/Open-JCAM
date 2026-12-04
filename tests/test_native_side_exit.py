@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from axiscam import ac_nc, asset_store, methods, parts
 from axiscam.step_import import import_file, prepare_native
-from native_spline_fixture import FREECAD, generate_axis_search_cases
+from native_spline_fixture import MODELS, generate_axis_search_cases
+from native_spline_fixture import native_cad
+import_file, prepare_native = native_cad(import_file, prepare_native)
 from test_engine import fixture, rust
 from test_fixture_routing import clamp
 from test_methods import near_tree
@@ -60,7 +62,7 @@ def scene_axis_fixture(source):
     return part, request, [[[x-.02 for x in low],[x+.02 for x in high]]]
 
 
-@unittest.skipUnless(FREECAD, "requires FreeCAD")
+@unittest.skipUnless(MODELS, "requires FreeCAD or the committed CAD models")
 class SideExit(unittest.TestCase):
     def test_scene_fixture_axes_preserve_contacts_and_all_six_passes(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR":directory}):
