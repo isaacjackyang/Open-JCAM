@@ -9,19 +9,30 @@ from unittest.mock import patch
 
 from axiscam import asset_store, methods, parts
 from axiscam.cad_rebind import compare
+from axiscam.freecad_runtime import kernel_command, resolve_runtime
 from axiscam.step_import import import_file
 from test_engine import fixture, rust
+
+
+def freecad_runtime():
+    try:
+        return resolve_runtime()
+    except ValueError:
+        return None
+
+
+RUNTIME = freecad_runtime()
 
 
 def build_revisions(directory):
     script = """
 import sys
 from pathlib import Path
-sys.path.insert(0,'/usr/lib/freecad/lib')
+sys.path.insert(0,sys.argv[1])
 import FreeCAD as FC
 import Part
 
-root=Path(sys.argv[1])
+root=Path(sys.argv[2])
 base=Part.makeBox(12,8,4,FC.Vector(0,0,-4))
 added=Part.makeBox(3,2,4,FC.Vector(20,0,-4))
 bored=base.cut(Part.makeCylinder(.8,4,FC.Vector(6,4,-4)))
@@ -30,7 +41,8 @@ Part.Compound([added,base]).exportStep(str(root/'renumbered.step'))
 Part.Compound([added,bored]).exportStep(str(root/'bored.step'))
 Part.Compound([base,base.copy()]).exportStep(str(root/'duplicate.step'))
 """
-    subprocess.run(["/usr/bin/python3","-c",script,str(directory)],check=True,capture_output=True)
+    python, lib = RUNTIME
+    subprocess.run(kernel_command(python, lib, script, lib, str(directory)), check=True, capture_output=True)
 
 
 def top_face(cad):
@@ -55,7 +67,9 @@ def bound_part(cad):
     return p
 
 
-@unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires native OCCT")
+# The FreeCAD worker and the native engine (FreeCAD's worker too, or its linked Open CASCADE when
+# built with --features occt) must agree.
+@unittest.skipUnless(RUNTIME, "requires FreeCAD")
 class CADRebind(unittest.TestCase):
     def test_native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"OPEN_JCAM_DATA_DIR":tmp}):
@@ -109,3 +123,44 @@ class CADRebind(unittest.TestCase):
                 for calculate in (parts.plan,lambda q:rust("plan",q)):
                     with self.assertRaisesRegex(ValueError,message):
                         calculate(changed)
+
+
+def linked_occt():
+    from test_engine import NATIVE
+    return NATIVE.is_file() and subprocess.run([str(NATIVE), "occt-version"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(linked_occt(), "requires the native engine with Open CASCADE linked in")
+class LinkedRebind(unittest.TestCase):
+    def revision(self, name):
+        import base64, hashlib
+        data = (Path(__file__).parents[1] / "examples" / name).read_bytes()
+        return {"kind": "iges_topology" if name.endswith(".igs") else "step_topology",
+                "sha256": hashlib.sha256(data).hexdigest(), "exchange_base64": base64.b64encode(data).decode()}
+
+    def test_identical_revisions_match_in_place_and_moved_ones_change(self):
+        for name, faces, edges in (("drill-plate.step", 10, 18), ("cylindrical-cap.step", 5, 9),
+                                   ("open-cylinder.igs", 1, 4)):
+            same = self.revision(name)
+            ids = {"faces": [f"Face{i}" for i in range(1, faces + 2)], "edges": [f"Edge{i}" for i in range(1, edges + 2)]}
+            result = rust("compare-cad", {"previous": same, "current": same, **ids})
+            for key, count in (("faces", faces), ("edges", edges)):
+                report = result[key]
+                inside = [report[name] for name in ids[key][:count]]
+                self.assertEqual({r.get("status") for r in inside}, {"matched"}, name)
+                self.assertTrue(all(r["id"] == n for r, n in zip(inside, ids[key])), name)
+                self.assertEqual(report[ids[key][-1]], {"status": "changed"})
+            moved = same | {"exchange_placement": {"rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "offset_mm": [0, 0, 1]}}
+            result = rust("compare-cad", {"previous": same, "current": moved, **ids})
+            self.assertEqual({r["status"] for k in ("faces", "edges") for r in result[k].values()}, {"changed"})
+            result = rust("compare-cad", {"previous": moved, "current": moved, "faces": ["Face1"]})
+            self.assertEqual(result["faces"]["Face1"], {"status": "matched", "id": "Face1"})
+
+    def test_invalid_requests_are_refused(self):
+        same = self.revision("drill-plate.step")
+        flipped = same | {"exchange_placement": {"rotation": [[1, 0, 0], [0, 1, 0], [0, 0, -1]], "offset_mm": [0, 0, 0]}}
+        for request, message in (({"previous": same, "current": same, "faces": ["Face0"]}, "invalid CAD entity IDs"),
+                                 ({"previous": same, "current": flipped}, "preserve orientation"),
+                                 ({"previous": same, "current": same | {"sha256": "0" * 64}}, "hash mismatch")):
+            with self.assertRaisesRegex(Exception, message):
+                rust("compare-cad", request)

@@ -43,6 +43,13 @@ extern "C" {
     fn ojc_free_doubles(p: *mut f64);
     fn ojc_read(path: *const c_char, iges: i32) -> u64;
     fn ojc_sewn(id: u64) -> u64;
+    fn ojc_length(id: u64) -> f64;
+    fn ojc_is_degenerated(id: u64) -> i32;
+    fn ojc_curve_type(id: u64) -> *const c_char;
+    fn ojc_edge_points(id: u64, n: i32, out: *mut f64) -> i32;
+    fn ojc_uv_bounds(id: u64, out: *mut f64) -> i32;
+    fn ojc_face_point(id: u64, u: f64, v: f64, point: *mut f64, normal: *mut f64) -> i32;
+    fn ojc_surface_parameter(id: u64, p: *const f64, uv: *mut f64) -> i32;
 }
 
 /// Subshape kinds, as occt/shapes.cpp numbers them.
@@ -51,6 +58,7 @@ pub enum Kind {
     Solid = 0,
     Shell = 1,
     Face = 2,
+    Edge = 4,
 }
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -208,6 +216,55 @@ impl Shape {
     pub fn bounds(&self) -> Option<Bounds> {
         let mut b = [0.0; 6];
         (unsafe { ojc_bounds(self.0, b.as_mut_ptr()) } == 1).then_some(b)
+    }
+    pub fn edges(&self) -> Result<Vec<Shape>> {
+        self.subshapes(Kind::Edge)
+    }
+    /// An edge's length.
+    pub fn length(&self) -> Result<f64> {
+        let v = unsafe { ojc_length(self.0) };
+        if v < 0.0 { Err(error()) } else { Ok(v) }
+    }
+    pub fn is_degenerated(&self) -> bool {
+        unsafe { ojc_is_degenerated(self.0) == 1 }
+    }
+    /// The FreeCAD TypeId of an edge's curve.
+    pub fn curve_type(&self) -> String {
+        unsafe { CStr::from_ptr(ojc_curve_type(self.0)) }.to_string_lossy().into_owned()
+    }
+    /// n points evenly spaced by arc length, as Edge.discretize(Number=n).
+    pub fn edge_points(&self, n: usize) -> Result<Vec<V>> {
+        let mut out = vec![0.0; 3 * n];
+        let m = unsafe { ojc_edge_points(self.0, n as i32, out.as_mut_ptr()) };
+        if m < 0 {
+            return Err(error());
+        }
+        Ok(out.chunks_exact(3).take(m as usize).map(|p| [p[0], p[1], p[2]]).collect())
+    }
+    /// A face's parameter range [u0, u1, v0, v1].
+    pub fn uv_bounds(&self) -> Result<[f64; 4]> {
+        let mut b = [0.0; 4];
+        if unsafe { ojc_uv_bounds(self.0, b.as_mut_ptr()) } != 1 {
+            return Err(error());
+        }
+        Ok(b)
+    }
+    /// The point and orientation-aware normal of a face at (u, v), as valueAt and normalAt; an
+    /// error where the normal is undefined.
+    pub fn face_point(&self, u: f64, v: f64) -> Result<(V, V)> {
+        let (mut p, mut n) = ([0.0; 3], [0.0; 3]);
+        if unsafe { ojc_face_point(self.0, u, v, p.as_mut_ptr(), n.as_mut_ptr()) } != 1 {
+            return Err(error());
+        }
+        Ok((p, n))
+    }
+    /// The parameters of the nearest point of a face's untrimmed surface, as Surface.parameter.
+    pub fn surface_parameter(&self, p: V) -> Result<(f64, f64)> {
+        let mut uv = [0.0; 2];
+        if unsafe { ojc_surface_parameter(self.0, p.as_ptr(), uv.as_mut_ptr()) } != 1 {
+            return Err(error());
+        }
+        Ok((uv[0], uv[1]))
     }
     /// The FreeCAD TypeId of a face's surface.
     pub fn surface_type(&self) -> String {

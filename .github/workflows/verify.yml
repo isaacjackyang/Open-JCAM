@@ -72,6 +72,7 @@ jobs:
           python scripts/open_workbench.py --check-freecad
           python tests/platform_kernel.py
           OPEN_JCAM_CAD_KERNEL=freecad python -m unittest discover -s tests -p test_exact_stock.py -v
+          OPEN_JCAM_CAD_KERNEL=freecad python -m unittest discover -s tests -p test_cad_rebind.py -v
       # Open CASCADE linked into the native engine: STEP/IGES and exact stock without FreeCAD.
       # The static OCCT build is cached; a fresh one takes most of an hour.
       - name: Restore the Open CASCADE build
@@ -92,6 +93,7 @@ jobs:
         run: |
           python -c "import FreeCAD, Part; print('FreeCAD', FreeCAD.Version()[:3], 'Open CASCADE', Part.OCC_VERSION)" || true
           python -m unittest discover -s tests -p test_exact_stock.py -v
+          python -m unittest discover -s tests -p test_cad_rebind.py -v
           python tests/platform_occt.py
 
   workbench:

@@ -172,6 +172,10 @@ pub fn compare_cad(request: &Value) -> Result<Value, String> {
         }
         descriptor[key] = revision;
     }
+    #[cfg(feature = "occt")]
+    if linked_kernel() {
+        return crate::rebind::compare(&descriptor);
+    }
     run_occt(&descriptor, include_str!("../../axiscam/cad_rebind_worker.py"))
 }
 

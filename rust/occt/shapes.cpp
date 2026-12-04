@@ -2,6 +2,13 @@
 // CAD comparisons need, as FreeCAD's Part module offers it. Shapes live in a registry and are
 // passed as nonzero handles; 0 reports an error, read with ojc_last_error.
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepLProp_SLProps.hxx>
+#include <Precision.hxx>
+#include <BRepTools.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -25,6 +32,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <Geom_Surface.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeCircle.hxx>
 #include <GProp_GProps.hxx>
@@ -48,6 +56,7 @@
 #include <gp_Circ.hxx>
 #include <gp_Trsf.hxx>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -484,6 +493,99 @@ double* ojc_tessellate(std::uint64_t id, double tolerance, int* count) {
         last_error = "Open CASCADE failed";
     }
     return nullptr;
+}
+
+// An edge's length, as FreeCAD's Edge.Length.
+double ojc_length(std::uint64_t id) {
+    return guarded_value([&] {
+        GProp_GProps g;
+        BRepGProp::LinearProperties(get(id), g);
+        return g.Mass();
+    }, -1.0);
+}
+
+int ojc_is_degenerated(std::uint64_t id) {
+    return static_cast<int>(guarded_value([&] { return BRep_Tool::Degenerated(TopoDS::Edge(get(id))) ? 1.0 : 0.0; }, -1.0));
+}
+
+// The FreeCAD TypeId of an edge's curve; the returned string is static.
+const char* ojc_curve_type(std::uint64_t id) {
+    try {
+        switch (BRepAdaptor_Curve(TopoDS::Edge(get(id))).GetType()) {
+            case GeomAbs_Line: return "Part::GeomLine";
+            case GeomAbs_Circle: return "Part::GeomCircle";
+            case GeomAbs_Ellipse: return "Part::GeomEllipse";
+            case GeomAbs_Hyperbola: return "Part::GeomHyperbola";
+            case GeomAbs_Parabola: return "Part::GeomParabola";
+            case GeomAbs_BezierCurve: return "Part::GeomBezierCurve";
+            case GeomAbs_BSplineCurve: return "Part::GeomBSplineCurve";
+            case GeomAbs_OffsetCurve: return "Part::GeomOffsetCurve";
+            default: return "Part::GeomCurve";
+        }
+    } catch (...) {
+        return "";
+    }
+}
+
+// n points evenly spaced by arc length along the edge's curve, in its parameter direction, as
+// FreeCAD's Edge.discretize(Number=n). Returns the point count written (at most n), -1 on error.
+int ojc_edge_points(std::uint64_t id, int n, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        BRepAdaptor_Curve c(TopoDS::Edge(get(id)));
+        GCPnts_UniformAbscissa d(c, n);
+        if (!d.IsDone()) throw std::runtime_error("cannot discretize the edge");
+        int m = std::min(n, d.NbPoints());
+        for (int i = 1; i <= m; ++i) {
+            gp_Pnt p = c.Value(d.Parameter(i));
+            out[3 * (i - 1)] = p.X();
+            out[3 * (i - 1) + 1] = p.Y();
+            out[3 * (i - 1) + 2] = p.Z();
+        }
+        return static_cast<double>(m);
+    }, -1.0));
+}
+
+// A face's parameter range [u0, u1, v0, v1], as FreeCAD's Face.ParameterRange.
+int ojc_uv_bounds(std::uint64_t id, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        BRepTools::UVBounds(TopoDS::Face(get(id)), out[0], out[1], out[2], out[3]);
+        return 1.0;
+    }, -1.0));
+}
+
+// The point and outward normal (by the face's orientation, not normalized) at (u, v), as
+// FreeCAD's Face.valueAt and Face.normalAt.
+int ojc_face_point(std::uint64_t id, double u, double v, double* point, double* normal) {
+    return static_cast<int>(guarded_value([&] {
+        const TopoDS_Face& f = TopoDS::Face(get(id));
+        BRepAdaptor_Surface adapt(f);
+        // FreeCAD's normalAt raises where the normal is undefined (a pole or a cusp).
+        if (!BRepLProp_SLProps(adapt, u, v, 2, Precision::Confusion()).IsNormalDefined())
+            throw std::runtime_error("normal not defined");
+        BRepGProp_Face prop(f);
+        gp_Pnt p;
+        gp_Vec n;
+        prop.Normal(u, v, p, n);
+        point[0] = p.X(), point[1] = p.Y(), point[2] = p.Z();
+        normal[0] = n.X(), normal[1] = n.Y(), normal[2] = n.Z();
+        return 1.0;
+    }, -1.0));
+}
+
+// The parameters of the point of the face's untrimmed surface nearest to p, as FreeCAD's
+// Face.Surface.parameter(p).
+int ojc_surface_parameter(std::uint64_t id, const double* p, double* uv) {
+    return static_cast<int>(guarded_value([&] {
+        TopLoc_Location loc;
+        const TopoDS_Face& f = TopoDS::Face(get(id));
+        Handle(Geom_Surface) surface = BRep_Tool::Surface(f, loc);
+        gp_Pnt q(p[0], p[1], p[2]);
+        if (!loc.IsIdentity()) q.Transform(loc.Transformation().Inverted());
+        GeomAPI_ProjectPointOnSurf project(q, surface);
+        if (project.NbPoints() == 0) throw std::runtime_error("cannot project the point onto the surface");
+        project.LowerDistanceParameters(uv[0], uv[1]);
+        return 1.0;
+    }, -1.0));
 }
 
 void ojc_free_doubles(double* p) { std::free(p); }
