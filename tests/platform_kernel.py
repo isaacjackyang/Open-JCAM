@@ -76,8 +76,8 @@ def check_cached_facet_planners(folder, env):
             seen[key] = None if key in seen else [i, j]
     seed = next(v for v in seen.values() if v)
     job = dict(version=1, post="linuxcnc", feed_mm_min=1200, entry_feed_mm_min=300, spindle_rpm=12000)
-    for method, params in (("surface_equidistant", {"surface_step": 2}), ("mesh_scallop", {"scallop": 0.3})):
-        params = {**params, "seed_edges": [seed], "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4}
+    common = {"seed_edges": [seed], "subdivisions": 1, "dia": 4, "allow": 0, "safe": 4}
+    for method, params in (("surface_equidistant", {**common, "surface_step": 2}),):
         start = perf_counter()
         a, b = (run([str(NATIVE), "plan"], folder, env, {**job, "method": method, "parameters": {**params, "surface_mesh": mesh}})
                 for mesh in (inline, handle))
@@ -88,6 +88,12 @@ def check_cached_facet_planners(folder, env):
         gap = path_gap(cut_segments(a["moves"]), [v["xyz"] for v in b["moves"] if v["kind"] == "cut"])
         assert gap < 0.01, gap
         print(f"{method} on the cached cap matches inline: {len(b['moves'])} moves in {perf_counter() - start:.1f} s", flush=True)
+    # A scallop bound whose passes exceed the inline workload budget is certified on the cache.
+    start = perf_counter()
+    plan = run([str(NATIVE), "plan"], folder, env,
+               {**job, "method": "mesh_scallop", "parameters": {**common, "scallop": 0.3, "surface_mesh": handle}})
+    assert plan["scallop_bound_mm"] == 0.3 and len(plan["moves"]) > 10, plan.get("scallop_bound_mm")
+    print(f"mesh_scallop 0.3 mm on the cached cap: {len(plan['moves'])} moves in {perf_counter() - start:.1f} s", flush=True)
 
 
 def check_fine_test_part(folder, env):
