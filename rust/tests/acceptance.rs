@@ -244,7 +244,8 @@ fn run(spec: &Value, case: &Case) -> R<Result<Value, String>> {
     }
     let out = command.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Ok(Err(String::from_utf8_lossy(&out.stderr).into_owned()));
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        return Ok(Err(if stderr.trim().is_empty() { format!("exited with {} and no message", out.status) } else { stderr }));
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let value = serde_json::from_str(text.trim()).unwrap_or(Value::String(text.into_owned()));

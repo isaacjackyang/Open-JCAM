@@ -63,6 +63,13 @@ jobs:
         with:
           path: rust/target/OCCT
           key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v2
+      - name: Read a STEP and an IGES model with the linked kernel
+        shell: bash
+        run: |
+          rust/target/release/open-jcam occt-version
+          rust/target/release/open-jcam import-step examples/drill-plate.step > "$RUNNER_TEMP/step.json"
+          rust/target/release/open-jcam import-iges examples/open-cylinder.igs > "$RUNNER_TEMP/iges.json"
+          head -c 300 "$RUNNER_TEMP/step.json"; echo; head -c 300 "$RUNNER_TEMP/iges.json"; echo
       - name: Test with the linked kernel, CAD acceptance cases included
         shell: bash
         run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml

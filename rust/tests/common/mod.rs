@@ -69,7 +69,8 @@ pub fn cli_in(args: &[&str], input: Option<&str>, data: Option<&Path>, env: &[(&
     }
     let out = child.wait_with_output().unwrap();
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(if stderr.is_empty() { format!("exited with {} and no message", out.status) } else { stderr });
     }
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(serde_json::from_str(text.trim()).unwrap_or_else(|_| Value::String(text.into_owned())))
