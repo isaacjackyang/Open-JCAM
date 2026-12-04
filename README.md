@@ -231,7 +231,7 @@ FreeCAD 讀檔器轉出 800 萬面（同一雲端容器）約 7 秒，原生引�
 cargo build --release --features occt --manifest-path rust/Cargo.toml
 ```
 
-第一次建置會從隨附原始碼編譯 Open CASCADE（4 核心約 20 分鐘，之後重用 `rust/target/OCCT`），執行檔約 35 MB。建好後，工作台、CLI 與 MCP 的 STEP／IGES 匯入、精確去料、原生面取樣與 CAD 版本比對都在引擎內完成，不必安裝 FreeCAD：
+第一次建置會從隨附原始碼編譯 Open CASCADE（4 核心約 20 分鐘，之後重用 `rust/target/release/OCCT`），執行檔約 35 MB。建好後，工作台、CLI 與 MCP 的 STEP／IGES 匯入、精確去料、原生面取樣與 CAD 版本比對都在引擎內完成，不必安裝 FreeCAD：
 
 - 匯入沿用 FreeCAD 的編號與名稱：面、邊、實體依 `TopExp::MapShapes` 的順序編號，曲面與曲線用 FreeCAD 的型別名稱，邊以相同的弦差離散，三角化也採同樣的參數（角度 0.1 rad）。範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、邊與每個三角形都和 FreeCAD 產生的參考檔完全相同。範例匯入只需 10～70 ms；TEST.step 以 0.001 mm 讀成 21 萬面約 4.5 秒。
 - 精確去料是 `exact_worker.py` 的 Rust 移植，包括刀具掃掠實體、同動旋轉的內外包絡與體積範圍、各面工序上色，以及與 CAD 目標的殘料、過切比較。全部 20 項解析體積驗收都通過。刀具起點和先前切面重合時，OCCT 偶爾會把整塊毛坯切空；切除量超過刀具體積總和的結果會被拒絕，改從原始毛坯重切。

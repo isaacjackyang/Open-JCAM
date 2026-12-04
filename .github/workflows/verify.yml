@@ -50,26 +50,40 @@ jobs:
         id: occt
         uses: actions/cache/restore@v4
         with:
-          path: rust/target/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v2
+          path: rust/target/release/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
       - name: Build the native engine with Open CASCADE linked in
         shell: bash
         run: |
           rustup default stable
           cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
       - name: Save the Open CASCADE build
-        if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/OCCT/include/Standard_Version.hxx') != ''
+        if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/release/OCCT/include/Standard_Version.hxx') != ''
         uses: actions/cache/save@v4
         with:
-          path: rust/target/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v2
+          path: rust/target/release/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
       - name: Read a STEP and an IGES model with the linked kernel
         shell: bash
         run: |
-          rust/target/release/open-jcam occt-version
-          rust/target/release/open-jcam import-step examples/drill-plate.step > "$RUNNER_TEMP/step.json"
-          rust/target/release/open-jcam import-iges examples/open-cylinder.igs > "$RUNNER_TEMP/iges.json"
-          head -c 300 "$RUNNER_TEMP/step.json"; echo; head -c 300 "$RUNNER_TEMP/iges.json"; echo
+          engine=rust/target/release/open-jcam
+          $engine occt-version
+          # A crash in the kernel prints nothing; show where it happened.
+          trace() {
+            if "$engine" "$@" > "$RUNNER_TEMP/out.json"; then head -c 300 "$RUNNER_TEMP/out.json"; echo; return 0; fi
+            echo "open-jcam $* failed; backtrace:"
+            if [ "$RUNNER_OS" = Linux ]; then
+              command -v gdb > /dev/null || sudo apt-get install -y -qq gdb > /dev/null
+              gdb -q -batch -ex run -ex bt -ex 'x/6i $pc' --args "$engine" "$@" 2>&1 | grep -v '^{' | tail -60 || true
+            elif [ "$RUNNER_OS" = macOS ]; then
+              lldb --batch -o run -k bt -k quit -- "$engine" "$@" 2>&1 | grep -v '^{' | tail -60 || true
+            fi
+            return 1
+          }
+          status=0
+          trace import-step examples/drill-plate.step || status=1
+          trace import-iges examples/open-cylinder.igs || status=1
+          exit $status
       - name: Test with the linked kernel, CAD acceptance cases included
         shell: bash
         run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
