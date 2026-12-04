@@ -18,6 +18,8 @@ elif "__file__" in globals():
 # The standalone Rust bridge prefixes this module with freecad_runtime.py.
 
 MAX_BYTES = 32 * 1024 * 1024
+# The finest CAD chord tolerance: the 0.001 mm NC resolution. Finer tessellations only grow.
+MIN_DEFLECTION_MM = 0.001
 
 
 def exchange_suffix(data, name):
@@ -42,9 +44,9 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
     if (
         not isinstance(deflection_mm, (float, int))
         or not math.isfinite(deflection_mm)
-        or not 1e-6 <= deflection_mm <= 1000
+        or not MIN_DEFLECTION_MM <= deflection_mm <= 1000
     ):
-        raise ValueError("CAD chord tolerance must be between 0.000001 and 1000 mm")
+        raise ValueError("CAD chord tolerance must be between 0.001 and 1000 mm")
     suffix = exchange_suffix(data, name)
     if reader is None:
         reader = Path(__file__).with_name("step_reader.py").read_text(encoding="utf-8")

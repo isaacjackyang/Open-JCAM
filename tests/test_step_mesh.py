@@ -62,7 +62,7 @@ class Edge:
 
 
 def dome(d):
-    n = min(500, max(2, round(2 / math.sqrt(d))))
+    n = min(500, max(2, round(0.2 / d)))
     z = lambda x, y: 30 + 4 * math.sin(math.pi * x / 50) * math.sin(math.pi * y / 50)
     vs = [Vector(50 * i / n, 50 * j / n, z(50 * i / n, 50 * j / n)) for i in range(n + 1) for j in range(n + 1)]
     fs = []
@@ -158,14 +158,17 @@ class CachedStepMesh(unittest.TestCase):
         cad = self.read(0.05)
         self.assertNotIn("mesh", cad)
         self.assertNotIn("mesh_facets", cad)
-        self.assertEqual(len(cad["faces"][0]["triangles_mm"]), 2 * 9 * 9)
+        self.assertEqual(len(cad["faces"][0]["triangles_mm"]), 2 * 4 * 4)
         self.assertEqual(cad, import_bytes(STEP, "dome.step", python=sys.executable, lib=str(self.lib)))
 
     def test_fine_tessellation_is_cached_and_machined_natively(self):
-        # 200 x 200 grid cells: 80000 dome facets, beyond the 60000 a project carries inline.
+        # At the finest chord, 0.001 mm, 200 x 200 grid cells: 80000 dome facets, beyond the
+        # 60000 a project carries inline. A finer chord is refused.
+        with self.assertRaisesRegex(ValueError, "between 0.001 and 1000 mm"):
+            self.read(0.0005)
         with self.assertRaisesRegex(ValueError, "exceeds 60000 facets"):
-            import_bytes(STEP, "dome.step", python=sys.executable, lib=str(self.lib), deflection_mm=0.0001)
-        cad = self.read(0.0001)
+            import_bytes(STEP, "dome.step", python=sys.executable, lib=str(self.lib), deflection_mm=0.001)
+        cad = self.read(0.001)
         mesh = cad["mesh"]
         self.assertNotIn("mesh_facets", cad)
         self.assertEqual((mesh["triangles"], mesh["faces"], mesh["unit"]), (80010, 6, "mm"))
@@ -180,11 +183,11 @@ class CachedStepMesh(unittest.TestCase):
         hole = next(e for e in cad["edges"] if "circle" in e)
         self.assertEqual(hole["circle"]["radius_mm"], 3)
         self.assertEqual(planes[-1]["edges"], [hole["id"]])
-        self.assertEqual(cad["deflection_mm"], 0.0001)
+        self.assertEqual(cad["deflection_mm"], 0.001)
         self.assertIn("exchange_base64", cad)
         # Both CLIs read the file the same way and land on the same cache entry.
-        python = self.cli(sys.executable, "-m", "axiscam", "import-step", str(self.step), "--deflection-mm", "0.0001")
-        rust = self.cli(str(RUST), "import-step", str(self.step), "--deflection-mm", "0.0001")
+        python = self.cli(sys.executable, "-m", "axiscam", "import-step", str(self.step), "--deflection-mm", "0.001")
+        rust = self.cli(str(RUST), "import-step", str(self.step), "--deflection-mm", "0.001")
         self.assertEqual(python, rust)
         self.assertEqual(rust["mesh"], mesh)
 

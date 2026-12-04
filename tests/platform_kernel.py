@@ -38,7 +38,7 @@ def check_test_part(cad):
 
 
 def check_fine_test_part(folder, env):
-    """At a 2 micron chord TEST.step tessellates to about 100000 facets, beyond the 60000 a project carries
+    """At the finest chord, 0.001 mm, TEST.step tessellates to several hundred thousand facets, beyond the 60000 a project carries
     inline: both CLIs cache the same full mesh, and the native engine finishes the spherical
     cap from that cache."""
     # An installed Python package finds the native engine through OPEN_JCAM_NATIVE.
@@ -47,7 +47,7 @@ def check_fine_test_part(folder, env):
     meshes = []
     for label, cli in (("Python", [sys.executable, "-m", "open_jcam"]), ("Rust", [str(NATIVE)])):
         start = perf_counter()
-        cad = run([*cli, "import-step", str(step), "--deflection-mm", "0.002"], folder, env)
+        cad = run([*cli, "import-step", str(step), "--deflection-mm", "0.001"], folder, env)
         mesh = cad["mesh"]
         assert mesh["triangles"] > 60000 and mesh["faces"] == 8 == len(cad["faces"]), mesh
         assert all(math.isclose(a, b, abs_tol=1e-3) for a, b in

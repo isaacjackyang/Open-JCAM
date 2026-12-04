@@ -20415,7 +20415,7 @@ function cadWorkspace(host) {
     tolLabel = el("label", "曲面離散弦差 mm");
   tolerance.type = "number";
   tolerance.step = "any";
-  tolerance.min = 0.000001;
+  tolerance.min = 0.001;
   tolerance.max = 1000;
   tolerance.required = true;
   tolerance.value = cadDeflection;

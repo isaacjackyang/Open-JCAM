@@ -104,9 +104,9 @@ try:
         failure = page.evaluate("part=>nativeCall('plan',part).then(()=>'',e=>e.message)", bad)
         assert failure, "a missing mesh cache must fail"
 
-        # A STEP at a 0.1 micron chord: 80000 dome facets go to the native mesh cache, the
+        # A STEP at the finest chord, 0.001 mm: 80000 dome facets go to the native mesh cache, the
         # B-rep edges and surface types stay, and the part plans through /native.
-        page.get_by_label("曲面離散弦差 mm").fill("0.0001")
+        page.get_by_label("曲面離散弦差 mm").fill("0.001")
         dome = Path(data.name) / "dome.step"
         dome.write_bytes(STEP)
         page.get_by_label("STEP 模型檔").set_input_files(str(dome))
