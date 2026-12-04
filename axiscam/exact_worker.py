@@ -16,6 +16,8 @@ import Part
 V = FC.Vector
 Z = V(0, 0, 1)
 EPS = 1e-8
+# Ball moves shorter than the 0.001 mm NC resolution are swept as one slightly larger ball.
+BALL_SHORT_MM = 1e-3
 
 
 def disk(radius, p):
@@ -168,11 +170,13 @@ def cutter(a, b, tool, arc):
             )
         u = a + Z * r
         v = b + Z * r
+        if d.Length < BALL_SHORT_MM:
+            # Two ball spheres a fraction of a micron apart make Booleans fail. Below the NC
+            # resolution one ball and shank, larger by the move length, cover the whole sweep.
+            low = u if u.z <= v.z else v
+            grown = r + d.Length
+            return [Part.makeSphere(grown, low), Part.makeCylinder(grown, h - r + abs(d.z), low)]
         solids = flat_sweep(u, v, r, h - r)
-        # A repeated cutter location (a path continuing from the same point) has no length;
-        # OCCT returns a null cylinder for it, and the ball sphere alone is the sweep.
-        if d.Length < 1e-7:
-            return solids + [Part.makeSphere(r, u)]
         solids.extend(
             [
                 Part.makeSphere(r, u),
