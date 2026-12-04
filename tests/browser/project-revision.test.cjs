@@ -1,0 +1,35 @@
+// Read and write the same local revision through the desktop workbench and the CLI.
+'use strict';
+const h = require('./harness.cjs');
+const { expect } = h;
+
+h.run(async ({ cleanup }) => {
+  const data = h.tempDir();
+  cleanup(() => h.fs.rmSync(data, { recursive: true, force: true }));
+  const host = await h.serve(data);
+  cleanup(host.close);
+  const browser = await h.launch();
+  cleanup(() => browser.close());
+  const page = await h.newPage(browser);
+  await page.goto(host.url);
+  const button = page.getByRole('button', { name: '本機工件修訂' });
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: '本機工件修訂' });
+  await dialog.getByLabel('工件 ID').fill('revision-test');
+  await dialog.getByRole('button', { name: '儲存為新修訂' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('已儲存工件修訂 1');
+  const invoke = (request) => h.engine(['project-revision'], { project_id: 'revision-test', ...request }, { OPEN_JCAM_DATA_DIR: data });
+  const original = invoke({});
+  const updated = { ...original.project, name: '來自 CLI 的第二版' };
+  h.assert(invoke({ expected_revision: 1, project: updated }).revision === 2, 'CLI saves revision 2');
+  await dialog.getByRole('button', { name: '儲存為新修訂' }).click();
+  await expect(dialog.getByRole('status')).toContainText('基準修訂已過期');
+  await dialog.getByRole('button', { name: '開啟最新修訂' }).click();
+  await expect(page.getByRole('heading', { name: updated.name })).toBeVisible();
+  await button.click();
+  await dialog.getByLabel('修訂號碼').fill('1');
+  await dialog.getByRole('button', { name: '開啟指定修訂' }).click();
+  await expect(page.getByRole('heading', { name: original.project.name, exact: true })).toBeVisible();
+  h.assert(!page.errors.length, page.errors.join('\n'));
+  return 'Workbench and CLI share local revisions; a stale base is refused.';
+});
