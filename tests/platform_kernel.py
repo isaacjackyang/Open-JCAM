@@ -41,7 +41,8 @@ def check_fine_test_part(folder, env):
     """At a 0.1 micron chord TEST.step tessellates far beyond the 60000 facets a project carries
     inline: both CLIs cache the same full mesh, and the native engine finishes the spherical
     cap from that cache."""
-    env = env | {"OPEN_JCAM_DATA_DIR": str(folder / "data")}
+    # An installed Python package finds the native engine through OPEN_JCAM_NATIVE.
+    env = env | {"OPEN_JCAM_DATA_DIR": str(folder / "data"), "OPEN_JCAM_NATIVE": str(NATIVE)}
     step = ROOT / "examples/TEST.step"
     meshes = []
     for label, cli in (("Python", [sys.executable, "-m", "open_jcam"]), ("Rust", [str(NATIVE)])):
@@ -88,7 +89,7 @@ def check_fine_test_part(folder, env):
     from axiscam.exact_stock import simulate
 
     part["inspection_stock"] = {"min_mm": [0, 0, -36], "max_mm": [50, 50, 0], "pitch_mm": 0.5}
-    os.environ["OPEN_JCAM_DATA_DIR"] = env["OPEN_JCAM_DATA_DIR"]
+    os.environ.update(OPEN_JCAM_DATA_DIR=env["OPEN_JCAM_DATA_DIR"], OPEN_JCAM_NATIVE=env["OPEN_JCAM_NATIVE"])
     start = perf_counter()
     stock = simulate({"project": part, "step": 200}, python=env["AXISCAM_FREECAD_PYTHON"], lib=env["AXISCAM_FREECAD_LIB"])
     assert stock["kernel"] == "Open CASCADE B-rep" and stock["removed_mm3"] >= 0, stock

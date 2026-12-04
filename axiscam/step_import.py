@@ -87,8 +87,9 @@ def import_bytes(data, name, *, reader=None, python=None, lib=None, deflection_m
                 raise ValueError(f"FreeCAD reader import failed ({python}, {lib}): {detail}")
             if not mesh_out and b"machining mesh limits" in result.stderr:
                 raise ValueError(
-                    "This CAD tessellation exceeds 60000 facets; import it in the desktop workbench "
-                    "(python scripts/open_workbench.py) with the native engine built, or use a coarser chord tolerance"
+                    "This CAD tessellation exceeds 60000 facets; the native Open-JCAM engine caches finer ones. "
+                    "Build it with `cargo build --release --manifest-path rust/Cargo.toml` or set OPEN_JCAM_NATIVE "
+                    "to its executable, or use a coarser chord tolerance"
                 )
             raise ValueError(
                 "Open CASCADE could not read and tessellate this STEP within the model limits"
