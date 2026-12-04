@@ -11,6 +11,11 @@ mod occt {
     pub fn build() {
         let root = occt_sys::occt_path();
         if !root.join("include").join("Standard_Version.hxx").is_file() {
+            // OCCT 7.8.1 declares a CMake minimum below 3.5, which CMake 4 refuses unless told
+            // which policy level to assume; older CMake ignores this variable.
+            if std::env::var_os("CMAKE_POLICY_VERSION_MINIMUM").is_none() {
+                std::env::set_var("CMAKE_POLICY_VERSION_MINIMUM", "3.5");
+            }
             occt_sys::build_occt();
         }
         let include = root.join("include");
