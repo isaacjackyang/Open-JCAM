@@ -23,3 +23,6 @@ cc = {version = "1", optional = true}
 
 [features]
 occt = ["dep:occt-sys", "dep:cc"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }

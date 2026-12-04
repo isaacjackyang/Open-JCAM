@@ -6,7 +6,7 @@ function exactStockView(host, part) {
     host.append(
       el(
         "p",
-        "精確模式使用本機 Open CASCADE。請用 python scripts/open_workbench.py 啟動工作台並開啟此零件。",
+        "精確模式使用本機 Open CASCADE。請用 START_UI.cmd（或 open-jcam serve） 啟動工作台並開啟此零件。",
       ),
     );
     return { dispose() {} };

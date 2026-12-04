@@ -1,2 +1,3 @@
 UPDATE.cmd text eol=crlf
 INSTALL_HERMES_MCP.cmd text eol=crlf
+START_UI.cmd text eol=crlf

@@ -1,0 +1,1 @@
+{"version": 1, "method": "flow", "parameters": {"rail0": [[0, 0, 0], [8, 0, 2], [16, 0, 1]], "rail1": [[0, 8, 2], [8, 8, 3], [16, 8, 2]], "step": 2, "spacing": 1.5, "dia": 4, "allow": 0, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

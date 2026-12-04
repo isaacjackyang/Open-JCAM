@@ -1,0 +1,43 @@
+{
+ "basis": "Method live_face_pocket (XYZC) with its catalog defaults. The plan and schema goldens were recorded when the native engine matched the Python reference core within 1e-7 (tests/test_methods.py, 2026-12-04); posted NC must read back through the engine's verifier.",
+ "cases": [
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/live_face_pocket.job.json"
+   },
+   "expect": [
+    {
+     "path": "/moves",
+     "len_min": 1
+    },
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/live_face_pocket.plan.json"
+    }
+   ]
+  },
+  {
+   "id": "schema",
+   "command": "method-schema",
+   "input": {
+    "$file": "acceptance/inputs/methods/live_face_pocket.job.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/live_face_pocket.schema.json"
+    }
+   ]
+  },
+  {
+   "id": "post-refused",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/methods/live_face_pocket.job.json"
+   },
+   "error": ""
+  }
+ ]
+}

@@ -10,6 +10,10 @@ mod rebind;
 #[cfg(feature = "occt")]
 mod occt;
 mod mcp_jobs;
+#[cfg(not(target_arch = "wasm32"))]
+mod machine_library;
+#[cfg(not(target_arch = "wasm32"))]
+mod serve;
 mod retained_jobs;
 mod step;
 use axiscam::asset_store;
@@ -19,6 +23,14 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("mcp") {
         if let Err(e) = mcp::serve() {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if args.get(1).map(String::as_str) == Some("serve") {
+        if let Err(e) = serve::main(&args[2..]) {
             eprintln!("{e}");
             std::process::exit(2);
         }
@@ -42,7 +54,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;

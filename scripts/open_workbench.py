@@ -1,7 +1,9 @@
-"""Serve the offline Open-JCAM workbench with a local STEP reader."""
+"""Serve the offline Open-JCAM workbench: hands over to the native `open-jcam serve` when the
+engine is built, otherwise runs the legacy Python host."""
 
 import argparse
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
@@ -232,7 +234,23 @@ def handler(html, python, lib, token):
     return Workbench
 
 
+def native_host():
+    """Hand over to the native host, `open-jcam serve`, once the engine is built. This Python
+    host stays only as a fallback until it is removed (SDD gate G4)."""
+    if "--check-freecad" in sys.argv or os.environ.get("OPEN_JCAM_PYTHON_HOST") == "1":
+        return
+    try:
+        engine = str(native_engine.binary())
+    except ValueError:
+        return
+    args = [engine, "serve", *sys.argv[1:]]
+    if os.name == "posix":
+        os.execv(engine, args)
+    sys.exit(subprocess.call(args))
+
+
 def main():
+    native_host()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--python", default=None)
     ap.add_argument("--freecad-lib", default=None)

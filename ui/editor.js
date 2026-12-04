@@ -280,7 +280,7 @@ async function readWorkbenchCad(file,solid=0,asset){
   if(/\.stl$/i.test(file.name))return stlCad(file,cadStlUnit);
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
     const bridge=document.querySelector('meta[name="axiscam-step"]');
-    if(!bridge)throw Error('請以 python scripts/open_workbench.py 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
+    if(!bridge)throw Error('請以 START_UI.cmd（或 open-jcam serve） 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
     note('正在以 Open CASCADE 讀取 '+file.name+'…');
     if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
     const headers = {'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)};

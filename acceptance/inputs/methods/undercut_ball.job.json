@@ -1,0 +1,1 @@
+{"version": 1, "method": "undercut_ball", "parameters": {"radius": 14, "start_angle": 85, "stop_angle": 105, "dia": 4, "step": 2, "allow": 0, "chord": 0.02, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000, "pivot_mm": [0, 0, 0], "limits": {"X": [-250, 250], "Y": [-250, 250], "Z": [-250, 250], "A": [-720, 720], "C": [-720, 720]}}

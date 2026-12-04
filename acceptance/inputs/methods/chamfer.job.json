@@ -1,0 +1,1 @@
+{"version": 1, "method": "chamfer", "parameters": {"path": [[0, 0], [12, 0], [14, 5]], "angle": 90, "bevel": 0.5, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

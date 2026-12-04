@@ -1,0 +1,1 @@
+{"version": 1, "method": "engrave", "parameters": {"width_path": [[0, 0, 1], [8, 0, 2], [10, 4, 1]], "angle": 90, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

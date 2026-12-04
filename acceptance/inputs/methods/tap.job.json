@@ -1,0 +1,1 @@
+{"version": 1, "method": "tap", "parameters": {"holes": [[0, 0], [15, 0]], "depth": 4, "pitch": 1, "hand": "right", "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

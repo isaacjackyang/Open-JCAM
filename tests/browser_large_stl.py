@@ -141,11 +141,11 @@ try:
         message = offline.evaluate(
             "stlCad(new File([new Uint8Array(21e6)],'big.stl'),'mm').then(()=>'',e=>e.message)"
         )
-        assert "20 MB" in message and "open_workbench.py" in message, message
+        assert "20 MB" in message and "open-jcam serve" in message, message
         message = offline.evaluate(
             "nativeCall('plan',{cad:{mesh:{cache:'x'}}}).then(()=>'',e=>e.message)"
         )
-        assert "open_workbench.py" in message, message
+        assert "open-jcam serve" in message, message
         browser.close()
     print("large STL workbench passed")
 finally:
