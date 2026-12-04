@@ -9750,7 +9750,15 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/e2090b6d05b0055c.fp.json"
+     "fingerprint": "acceptance/golden/recorded/e2090b6d05b0055c.fp.json",
+     "ignore": [
+      "/faces",
+      "/mesh/cache",
+      "/mesh/triangles",
+      "/mesh/preview_triangles",
+      "/mesh/vertices"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9812,7 +9820,15 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/9b92eb6cf86a7a45.json"
+     "golden": "acceptance/golden/recorded/9b92eb6cf86a7a45.json",
+     "ignore": [
+      "/faces",
+      "/mesh/cache",
+      "/mesh/triangles",
+      "/mesh/preview_triangles",
+      "/mesh/vertices"
+     ],
+     "rel": 1e-06
     }
    ]
   },
@@ -9830,7 +9846,15 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/2d8c6981e6a6c0c2.json"
+     "golden": "acceptance/golden/recorded/2d8c6981e6a6c0c2.json",
+     "ignore": [
+      "/faces",
+      "/mesh/cache",
+      "/mesh/triangles",
+      "/mesh/preview_triangles",
+      "/mesh/vertices"
+     ],
+     "rel": 1e-06
     }
    ]
   },

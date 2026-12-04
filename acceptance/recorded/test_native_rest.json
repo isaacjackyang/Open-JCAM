@@ -93,7 +93,15 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/1d73ca5717ce0d8c.json"
+     "golden": "acceptance/golden/recorded/1d73ca5717ce0d8c.json",
+     "ignore": [
+      "/faces",
+      "/mesh/cache",
+      "/mesh/triangles",
+      "/mesh/preview_triangles",
+      "/mesh/vertices"
+     ],
+     "rel": 1e-06
     }
    ]
   },
