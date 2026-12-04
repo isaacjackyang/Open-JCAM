@@ -178,16 +178,16 @@ def prepare_native_face(request: dict) -> dict:
     With axis_search and machine_travel, supply optional fixture_bounds_mm to include
     clearance-expanded scene fixture bounds [minXYZ, maxXYZ] in setup coordinates.
     """
-    from .step_import import prepare_native
+    from .native_engine import prepare_native_face as prepare
 
-    return prepare_native(request)
+    return prepare(request)
 
 @server.tool()
 def compare_cad_geometry(request: dict) -> dict:
     """Match selected face and edge IDs between original STEP or IGES revisions."""
-    from .cad_rebind import compare
+    from .native_engine import compare_cad
 
-    return compare(request)
+    return compare_cad(request)
 
 @server.tool()
 def list_capabilities() -> dict:

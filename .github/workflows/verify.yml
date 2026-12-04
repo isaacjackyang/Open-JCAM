@@ -94,6 +94,8 @@ jobs:
           python -c "import FreeCAD, Part; print('FreeCAD', FreeCAD.Version()[:3], 'Open CASCADE', Part.OCC_VERSION)" || true
           python -m unittest discover -s tests -p test_exact_stock.py -v
           python -m unittest discover -s tests -p test_cad_rebind.py -v
+          python -m unittest discover -s tests -p "test_native_*.py" -v
+          python -m unittest discover -s tests -p test_methods.py -v
           python tests/platform_occt.py
 
   workbench:

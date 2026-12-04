@@ -50,6 +50,26 @@ extern "C" {
     fn ojc_uv_bounds(id: u64, out: *mut f64) -> i32;
     fn ojc_face_point(id: u64, u: f64, v: f64, point: *mut f64, normal: *mut f64) -> i32;
     fn ojc_surface_parameter(id: u64, p: *const f64, uv: *mut f64) -> i32;
+    fn ojc_vertex(p: *const f64) -> u64;
+    fn ojc_plane(length: f64, width: f64, p: *const f64, d: *const f64, xd: *const f64) -> u64;
+    fn ojc_compound(ids: *const u64, n: i32) -> u64;
+    fn ojc_section(a: u64, b: u64) -> u64;
+    fn ojc_shape_type(id: u64) -> i32;
+    fn ojc_child_count(id: u64) -> i32;
+    fn ojc_child(id: u64, i: i32) -> u64;
+    fn ojc_is_inside(id: u64, p: *const f64, tolerance: f64, check_face: i32) -> i32;
+    fn ojc_distance(a: u64, b: u64) -> f64;
+    fn ojc_edge_range(id: u64, out: *mut f64) -> i32;
+    fn ojc_edge_value(id: u64, t: f64, out: *mut f64) -> i32;
+    fn ojc_pcurve(face: u64, edge: u64, out: *mut f64) -> i32;
+    fn ojc_surface_frame(id: u64, out: *mut f64) -> i32;
+    fn ojc_revolution(id: u64, out: *mut f64) -> i32;
+    fn ojc_surface_dn(id: u64, u: f64, v: f64, nu: i32, nv: i32, out: *mut f64) -> i32;
+    fn ojc_surface_periodic(id: u64) -> i32;
+}
+
+fn status(code: i32) -> Result<i32> {
+    if code < 0 { Err(error()) } else { Ok(code) }
 }
 
 /// Subshape kinds, as occt/shapes.cpp numbers them.
@@ -58,6 +78,7 @@ pub enum Kind {
     Solid = 0,
     Shell = 1,
     Face = 2,
+    Wire = 3,
     Edge = 4,
 }
 
@@ -265,6 +286,77 @@ impl Shape {
             return Err(error());
         }
         Ok((uv[0], uv[1]))
+    }
+    pub fn vertex(p: V) -> Result<Shape> {
+        wrap(unsafe { ojc_vertex(p.as_ptr()) })
+    }
+    /// A length x width planar face, as FreeCAD's makePlane(length, width, p, d, xd).
+    pub fn plane(length: f64, width: f64, p: V, d: V, xd: V) -> Result<Shape> {
+        wrap(unsafe { ojc_plane(length, width, p.as_ptr(), d.as_ptr(), xd.as_ptr()) })
+    }
+    pub fn compound(parts: &[&Shape]) -> Result<Shape> {
+        let ids: Vec<u64> = parts.iter().map(|s| s.0).collect();
+        wrap(unsafe { ojc_compound(ids.as_ptr(), ids.len() as i32) })
+    }
+    pub fn section(&self, other: &Shape) -> Result<Shape> {
+        wrap(unsafe { ojc_section(self.0, other.0) })
+    }
+    pub fn is_compound(&self) -> bool {
+        unsafe { ojc_shape_type(self.0) == 0 }
+    }
+    /// The direct children, as FreeCAD's childShapes().
+    pub fn children(&self) -> Result<Vec<Shape>> {
+        let n = status(unsafe { ojc_child_count(self.0) })?;
+        (1..=n).map(|i| wrap(unsafe { ojc_child(self.0, i) })).collect()
+    }
+    /// FreeCAD's isInside(p, tolerance, check_face).
+    pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
+        Ok(status(unsafe { ojc_is_inside(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
+    }
+    /// FreeCAD's distToShape(other)[0].
+    pub fn distance(&self, other: &Shape) -> Result<f64> {
+        let d = unsafe { ojc_distance(self.0, other.0) };
+        if d < 0.0 { Err(error()) } else { Ok(d) }
+    }
+    pub fn edge_range(&self) -> Result<(f64, f64)> {
+        let mut r = [0.0; 2];
+        status(unsafe { ojc_edge_range(self.0, r.as_mut_ptr()) })?;
+        Ok((r[0], r[1]))
+    }
+    pub fn edge_value(&self, t: f64) -> Result<V> {
+        let mut p = [0.0; 3];
+        status(unsafe { ojc_edge_value(self.0, t, p.as_mut_ptr()) })?;
+        Ok(p)
+    }
+    /// An edge's curve on this face: whether it is a plain 2D line, and its UV end points.
+    pub fn pcurve(&self, edge: &Shape) -> Result<(bool, [f64; 4])> {
+        let mut out = [0.0; 4];
+        let kind = status(unsafe { ojc_pcurve(self.0, edge.0, out.as_mut_ptr()) })?;
+        Ok((kind == 1, out))
+    }
+    /// An elementary surface's center, axis, radius (major radius) and minor radius.
+    pub fn surface_frame(&self) -> Result<(V, V, f64, f64)> {
+        let mut o = [0.0; 8];
+        status(unsafe { ojc_surface_frame(self.0, o.as_mut_ptr()) })?;
+        Ok(([o[0], o[1], o[2]], [o[3], o[4], o[5]], o[6], o[7]))
+    }
+    /// A surface of revolution: [location, direction, basis kind (1 line, 2 circle, 0 other),
+    /// circle center, circle axis, circle radius].
+    pub fn revolution(&self) -> Result<[f64; 14]> {
+        let mut o = [0.0; 14];
+        status(unsafe { ojc_revolution(self.0, o.as_mut_ptr()) })?;
+        Ok(o)
+    }
+    /// The face surface's value (nu = nv = 0) or derivative at (u, v).
+    pub fn surface_dn(&self, u: f64, v: f64, nu: i32, nv: i32) -> Result<V> {
+        let mut p = [0.0; 3];
+        status(unsafe { ojc_surface_dn(self.0, u, v, nu, nv, p.as_mut_ptr()) })?;
+        Ok(p)
+    }
+    /// Whether the face surface is periodic in U and in V.
+    pub fn surface_periodic(&self) -> Result<(bool, bool)> {
+        let bits = status(unsafe { ojc_surface_periodic(self.0) })?;
+        Ok((bits & 1 != 0, bits & 2 != 0))
     }
     /// The FreeCAD TypeId of a face's surface.
     pub fn surface_type(&self) -> String {

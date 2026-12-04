@@ -111,13 +111,13 @@ def main():
 
             result = revision(project)
         elif args.command == "prepare-native-face":
-            from .step_import import prepare_native
+            from .native_engine import prepare_native_face
 
-            result = prepare_native(project)
+            result = prepare_native_face(project)
         elif args.command == "compare-cad":
-            from .cad_rebind import compare
+            from .native_engine import compare_cad
 
-            result = compare(project)
+            result = compare_cad(project)
         elif args.command == "replay-nc":
             text = args.nc.read_text(encoding="utf-8") if args.nc else None
             if args.nc_asset:

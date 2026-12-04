@@ -112,9 +112,22 @@ pub fn prepare_native(request: &Value) -> Result<Value, String> {
     use serde_json::json;
 
     let digest = request["asset_sha256"].as_str().ok_or("invalid CAD asset sha256")?;
-    let encoded = asset_store::encode(&asset_store::read_asset(digest)?);
-    let mut prepared = run_reader(None, &json!({"encoded":encoded,"request":request,
-        "kinematics_reader":include_str!("../../axiscam/ac_kinematics.py")}), true)?;
+    let data = asset_store::read_asset(digest)?;
+    #[cfg(feature = "occt")]
+    let linked = linked_kernel();
+    #[cfg(not(feature = "occt"))]
+    let linked = false;
+    let mut prepared = if linked {
+        #[cfg(feature = "occt")]
+        {
+            crate::native_face::sample(&data, request)?
+        }
+        #[cfg(not(feature = "occt"))]
+        unreachable!()
+    } else {
+        run_reader(None, &json!({"encoded":asset_store::encode(&data),"request":request,
+            "kinematics_reader":include_str!("../../axiscam/ac_kinematics.py")}), true)?
+    };
     let parameters = prepared.as_object_mut().and_then(|result| result.remove("parameters"))
         .ok_or("native CAD kernel returned no contact paths")?;
     let catalog: Value = serde_json::from_str(methods::CATALOG).map_err(|e| e.to_string())?;

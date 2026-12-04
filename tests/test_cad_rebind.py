@@ -164,3 +164,23 @@ class LinkedRebind(unittest.TestCase):
                                  ({"previous": same, "current": same | {"sha256": "0" * 64}}, "hash mismatch")):
             with self.assertRaisesRegex(Exception, message):
                 rust("compare-cad", request)
+
+    def test_python_tools_hand_both_to_the_linked_kernel(self):
+        import base64, os
+        from axiscam import agent, native_engine
+        same = self.revision("cylindrical-cap.step")
+        request = {"previous": same, "current": same, "faces": ["Face1"], "edges": ["Edge1"]}
+        self.assertEqual(agent.compare_cad_geometry(request), rust("compare-cad", request))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            data = base64.b64decode(same["exchange_base64"])
+            face = {"asset_sha256": asset_store.store_asset(data)["sha256"], "source_name": "cylindrical-cap.step",
+                    "face": "Face1", "dia": 2, "step": 1, "chord": .02, "safe": 2}
+            prepared = agent.prepare_native_face(face)
+            self.assertEqual(prepared, rust("prepare-native-face", face))
+            self.assertEqual(prepared["source"]["surface_type"], "Part::GeomCylinder")
+            self.assertGreater(len(prepared["job"]["parameters"]["native_contact_rows"]), 1)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
+            # The workbench sends the exchange bytes inline; they are registered first.
+            self.assertEqual(native_engine.prepare_native_face(face, inline=same["exchange_base64"]), prepared)
+            with self.assertRaisesRegex(ValueError, "revision mismatch"):
+                native_engine.prepare_native_face(face | {"asset_sha256": "0" * 64}, inline=same["exchange_base64"])

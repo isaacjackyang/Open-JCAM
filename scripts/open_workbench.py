@@ -152,17 +152,13 @@ def handler(html, python, lib, token):
 
                     topology = simulate(json.loads(data), python=python, lib=lib)
                 elif self.path == "/compare-cad":
-                    from axiscam.cad_rebind import compare
-
-                    topology = compare(json.loads(data), python=python, lib=lib)
+                    topology = native_engine.compare_cad(json.loads(data), python=python, lib=lib)
                 elif self.path == "/prepare-native-face":
-                    from axiscam.step_import import prepare_native
-
                     request = json.loads(data)
                     if not isinstance(request, dict):
                         raise ValueError("Expected native face options")
                     inline = request.pop("exchange_base64", None)
-                    topology = prepare_native(request, inline=inline, python=python, lib=lib)
+                    topology = native_engine.prepare_native_face(request, inline=inline, python=python, lib=lib)
                 else:
                     digest = None
                     if self.headers.get("Content-Type") == "application/vnd.open-jcam.asset-sha256":

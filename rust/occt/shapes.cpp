@@ -33,6 +33,21 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <Geom_Surface.hxx>
+#include <BRepAlgoAPI_Section.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom2d_Curve.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_Line.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GC_MakeCircle.hxx>
 #include <GProp_GProps.hxx>
@@ -553,11 +568,11 @@ int ojc_uv_bounds(std::uint64_t id, double* out) {
     }, -1.0));
 }
 
-// The point and outward normal (by the face's orientation, not normalized) at (u, v), as
+// The point and unit outward normal (by the face's orientation) at (u, v), as
 // FreeCAD's Face.valueAt and Face.normalAt.
 int ojc_face_point(std::uint64_t id, double u, double v, double* point, double* normal) {
     return static_cast<int>(guarded_value([&] {
-        const TopoDS_Face& f = TopoDS::Face(get(id));
+        TopoDS_Face f = TopoDS::Face(get(id));
         BRepAdaptor_Surface adapt(f);
         // FreeCAD's normalAt raises where the normal is undefined (a pole or a cusp).
         if (!BRepLProp_SLProps(adapt, u, v, 2, Precision::Confusion()).IsNormalDefined())
@@ -566,6 +581,7 @@ int ojc_face_point(std::uint64_t id, double u, double v, double* point, double* 
         gp_Pnt p;
         gp_Vec n;
         prop.Normal(u, v, p, n);
+        n.Normalize();
         point[0] = p.X(), point[1] = p.Y(), point[2] = p.Z();
         normal[0] = n.X(), normal[1] = n.Y(), normal[2] = n.Z();
         return 1.0;
@@ -577,7 +593,7 @@ int ojc_face_point(std::uint64_t id, double u, double v, double* point, double* 
 int ojc_surface_parameter(std::uint64_t id, const double* p, double* uv) {
     return static_cast<int>(guarded_value([&] {
         TopLoc_Location loc;
-        const TopoDS_Face& f = TopoDS::Face(get(id));
+        TopoDS_Face f = TopoDS::Face(get(id));
         Handle(Geom_Surface) surface = BRep_Tool::Surface(f, loc);
         gp_Pnt q(p[0], p[1], p[2]);
         if (!loc.IsIdentity()) q.Transform(loc.Transformation().Inverted());
@@ -614,6 +630,192 @@ std::uint64_t ojc_sewn(std::uint64_t id) {
         sew.Perform();
         return sew.SewedShape();
     });
+}
+
+std::uint64_t ojc_vertex(const double* p) {
+    return guarded([&] { return BRepBuilderAPI_MakeVertex(pnt(p)).Shape(); });
+}
+
+// A rectangular planar face as FreeCAD's makePlane(length, width, p, d, xd).
+std::uint64_t ojc_plane(double length, double width, const double* p, const double* d, const double* xd) {
+    return guarded([&] {
+        gp_Pln plane(gp_Ax3(pnt(p), dir(d), dir(xd)));
+        return BRepBuilderAPI_MakeFace(plane, 0, length, 0, width).Shape();
+    });
+}
+
+std::uint64_t ojc_compound(const std::uint64_t* ids, int n) {
+    return guarded([&] {
+        BRep_Builder b;
+        TopoDS_Compound c;
+        b.MakeCompound(c);
+        for (const auto& s : list(ids, n)) b.Add(c, s);
+        return TopoDS_Shape(c);
+    });
+}
+
+// The section edges of two shapes, as FreeCAD's Shape.section.
+std::uint64_t ojc_section(std::uint64_t a, std::uint64_t b) {
+    return guarded([&] {
+        BRepAlgoAPI_Section op(get(a), get(b), Standard_False);
+        op.SetRunParallel(Standard_True);
+        op.Build();
+        if (!op.IsDone()) throw std::runtime_error("Open CASCADE section failed");
+        return op.Shape();
+    });
+}
+
+// TopAbs_ShapeEnum of a shape (0 compound, 1 compsolid, 2 solid, ...).
+int ojc_shape_type(std::uint64_t id) {
+    return static_cast<int>(guarded_value([&] { return static_cast<double>(get(id).ShapeType()); }, -1.0));
+}
+
+// Direct children, as FreeCAD's childShapes(): placement and orientation accumulated.
+int ojc_child_count(std::uint64_t id) {
+    return static_cast<int>(guarded_value([&] {
+        int n = 0;
+        for (TopoDS_Iterator it(get(id)); it.More(); it.Next()) ++n;
+        return static_cast<double>(n);
+    }, -1.0));
+}
+
+std::uint64_t ojc_child(std::uint64_t id, int i) {
+    return guarded([&] {
+        int n = 0;
+        for (TopoDS_Iterator it(get(id)); it.More(); it.Next())
+            if (++n == i) return it.Value();
+        throw std::runtime_error("child index out of range");
+        return TopoDS_Shape();
+    });
+}
+
+// FreeCAD's Shape.isInside(p, tolerance, checkFace).
+int ojc_is_inside(std::uint64_t id, const double* p, double tolerance, int check_face) {
+    return static_cast<int>(guarded_value([&] {
+        BRepClass3d_SolidClassifier c(get(id));
+        c.Perform(pnt(p), tolerance);
+        return (c.State() == TopAbs_IN || (check_face && c.IsOnAFace())) ? 1.0 : 0.0;
+    }, -1.0));
+}
+
+// The minimum distance between two shapes, as FreeCAD's distToShape()[0]; -1 on error.
+double ojc_distance(std::uint64_t a, std::uint64_t b) {
+    return guarded_value([&] {
+        BRepExtrema_DistShapeShape d(get(a), get(b));
+        if (!d.IsDone()) throw std::runtime_error("BRepExtrema_DistShapeShape failed");
+        return d.Value();
+    }, -1.0);
+}
+
+// An edge's parameter range, as Edge.FirstParameter and LastParameter.
+int ojc_edge_range(std::uint64_t id, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        BRepAdaptor_Curve c(TopoDS::Edge(get(id)));
+        out[0] = c.FirstParameter();
+        out[1] = c.LastParameter();
+        return 1.0;
+    }, -1.0));
+}
+
+int ojc_edge_value(std::uint64_t id, double t, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        gp_Pnt p = BRepAdaptor_Curve(TopoDS::Edge(get(id))).Value(t);
+        out[0] = p.X(), out[1] = p.Y(), out[2] = p.Z();
+        return 1.0;
+    }, -1.0));
+}
+
+// An edge's curve on a face, as Face.curveOnSurface: 1 where it is a Geom2d_Line (FreeCAD's
+// Line2d; a trimmed line is a Line2dSegment), 2 otherwise; out holds its end points in UV.
+int ojc_pcurve(std::uint64_t face, std::uint64_t edge, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        Standard_Real first, last;
+        Handle(Geom2d_Curve) c = BRep_Tool::CurveOnSurface(TopoDS::Edge(get(edge)), TopoDS::Face(get(face)), first, last);
+        if (c.IsNull()) throw std::runtime_error("edge has no curve on the face");
+        gp_Pnt2d a = c->Value(first), b = c->Value(last);
+        out[0] = a.X(), out[1] = a.Y(), out[2] = b.X(), out[3] = b.Y();
+        return c->DynamicType() == STANDARD_TYPE(Geom2d_Line) ? 1.0 : 2.0;
+    }, -1.0));
+}
+
+// The frame of an elementary face surface, as Surface.Center, Axis, Radius (MajorRadius) and
+// MinorRadius: [center, axis, radius, minor].
+int ojc_surface_frame(std::uint64_t id, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        BRepAdaptor_Surface a(TopoDS::Face(get(id)));
+        gp_Ax3 pos;
+        double radius = 0, minor = 0;
+        switch (a.GetType()) {
+            case GeomAbs_Plane: pos = a.Plane().Position(); break;
+            case GeomAbs_Cylinder: pos = a.Cylinder().Position(); radius = a.Cylinder().Radius(); break;
+            case GeomAbs_Cone: pos = a.Cone().Position(); radius = a.Cone().RefRadius(); break;
+            case GeomAbs_Sphere: pos = a.Sphere().Position(); radius = a.Sphere().Radius(); break;
+            case GeomAbs_Torus:
+                pos = a.Torus().Position();
+                radius = a.Torus().MajorRadius();
+                minor = a.Torus().MinorRadius();
+                break;
+            default: throw std::runtime_error("not an elementary surface");
+        }
+        gp_Pnt c = pos.Location();
+        gp_Dir d = pos.Direction();
+        double v[8] = {c.X(), c.Y(), c.Z(), d.X(), d.Y(), d.Z(), radius, minor};
+        std::copy(v, v + 8, out);
+        return 1.0;
+    }, -1.0));
+}
+
+namespace {
+Handle(Geom_Surface) face_surface(std::uint64_t id) {
+    Handle(Geom_Surface) s = BRep_Tool::Surface(TopoDS::Face(get(id)));
+    if (s.IsNull()) throw std::runtime_error("face has no surface");
+    return s;
+}
+}  // namespace
+
+// A surface of revolution, as FreeCAD's SurfaceOfRevolution: [location, direction, basis kind
+// (1 line, 2 circle, 0 other), circle center, circle axis, circle radius].
+int ojc_revolution(std::uint64_t id, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        Handle(Geom_Surface) s = face_surface(id);
+        if (auto t = Handle(Geom_RectangularTrimmedSurface)::DownCast(s)) s = t->BasisSurface();
+        auto r = Handle(Geom_SurfaceOfRevolution)::DownCast(s);
+        if (r.IsNull()) throw std::runtime_error("not a surface of revolution");
+        Handle(Geom_Curve) c = r->BasisCurve();
+        if (auto t = Handle(Geom_TrimmedCurve)::DownCast(c)) c = t->BasisCurve();
+        gp_Pnt l = r->Location();
+        gp_Dir d = r->Direction();
+        std::fill(out, out + 14, 0.0);
+        out[0] = l.X(), out[1] = l.Y(), out[2] = l.Z(), out[3] = d.X(), out[4] = d.Y(), out[5] = d.Z();
+        if (c->IsKind(STANDARD_TYPE(Geom_Line))) {
+            out[6] = 1;
+        } else if (auto circle = Handle(Geom_Circle)::DownCast(c)) {
+            gp_Pnt o = circle->Location();
+            gp_Dir a = circle->Axis().Direction();
+            out[6] = 2;
+            out[7] = o.X(), out[8] = o.Y(), out[9] = o.Z(), out[10] = a.X(), out[11] = a.Y(), out[12] = a.Z();
+            out[13] = circle->Radius();
+        }
+        return 1.0;
+    }, -1.0));
+}
+
+// Surface.value(u, v) and Surface.getDN(u, v, nu, nv) of a face's surface.
+int ojc_surface_dn(std::uint64_t id, double u, double v, int nu, int nv, double* out) {
+    return static_cast<int>(guarded_value([&] {
+        Handle(Geom_Surface) s = face_surface(id);
+        gp_XYZ p = nu == 0 && nv == 0 ? s->Value(u, v).XYZ() : s->DN(u, v, nu, nv).XYZ();
+        out[0] = p.X(), out[1] = p.Y(), out[2] = p.Z();
+        return 1.0;
+    }, -1.0));
+}
+
+// Whether the face's surface is periodic in U (bit 0) and V (bit 1).
+int ojc_surface_periodic(std::uint64_t id) {
+    return static_cast<int>(guarded_value([&] {
+        BRepAdaptor_Surface a(TopoDS::Face(get(id)));
+        return static_cast<double>((a.IsUPeriodic() ? 1 : 0) | (a.IsVPeriodic() ? 2 : 0));
+    }, -1.0));
 }
 
 }  // extern "C"

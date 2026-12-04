@@ -145,3 +145,32 @@ def exact_stock(request, python=None, lib=None):
         source = Path(folder) / "request.json"
         source.write_text(json.dumps(request, allow_nan=False), encoding="utf-8")
         return run(["exact-stock", source], timeout=None, env=env)
+
+
+def prepare_native_face(request, *, inline=None, python=None, lib=None):
+    """Sample a native STEP or IGES face for five-axis ball finishing. A native engine with Open
+    CASCADE linked in samples it itself (unless a FreeCAD runtime is named); otherwise the
+    FreeCAD reader runs. Inline exchange bytes are registered as an asset first."""
+    from .step_import import prepare_native
+
+    if python is not None or lib is not None or not has_occt():
+        return prepare_native(request, inline=inline, python=python, lib=lib)
+    if inline is not None:
+        from . import asset_store
+
+        if not isinstance(inline, str):
+            raise ValueError("CAD payload exceeds 32 MiB")
+        stored = asset_store.store_encoded(inline)
+        if not isinstance(request, dict) or stored["sha256"] != request.get("asset_sha256"):
+            raise ValueError("native CAD revision mismatch")
+    return delegate("prepare-native-face", request)
+
+
+def compare_cad(request, *, python=None, lib=None):
+    """Match face and edge IDs between two CAD revisions, in the linked Open CASCADE when the
+    native engine has it (unless a FreeCAD runtime is named), otherwise in FreeCAD."""
+    from .cad_rebind import compare
+
+    if python is not None or lib is not None or not has_occt():
+        return compare(request, python=python, lib=lib)
+    return delegate("compare-cad", request)

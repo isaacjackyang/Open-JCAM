@@ -2,9 +2,30 @@
 
 import subprocess
 
+from axiscam.freecad_runtime import kernel_command, resolve_runtime
+
+
+def freecad_runtime():
+    try:
+        return resolve_runtime()
+    except ValueError:
+        return None
+
+
+# Any FreeCAD the engine could use builds the regression models: a system install or conda's.
+RUNTIME = freecad_runtime()
+FREECAD = RUNTIME is not None
+
+
+def run_freecad(source, *args, **options):
+    """Run a FreeCAD script with the resolved runtime; its sys.argv[1:] are args."""
+    python, lib = RUNTIME
+    source = source.replace("sys.path.insert(0, '/usr/lib/freecad/lib')", f"sys.path.insert(0, {lib!r})")
+    return subprocess.run(kernel_command(python, lib, source, *map(str, args)), check=True, capture_output=True, **options)
+
 
 def generate_spline_cases(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_freecad("""
 import sys
 from pathlib import Path
 sys.path.insert(0, '/usr/lib/freecad/lib')
@@ -21,11 +42,11 @@ patch.exportStep(str(folder / 'trim.step'))
 patch.exportIges(str(folder / 'trim.igs'))
 obstacle = Part.makeBox(3, 3, 2, V(3, 1, 2), V(0, 0, 1))
 Part.Compound([patch, obstacle]).exportStep(str(folder / 'blocked.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)
 
 
 def generate_cavity_case(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_freecad("""
 import math
 from pathlib import Path
 import sys
@@ -45,11 +66,11 @@ sphere.Radius = 10
 patch = sphere.toShape(.4, 1.2, -1.1, -.7)
 patch.reverse()
 patch.exportStep(str(folder / 'bowl.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)
 
 
 def generate_axis_search_cases(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_freecad("""
 import math
 from pathlib import Path
 import sys
@@ -94,4 +115,4 @@ start, mid, end = V(-x,0,z), V(0,0,-10), V(x,0,z)
 bottom = extrude_arc(start, mid, end, V(x,0,-13), V(-x,0,-13)).common(Part.makeBox(45,1,24,V(-22,0,-14)))
 covers = [Part.makeBox(10.3,42,.7,V(x,-20,-3.6)) for x in (-18.3,8)]
 Part.Compound([bottom,*covers]).exportStep(str(folder / 'search-continuous.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)

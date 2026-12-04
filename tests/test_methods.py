@@ -12,7 +12,7 @@ from axiscam.ac_kinematics import NativeTravel, forward_vector
 from axiscam.step_import import import_file, prepare_native
 from scripts.compile_recipes import compile_library
 from test_engine import ROOT, fixture, rust
-from native_spline_fixture import generate_axis_search_cases, generate_cavity_case, generate_spline_cases
+from native_spline_fixture import FREECAD, generate_axis_search_cases, generate_cavity_case, generate_spline_cases, run_freecad
 
 
 def near_tree(test, a, b):
@@ -37,7 +37,7 @@ def segment_distance(p, a, b):
 
 
 class Methods(unittest.TestCase):
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_search_replans_for_travel_and_uses_available_ac_branch(self):
         from copy import deepcopy
         from unittest.mock import patch
@@ -112,7 +112,7 @@ class Methods(unittest.TestCase):
         near_tree(self, result, rust("solve", motion))
         near_tree(self, result["samples"][-1]["xyzac"][3:], [45,-160])
 
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_axis_search_changes_direction_midpass_on_center_chord(self):
         from unittest.mock import patch
 
@@ -176,7 +176,7 @@ class Methods(unittest.TestCase):
                 self.assertLessEqual(radial, expected_radius + .00045)
                 self.assertGreaterEqual(radial, expected_radius - request["chord"] - .00045)
 
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_axis_search_preserves_ball_center_and_rejects_closed_approach(self):
         from unittest.mock import patch
 
@@ -244,7 +244,7 @@ class Methods(unittest.TestCase):
                         else:
                             self.assertLessEqual(radius, 8.95 + 1e-6)
 
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_cavity_with_verified_tool_and_park(self):
         from unittest.mock import patch
 
@@ -326,7 +326,7 @@ class Methods(unittest.TestCase):
                 for point, normal in row:
                     self.assertAlmostEqual(sum(x*y for x,y in zip(point, normal)), -10, delta=2e-6)
 
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_trimmed_spline_following(self):
         from unittest.mock import patch
 
@@ -383,13 +383,13 @@ class Methods(unittest.TestCase):
                             tip, normal = ac_nc.forward([(u + v) / 2 for u, v in zip(a, b)], job["pivot_mm"])
                             centers.append(to_model([p + radius * n for p, n in zip(tip, normal)]))
                     self.assertTrue(simultaneous)
-                    check = subprocess.run(["/usr/bin/python3", "-c", """
+                    check = run_freecad("""
 import sys, json
 sys.path.insert(0, '/usr/lib/freecad/lib')
 import FreeCAD, Part
 shape = Part.read(sys.argv[1])
 print(min(Part.Vertex(FreeCAD.Vector(*q)).distToShape(shape)[0] for q in json.load(sys.stdin)))
-""", str(path)], input=json.dumps(centers), check=True, capture_output=True, text=True)
+""", path, input=json.dumps(centers), text=True)
                     self.assertGreaterEqual(float(check.stdout.strip().splitlines()[-1]), radius + request["allow"] - 1e-6)
 
     def test_catalog_and_default_jobs(self):
@@ -431,7 +431,7 @@ print(min(Part.Vertex(FreeCAD.Vector(*q)).distToShape(shape)[0] for q in json.lo
                     rust("verify", {"project": project, "nc": code})
                     nc.verify(project, rust("post", project)["nc"])
 
-    @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
+    @unittest.skipUnless(FREECAD, "requires FreeCAD")
     def test_native_ball_finishing(self):
         from unittest.mock import patch
 
@@ -449,7 +449,7 @@ face.reverse()
 face.exportStep(sys.argv[1] + '/inside.step')
 """
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OPEN_JCAM_DATA_DIR": tmp}):
-            subprocess.run(["/usr/bin/python3", "-c", generate, tmp], check=True, capture_output=True)
+            run_freecad(generate, tmp)
             angle = math.radians(12)
             c, s = math.cos(angle), math.sin(angle)
             axes, origin = [[1, 0, 0], [0, c, -s], [0, s, c]], [1.2, -1, 3.1]

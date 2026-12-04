@@ -4,6 +4,8 @@ mod brep;
 #[cfg(feature = "occt")]
 mod exact;
 #[cfg(feature = "occt")]
+mod native_face;
+#[cfg(feature = "occt")]
 mod rebind;
 #[cfg(feature = "occt")]
 mod occt;
