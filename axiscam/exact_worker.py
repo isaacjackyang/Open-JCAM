@@ -720,8 +720,15 @@ def run(d, tmp):
             samples.extend(idx - 1 + j / count for j in range(1, count + 1))
         result["playback_steps"] = samples
     if target is not None:
-        excess = stock.cut(target)
-        missing = target.cut(stock)
+        try:
+            excess = stock.cut(target)
+            missing = target.cut(stock)
+        except (ValueError, RuntimeError, Part.OCCError) as error:
+            def state(shape):
+                return ("null" if shape.isNull() else
+                        f"{len(shape.Solids)} solids, {'valid' if shape.isValid() else 'invalid'}, {volume(shape):.3f} mm3")
+            raise ValueError(f"cannot compare the stock with the CAD target: {error} "
+                             f"(stock {state(stock)}; target {state(target)})") from error
         target_in_blank = volume(blank.common(target))
         result.update(
             residual_mm3=volume(excess),
