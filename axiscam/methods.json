@@ -992,7 +992,18 @@
       "default": 15
     },
     "mesh": {
-      "type": "array",
+      "type": ["array", "object"],
+      "description": "Facets inline, or a large STL in the native mesh cache by handle.",
+      "properties": {
+        "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
+        "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
+        "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
+        "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
+        "limit_to_faces": {"type": "boolean"}
+      },
+      "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
+      "additionalProperties": false,
+      
       "items": {
         "type": "array",
         "items": {
@@ -1052,14 +1063,14 @@
       "title": "X 格數",
       "type": "integer",
       "minimum": 2,
-      "maximum": 48,
+      "maximum": 2000,
       "default": 8
     },
     "ny": {
       "title": "Y 格數",
       "type": "integer",
       "minimum": 2,
-      "maximum": 48,
+      "maximum": 2000,
       "default": 6
     },
     "base": {
@@ -1086,7 +1097,18 @@
       ]
     },
     "surface_mesh": {
-      "type": "array",
+      "type": ["array", "object"],
+      "description": "Facets inline, or a large STL in the native mesh cache by handle.",
+      "properties": {
+        "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
+        "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
+        "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
+        "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
+        "limit_to_faces": {"type": "boolean"}
+      },
+      "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
+      "additionalProperties": false,
+      
       "items": {
         "type": "array",
         "items": {

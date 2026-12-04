@@ -191,44 +191,65 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 or method == "surface_equidistant",
                 "wrong operation for selected CAD faces",
             )
-            mesh = []
-            for i in ctx.steps(len(faces)):
-                f = ctx.lookup(cad["faces"], faces[i])
-                tris = f["triangles_mm"]
-                for j in ctx.steps(len(tris)):
-                    tri = tris[j]
-                    mesh.append(
-                        [
-                            local_point(tri[0], setup),
-                            local_point(tri[1], setup),
-                            local_point(tri[2], setup),
-                        ]
-                    )
-            if method == "mesh_rough":
-                count = len(mesh)
-                if ctx.getv(op, "limit_to_faces", False):
-                    records = cad["faces"]
-                    for ri in ctx.steps(len(records)):
-                        record = records[ri]
-                        chosen = False
-                        for ix in ctx.steps(len(faces)):
-                            if faces[ix] == record["id"]:
-                                chosen = True
-                        if not chosen:
-                            tris = record["triangles_mm"]
-                            for ti in ctx.steps(len(tris)):
-                                f = tris[ti]
-                                mesh.append(
-                                    [
-                                        local_point(f[0], setup),
-                                        local_point(f[1], setup),
-                                        local_point(f[2], setup),
-                                    ]
-                                )
-                    p = ctx.overlay(p, {"cad_drive_count": count})
-                p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
+            if ctx.getv(cad, "mesh", None) != None:
+                # A large STL stays in the native mesh cache; the operation names it by handle.
+                require(
+                    method == "mesh_rough"
+                    or method == "mesh_radial"
+                    or method == "mesh_spiral"
+                    or method == "mesh_steep_shallow",
+                    "large STL meshes support mesh roughing and radial, spiral or steep and shallow finishing",
+                )
+                handle = {
+                    "mesh_cache": cad["mesh"]["cache"],
+                    "faces": faces,
+                    "model_origin_mm": setup["model_origin_mm"],
+                    "model_axes": setup["model_axes"],
+                    "limit_to_faces": ctx.getv(op, "limit_to_faces", False),
+                }
+                if method == "mesh_rough":
+                    p = ctx.overlay(p, {"mesh": handle, "mesh_origin": [0, 0, 0]})
+                else:
+                    p = ctx.overlay(p, {"surface_mesh": handle})
             else:
-                p = ctx.overlay(p, {"surface_mesh": mesh})
+                mesh = []
+                for i in ctx.steps(len(faces)):
+                    f = ctx.lookup(cad["faces"], faces[i])
+                    tris = f["triangles_mm"]
+                    for j in ctx.steps(len(tris)):
+                        tri = tris[j]
+                        mesh.append(
+                            [
+                                local_point(tri[0], setup),
+                                local_point(tri[1], setup),
+                                local_point(tri[2], setup),
+                            ]
+                        )
+                if method == "mesh_rough":
+                    count = len(mesh)
+                    if ctx.getv(op, "limit_to_faces", False):
+                        records = cad["faces"]
+                        for ri in ctx.steps(len(records)):
+                            record = records[ri]
+                            chosen = False
+                            for ix in ctx.steps(len(faces)):
+                                if faces[ix] == record["id"]:
+                                    chosen = True
+                            if not chosen:
+                                tris = record["triangles_mm"]
+                                for ti in ctx.steps(len(tris)):
+                                    f = tris[ti]
+                                    mesh.append(
+                                        [
+                                            local_point(f[0], setup),
+                                            local_point(f[1], setup),
+                                            local_point(f[2], setup),
+                                        ]
+                                    )
+                        p = ctx.overlay(p, {"cad_drive_count": count})
+                    p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
+                else:
+                    p = ctx.overlay(p, {"surface_mesh": mesh})
         if eid != "":
             require(method == "engrave", "selected CAD edge requires engraving")
             record = ctx.lookup(cad["edges"], eid)
@@ -848,7 +869,7 @@ def prepare_part(ctx, part):
                 sim = ctx.child_stock(final,plan)
                 stock = sim["stock_grid"]
         total = total + len(plan["moves"])
-        require(total <= 60000, "part toolpath budget exceeded")
+        require(total <= 1000000, "part toolpath budget exceeded")
         report = {
             "id": op["id"],
             "setup": op["setup"],

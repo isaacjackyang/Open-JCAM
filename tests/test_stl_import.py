@@ -123,6 +123,55 @@ class NativeMesh(unittest.TestCase):
             self.assertAlmostEqual(got, want, delta=1e-4)
         self.assertEqual(inch["mesh"]["cache"], cad["sha256"] + "-inch")
 
+    def test_test_part_posts_native_mesh_operations(self):
+        """Rough and radially finish the full-resolution TEST.stl through the whole part chain:
+        native planning on the cached mesh, trace, assembly sweep against every facet, post."""
+        cad = self.run_cli(str(RUST), "import-stl", "examples/TEST.stl")
+        cap = next(f["id"] for f in cad["faces"] if f["bounds_mm"][1][2] == 36)
+        top = next(f["id"] for f in cad["faces"] if f["bounds_mm"][0][2] == 30 == f["bounds_mm"][1][2])
+        tool = dict(flute_mm=8, stickout_mm=18, holder_diameter_mm=16, holder_length_mm=25)
+        job = dict(version=1, post="linuxcnc", feed_mm_min=1200, entry_feed_mm_min=300, spindle_rpm=12000)
+        placeholder = [[[0, 0, -1], [1, 0, -1], [0, 1, -1]]]
+        part = {
+            "kind": "part", "version": 1, "name": "TEST",
+            "setups": [{"id": "top", "wcs": 54, "origin_mm": [0, 0, 0], "model_origin_mm": [-25, -25, 36],
+                        "model_axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "escape": "Z"}],
+            "tools": [{"id": "T1", "slot": 1, "role": "flat", "diameter_mm": 4, **tool},
+                      {"id": "T3", "slot": 3, "role": "ball", "diameter_mm": 4, **tool}],
+            "operations": [
+                {"id": "rough", "tool": "T1", "setup": "top", "faces": [top, cap], "job": {
+                    **job, "method": "mesh_rough", "parameters": {
+                        "mesh": placeholder, "mesh_origin": [0, 0, 0], "nx": 100, "ny": 100, "base": -36,
+                        "cell": 0.5, "dia": 4, "step": 1.6, "down": 2, "side": 0.3, "floor": 0.3, "safe": 4}}},
+                {"id": "finish", "tool": "T3", "setup": "top", "faces": [cap], "job": {
+                    **job, "method": "mesh_radial", "parameters": {
+                        "surface_mesh": placeholder, "dia": 4, "allow": 0, "safe": 4, "surface_step": 2,
+                        "pattern_center": [25, 25]}}},
+            ],
+            "machine": {"model": "xyz", "park": [0, 0, 40, 0, 0], "pivot_mm": [0, 0, 0],
+                        "limits": [[-200, 200]] * 3 + [[-720, 720]] * 2, "linear_rate": 2400,
+                        "rotary_rate": 600, "bodies": [], "collision_pairs": [], "macros": [],
+                        "layout": "c_frame_table_xy"},
+            "cad": cad,
+        }
+        for op in part["operations"]:
+            op.update(source_sha256=cad["sha256"], source_deflection_mm=cad["deflection_mm"])
+        source = Path(self.data.name) / "test.part.json"
+        source.write_text(json.dumps(part))
+        plan = self.run_cli(str(RUST), "plan", str(source))
+        rough, finish = plan["operations"]
+        self.assertEqual(rough["plan"]["native_mesh"]["drive"], sum(
+            f["triangle_count"] for f in cad["faces"] if f["id"] in (top, cap)))
+        self.assertGreater(len(finish["plan"]["moves"]), 1000)
+        # The radial finish follows the cap up to its Z36 crown (Z0 in the setup), keeping the
+        # recipe library's 0.001 mm contact clearance.
+        cuts = [m["xyz"] for m in finish["plan"]["moves"] if m["kind"] == "cut"]
+        self.assertAlmostEqual(max(p[2] for p in cuts), 0.001, delta=5e-4)
+        nc = self.run_cli(str(RUST), "post", str(source))
+        self.assertEqual((nc["post"], nc["verification"]), ("linuxcnc", "virtual_part_program"))
+        self.assertIn("T3 M6", nc["nc"])
+        self.assertGreater(nc["readback"]["lines"], len(cuts))
+
     def test_small_files_keep_the_shared_document(self):
         cad = self.run_cli(str(RUST), "import-stl", "examples/crown.stl")
         self.assertNotIn("mesh", cad)
