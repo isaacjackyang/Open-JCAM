@@ -205,7 +205,7 @@ TEST.stl（250,366 面）開粗加 10 萬刀位放射精修，完整 NC 約 16 �
 open-jcam import-step part.step --deflection-mm 0.002
 ```
 
-FreeCAD 讀檔器轉出 800 萬面（同一雲端容器）約 7 秒，原生引擎寫入快取並產生預覽約 2 秒，頁面拓樸 1.6 MB；Open CASCADE 本身的三角化時間另計，依模型而定。實際 FreeCAD（CI 的 Linux、macOS、Windows）以 0.002 mm 讀 TEST.step 得到約 21.7 萬面，含三角化與快取共 8～11 秒；在快取上精修球冠約 1 秒，以快取規劃的精確去料前 40 個刀位 11～14 秒。
+FreeCAD 讀檔器轉出 800 萬面（同一雲端容器）約 7 秒，原生引擎寫入快取並產生預覽約 2 秒，頁面拓樸 1.6 MB；Open CASCADE 本身的三角化時間另計，依模型而定。實際 FreeCAD（CI 的 Linux、macOS、Windows）以最細的 0.001 mm 讀 TEST.step 得到約 50 萬面，含三角化與快取共 25～36 秒；在快取上精修球冠 1～3 秒，以快取規劃的精確去料前 40 個刀位 11～20 秒。
 
 ## 選材料、設定進退刀與檢查清角
 

@@ -207,7 +207,7 @@ Mesh roughing and radial, spiral and steep/shallow finishing on the selected fac
 open-jcam import-step part.step --deflection-mm 0.002
 ```
 
-On the same cloud container the FreeCAD reader writes out 8 million facets in about 7 s and the native engine caches them with previews in about 2 s, for a 1.6 MB page topology. Open CASCADE's own tessellation time comes on top and depends on the model. With real FreeCAD (CI on Linux, macOS and Windows), TEST.step at 0.002 mm gives about 217,000 facets in 8 to 11 s including tessellation and caching; finishing the cap from the cache takes about 1 s, and exact stock over the first 40 cutter locations, planned from the cache, 11 to 14 s.
+On the same cloud container the FreeCAD reader writes out 8 million facets in about 7 s and the native engine caches them with previews in about 2 s, for a 1.6 MB page topology. Open CASCADE's own tessellation time comes on top and depends on the model. With real FreeCAD (CI on Linux, macOS and Windows), TEST.step at the finest 0.001 mm gives about 500,000 facets in 25 to 36 s including tessellation and caching; finishing the cap from the cache takes 1 to 3 s, and exact stock over the first 40 cutter locations, planned from the cache, 11 to 20 s.
 
 ## Choose materials, set entry and exit moves, and check rest material
 
