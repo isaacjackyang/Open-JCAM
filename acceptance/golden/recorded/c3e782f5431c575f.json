@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":37.69911184307752,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.044,"feed_per_tooth_mm":0.022,"flutes":2,"material_id":"G10 玻纖／環氧層壓板","parameters":{"down":0.8,"step":0.72},"rates":{"entry_feed_mm_min":42.24,"feed_mm_min":132.0,"spindle_rpm":3000.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":150.0}]}

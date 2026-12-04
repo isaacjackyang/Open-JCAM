@@ -1,0 +1,338 @@
+{
+ "basis": "Recorded from the native engine while tests/test_cad_bindings.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "CadBindings.test_chamfer_follows_an_open_edge_chain#0",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/eeaa15856b9472f1.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/ce94a9ecac4aa74e.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_chamfer_follows_an_open_edge_chain#1",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/38ae561e5f3465f8.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d7fdfd293b694902.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_chamfer_follows_an_open_edge_chain#2",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/307201a801397499.json"
+   },
+   "error": "disconnected STEP boundary"
+  },
+  {
+   "id": "CadBindings.test_concave_profile_keeps_cutter_off_the_outline#3",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/5c1b1550090cb96c.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/4e80581feb9eec5a.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_concave_profile_keeps_cutter_off_the_outline#4",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/3b53b57949b6579d.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/897dc3cb9886976a.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#5",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b2046b5348a47fb8.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5d1fa78131bc9341.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#6",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/6d01c0953c46e57d.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/93349998d2ab8d4d.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#7",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/64896bdf1a463864.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/0cc08f5b3a1dec4e.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#8",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/3ad235a05998a187.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d0e677e8f78bed93.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#9",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b3d88e6c02e9242a.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/e931bba502a24d72.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#10",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0b0e8fb89ac5ce30.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/26e1394a821daf17.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#11",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/81bfb3a405493e16.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/f7e64347aa821254.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#12",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b8cb13c3c0ee7515.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/540c4d45cf2d4ecc.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#13",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/ab88b58cb8b09299.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b9db063251a7941c.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#14",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/f548db94e9600621.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/f2449616dd8454bd.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#15",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b7aff6b564b02e5c.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/44c046bca14178a1.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_every_hole_method_takes_picked_circles#16",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/756ad558a9244590.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/98ebe1654897b41b.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_face_mill_down_to_picked_face#17",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/aab90c10556205f3.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c558679a80ad9455.json"
+    }
+   ]
+  },
+  {
+   "id": "CadBindings.test_face_mill_down_to_picked_face#18",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/8083382b5d382d7c.json"
+   },
+   "error": "picked face lies at setup Z0; set Z0 on the stock top"
+  },
+  {
+   "id": "CadBindings.test_face_mill_down_to_picked_face#19",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b3a15bb5a24c8fd6.json"
+   },
+   "error": "face milling requires flat faces normal to setup Z"
+  },
+  {
+   "id": "CadBindings.test_hole_rejections#20",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/8973ead627443275.json"
+   },
+   "error": "selected holes must share one diameter"
+  },
+  {
+   "id": "CadBindings.test_hole_rejections#21",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/c57d01667237ce9c.json"
+   },
+   "error": "hole opening must lie in setup Z0"
+  },
+  {
+   "id": "CadBindings.test_hole_rejections#22",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/61da2b44e10f188c.json"
+   },
+   "error": "selected hole edges require a hole operation"
+  },
+  {
+   "id": "CadBindings.test_hole_rejections#23",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0928d0808db880f8.json"
+   },
+   "error": "select a full circular STEP edge"
+  },
+  {
+   "id": "CadBindings.test_profile_rejects_a_notch_narrower_than_the_cutter#24",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "poly_profile",
+    "parameters": {
+     "boundary": [
+      [
+       0,
+       0
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       40,
+       15
+      ],
+      [
+       25,
+       15
+      ],
+      [
+       25,
+       3
+      ],
+      [
+       22,
+       3
+      ],
+      [
+       22,
+       15
+      ],
+      [
+       0,
+       15
+      ]
+     ],
+     "dia": 4,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "inside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "cutter does not fit offset contour"
+  }
+ ]
+}

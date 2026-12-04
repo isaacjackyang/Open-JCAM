@@ -1,0 +1,3470 @@
+{
+ "basis": "Recorded from the native engine while tests/test_surface.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "SurfaceFinish.test_gap_thin_island_and_vertical_wall#0",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       1
+      ],
+      [
+       16,
+       0,
+       1
+      ],
+      [
+       16,
+       4,
+       1
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       1
+      ],
+      [
+       16,
+       4,
+       1
+      ],
+      [
+       12,
+       4,
+       1
+      ]
+     ],
+     [
+      [
+       20,
+       0.11,
+       2
+      ],
+      [
+       24,
+       0.11,
+       2
+      ],
+      [
+       24,
+       0.15,
+       2
+      ]
+     ],
+     [
+      [
+       20,
+       0.11,
+       2
+      ],
+      [
+       24,
+       0.15,
+       2
+      ],
+      [
+       20,
+       0.15,
+       2
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       4,
+       2,
+       3
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/30e531ab8f154584.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_gap_thin_island_and_vertical_wall#1",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       4,
+       2,
+       3
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "error": "model has no machinable XY area"
+  },
+  {
+   "id": "SurfaceFinish.test_holder_chamfer_clears_nose_but_preserves_body_collision#2",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 1,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 8,
+     "holder_length_mm": 6,
+     "holder_chamfer_mm": 0,
+     "holder_chamfer_angle_deg": 45
+    },
+    "fixtures": [
+     {
+      "id": "front",
+      "min_mm": [
+       1,
+       -3.7,
+       5.05
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       5.25
+      ]
+     },
+     {
+      "id": "body",
+      "min_mm": [
+       1,
+       -3.7,
+       7.25
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       7.5
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b067e51c4f2e6222.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_chamfer_clears_nose_but_preserves_body_collision#3",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 1,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 8,
+     "holder_length_mm": 6,
+     "holder_chamfer_mm": 2,
+     "holder_chamfer_angle_deg": 45
+    },
+    "fixtures": [
+     {
+      "id": "front",
+      "min_mm": [
+       1,
+       -3.7,
+       5.05
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       5.25
+      ]
+     },
+     {
+      "id": "body",
+      "min_mm": [
+       1,
+       -3.7,
+       7.25
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       7.5
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5f332d49b73332f2.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_chamfer_clears_nose_but_preserves_body_collision#4",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 1,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 8,
+     "holder_length_mm": 6,
+     "holder_chamfer_mm": 2,
+     "holder_chamfer_angle_deg": 80
+    },
+    "fixtures": [
+     {
+      "id": "front",
+      "min_mm": [
+       1,
+       -3.7,
+       5.05
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       5.25
+      ]
+     },
+     {
+      "id": "body",
+      "min_mm": [
+       1,
+       -3.7,
+       7.25
+      ],
+      "max_mm": [
+       3,
+       -3.55,
+       7.5
+      ]
+     }
+    ]
+   },
+   "error": "holder chamfer exceeds holder dimensions"
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#5",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ],
+      [
+       14,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 6,
+     "holder_length_mm": 6
+    },
+    "fixtures": [
+     {
+      "id": "bridge",
+      "min_mm": [
+       8,
+       -0.2,
+       7.8
+      ],
+      "max_mm": [
+       9,
+       0.2,
+       8.2
+      ]
+     },
+     {
+      "id": "jaw",
+      "min_mm": [
+       1,
+       -2.5,
+       6
+      ],
+      "max_mm": [
+       3,
+       -2,
+       7
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/877fe517b3bc2376.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#6",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ],
+      [
+       14,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 6,
+     "holder_length_mm": 6
+    },
+    "fixtures": [
+     {
+      "id": "bridge",
+      "min_mm": [
+       8,
+       -0.2,
+       7.8
+      ],
+      "max_mm": [
+       9,
+       0.2,
+       8.2
+      ]
+     },
+     {
+      "id": "jaw",
+      "min_mm": [
+       1,
+       -2.5,
+       6
+      ],
+      "max_mm": [
+       3,
+       -2,
+       7
+      ]
+     }
+    ]
+   },
+   "error": "fixture collision: \"jaw\" at move 1"
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#7",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ],
+      [
+       14,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 6,
+     "holder_length_mm": 6
+    },
+    "fixtures": [
+     {
+      "id": "clear",
+      "min_mm": [
+       30,
+       30,
+       30
+      ],
+      "max_mm": [
+       32,
+       32,
+       32
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a6d5ee12da853b3b.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#8",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ],
+      [
+       14,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 6,
+     "holder_length_mm": 6
+    },
+    "fixtures": [
+     {
+      "id": "clear",
+      "min_mm": [
+       30,
+       30,
+       30
+      ],
+      "max_mm": [
+       32,
+       32,
+       32
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/2a238d95b1cd7640.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#9",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "linuxcnc",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        4,
+        0,
+        0
+       ],
+       [
+        4,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        4,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        14,
+        0,
+        0
+       ],
+       [
+        18,
+        0,
+        0
+       ],
+       [
+        18,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        14,
+        0,
+        0
+       ],
+       [
+        18,
+        4,
+        0
+       ],
+       [
+        14,
+        4,
+        0
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 2,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": 4,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "tool_assembly": {
+      "stickout_mm": 5,
+      "holder_diameter_mm": 6,
+      "holder_length_mm": 6
+     },
+     "fixtures": [
+      {
+       "id": "clear",
+       "min_mm": [
+        30,
+        30,
+        30
+       ],
+       "max_mm": [
+        32,
+        32,
+        32
+       ]
+      }
+     ]
+    },
+    "nc": "G90 G17 G94 G54 G21\nG40 G49\nG0 Z7.001\nM3 S6000\nG0 X0.000 Y0.000 Z7.001\nG1 X0.000 Y0.000 Z0.001 F100.000\nG1 X2.000 Y0.000 Z0.001 F300.000\nG1 X4.000 Y0.000 Z0.001 F300.000\nG0 X4.000 Y0.000 Z7.001\nG0 X14.000 Y0.000 Z7.001\nG1 X14.000 Y0.000 Z0.001 F100.000\nG1 X16.000 Y0.000 Z0.001 F300.000\nG1 X18.000 Y0.000 Z0.001 F300.000\nG0 X18.000 Y0.000 Z7.001\nG0 X18.000 Y2.000 Z7.001\nG1 X18.000 Y2.000 Z0.001 F100.000\nG1 X16.000 Y2.000 Z0.001 F300.000\nG1 X14.000 Y2.000 Z0.001 F300.000\nG0 X14.000 Y2.000 Z7.001\nG0 X4.000 Y2.000 Z7.001\nG1 X4.000 Y2.000 Z0.001 F100.000\nG1 X2.000 Y2.000 Z0.001 F300.000\nG1 X0.000 Y2.000 Z0.001 F300.000\nG0 X0.000 Y2.000 Z7.001\nG0 X0.000 Y4.000 Z7.001\nG1 X0.000 Y4.000 Z0.001 F100.000\nG1 X2.000 Y4.000 Z0.001 F300.000\nG1 X4.000 Y4.000 Z0.001 F300.000\nG0 X4.000 Y4.000 Z7.001\nG0 X14.000 Y4.000 Z7.001\nG1 X14.000 Y4.000 Z0.001 F100.000\nG1 X16.000 Y4.000 Z0.001 F300.000\nG1 X18.000 Y4.000 Z0.001 F300.000\nG0 X18.000 Y4.000 Z7.001\nM5\nM30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1a6e3a95c1d4041f.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_holder_only_and_mid_rapid_contacts#10",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       14,
+       0,
+       0
+      ],
+      [
+       18,
+       4,
+       0
+      ],
+      [
+       14,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "fixtures": [
+     {
+      "id": "clear",
+      "min_mm": [
+       30,
+       30,
+       30
+      ],
+      "max_mm": [
+       32,
+       32,
+       32
+      ]
+     }
+    ]
+   },
+   "error": "fixtures require full tool assembly dimensions"
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#11",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -8.0
+      ],
+      [
+       20,
+       0,
+       0.0
+      ],
+      [
+       20,
+       12,
+       2.4000000000000004
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -8.0
+      ],
+      [
+       20,
+       12,
+       2.4000000000000004
+      ],
+      [
+       0,
+       12,
+       -5.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/27e52d1283a03beb.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#12",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "siemens",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       0,
+       -100.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ],
+      [
+       0,
+       12,
+       -105.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": -95,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/288994daef77606a.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#13",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "siemens",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        0,
+        -100.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ],
+       [
+        0,
+        12,
+        -105.6
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 6,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": -95,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000
+    },
+    "nc": "G90 G17 G94 G54 G710\nG40 D0\nG0 Z-91.999\nM3 S6000\nG0 X0.000 Y0.000 Z-91.999\nG1 X0.000 Y0.000 Z-107.713 F100.000\nG1 X2.000 Y0.000 Z-106.913 F300.000\nG1 X4.000 Y0.000 Z-106.113 F300.000\nG1 X6.000 Y0.000 Z-105.313 F300.000\nG1 X8.000 Y0.000 Z-104.513 F300.000\nG1 X10.000 Y0.000 Z-103.713 F300.000\nG1 X12.000 Y0.000 Z-102.913 F300.000\nG1 X14.000 Y0.000 Z-102.113 F300.000\nG1 X16.000 Y0.000 Z-101.313 F300.000\nG1 X18.000 Y0.000 Z-100.394 F300.000\nG1 X20.000 Y0.000 Z-99.821 F300.000\nG0 X20.000 Y0.000 Z-91.999\nG0 X20.000 Y2.000 Z-91.999\nG1 X20.000 Y2.000 Z-99.421 F100.000\nG1 X18.000 Y2.000 Z-99.994 F300.000\nG1 X16.000 Y2.000 Z-100.913 F300.000\nG1 X14.000 Y2.000 Z-101.713 F300.000\nG1 X12.000 Y2.000 Z-102.513 F300.000\nG1 X10.000 Y2.000 Z-103.313 F300.000\nG1 X8.000 Y2.000 Z-104.113 F300.000\nG1 X6.000 Y2.000 Z-104.913 F300.000\nG1 X4.000 Y2.000 Z-105.713 F300.000\nG1 X2.000 Y2.000 Z-106.513 F300.000\nG1 X0.000 Y2.000 Z-107.313 F300.000\nG0 X0.000 Y2.000 Z-91.999\nG0 X0.000 Y4.000 Z-91.999\nG1 X0.000 Y4.000 Z-106.913 F100.000\nG1 X2.000 Y4.000 Z-106.113 F300.000\nG1 X4.000 Y4.000 Z-105.313 F300.000\nG1 X6.000 Y4.000 Z-104.513 F300.000\nG1 X8.000 Y4.000 Z-103.713 F300.000\nG1 X10.000 Y4.000 Z-102.913 F300.000\nG1 X12.000 Y4.000 Z-102.113 F300.000\nG1 X14.000 Y4.000 Z-101.313 F300.000\nG1 X16.000 Y4.000 Z-100.513 F300.000\nG1 X18.000 Y4.000 Z-99.594 F300.000\nG1 X20.000 Y4.000 Z-99.021 F300.000\nG0 X20.000 Y4.000 Z-91.999\nG0 X20.000 Y6.000 Z-91.999\nG1 X20.000 Y6.000 Z-98.621 F100.000\nG1 X18.000 Y6.000 Z-99.194 F300.000\nG1 X16.000 Y6.000 Z-100.113 F300.000\nG1 X14.000 Y6.000 Z-100.913 F300.000\nG1 X12.000 Y6.000 Z-101.713 F300.000\nG1 X10.000 Y6.000 Z-102.513 F300.000\nG1 X8.000 Y6.000 Z-103.313 F300.000\nG1 X6.000 Y6.000 Z-104.113 F300.000\nG1 X4.000 Y6.000 Z-104.913 F300.000\nG1 X2.000 Y6.000 Z-105.713 F300.000\nG1 X0.000 Y6.000 Z-106.513 F300.000\nG0 X0.000 Y6.000 Z-91.999\nG0 X0.000 Y8.000 Z-91.999\nG1 X0.000 Y8.000 Z-106.113 F100.000\nG1 X2.000 Y8.000 Z-105.313 F300.000\nG1 X4.000 Y8.000 Z-104.513 F300.000\nG1 X6.000 Y8.000 Z-103.713 F300.000\nG1 X8.000 Y8.000 Z-102.913 F300.000\nG1 X10.000 Y8.000 Z-102.113 F300.000\nG1 X12.000 Y8.000 Z-101.313 F300.000\nG1 X14.000 Y8.000 Z-100.513 F300.000\nG1 X16.000 Y8.000 Z-99.713 F300.000\nG1 X18.000 Y8.000 Z-98.794 F300.000\nG1 X20.000 Y8.000 Z-98.221 F300.000\nG0 X20.000 Y8.000 Z-91.999\nG0 X20.000 Y10.000 Z-91.999\nG1 X20.000 Y10.000 Z-97.821 F100.000\nG1 X18.000 Y10.000 Z-98.394 F300.000\nG1 X16.000 Y10.000 Z-99.313 F300.000\nG1 X14.000 Y10.000 Z-100.113 F300.000\nG1 X12.000 Y10.000 Z-100.913 F300.000\nG1 X10.000 Y10.000 Z-101.713 F300.000\nG1 X8.000 Y10.000 Z-102.513 F300.000\nG1 X6.000 Y10.000 Z-103.313 F300.000\nG1 X4.000 Y10.000 Z-104.113 F300.000\nG1 X2.000 Y10.000 Z-104.913 F300.000\nG1 X0.000 Y10.000 Z-105.713 F300.000\nG0 X0.000 Y10.000 Z-91.999\nG0 X0.000 Y12.000 Z-91.999\nG1 X0.000 Y12.000 Z-105.368 F100.000\nG1 X2.000 Y12.000 Z-104.568 F300.000\nG1 X4.000 Y12.000 Z-103.768 F300.000\nG1 X6.000 Y12.000 Z-102.968 F300.000\nG1 X8.000 Y12.000 Z-102.168 F300.000\nG1 X10.000 Y12.000 Z-101.368 F300.000\nG1 X12.000 Y12.000 Z-100.568 F300.000\nG1 X14.000 Y12.000 Z-99.768 F300.000\nG1 X16.000 Y12.000 Z-98.968 F300.000\nG1 X18.000 Y12.000 Z-98.049 F300.000\nG1 X20.000 Y12.000 Z-97.480 F300.000\nG0 X20.000 Y12.000 Z-91.999\nM5\nM30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/95a14f0a3549a2c6.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#14",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "fanuc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       0,
+       -100.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ],
+      [
+       0,
+       12,
+       -105.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": -95,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/97dc3307fc6a5c75.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#15",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "fanuc",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        0,
+        -100.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ],
+       [
+        0,
+        12,
+        -105.6
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 6,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": -95,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000
+    },
+    "nc": "%\nO0300\nG90 G17 G94 G54 G21\nG40 G49 G80\nG0 Z-91.999\nM3 S6000\nG0 X0.000 Y0.000 Z-91.999\nG1 X0.000 Y0.000 Z-107.713 F100.000\nG1 X2.000 Y0.000 Z-106.913 F300.000\nG1 X4.000 Y0.000 Z-106.113 F300.000\nG1 X6.000 Y0.000 Z-105.313 F300.000\nG1 X8.000 Y0.000 Z-104.513 F300.000\nG1 X10.000 Y0.000 Z-103.713 F300.000\nG1 X12.000 Y0.000 Z-102.913 F300.000\nG1 X14.000 Y0.000 Z-102.113 F300.000\nG1 X16.000 Y0.000 Z-101.313 F300.000\nG1 X18.000 Y0.000 Z-100.394 F300.000\nG1 X20.000 Y0.000 Z-99.821 F300.000\nG0 X20.000 Y0.000 Z-91.999\nG0 X20.000 Y2.000 Z-91.999\nG1 X20.000 Y2.000 Z-99.421 F100.000\nG1 X18.000 Y2.000 Z-99.994 F300.000\nG1 X16.000 Y2.000 Z-100.913 F300.000\nG1 X14.000 Y2.000 Z-101.713 F300.000\nG1 X12.000 Y2.000 Z-102.513 F300.000\nG1 X10.000 Y2.000 Z-103.313 F300.000\nG1 X8.000 Y2.000 Z-104.113 F300.000\nG1 X6.000 Y2.000 Z-104.913 F300.000\nG1 X4.000 Y2.000 Z-105.713 F300.000\nG1 X2.000 Y2.000 Z-106.513 F300.000\nG1 X0.000 Y2.000 Z-107.313 F300.000\nG0 X0.000 Y2.000 Z-91.999\nG0 X0.000 Y4.000 Z-91.999\nG1 X0.000 Y4.000 Z-106.913 F100.000\nG1 X2.000 Y4.000 Z-106.113 F300.000\nG1 X4.000 Y4.000 Z-105.313 F300.000\nG1 X6.000 Y4.000 Z-104.513 F300.000\nG1 X8.000 Y4.000 Z-103.713 F300.000\nG1 X10.000 Y4.000 Z-102.913 F300.000\nG1 X12.000 Y4.000 Z-102.113 F300.000\nG1 X14.000 Y4.000 Z-101.313 F300.000\nG1 X16.000 Y4.000 Z-100.513 F300.000\nG1 X18.000 Y4.000 Z-99.594 F300.000\nG1 X20.000 Y4.000 Z-99.021 F300.000\nG0 X20.000 Y4.000 Z-91.999\nG0 X20.000 Y6.000 Z-91.999\nG1 X20.000 Y6.000 Z-98.621 F100.000\nG1 X18.000 Y6.000 Z-99.194 F300.000\nG1 X16.000 Y6.000 Z-100.113 F300.000\nG1 X14.000 Y6.000 Z-100.913 F300.000\nG1 X12.000 Y6.000 Z-101.713 F300.000\nG1 X10.000 Y6.000 Z-102.513 F300.000\nG1 X8.000 Y6.000 Z-103.313 F300.000\nG1 X6.000 Y6.000 Z-104.113 F300.000\nG1 X4.000 Y6.000 Z-104.913 F300.000\nG1 X2.000 Y6.000 Z-105.713 F300.000\nG1 X0.000 Y6.000 Z-106.513 F300.000\nG0 X0.000 Y6.000 Z-91.999\nG0 X0.000 Y8.000 Z-91.999\nG1 X0.000 Y8.000 Z-106.113 F100.000\nG1 X2.000 Y8.000 Z-105.313 F300.000\nG1 X4.000 Y8.000 Z-104.513 F300.000\nG1 X6.000 Y8.000 Z-103.713 F300.000\nG1 X8.000 Y8.000 Z-102.913 F300.000\nG1 X10.000 Y8.000 Z-102.113 F300.000\nG1 X12.000 Y8.000 Z-101.313 F300.000\nG1 X14.000 Y8.000 Z-100.513 F300.000\nG1 X16.000 Y8.000 Z-99.713 F300.000\nG1 X18.000 Y8.000 Z-98.794 F300.000\nG1 X20.000 Y8.000 Z-98.221 F300.000\nG0 X20.000 Y8.000 Z-91.999\nG0 X20.000 Y10.000 Z-91.999\nG1 X20.000 Y10.000 Z-97.821 F100.000\nG1 X18.000 Y10.000 Z-98.394 F300.000\nG1 X16.000 Y10.000 Z-99.313 F300.000\nG1 X14.000 Y10.000 Z-100.113 F300.000\nG1 X12.000 Y10.000 Z-100.913 F300.000\nG1 X10.000 Y10.000 Z-101.713 F300.000\nG1 X8.000 Y10.000 Z-102.513 F300.000\nG1 X6.000 Y10.000 Z-103.313 F300.000\nG1 X4.000 Y10.000 Z-104.113 F300.000\nG1 X2.000 Y10.000 Z-104.913 F300.000\nG1 X0.000 Y10.000 Z-105.713 F300.000\nG0 X0.000 Y10.000 Z-91.999\nG0 X0.000 Y12.000 Z-91.999\nG1 X0.000 Y12.000 Z-105.368 F100.000\nG1 X2.000 Y12.000 Z-104.568 F300.000\nG1 X4.000 Y12.000 Z-103.768 F300.000\nG1 X6.000 Y12.000 Z-102.968 F300.000\nG1 X8.000 Y12.000 Z-102.168 F300.000\nG1 X10.000 Y12.000 Z-101.368 F300.000\nG1 X12.000 Y12.000 Z-100.568 F300.000\nG1 X14.000 Y12.000 Z-99.768 F300.000\nG1 X16.000 Y12.000 Z-98.968 F300.000\nG1 X18.000 Y12.000 Z-98.049 F300.000\nG1 X20.000 Y12.000 Z-97.480 F300.000\nG0 X20.000 Y12.000 Z-91.999\nM5\nM30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/95a14f0a3549a2c6.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#16",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "mitsubishi",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       0,
+       -100.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ],
+      [
+       0,
+       12,
+       -105.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": -95,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/e9fb06fd87f0fa54.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#17",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "mitsubishi",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        0,
+        -100.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ],
+       [
+        0,
+        12,
+        -105.6
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 6,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": -95,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000
+    },
+    "nc": "%\nO0300\nG90 G17 G94 G54 G21\nG40 G49 G80\nG0 Z-91.999\nM3 S6000\nG0 X0.000 Y0.000 Z-91.999\nG1 X0.000 Y0.000 Z-107.713 F100.000\nG1 X2.000 Y0.000 Z-106.913 F300.000\nG1 X4.000 Y0.000 Z-106.113 F300.000\nG1 X6.000 Y0.000 Z-105.313 F300.000\nG1 X8.000 Y0.000 Z-104.513 F300.000\nG1 X10.000 Y0.000 Z-103.713 F300.000\nG1 X12.000 Y0.000 Z-102.913 F300.000\nG1 X14.000 Y0.000 Z-102.113 F300.000\nG1 X16.000 Y0.000 Z-101.313 F300.000\nG1 X18.000 Y0.000 Z-100.394 F300.000\nG1 X20.000 Y0.000 Z-99.821 F300.000\nG0 X20.000 Y0.000 Z-91.999\nG0 X20.000 Y2.000 Z-91.999\nG1 X20.000 Y2.000 Z-99.421 F100.000\nG1 X18.000 Y2.000 Z-99.994 F300.000\nG1 X16.000 Y2.000 Z-100.913 F300.000\nG1 X14.000 Y2.000 Z-101.713 F300.000\nG1 X12.000 Y2.000 Z-102.513 F300.000\nG1 X10.000 Y2.000 Z-103.313 F300.000\nG1 X8.000 Y2.000 Z-104.113 F300.000\nG1 X6.000 Y2.000 Z-104.913 F300.000\nG1 X4.000 Y2.000 Z-105.713 F300.000\nG1 X2.000 Y2.000 Z-106.513 F300.000\nG1 X0.000 Y2.000 Z-107.313 F300.000\nG0 X0.000 Y2.000 Z-91.999\nG0 X0.000 Y4.000 Z-91.999\nG1 X0.000 Y4.000 Z-106.913 F100.000\nG1 X2.000 Y4.000 Z-106.113 F300.000\nG1 X4.000 Y4.000 Z-105.313 F300.000\nG1 X6.000 Y4.000 Z-104.513 F300.000\nG1 X8.000 Y4.000 Z-103.713 F300.000\nG1 X10.000 Y4.000 Z-102.913 F300.000\nG1 X12.000 Y4.000 Z-102.113 F300.000\nG1 X14.000 Y4.000 Z-101.313 F300.000\nG1 X16.000 Y4.000 Z-100.513 F300.000\nG1 X18.000 Y4.000 Z-99.594 F300.000\nG1 X20.000 Y4.000 Z-99.021 F300.000\nG0 X20.000 Y4.000 Z-91.999\nG0 X20.000 Y6.000 Z-91.999\nG1 X20.000 Y6.000 Z-98.621 F100.000\nG1 X18.000 Y6.000 Z-99.194 F300.000\nG1 X16.000 Y6.000 Z-100.113 F300.000\nG1 X14.000 Y6.000 Z-100.913 F300.000\nG1 X12.000 Y6.000 Z-101.713 F300.000\nG1 X10.000 Y6.000 Z-102.513 F300.000\nG1 X8.000 Y6.000 Z-103.313 F300.000\nG1 X6.000 Y6.000 Z-104.113 F300.000\nG1 X4.000 Y6.000 Z-104.913 F300.000\nG1 X2.000 Y6.000 Z-105.713 F300.000\nG1 X0.000 Y6.000 Z-106.513 F300.000\nG0 X0.000 Y6.000 Z-91.999\nG0 X0.000 Y8.000 Z-91.999\nG1 X0.000 Y8.000 Z-106.113 F100.000\nG1 X2.000 Y8.000 Z-105.313 F300.000\nG1 X4.000 Y8.000 Z-104.513 F300.000\nG1 X6.000 Y8.000 Z-103.713 F300.000\nG1 X8.000 Y8.000 Z-102.913 F300.000\nG1 X10.000 Y8.000 Z-102.113 F300.000\nG1 X12.000 Y8.000 Z-101.313 F300.000\nG1 X14.000 Y8.000 Z-100.513 F300.000\nG1 X16.000 Y8.000 Z-99.713 F300.000\nG1 X18.000 Y8.000 Z-98.794 F300.000\nG1 X20.000 Y8.000 Z-98.221 F300.000\nG0 X20.000 Y8.000 Z-91.999\nG0 X20.000 Y10.000 Z-91.999\nG1 X20.000 Y10.000 Z-97.821 F100.000\nG1 X18.000 Y10.000 Z-98.394 F300.000\nG1 X16.000 Y10.000 Z-99.313 F300.000\nG1 X14.000 Y10.000 Z-100.113 F300.000\nG1 X12.000 Y10.000 Z-100.913 F300.000\nG1 X10.000 Y10.000 Z-101.713 F300.000\nG1 X8.000 Y10.000 Z-102.513 F300.000\nG1 X6.000 Y10.000 Z-103.313 F300.000\nG1 X4.000 Y10.000 Z-104.113 F300.000\nG1 X2.000 Y10.000 Z-104.913 F300.000\nG1 X0.000 Y10.000 Z-105.713 F300.000\nG0 X0.000 Y10.000 Z-91.999\nG0 X0.000 Y12.000 Z-91.999\nG1 X0.000 Y12.000 Z-105.368 F100.000\nG1 X2.000 Y12.000 Z-104.568 F300.000\nG1 X4.000 Y12.000 Z-103.768 F300.000\nG1 X6.000 Y12.000 Z-102.968 F300.000\nG1 X8.000 Y12.000 Z-102.168 F300.000\nG1 X10.000 Y12.000 Z-101.368 F300.000\nG1 X12.000 Y12.000 Z-100.568 F300.000\nG1 X14.000 Y12.000 Z-99.768 F300.000\nG1 X16.000 Y12.000 Z-98.968 F300.000\nG1 X18.000 Y12.000 Z-98.049 F300.000\nG1 X20.000 Y12.000 Z-97.480 F300.000\nG0 X20.000 Y12.000 Z-91.999\nM5\nM30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/95a14f0a3549a2c6.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#18",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "grbl",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       0,
+       -100.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ],
+      [
+       0,
+       12,
+       -105.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": -95,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/e3b0c991410ee474.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#19",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "grbl",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        0,
+        -100.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ],
+       [
+        0,
+        12,
+        -105.6
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 6,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": -95,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000
+    },
+    "nc": "G90 G17 G94 G54 G21\nG40 G49\nG0 Z-91.999\nM3 S6000\nG0 X0.000 Y0.000 Z-91.999\nG1 X0.000 Y0.000 Z-107.713 F100.000\nG1 X2.000 Y0.000 Z-106.913 F300.000\nG1 X4.000 Y0.000 Z-106.113 F300.000\nG1 X6.000 Y0.000 Z-105.313 F300.000\nG1 X8.000 Y0.000 Z-104.513 F300.000\nG1 X10.000 Y0.000 Z-103.713 F300.000\nG1 X12.000 Y0.000 Z-102.913 F300.000\nG1 X14.000 Y0.000 Z-102.113 F300.000\nG1 X16.000 Y0.000 Z-101.313 F300.000\nG1 X18.000 Y0.000 Z-100.394 F300.000\nG1 X20.000 Y0.000 Z-99.821 F300.000\nG0 X20.000 Y0.000 Z-91.999\nG0 X20.000 Y2.000 Z-91.999\nG1 X20.000 Y2.000 Z-99.421 F100.000\nG1 X18.000 Y2.000 Z-99.994 F300.000\nG1 X16.000 Y2.000 Z-100.913 F300.000\nG1 X14.000 Y2.000 Z-101.713 F300.000\nG1 X12.000 Y2.000 Z-102.513 F300.000\nG1 X10.000 Y2.000 Z-103.313 F300.000\nG1 X8.000 Y2.000 Z-104.113 F300.000\nG1 X6.000 Y2.000 Z-104.913 F300.000\nG1 X4.000 Y2.000 Z-105.713 F300.000\nG1 X2.000 Y2.000 Z-106.513 F300.000\nG1 X0.000 Y2.000 Z-107.313 F300.000\nG0 X0.000 Y2.000 Z-91.999\nG0 X0.000 Y4.000 Z-91.999\nG1 X0.000 Y4.000 Z-106.913 F100.000\nG1 X2.000 Y4.000 Z-106.113 F300.000\nG1 X4.000 Y4.000 Z-105.313 F300.000\nG1 X6.000 Y4.000 Z-104.513 F300.000\nG1 X8.000 Y4.000 Z-103.713 F300.000\nG1 X10.000 Y4.000 Z-102.913 F300.000\nG1 X12.000 Y4.000 Z-102.113 F300.000\nG1 X14.000 Y4.000 Z-101.313 F300.000\nG1 X16.000 Y4.000 Z-100.513 F300.000\nG1 X18.000 Y4.000 Z-99.594 F300.000\nG1 X20.000 Y4.000 Z-99.021 F300.000\nG0 X20.000 Y4.000 Z-91.999\nG0 X20.000 Y6.000 Z-91.999\nG1 X20.000 Y6.000 Z-98.621 F100.000\nG1 X18.000 Y6.000 Z-99.194 F300.000\nG1 X16.000 Y6.000 Z-100.113 F300.000\nG1 X14.000 Y6.000 Z-100.913 F300.000\nG1 X12.000 Y6.000 Z-101.713 F300.000\nG1 X10.000 Y6.000 Z-102.513 F300.000\nG1 X8.000 Y6.000 Z-103.313 F300.000\nG1 X6.000 Y6.000 Z-104.113 F300.000\nG1 X4.000 Y6.000 Z-104.913 F300.000\nG1 X2.000 Y6.000 Z-105.713 F300.000\nG1 X0.000 Y6.000 Z-106.513 F300.000\nG0 X0.000 Y6.000 Z-91.999\nG0 X0.000 Y8.000 Z-91.999\nG1 X0.000 Y8.000 Z-106.113 F100.000\nG1 X2.000 Y8.000 Z-105.313 F300.000\nG1 X4.000 Y8.000 Z-104.513 F300.000\nG1 X6.000 Y8.000 Z-103.713 F300.000\nG1 X8.000 Y8.000 Z-102.913 F300.000\nG1 X10.000 Y8.000 Z-102.113 F300.000\nG1 X12.000 Y8.000 Z-101.313 F300.000\nG1 X14.000 Y8.000 Z-100.513 F300.000\nG1 X16.000 Y8.000 Z-99.713 F300.000\nG1 X18.000 Y8.000 Z-98.794 F300.000\nG1 X20.000 Y8.000 Z-98.221 F300.000\nG0 X20.000 Y8.000 Z-91.999\nG0 X20.000 Y10.000 Z-91.999\nG1 X20.000 Y10.000 Z-97.821 F100.000\nG1 X18.000 Y10.000 Z-98.394 F300.000\nG1 X16.000 Y10.000 Z-99.313 F300.000\nG1 X14.000 Y10.000 Z-100.113 F300.000\nG1 X12.000 Y10.000 Z-100.913 F300.000\nG1 X10.000 Y10.000 Z-101.713 F300.000\nG1 X8.000 Y10.000 Z-102.513 F300.000\nG1 X6.000 Y10.000 Z-103.313 F300.000\nG1 X4.000 Y10.000 Z-104.113 F300.000\nG1 X2.000 Y10.000 Z-104.913 F300.000\nG1 X0.000 Y10.000 Z-105.713 F300.000\nG0 X0.000 Y10.000 Z-91.999\nG0 X0.000 Y12.000 Z-91.999\nG1 X0.000 Y12.000 Z-105.368 F100.000\nG1 X2.000 Y12.000 Z-104.568 F300.000\nG1 X4.000 Y12.000 Z-103.768 F300.000\nG1 X6.000 Y12.000 Z-102.968 F300.000\nG1 X8.000 Y12.000 Z-102.168 F300.000\nG1 X10.000 Y12.000 Z-101.368 F300.000\nG1 X12.000 Y12.000 Z-100.568 F300.000\nG1 X14.000 Y12.000 Z-99.768 F300.000\nG1 X16.000 Y12.000 Z-98.968 F300.000\nG1 X18.000 Y12.000 Z-98.049 F300.000\nG1 X20.000 Y12.000 Z-97.480 F300.000\nG0 X20.000 Y12.000 Z-91.999\nM5\nM30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/95a14f0a3549a2c6.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#20",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       0,
+       -100.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       -108.0
+      ],
+      [
+       20,
+       12,
+       -97.6
+      ],
+      [
+       0,
+       12,
+       -105.6
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": -95,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/42de70ccf0341e00.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_inclined_face_and_units#21",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "strategy": "ball_parallel",
+     "post": "linuxcnc",
+     "triangles_mm": [
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        0,
+        -100.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -108.0
+       ],
+       [
+        20,
+        12,
+        -97.6
+       ],
+       [
+        0,
+        12,
+        -105.6
+       ]
+      ]
+     ],
+     "ball_diameter_mm": 6,
+     "stepover_mm": 2,
+     "step_mm": 2,
+     "allowance_mm": 0,
+     "stock_top_mm": -95,
+     "clearance_mm": 3,
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000
+    },
+    "nc": "G90 G17 G94 G54 G21\nG40 G49\nG0 Z-91.999\nM3 S6000\nG0 X0.000 Y0.000 Z-91.999\nG1 X0.000 Y0.000 Z-107.713 F100.000\nG1 X2.000 Y0.000 Z-106.913 F300.000\nG1 X4.000 Y0.000 Z-106.113 F300.000\nG1 X6.000 Y0.000 Z-105.313 F300.000\nG1 X8.000 Y0.000 Z-104.513 F300.000\nG1 X10.000 Y0.000 Z-103.713 F300.000\nG1 X12.000 Y0.000 Z-102.913 F300.000\nG1 X14.000 Y0.000 Z-102.113 F300.000\nG1 X16.000 Y0.000 Z-101.313 F300.000\nG1 X18.000 Y0.000 Z-100.394 F300.000\nG1 X20.000 Y0.000 Z-99.821 F300.000\nG0 X20.000 Y0.000 Z-91.999\nG0 X20.000 Y2.000 Z-91.999\nG1 X20.000 Y2.000 Z-99.421 F100.000\nG1 X18.000 Y2.000 Z-99.994 F300.000\nG1 X16.000 Y2.000 Z-100.913 F300.000\nG1 X14.000 Y2.000 Z-101.713 F300.000\nG1 X12.000 Y2.000 Z-102.513 F300.000\nG1 X10.000 Y2.000 Z-103.313 F300.000\nG1 X8.000 Y2.000 Z-104.113 F300.000\nG1 X6.000 Y2.000 Z-104.913 F300.000\nG1 X4.000 Y2.000 Z-105.713 F300.000\nG1 X2.000 Y2.000 Z-106.513 F300.000\nG1 X0.000 Y2.000 Z-107.313 F300.000\nG0 X0.000 Y2.000 Z-91.999\nG0 X0.000 Y4.000 Z-91.999\nG1 X0.000 Y4.000 Z-106.913 F100.000\nG1 X2.000 Y4.000 Z-106.113 F300.000\nG1 X4.000 Y4.000 Z-105.313 F300.000\nG1 X6.000 Y4.000 Z-104.513 F300.000\nG1 X8.000 Y4.000 Z-103.713 F300.000\nG1 X10.000 Y4.000 Z-102.913 F300.000\nG1 X12.000 Y4.000 Z-102.113 F300.000\nG1 X14.000 Y4.000 Z-101.313 F300.000\nG1 X16.000 Y4.000 Z-100.513 F300.000\nG1 X18.000 Y4.000 Z-99.594 F300.000\nG1 X20.000 Y4.000 Z-99.021 F300.000\nG0 X20.000 Y4.000 Z-91.999\nG0 X20.000 Y6.000 Z-91.999\nG1 X20.000 Y6.000 Z-98.621 F100.000\nG1 X18.000 Y6.000 Z-99.194 F300.000\nG1 X16.000 Y6.000 Z-100.113 F300.000\nG1 X14.000 Y6.000 Z-100.913 F300.000\nG1 X12.000 Y6.000 Z-101.713 F300.000\nG1 X10.000 Y6.000 Z-102.513 F300.000\nG1 X8.000 Y6.000 Z-103.313 F300.000\nG1 X6.000 Y6.000 Z-104.113 F300.000\nG1 X4.000 Y6.000 Z-104.913 F300.000\nG1 X2.000 Y6.000 Z-105.713 F300.000\nG1 X0.000 Y6.000 Z-106.513 F300.000\nG0 X0.000 Y6.000 Z-91.999\nG0 X0.000 Y8.000 Z-91.999\nG1 X0.000 Y8.000 Z-106.113 F100.000\nG1 X2.000 Y8.000 Z-105.313 F300.000\nG1 X4.000 Y8.000 Z-104.513 F300.000\nG1 X6.000 Y8.000 Z-103.713 F300.000\nG1 X8.000 Y8.000 Z-102.913 F300.000\nG1 X10.000 Y8.000 Z-102.113 F300.000\nG1 X12.000 Y8.000 Z-101.313 F300.000\nG1 X14.000 Y8.000 Z-100.513 F300.000\nG1 X16.000 Y8.000 Z-99.713 F300.000\nG1 X18.000 Y8.000 Z-98.794 F300.000\nG1 X20.000 Y8.000 Z-98.221 F300.000\nG0 X20.000 Y8.000 Z-91.999\nG0 X20.000 Y10.000 Z-91.999\nG1 X20.000 Y10.000 Z-97.821 F100.000\nG1 X18.000 Y10.000 Z-98.394 F300.000\nG1 X16.000 Y10.000 Z-99.313 F300.000\nG1 X14.000 Y10.000 Z-100.113 F300.000\nG1 X12.000 Y10.000 Z-100.913 F300.000\nG1 X10.000 Y10.000 Z-101.713 F300.000\nG1 X8.000 Y10.000 Z-102.513 F300.000\nG1 X6.000 Y10.000 Z-103.313 F300.000\nG1 X4.000 Y10.000 Z-104.113 F300.000\nG1 X2.000 Y10.000 Z-104.913 F300.000\nG1 X0.000 Y10.000 Z-105.713 F300.000\nG0 X0.000 Y10.000 Z-91.999\nG0 X0.000 Y12.000 Z-91.999\nG1 X0.000 Y12.000 Z-105.368 F100.000\nG1 X2.000 Y12.000 Z-104.568 F300.000\nG1 X4.000 Y12.000 Z-103.768 F300.000\nG1 X6.000 Y12.000 Z-102.968 F300.000\nG1 X8.000 Y12.000 Z-102.168 F300.000\nG1 X10.000 Y12.000 Z-101.368 F300.000\nG1 X12.000 Y12.000 Z-100.568 F300.000\nG1 X14.000 Y12.000 Z-99.768 F300.000\nG1 X16.000 Y12.000 Z-98.968 F300.000\nG1 X18.000 Y12.000 Z-98.049 F300.000\nG1 X20.000 Y12.000 Z-97.480 F300.000\nG0 X20.000 Y12.000 Z-91.999\nM5\nM30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/95a14f0a3549a2c6.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_invalid_input_limits#22",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ],
+      [
+       0,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       0,
+       0.0
+      ],
+      [
+       32,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       16,
+       0.0
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 0,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "error": "stock top below model or stepover exceeds diameter"
+  },
+  {
+   "id": "SurfaceFinish.test_invalid_input_limits#23",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ],
+      [
+       0,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       0,
+       0.0
+      ],
+      [
+       32,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       16,
+       0.0
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "stock_bottom_mm": 2
+   },
+   "error": "stock bottom above model"
+  },
+  {
+   "id": "SurfaceFinish.test_invalid_input_limits#24",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ],
+      [
+       0,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       0,
+       0.0
+      ],
+      [
+       32,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       16,
+       0.0
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 7,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "error": "stock top below model or stepover exceeds diameter"
+  },
+  {
+   "id": "SurfaceFinish.test_invalid_input_limits#25",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "error": "$.triangles_mm: invalid array length"
+  },
+  {
+   "id": "SurfaceFinish.test_invalid_input_limits#26",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       400,
+       0,
+       0
+      ],
+      [
+       400,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       400,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 0.01,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "error": "surface workload exceeds limit"
+  },
+  {
+   "id": "SurfaceFinish.test_ridge_between_endpoints#27",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ],
+      [
+       0,
+       4,
+       0.0
+      ]
+     ],
+     [
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       20,
+       0,
+       0.0
+      ],
+      [
+       20,
+       4,
+       0.0
+      ]
+     ],
+     [
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       20,
+       4,
+       0.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 20,
+    "allowance_mm": 0,
+    "stock_top_mm": 6,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b4339d0b13c06a6f.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_ridge_between_endpoints#28",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ],
+      [
+       0,
+       4,
+       0.0
+      ]
+     ],
+     [
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       20,
+       0,
+       0.0
+      ],
+      [
+       20,
+       4,
+       0.0
+      ]
+     ],
+     [
+      [
+       10,
+       0,
+       6.0
+      ],
+      [
+       20,
+       4,
+       0.0
+      ],
+      [
+       10,
+       4,
+       6.0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 20,
+    "allowance_mm": 0,
+    "stock_top_mm": 6,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/907219e307f73aa3.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_scallop_and_removed_volume#29",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       12,
+       0,
+       0
+      ],
+      [
+       12,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       12,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "stock_bottom_mm": -1,
+    "audit_pitch_mm": 2
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/078da7d60a08cb67.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_stepdown_both_scan_axes#30",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0.0
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ],
+      [
+       0,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       4,
+       0,
+       1.37766
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ],
+      [
+       4,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       8,
+       0,
+       2.545584
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ],
+      [
+       8,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       12,
+       0,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ],
+      [
+       12,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       16,
+       0,
+       3.6
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ],
+      [
+       16,
+       16,
+       3.6
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       20,
+       0,
+       3.325966
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ],
+      [
+       20,
+       16,
+       3.325966
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ],
+     [
+      [
+       24,
+       0,
+       2.545584
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ],
+      [
+       24,
+       16,
+       2.545584
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       0,
+       0.0
+      ],
+      [
+       32,
+       16,
+       0.0
+      ]
+     ],
+     [
+      [
+       28,
+       0,
+       1.37766
+      ],
+      [
+       32,
+       16,
+       0.0
+      ],
+      [
+       28,
+       16,
+       1.37766
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 6,
+    "stepover_mm": 2,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 5,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "scan_axis": "Y",
+    "stepdown_mm": 1.2
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1bfc1acf0d265468.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceFinish.test_two_diameter_surface_assembly#31",
+   "command": "surface",
+   "input": {
+    "version": 1,
+    "strategy": "ball_parallel",
+    "post": "linuxcnc",
+    "triangles_mm": [
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       0
+      ],
+      [
+       0,
+       4,
+       0
+      ]
+     ]
+    ],
+    "ball_diameter_mm": 2,
+    "stepover_mm": 1,
+    "step_mm": 2,
+    "allowance_mm": 0,
+    "stock_top_mm": 4,
+    "clearance_mm": 3,
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "tool_assembly": {
+     "stickout_mm": 5,
+     "holder_diameter_mm": 8,
+     "holder_length_mm": 8,
+     "holder_front_step": {
+      "diameter_mm": 4,
+      "length_mm": 4
+     },
+     "holder_chamfer_mm": 1
+    },
+    "fixtures": [
+     {
+      "id": "nose",
+      "min_mm": [
+       1,
+       -1.8,
+       5.05
+      ],
+      "max_mm": [
+       3,
+       -1.75,
+       5.1
+      ]
+     },
+     {
+      "id": "front",
+      "min_mm": [
+       1,
+       -1.8,
+       6.5
+      ],
+      "max_mm": [
+       3,
+       -1.75,
+       6.55
+      ]
+     },
+     {
+      "id": "below",
+      "min_mm": [
+       1,
+       -3.6,
+       8.6
+      ],
+      "max_mm": [
+       3,
+       -3.5500000000000003,
+       8.65
+      ]
+     },
+     {
+      "id": "rear",
+      "min_mm": [
+       1,
+       -3.6,
+       9.1
+      ],
+      "max_mm": [
+       3,
+       -3.5500000000000003,
+       9.15
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/54de42edbe8474fe.json"
+    }
+   ]
+  }
+ ]
+}

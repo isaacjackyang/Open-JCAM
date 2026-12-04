@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":6.697875537453439,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":1.5,"feed_per_tooth_mm":null,"flutes":2,"material_id":"7075-T6","parameters":{},"rates":{"entry_feed_mm_min":799.5,"feed_mm_min":799.5,"spindle_rpm":533.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":66.14999999999999}]}

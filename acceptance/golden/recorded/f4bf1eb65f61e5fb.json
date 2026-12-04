@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":22.996458224277283,"automatic":true,"cutting_diameter_mm":8,"feed_per_rev_mm":0.1152,"feed_per_tooth_mm":0.0288,"flutes":4,"material_id":"JIS S45C 退火","parameters":{"down":2.4,"step":2.4},"rates":{"entry_feed_mm_min":33.730560000000004,"feed_mm_min":105.408,"spindle_rpm":915.0},"speed_level":"normal","substrate":"hss","target_vc_m_min":23.0}]}

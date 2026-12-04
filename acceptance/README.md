@@ -37,12 +37,19 @@ A check selects values with `path`, a JSON pointer in which `*` matches every el
 | `equals` | Exactly this JSON value. |
 | `near` | Numbers within `tol` (default 1e-7) or `rel` × expected; objects and arrays element by element. |
 | `golden` | `near` against a recorded file in `golden/`; `ignore` lists object members (JSON pointers) left out. `ACCEPTANCE_RECORD=1` rewrites the file from the current output instead; review such changes like code. |
+| `fingerprint` | For outputs too large to keep: a recorded file in `golden/` that summarises every array longer than 8 elements (length, count, sum, absolute sum and index-weighted mean of its numbers, minimum, maximum, a SHA-256 of its strings and keys, and its first and last elements), recursively. Compared with `near` at `tol` 1e-6 and `rel` 1e-8; `ACCEPTANCE_RECORD=1` rewrites it. |
 | `min`, `max` | Numeric bounds (with `tol`). |
 | `len`, `len_min`, `len_max` | Length of an array, string or object. |
 | `contains`, `excludes` | Substring, array element or object key. |
 | `type` | `null`, `boolean`, `integer`, `number`, `string`, `array` or `object`. |
 | `exists` | Whether `path` selects anything. |
 | `count` | How many values `path` selects. |
+
+`recorded/` holds the calls the native engine answered while the former Python test suite
+passed, one file per test module. Every case was checked there against the Python reference core
+or the property the test stated; its `basis` says so. Large inputs live in `inputs/recorded/`
+and outputs in `golden/recorded/`, named by content hash. Calls that depended on a local asset
+store or mesh cache were left out; `rust/tests/*.rs` cover those flows.
 
 `methods/` has one file per machining method of the catalog: the plan and method schema
 against goldens, and posted NC read back by the engine's verifier for every controller the

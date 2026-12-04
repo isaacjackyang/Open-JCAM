@@ -1,0 +1,1 @@
+{"extension":"ngc","nc":"G90 G17 G94 G54 G21\nG40 G49\nG0 Z4.236\nM3 S3000\nG0 X0.000 Y0.000 Z4.236\nG1 X0.000 Y0.000 Z0.236 F80.000\nG1 X32.000 Y0.000 Z0.236 F240.000\nG0 X32.000 Y0.000 Z4.236\nM5\nM30\n","post":"linuxcnc","verification":"draft"}

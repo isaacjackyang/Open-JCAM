@@ -1,0 +1,2523 @@
+{
+ "basis": "Recorded from the native engine while tests/test_direction.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#0",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "pocket",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4,
+     "islands": [
+      [
+       12,
+       6,
+       18,
+       12
+      ]
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/719af21c5c14c9f3.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#1",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "pocket",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4,
+     "islands": [
+      [
+       12,
+       6,
+       18,
+       12
+      ]
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/39e2a67ef442939f.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#2",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "pocket",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4,
+     "islands": [
+      [
+       12,
+       6,
+       18,
+       12
+      ]
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/4a99a6746f5986b7.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#3",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "poly_pocket",
+    "parameters": {
+     "boundary": [
+      [
+       0,
+       0
+      ],
+      [
+       30,
+       0
+      ],
+      [
+       34,
+       8
+      ],
+      [
+       26,
+       22
+      ],
+      [
+       0,
+       22
+      ]
+     ],
+     "poly_islands": [
+      [
+       [
+        10,
+        6
+       ],
+       [
+        18,
+        6
+       ],
+       [
+        15,
+        14
+       ]
+      ]
+     ],
+     "dia": 4,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/e38686d8016bd35a.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#4",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "poly_pocket",
+    "parameters": {
+     "boundary": [
+      [
+       0,
+       0
+      ],
+      [
+       30,
+       0
+      ],
+      [
+       34,
+       8
+      ],
+      [
+       26,
+       22
+      ],
+      [
+       0,
+       22
+      ]
+     ],
+     "poly_islands": [
+      [
+       [
+        10,
+        6
+       ],
+       [
+        18,
+        6
+       ],
+       [
+        15,
+        14
+       ]
+      ]
+     ],
+     "dia": 4,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/14a5af374cb6b0e4.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#5",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "poly_pocket",
+    "parameters": {
+     "boundary": [
+      [
+       0,
+       0
+      ],
+      [
+       30,
+       0
+      ],
+      [
+       34,
+       8
+      ],
+      [
+       26,
+       22
+      ],
+      [
+       0,
+       22
+      ]
+     ],
+     "poly_islands": [
+      [
+       [
+        10,
+        6
+       ],
+       [
+        18,
+        6
+       ],
+       [
+        15,
+        14
+       ]
+      ]
+     ],
+     "dia": 4,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c6d7a4600bf172b6.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#6",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "zrough",
+    "parameters": {
+     "top": [
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ]
+     ],
+     "cell": 5,
+     "dia": 4,
+     "step": 2,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/ab24b524a7951f53.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#7",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "zrough",
+    "parameters": {
+     "top": [
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ]
+     ],
+     "cell": 5,
+     "dia": 4,
+     "step": 2,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/f95a39a2f6938d78.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#8",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "zrough",
+    "parameters": {
+     "top": [
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       0,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ],
+      [
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4,
+       -4
+      ]
+     ],
+     "cell": 5,
+     "dia": 4,
+     "step": 2,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/f2f7b77242a6bbd4.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#9",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_radial",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "dia": 4,
+     "allow": 0,
+     "safe": 4,
+     "surface_step": 1,
+     "pattern_center": [
+      5,
+      6
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/448acc6c2eef2d6e.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#10",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_radial",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "dia": 4,
+     "allow": 0,
+     "safe": 4,
+     "surface_step": 1,
+     "pattern_center": [
+      5,
+      6
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/fd440b17f85df642.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#11",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_radial",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "dia": 4,
+     "allow": 0,
+     "safe": 4,
+     "surface_step": 1,
+     "pattern_center": [
+      5,
+      6
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1c08fc003334fc7a.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#12",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5108c9e7fdf7003c.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#13",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/9e6499fa32fa30eb.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_climb_and_conventional_are_complementary#14",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/3d3e395fc3097fdc.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_dome_waterlines_climb_clockwise#15",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "waterline",
+    "parameters": {
+     "radius": 14,
+     "cap": 55,
+     "dia": 4,
+     "step": 2,
+     "allow": 0,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/afa20d68ced63008.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_face_rows#16",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/8428f65a51e7816e.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_face_rows#17",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/24954ddc5b9e4090.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_face_rows#18",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a2c47789622d54b1.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#19",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/89e44b2a67cc6caa.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#20",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "planned"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/89e44b2a67cc6caa.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#21",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "drill",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "depth": 4,
+     "safe": 4,
+     "dia": 4,
+     "angle": 118
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5f8405cb1ca6d8f5.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#22",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "drill",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "depth": 4,
+     "safe": 4,
+     "dia": 4,
+     "angle": 118
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "planned"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5f8405cb1ca6d8f5.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#23",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "drill",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "depth": 4,
+     "safe": 4,
+     "dia": 4,
+     "angle": 118
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5f8405cb1ca6d8f5.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#24",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "helix_bore",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "hole_dia": 7,
+     "dia": 4,
+     "depth": 4,
+     "pitch": 1,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/33941b08ce9ab08b.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#25",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "helix_bore",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "hole_dia": 7,
+     "dia": 4,
+     "depth": 4,
+     "pitch": 1,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "planned"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/33941b08ce9ab08b.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#26",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "helix_bore",
+    "parameters": {
+     "holes": [
+      [
+       0,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ],
+     "hole_dia": 7,
+     "dia": 4,
+     "depth": 4,
+     "pitch": 1,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/33941b08ce9ab08b.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#27",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "trochoid",
+    "parameters": {
+     "dia": 4,
+     "channel": 7,
+     "length": 32,
+     "step": 2,
+     "depth": 4,
+     "down": 2,
+     "safe": 4,
+     "chord": 0.02
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/9f55d4e2f45faf30.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#28",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "trochoid",
+    "parameters": {
+     "dia": 4,
+     "channel": 7,
+     "length": 32,
+     "step": 2,
+     "depth": 4,
+     "down": 2,
+     "safe": 4,
+     "chord": 0.02
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "planned"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/9f55d4e2f45faf30.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#29",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "trochoid",
+    "parameters": {
+     "dia": 4,
+     "channel": 7,
+     "length": 32,
+     "step": 2,
+     "depth": 4,
+     "down": 2,
+     "safe": 4,
+     "chord": 0.02
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/9f55d4e2f45faf30.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#30",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "turn_od",
+    "parameters": {
+     "profile": [
+      [
+       0,
+       9
+      ],
+      [
+       6,
+       9
+      ],
+      [
+       12,
+       10
+      ],
+      [
+       20,
+       11
+      ]
+     ],
+     "down": 2,
+     "safe": 4,
+     "stock_r": 14
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c30cd8adec46c7d8.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#31",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "turn_od",
+    "parameters": {
+     "profile": [
+      [
+       0,
+       9
+      ],
+      [
+       6,
+       9
+      ],
+      [
+       12,
+       10
+      ],
+      [
+       20,
+       11
+      ]
+     ],
+     "down": 2,
+     "safe": 4,
+     "stock_r": 14
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "planned"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c30cd8adec46c7d8.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_planned_and_exempt_jobs_stay_unchanged#32",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "turn_od",
+    "parameters": {
+     "profile": [
+      [
+       0,
+       9
+      ],
+      [
+       6,
+       9
+      ],
+      [
+       12,
+       10
+      ],
+      [
+       20,
+       11
+      ]
+     ],
+     "down": 2,
+     "safe": 4,
+     "stock_r": 14
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c30cd8adec46c7d8.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_profiles_follow_the_material_side#33",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "rect_profile",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "inside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/465c49bc046c295f.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_profiles_follow_the_material_side#34",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "rect_profile",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "inside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1cd0a6b11ee1e358.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_profiles_follow_the_material_side#35",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "rect_profile",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "outside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "climb"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/85e2d8712970cdbc.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_profiles_follow_the_material_side#36",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "rect_profile",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "outside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/547b03343f41e138.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#37",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "rect_profile",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "side": 0,
+     "floor": 0,
+     "offset": "inside",
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/2176eddbbb1a9fed.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#38",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "pocket",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "side": 0,
+     "floor": 0,
+     "safe": 4,
+     "islands": [
+      [
+       12,
+       6,
+       18,
+       12
+      ]
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a09a4dfaa80c06b8.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#39",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_radial",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "dia": 4,
+     "allow": 0,
+     "safe": 4,
+     "surface_step": 1,
+     "pattern_center": [
+      5,
+      6
+     ]
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/02f82b8625502afc.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#40",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "waterline",
+    "parameters": {
+     "radius": 14,
+     "cap": 55,
+     "dia": 4,
+     "step": 2,
+     "allow": 0,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "conventional"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/111066860c555786.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#41",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "waterline",
+    "parameters": {
+     "radius": 14,
+     "cap": 55,
+     "dia": 4,
+     "step": 2,
+     "allow": 0,
+     "chord": 0.02,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/aa378423b93e0da1.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_rust_parity#42",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "zigzag"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b36b9b2564cd4e1a.json"
+    }
+   ]
+  },
+  {
+   "id": "CutDirection.test_unknown_mode_is_rejected#43",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "face",
+    "parameters": {
+     "dia": 4,
+     "width": 20,
+     "length": 32,
+     "depth": 4,
+     "down": 2,
+     "step": 2,
+     "floor": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000,
+    "cut_direction": "both"
+   },
+   "error": "$.cut_direction: unsupported value"
+  }
+ ]
+}
