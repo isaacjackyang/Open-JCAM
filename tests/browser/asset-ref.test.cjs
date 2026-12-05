@@ -19,7 +19,22 @@ h.run(async ({ cleanup }) => {
   await page.locator('#file').setInputFiles(h.file('stored-plate.cad.json', cad, 'application/json'));
   await expect(page.getByRole('heading', { name: 'stored-plate.step' })).toBeVisible();
   await page.getByLabel('曲面離散弦差 mm').fill('0.08');
-  await page.getByRole('button', { name: '依弦差重新讀取曲面' }).click();
+  // The first test of a run starts a cold Chromium; if the button never appears, say what the page
+  // shows (the native host's meta tag, the opened model and the visible text) instead of a bare timeout.
+  const remesh = page.getByRole('button', { name: '依弦差重新讀取曲面' });
+  try {
+    await remesh.waitFor({ timeout: 60000 });
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      meta: !!document.querySelector('meta[name="axiscam-step"]'),
+      cad: typeof cadModel === 'object' && cadModel
+        ? { kind: cadModel.kind, source: cadModel.source, asset: cadModel.exchange_asset_sha256, inline: 'exchange_base64' in cadModel }
+        : null,
+      text: document.body.innerText.slice(0, 1500),
+    }));
+    throw new Error(`${error.message}\n${JSON.stringify(state, null, 1)}`);
+  }
+  await remesh.click();
   await expect(page.getByText('匯入弦差 0.08 mm', { exact: false })).toBeVisible({ timeout: 30000 });
   const updated = await page.evaluate('cadModel');
   h.assert(updated.exchange_asset_sha256 === digest, 'the refined model keeps the stored exchange file');
