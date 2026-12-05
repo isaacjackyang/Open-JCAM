@@ -1,0 +1,77 @@
+{
+ "basis": "Recorded from the native engine while tests/test_progress.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "PlanningProgress.test_machining_commands_report_their_real_stages#0",
+   "args": [
+    "simulate",
+    "$root/examples/indexed-side.part.json",
+    "--progress"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/00ec4ebc443596e7.json"
+    }
+   ]
+  },
+  {
+   "id": "PlanningProgress.test_machining_commands_report_their_real_stages#1",
+   "args": [
+    "estimate-time",
+    "$root/examples/indexed-side.part.json",
+    "--progress"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/0a542b9847dc51da.json"
+    }
+   ]
+  },
+  {
+   "id": "PlanningProgress.test_machining_commands_report_their_real_stages#2",
+   "args": [
+    "post",
+    "$root/examples/indexed-side.part.json",
+    "--progress"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a760bbed28dda34f.json"
+    }
+   ]
+  },
+  {
+   "id": "PlanningProgress.test_machining_commands_report_their_real_stages#3",
+   "args": [
+    "replay-nc",
+    "$root/examples/indexed-side.part.json",
+    "--progress"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/029618ef25f20539.json"
+    }
+   ]
+  },
+  {
+   "id": "PlanningProgress.test_rust_cli_reports_the_same_stages#4",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/8ebce898d47ffccb.json"
+   },
+   "env": {
+    "AXISCAM_PROGRESS": "1"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/41ba8785a909520c.fp.json"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"version": 1, "method": "radial", "parameters": {"radius": 14, "cap": 55, "dia": 4, "step": 2, "allow": 0, "chord": 0.02, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

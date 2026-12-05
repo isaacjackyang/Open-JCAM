@@ -1,0 +1,1 @@
+{"timeline":[{"action":"begin_aux","c_deg":null,"clearance":true,"event":1,"pending":["test"],"state":"idle","tool":null},{"action":"finish_aux","c_deg":null,"clearance":true,"event":2,"pending":[],"state":"idle","tool":null}],"verification":"virtual_event_sequence"}

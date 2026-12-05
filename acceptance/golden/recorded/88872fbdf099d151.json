@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":36.84459864130109,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.032,"feed_per_tooth_mm":0.016,"flutes":2,"material_id":"17-4 PH H900","parameters":{"down":0.88,"step":0.88},"rates":{"entry_feed_mm_min":30.02368,"feed_mm_min":93.824,"spindle_rpm":2932.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":36.85}]}

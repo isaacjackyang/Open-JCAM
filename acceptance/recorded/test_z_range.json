@@ -1,0 +1,89 @@
+{
+ "basis": "Recorded from the native engine while tests/test_z_range.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "ZRange.test_clamp_raises_moves_to_the_bottom#0",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/42e3cc098bfbe2b8.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/1f46179945af1fba.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "ZRange.test_invalid_settings_are_rejected#1",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/f35a275432d014fc.json"
+   },
+   "error": "safe plane is below the machining height"
+  },
+  {
+   "id": "ZRange.test_invalid_settings_are_rejected#2",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/7731357b08518043.json"
+   },
+   "error": "Z range top must be above its bottom"
+  },
+  {
+   "id": "ZRange.test_invalid_settings_are_rejected#3",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/93a487185a5c600d.json"
+   },
+   "error": "Z range contains no cutting moves"
+  },
+  {
+   "id": "ZRange.test_invalid_settings_are_rejected#4",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/2d593fcb3b6d1f9e.json"
+   },
+   "error": "Z range and safe plane require a supported fixed-axis milling operation"
+  },
+  {
+   "id": "ZRange.test_links_travel_on_the_safe_plane#5",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/5882ab6a07ba6fe9.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/f36c3ff533e6ca86.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "ZRange.test_rust_matches_python#6",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/ea4c4f0338c4faa1.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/803ef7985370c903.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "ZRange.test_trim_keeps_feed_inside_range_without_idle_plunges#7",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/d6e8de986b698b1d.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/49625cd78f323a37.fp.json"
+    }
+   ]
+  }
+ ]
+}

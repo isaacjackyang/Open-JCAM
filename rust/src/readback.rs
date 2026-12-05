@@ -34,7 +34,7 @@ fn words(text: &str) -> Result<Vec<(u8, f64)>> {
 }
 pub(super) fn verify(job: &LinearOutput, moves: &[Move], nc: &str) -> Result<Value> {
     let dialect = job.post_name;
-    let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
+    let profiles: Value = serde_json::from_str(include_str!("../../data/posts.json")).unwrap();
     let profile = &profiles[dialect];
     let header = profile["header"].as_array().unwrap();
     let footer = profile["footer"].as_array().unwrap();

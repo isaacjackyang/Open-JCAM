@@ -1,0 +1,122 @@
+{
+ "basis": "Recorded from the native engine while tests/test_stl_import.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "NativeMesh.test_small_files_keep_the_shared_document#0",
+   "args": [
+    "import-stl",
+    "$root/examples/crown.stl"
+   ],
+   "env": {
+    "OPEN_JCAM_DATA_DIR": "/tmp/tmp3mb2cumy",
+    "OPEN_JCAM_NATIVE": "/home/user/Open-JCAM/rust/target/release/open-jcam"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d36922a6cc05e02f.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeMesh.test_test_part_posts_native_mesh_operations#1",
+   "args": [
+    "import-stl",
+    "$root/examples/TEST.stl"
+   ],
+   "env": {
+    "OPEN_JCAM_DATA_DIR": "/tmp/tmpo3ayun4x",
+    "OPEN_JCAM_NATIVE": "/home/user/Open-JCAM/rust/target/release/open-jcam"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/06b56731e9d4764b.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeMesh.test_test_part_posts_native_mesh_operations#7",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/recorded/41a31f18b89f4c25.json"
+   },
+   "env": {
+    "OPEN_JCAM_DATA_DIR": "/tmp/tmpo3ayun4x",
+    "OPEN_JCAM_NATIVE": "/home/user/Open-JCAM/rust/target/release/open-jcam"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/07e4572c953a8885.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeMesh.test_test_part_segments_like_its_step_model#8",
+   "args": [
+    "import-stl",
+    "$root/examples/TEST.stl"
+   ],
+   "env": {
+    "OPEN_JCAM_DATA_DIR": "/tmp/tmpcihlfcq4",
+    "OPEN_JCAM_NATIVE": "/home/user/Open-JCAM/rust/target/release/open-jcam"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/06b56731e9d4764b.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeMesh.test_test_part_segments_like_its_step_model#9",
+   "args": [
+    "import-stl",
+    "$root/examples/TEST.stl",
+    "--stl-unit",
+    "inch"
+   ],
+   "env": {
+    "OPEN_JCAM_DATA_DIR": "/tmp/tmpcihlfcq4",
+    "OPEN_JCAM_NATIVE": "/home/user/Open-JCAM/rust/target/release/open-jcam"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/b6a31aafa42a50ed.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "StlTopology.test_rust_cli_matches#10",
+   "args": [
+    "import-stl",
+    "$root/examples/crown.stl",
+    "--stl-unit",
+    "mm"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d36922a6cc05e02f.json"
+    }
+   ]
+  },
+  {
+   "id": "StlTopology.test_rust_cli_matches#11",
+   "args": [
+    "import-stl",
+    "$root/examples/crown.stl",
+    "--stl-unit",
+    "inch"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/3f44c15f54d7d3ff.json"
+    }
+   ]
+  }
+ ]
+}

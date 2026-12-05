@@ -1,0 +1,78 @@
+{
+ "basis": "Recorded from the native engine while tests/test_step_mesh.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "CachedStepMesh.test_facet_planners_match_on_the_cache_and_inline#0",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/60c4b0fee6f520e6.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/70b5fbd10ead1f00.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "CachedStepMesh.test_facet_planners_match_on_the_cache_and_inline#2",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/cdca52d7d23d104d.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/44e02efe7b038398.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "CachedStepMesh.test_facet_planners_match_on_the_cache_and_inline#4",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0d2084425ab2a2de.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/582ca3e30e4b6582.json"
+    }
+   ]
+  },
+  {
+   "id": "CachedStepMesh.test_indexed_finishing_turns_the_cached_faces#9",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/636c7c273c7d23a8.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/fb663722647a9090.json"
+    }
+   ]
+  },
+  {
+   "id": "CachedStepMesh.test_indexed_finishing_turns_the_cached_faces#11",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/a90fc06361cd1aaf.json"
+   },
+   "error": "indexed finishing of a cached mesh needs a tessellation within 60000 facets"
+  },
+  {
+   "id": "CachedStepMesh.test_python_tools_hand_cached_parts_to_the_native_engine#15",
+   "command": "cutting-data",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0e5997db9cb9698c.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/37bd3ef20471e3f6.json"
+    }
+   ]
+  }
+ ]
+}

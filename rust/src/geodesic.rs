@@ -112,6 +112,7 @@ fn patch(
     seeds: &[[usize; 2]],
     boxes: &[[f64; 4]],
     index: &FacetIndex,
+    scale: usize,
 ) -> Result<Patch> {
     let mut vertices = BTreeMap::new();
     let mut indices = Vec::new();
@@ -188,7 +189,7 @@ fn patch(
                 continue;
             }
             pairs += 1;
-            if pairs > 2_000_000 {
+            if pairs > 2_000_000 * scale {
                 return Err("mesh overlap check exceeds budget".into());
             }
             let f = mesh[i];
@@ -213,8 +214,8 @@ struct Refined {
     fixed: BTreeSet<usize>,
     seeds: Lines,
 }
-fn refine(mesh: &[Tri], patch: Patch, n: usize) -> Result<Refined> {
-    if mesh.len() * n * n > 60000 {
+fn refine(mesh: &[Tri], patch: Patch, n: usize, scale: usize) -> Result<Refined> {
+    if mesh.len() * n * n > 60000 * scale {
         return Err("subdivision exceeds mesh budget".into());
     }
     let mut r = Refined {
@@ -349,7 +350,7 @@ fn distances(r: &Refined) -> Vec<f64> {
     }
     d
 }
-fn contours(r: &Refined, d: &[f64], step: f64) -> Result<Vec<Lines>> {
+fn contours(r: &Refined, d: &[f64], step: f64, scale: usize) -> Result<Vec<Lines>> {
     let max = d.iter().copied().fold(0., f64::max);
     if (max + 1e-9) / step >= 4000. {
         return Err("too many surface passes".into());
@@ -378,7 +379,7 @@ fn contours(r: &Refined, d: &[f64], step: f64) -> Result<Vec<Lines>> {
                     .entry((it.next().unwrap(), it.next().unwrap()))
                     .or_insert(face);
                 count += 1;
-                if count > 39000 {
+                if count > 39000 * scale {
                     return Err("surface contour budget exceeded".into());
                 }
             }
@@ -421,6 +422,14 @@ fn chains(mut segments: Lines) -> Vec<Vec<(Edge, Edge, usize)>> {
 pub(crate) fn plan(params: &Value) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(params["surface_mesh"].clone()).map_err(|e| e.to_string())?;
+    plan_on(params, &mesh, 1, 1)
+}
+
+/// Plan on facets given apart from the parameters, such as a cached mesh's selected faces.
+/// `scale` multiplies the size budgets (facets, refined triangles, contours, cutter locations)
+/// and `work` the contact-test budgets: 1 for inline faces, as the recipe library has them;
+/// the native engine allows more on a cached mesh.
+pub(crate) fn plan_on(params: &Value, mesh: &[Tri], scale: usize, work: usize) -> Result<Value> {
     let seeds: Vec<[usize; 2]> = params["seed_edges"]
         .as_array()
         .unwrap()
@@ -443,11 +452,12 @@ pub(crate) fn plan(params: &Value) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let boxes: Vec<_> = mesh.iter().copied().map(bounds).collect();
     let index = FacetIndex::new(&boxes, (0..mesh.len()).collect());
-    let patch = patch(&mesh, &seeds, &boxes, &index)?;
+    let patch = patch(mesh, &seeds, &boxes, &index, work)?;
     let refined = refine(
-        &mesh,
+        mesh,
         patch,
         params["subdivisions"].as_f64().unwrap() as usize,
+        scale,
     )?;
     let d = distances(&refined);
     let facets: Vec<_> = mesh.iter().copied().map(Facet::new).collect();
@@ -463,7 +473,7 @@ pub(crate) fn plan(params: &Value) -> Result<Value> {
     let mut max_lift = 0_f64;
     let mut cost = 0usize;
     let mut candidates = Vec::new();
-    for (k, group) in contours(&refined, &d, step)?.into_iter().enumerate() {
+    for (k, group) in contours(&refined, &d, step, scale)?.into_iter().enumerate() {
         let offset = k as f64 * step;
         let locate = |(a, b): Edge| -> P {
             let u = refined.points[a];
@@ -523,7 +533,7 @@ pub(crate) fn plan(params: &Value) -> Result<Value> {
                     lift[i] = lift[i].max(h);
                     lift[i + 1] = lift[i + 1].max(h);
                 }
-                if cost > 2_000_000 {
+                if cost > 2_000_000 * work {
                     return Err("operation workload exceeds budget".into());
                 }
             }
@@ -535,7 +545,7 @@ pub(crate) fn plan(params: &Value) -> Result<Value> {
             let id = strokes.len();
             let first = path[0];
             let last = *path.last().unwrap();
-            if moves.len() + path.len() + 2 > 40000 {
+            if moves.len() + path.len() + 2 > 40000 * scale {
                 return Err("operation exceeds cutter location budget".into());
             }
             let mut push =

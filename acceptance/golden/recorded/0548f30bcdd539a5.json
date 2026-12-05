@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":59.99185331295069,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.032,"feed_per_tooth_mm":0.016,"flutes":2,"material_id":"H13 退火","parameters":{"down":1.0,"step":1.0},"rates":{"entry_feed_mm_min":48.885760000000005,"feed_mm_min":152.768,"spindle_rpm":4774.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":60.0}]}

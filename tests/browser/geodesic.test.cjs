@@ -1,0 +1,51 @@
+// Offline WASM, boundary selection, STL units, project round-trip and NC read back by the native engine.
+'use strict';
+const h = require('./harness.cjs');
+const { expect } = h;
+
+h.run(async ({ cleanup }) => {
+  const browser = await h.launch();
+  cleanup(() => browser.close());
+  const page = await h.newPage(browser, { viewport: { width: 1420, height: 1020 } });
+  await page.context().setOffline(true);
+  await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
+  const button = (name) => page.getByRole('button', { name });
+  await page.getByRole('button', { name: '工法庫', exact: true }).click();
+  await page.getByLabel('工法分類').selectOption('4');
+  await page.getByLabel('加工工法', { exact: true }).selectOption('surface_equidistant');
+  const cl = button('下載刀位');
+  const run = button('計算工法刀路');
+  await expect(cl).toBeEnabled();
+  await page.getByLabel('加工起始邊', { exact: true }).selectOption('1/2');
+  await expect(cl).toBeDisabled();
+  await run.click();
+  await expect(cl).toBeEnabled();
+  // Click the bottom edge of the 10 x 12 sample. It joins the left-hand seed.
+  const canvas = page.getByLabel('點選曲面邊界的 XY 俯視圖');
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2, y: box.height * 275 / 300 } });
+  await run.click();
+  await expect(cl).toBeEnabled();
+  const job = JSON.parse(await h.download(page, () => button('儲存工法專案').click()));
+  expect(job.parameters.seed_edges.length).toBe(2);
+  await page.getByLabel('沿面道距 (mm)', { exact: true }).fill('1.25');
+  await expect(cl).toBeDisabled();
+  await run.click();
+  await expect(cl).toBeEnabled();
+  const data = JSON.parse(await h.download(page, () => cl.click()));
+  h.assert(data.surface_passes.length > 2 && data.surface_passes[1].offset_mm === 1.25, 'pass offsets');
+  await page.getByLabel('沿面加工 STL', { exact: true }).setInputFiles(h.path.join(h.ROOT, 'examples/crown.stl'));
+  await page.waitForFunction("methodDrafts.get('surface_equidistant').parameters.surface_mesh.length>6");
+  await expect(cl).toBeEnabled();
+  const blob = await h.download(page, () => button('儲存工法專案').click());
+  const imported = JSON.parse(blob);
+  h.assert(imported.parameters.surface_mesh.length > 6, 'imported mesh');
+  await page.getByLabel('加工工法', { exact: true }).selectOption('flow');
+  await page.locator('#file').setInputFiles(h.file('again.method.json', blob, 'application/json'));
+  await expect(page.getByLabel('加工工法', { exact: true })).toHaveValue('surface_equidistant');
+  await expect(cl).toBeEnabled();
+  const program = String(await h.download(page, () => button('回讀並匯出工法 NC').click()));
+  h.engine(['verify'], { project: imported, nc: program });
+  h.assert(!page.errors.length, page.errors.join('\n'));
+  return 'Offline equidistant surface, picked seed edges, step change, STL, save/reopen and native NC readback passed.';
+});

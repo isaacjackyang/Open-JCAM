@@ -2,18 +2,123 @@ name: Verify Open-JCAM
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  # release.yml runs this whole workflow for a version tag and publishes the packages it builds.
+  workflow_call:
 
 permissions:
   contents: read
 
-env:
-  PYTHONUTF8: '1'
-
 jobs:
   engines:
     name: Engines and MCP (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      # Unit, integration and acceptance tests against the built executable; no Python.
+      - name: Build and test the native engine
+        run: |
+          rustup default stable
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          cargo test --release --locked --manifest-path rust/Cargo.toml
+      - name: Smoke-test the large STL benchmark
+        shell: bash
+        run: |
+          node scripts/bench-large-stl.cjs --make "$RUNNER_TEMP/terrain.stl" --grid 400
+          node scripts/bench-large-stl.cjs "$RUNNER_TEMP/terrain.stl" --step 3
+
+  native-kernel:
+    name: STEP, IGES and B-rep (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      # Open CASCADE linked into the native engine: STEP/IGES, exact stock, native faces and CAD
+      # revisions without FreeCAD. The static OCCT build is cached; a fresh one takes most of an hour.
+      - name: Restore the Open CASCADE build
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: rust/target/release/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
+      - name: Build the native engine with Open CASCADE linked in
+        shell: bash
+        run: |
+          rustup default stable
+          cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+      - name: Save the Open CASCADE build
+        if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/release/OCCT/include/Standard_Version.hxx') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: rust/target/release/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
+      - name: Read a STEP and an IGES model with the linked kernel
+        shell: bash
+        run: |
+          engine=rust/target/release/open-jcam
+          $engine occt-version
+          # A crash in the kernel prints nothing; show where it happened.
+          trace() {
+            if "$engine" "$@" > "$RUNNER_TEMP/out.json"; then head -c 300 "$RUNNER_TEMP/out.json"; echo; return 0; fi
+            echo "open-jcam $* failed; backtrace:"
+            if [ "$RUNNER_OS" = Linux ]; then
+              command -v gdb > /dev/null || sudo apt-get install -y -qq gdb > /dev/null
+              gdb -q -batch -ex run -ex bt -ex 'x/6i $pc' --args "$engine" "$@" 2>&1 | grep -v '^{' | tail -60 || true
+            elif [ "$RUNNER_OS" = macOS ]; then
+              lldb --batch -o run -k bt -k quit -- "$engine" "$@" 2>&1 | grep -v '^{' | tail -60 || true
+            fi
+            return 1
+          }
+          status=0
+          trace import-step examples/drill-plate.step || status=1
+          trace import-iges examples/open-cylinder.igs || status=1
+          exit $status
+      - name: Test with the linked kernel, CAD acceptance cases included
+        shell: bash
+        run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
+      # The release package (SDD §12 G3): engine, offline page, start script, licenses, notices for
+      # every linked crate, examples and a manifest of SHA-256 digests.
+      - name: Check the third-party notices and pack the release
+        shell: bash
+        run: |
+          node scripts/third-party.cjs --check
+          node scripts/package-release.cjs --out "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/release/*.tar.gz
+            ${{ runner.temp }}/release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+      # The shipped page in Chromium: offline, and served by `open-jcam serve` for STEP/IGES/STL
+      # upload, revisions, exact stock, native faces, CAD compare and job progress. No Python.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Browser integration tests against the native workbench host
+        shell: bash
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node tests/browser/run.cjs
+
+  # The packed release on a fresh runner that never built it: the M1 chain from the unpacked files
+  # alone, with no network on Linux and Python shadowed, then the workbench in Chromium.
+  release-check:
+    name: Release package (${{ matrix.os }})
+    needs: native-kernel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -22,84 +127,51 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.12'
-      - name: Install Open-JCAM
-        run: python -m pip install .
-      - name: Build and test Rust
-        run: |
-          rustup default stable
-          cargo build --release --locked --manifest-path rust/Cargo.toml
-          cargo test --locked --manifest-path rust/Cargo.toml
-      - name: Test engine parity, workpieces and MCP
-        run: python -m unittest discover -s tests -v
-      - name: Smoke-test the large STL benchmark
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ runner.os }}
+          path: ${{ runner.temp }}/release
+      - name: Run the M1 chain from the unpacked release
         shell: bash
         run: |
-          python -m pip install numpy
-          python scripts/make_bench_stl.py "$RUNNER_TEMP/terrain.stl" --grid 400
-          python scripts/bench_large_stl.py "$RUNNER_TEMP/terrain.stl" --step 3
-
-  native-kernel:
-    name: STEP, IGES and B-rep (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        shell: bash -el {0}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          miniforge-version: latest
-          channels: conda-forge
-          activate-environment: open-jcam-kernel
-          python-version: '3.12'
-          conda-remove-defaults: true
-      - name: Install FreeCAD and Open-JCAM
+          archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
+          if [ "$RUNNER_OS" = Linux ]; then
+            # A network namespace with only loopback: the check cannot reach the internet.
+            sudo env "PATH=$PATH" unshare --net sh -c "ip link set lo up && ! curl -sS -m 5 https://github.com > /dev/null 2>&1 && node scripts/check-release.cjs '$archive'"
+          else
+            node scripts/check-release.cjs "$archive"
+          fi
+      - name: Workbench browser test against the released engine
+        shell: bash
         run: |
-          conda install --yes 'freecad=1.1.3' 'python=3.12'
-          python -m pip install .
-      - name: Build native Rust bridge
-        run: cargo build --release --locked --manifest-path rust/Cargo.toml
-      - name: Check CAD and precise simulation with the installed kernel
-        run: |
-          python scripts/open_workbench.py --check-freecad
-          python tests/platform_kernel.py
+          archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; else tar -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; fi
+          npm ci
+          npx playwright install --with-deps chromium
+          OPEN_JCAM_ENGINE=$(ls "$RUNNER_TEMP"/unpacked/open-jcam-*/open-jcam*) node tests/browser/run.cjs step
 
+  # The offline page rebuilt from source; the recipe library compiles in the Rust build (build.rs).
+  # The product has no Python runtime dependency (SDD §12 G4): Python files live only in legacy/.
   workbench:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - name: No Python outside the legacy archive
+        run: |
+          if git ls-files '*.py' '*.pyi' 'pyproject.toml' 'setup.py' 'requirements*.txt' | grep -v '^legacy/'; then
+            echo "Python files outside legacy/: the product must not depend on Python"; exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Rebuild the offline workbench
         run: |
           rustup target add wasm32-unknown-unknown
-          python scripts/compile_recipes.py
           cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
           npm ci
           npm run build
-          git diff --exit-code -- rust/src/recipes.json
-      - name: Verify bilingual workbench in Chromium
-        run: |
-          python -m pip install . playwright
-          python -m playwright install --with-deps chromium
-          python tests/browser_language.py
-          python tests/browser_cad_bindings.py
-          python tests/browser_cad_measure.py
-          python tests/browser_cad_features.py
-      - name: Verify large STL through the native engine in the desktop workbench
-        run: |
-          cargo build --release --locked --manifest-path rust/Cargo.toml
-          python tests/browser_large_stl.py

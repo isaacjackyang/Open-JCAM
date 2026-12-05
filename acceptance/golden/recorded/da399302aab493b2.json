@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":75.39822368615503,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.032,"feed_per_tooth_mm":0.016,"flutes":2,"material_id":"ARMCO 商業純鐵","parameters":{"down":1.12,"step":1.2},"rates":{"entry_feed_mm_min":61.44,"feed_mm_min":192.0,"spindle_rpm":6000.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":85.0}]}

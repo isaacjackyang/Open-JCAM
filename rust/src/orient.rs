@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 type Point = [f64; 3];
 pub fn schema() -> Value {
     let mut spec: Value =
-        serde_json::from_str(include_str!("../../axiscam/orientation.schema.json")).unwrap();
+        serde_json::from_str(include_str!("../../schemas/orientation.schema.json")).unwrap();
     spec["properties"]["surface"] = serde_json::from_str(surface::SCHEMA).unwrap();
     let motion: Value = serde_json::from_str(table::SCHEMA).unwrap();
     for key in ["limits", "pivot_mm", "stock"] {

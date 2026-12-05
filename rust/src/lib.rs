@@ -15,6 +15,7 @@ pub mod hypermill;
 mod live_stock;
 mod milling_stock;
 pub mod methods;
+pub mod migrate;
 pub mod orient;
 mod parts;
 mod readback;
@@ -31,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-pub const SCHEMA: &str = include_str!("../../axiscam/project.schema.json");
+pub const SCHEMA: &str = include_str!("../../schemas/project.schema.json");
 type Result<T> = std::result::Result<T, String>;
 
 // Validate the portable project schema. Its complete vocabulary is exercised by parity tests.
@@ -298,7 +299,7 @@ struct LinearOutput<'a> {
 impl LinearOutput<'_> {
     fn post(&self, moves: &[Move], feature: f64) -> Result<Value> {
         let profiles: Value =
-            serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
+            serde_json::from_str(include_str!("../../data/posts.json")).unwrap();
         let profile = profiles
             .get(self.post_name)
             .ok_or("unsupported NC dialect")?;
@@ -390,7 +391,10 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
         return Ok(d);
     }
     if command == "materials" {
-        return Ok(serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap());
+        return Ok(serde_json::from_str(include_str!("../../data/materials.json")).unwrap());
+    }
+    if command == "migrate" {
+        return migrate::migrate(input);
     }
     if command == "part-schema" {
         return Ok(serde_json::from_str(parts::SCHEMA).unwrap());

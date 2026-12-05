@@ -1,0 +1,135 @@
+name: Release Open-JCAM
+
+# Pushing a tag vX.Y.Z (matching rust/Cargo.toml) runs the full verification, then publishes the
+# Windows, Linux and macOS packages it built with SHA256SUMS, a Sigstore signature of the sums
+# and GitHub build provenance for every archive (SDD §12 G3). The release stays a draft until each
+# package, downloaded from the release page, completes the M1 chain offline on a fresh runner.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against the engine version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match the engine version $version in rust/Cargo.toml"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Write SHA256SUMS
+        working-directory: release
+        run: |
+          sha256sum open-jcam-* > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 3
+      - name: Record build provenance for each archive
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/open-jcam-*
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign SHA256SUMS (Sigstore, keyless with this workflow's identity)
+        working-directory: release
+        run: |
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Open-JCAM ${GITHUB_REF_NAME#v}: the native engine with Open CASCADE linked in and the offline
+          workbench. No Python, FreeCAD or network is needed. Unpack and run \`START_UI.cmd\` (Windows)
+          or \`./start-ui.sh\` (Linux, macOS); \`open-jcam mcp\` starts the MCP server.
+
+          | Package | Platform |
+          |---|---|
+          | \`open-jcam-*-windows-x64.zip\` | Windows 10 or later, x64 (Visual C++ runtime included) |
+          | \`open-jcam-*-linux-x64.tar.gz\` | Linux x64, glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40) |
+          | \`open-jcam-*-macos-arm64.tar.gz\` | macOS on Apple silicon, built and checked on the current GitHub macOS runner |
+
+          Verify a download:
+
+          \`\`\`
+          sha256sum -c SHA256SUMS --ignore-missing
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+          gh attestation verify open-jcam-${GITHUB_REF_NAME#v}-linux-x64.tar.gz --repo $GITHUB_REPOSITORY
+          \`\`\`
+
+          The executables are not signed with an operating-system code-signing certificate:
+          Windows SmartScreen may ask for confirmation, and on macOS remove the quarantine flag with
+          \`xattr -dr com.apple.quarantine open-jcam-*\` after unpacking.
+          Each package's \`manifest.json\` lists every file with its SHA-256, the source commit and
+          the Open CASCADE version; \`THIRD-PARTY/\` holds the notices of everything linked in.
+          EOF
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+            --title "Open-JCAM $GITHUB_REF_NAME" --notes-file notes.md
+
+  # Each package as a user gets it: downloaded from the release page, checked against SHA256SUMS
+  # and run without a network (Linux) on a fresh runner.
+  download-check:
+    needs: draft
+    name: Downloaded release (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x64}
+          - {os: windows-latest, target: windows-x64}
+          - {os: macos-latest, target: macos-arm64}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download from the release page and run the M1 chain
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/dl" --pattern "*-${{ matrix.target }}.*" --pattern SHA256SUMS
+          archive=$(ls "$RUNNER_TEMP"/dl/open-jcam-*-${{ matrix.target }}.*)
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo env "PATH=$PATH" unshare --net sh -c "ip link set lo up && ! curl -sS -m 5 https://github.com > /dev/null 2>&1 && node scripts/check-release.cjs '$archive' '$RUNNER_TEMP/dl/SHA256SUMS'"
+          else
+            node scripts/check-release.cjs "$archive" "$RUNNER_TEMP/dl/SHA256SUMS"
+          fi
+
+  publish:
+    needs: download-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

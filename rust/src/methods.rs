@@ -6,8 +6,9 @@ use std::f64::consts::PI;
 
 type Env = Map<String, Value>;
 type Point = [f64; 3];
-pub const CATALOG: &str = include_str!("../../axiscam/methods.json");
-const PROGRAM: &str = include_str!("recipes.json");
+pub const CATALOG: &str = include_str!("../../data/methods.json");
+// Compiled from rust/recipes/*.recipe by build.rs.
+const PROGRAM: &str = include_str!(concat!(env!("OUT_DIR"), "/recipes.json"));
 // Planning stages reported by the recipes as progress(stage, done, total). The CLI writes
 // them to stderr and the browser build forwards them to the page; both are optional.
 type ProgressSink = Box<dyn Fn(&str, f64, f64)>;
@@ -313,7 +314,7 @@ impl Machine<'_> {
             "child_stock" => crate::feature_stock::simulate_plan(&args[0], &args[1]),
             "speed_profile" => {
                 let data: Value =
-                    serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap();
+                    serde_json::from_str(include_str!("../../data/materials.json")).unwrap();
                 data["speed_levels"]
                     .get(args[0].as_str().ok_or("invalid speed level")?)
                     .cloned()
@@ -321,7 +322,7 @@ impl Machine<'_> {
             }
             "material_profile" => {
                 let data: Value =
-                    serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap();
+                    serde_json::from_str(include_str!("../../data/materials.json")).unwrap();
                 let grade = &data["grades"][args[0].as_str().ok_or("invalid material")?];
                 let mut profile =
                     data["profiles"][grade["family"].as_str().ok_or("unknown material")?].clone();

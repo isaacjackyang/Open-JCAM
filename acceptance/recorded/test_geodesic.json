@@ -1,0 +1,1256 @@
+{
+ "basis": "Recorded from the native engine while tests/test_geodesic.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "SurfaceDistance.test_doubly_curved_annular_patch#0",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/3fcbca7db359aa15.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c58971fb6c9ce033.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceDistance.test_hole_splits_lanes#1",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        2,
+        0,
+        0
+       ],
+       [
+        2,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        2,
+        2,
+        0
+       ],
+       [
+        0,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        2,
+        0,
+        0
+       ],
+       [
+        4,
+        0,
+        0
+       ],
+       [
+        4,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        2,
+        0,
+        0
+       ],
+       [
+        4,
+        2,
+        0
+       ],
+       [
+        2,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        0,
+        0
+       ],
+       [
+        6,
+        0,
+        0
+       ],
+       [
+        6,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        0,
+        0
+       ],
+       [
+        6,
+        2,
+        0
+       ],
+       [
+        4,
+        2,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        2,
+        0
+       ],
+       [
+        2,
+        2,
+        0
+       ],
+       [
+        2,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        2,
+        0
+       ],
+       [
+        2,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        2,
+        0
+       ],
+       [
+        6,
+        2,
+        0
+       ],
+       [
+        6,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        2,
+        0
+       ],
+       [
+        6,
+        4,
+        0
+       ],
+       [
+        4,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        2,
+        4,
+        0
+       ],
+       [
+        2,
+        6,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        2,
+        6,
+        0
+       ],
+       [
+        0,
+        6,
+        0
+       ]
+      ],
+      [
+       [
+        2,
+        4,
+        0
+       ],
+       [
+        4,
+        4,
+        0
+       ],
+       [
+        4,
+        6,
+        0
+       ]
+      ],
+      [
+       [
+        2,
+        4,
+        0
+       ],
+       [
+        4,
+        6,
+        0
+       ],
+       [
+        2,
+        6,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        4,
+        0
+       ],
+       [
+        6,
+        4,
+        0
+       ],
+       [
+        6,
+        6,
+        0
+       ]
+      ],
+      [
+       [
+        4,
+        4,
+        0
+       ],
+       [
+        6,
+        6,
+        0
+       ],
+       [
+        4,
+        6,
+        0
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ],
+      [
+       2,
+       0
+      ],
+      [
+       4,
+       0
+      ]
+     ],
+     "surface_step": 0.75,
+     "subdivisions": 4,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/98aa1eadde92cb50.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#2",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       2
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "select boundary edges as seeds"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#3",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       3
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "invalid edge index"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#4",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       99,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "unknown seed facet"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#5",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "non-manifold mesh edge"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#6",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        0,
+        4,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        4,
+        0
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        0,
+        8,
+        3
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        0,
+        8,
+        3
+       ],
+       [
+        10,
+        12,
+        4
+       ],
+       [
+        0,
+        12,
+        4
+       ]
+      ],
+      [
+       [
+        20,
+        20,
+        0
+       ],
+       [
+        21,
+        20,
+        0
+       ],
+       [
+        21,
+        21,
+        0
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "machining patch must be edge-connected"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#7",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        1,
+        0,
+        2
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "vertical or degenerate machining facet"
+  },
+  {
+   "id": "SurfaceDistance.test_invalid_patch_or_seed#8",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        3,
+        0,
+        0
+       ],
+       [
+        0,
+        3,
+        0
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        3,
+        0,
+        0
+       ],
+       [
+        1,
+        1,
+        1
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 1,
+     "subdivisions": 5,
+     "dia": 4,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "select boundary edges as seeds"
+  },
+  {
+   "id": "SurfaceDistance.test_tilted_plane_true_contact_and_changed_seed#9",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        8,
+        0,
+        0
+       ],
+       [
+        8,
+        6,
+        8
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        8,
+        6,
+        8
+       ],
+       [
+        0,
+        6,
+        8
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       0
+      ]
+     ],
+     "surface_step": 2,
+     "subdivisions": 6,
+     "dia": 4,
+     "allow": 0.2,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a3ea0cbc32efe5cc.json"
+    }
+   ]
+  },
+  {
+   "id": "SurfaceDistance.test_tilted_plane_true_contact_and_changed_seed#10",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "surface_equidistant",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        8,
+        0,
+        0
+       ],
+       [
+        8,
+        6,
+        8
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        8,
+        6,
+        8
+       ],
+       [
+        0,
+        6,
+        8
+       ]
+      ]
+     ],
+     "seed_edges": [
+      [
+       0,
+       1
+      ]
+     ],
+     "surface_step": 2,
+     "subdivisions": 6,
+     "dia": 4,
+     "allow": 0.2,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/203b7a61da30442d.json"
+    }
+   ]
+  }
+ ]
+}

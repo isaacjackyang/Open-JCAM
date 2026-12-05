@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 use std::sync::Mutex;
 use crate::mcp_jobs::Jobs;
 use crate::retained_jobs::COMMANDS;
-const CAPS: &str = include_str!("../../axiscam/capabilities.json");
+const CAPS: &str = include_str!("../../data/capabilities.json");
 const JOB_RESULT_MODES: &[&str] = &["inline", "summary", "assets"];
 const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),

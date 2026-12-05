@@ -1,0 +1,531 @@
+//! `open-jcam serve`: the local workbench host. It serves the offline page on 127.0.0.1 with a
+//! per-session key, and runs STEP/IGES/STL import, exact stock, native face sampling, CAD
+//! comparison, hyperMILL import, workpiece revisions, the machine library and long engine
+//! commands for the page. Heavy commands run in a child process of this executable, so a
+//! failure or the memory of one request never reaches the host or another request.
+
+use crate::machine_library::{self, Refusal};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+const CAD_BYTES: usize = 32 * 1024 * 1024;
+const STL_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
+const NATIVE_LIMIT: usize = 1024 * 1024 * 1024;
+const HEADER_LIMIT: usize = 64 * 1024;
+/// Engine commands the page may hand to the native engine for parts on a cached large mesh,
+/// which the in-page WebAssembly core cannot read.
+const NATIVE_COMMANDS: &[&str] = &[
+    "plan", "post", "simulate", "verify", "audit", "estimate-time", "replay-nc", "simulate-nc", "stock-history",
+    "volume", "cutting-data", "orient", "surface", "solve",
+];
+const POSTS: &[&str] = &[
+    "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision",
+    "/prepare-native-face", "/compare-cad",
+];
+
+struct Host {
+    page: Vec<u8>,
+    token: String,
+    port: u16,
+}
+
+struct Request {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+}
+
+enum Failure {
+    /// 422 with the message, as the page shows it.
+    Invalid(String),
+    /// 409: another workbench saved a newer revision.
+    Conflict(String),
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        if message.starts_with("REVISION_CONFLICT") {
+            Failure::Conflict(message)
+        } else {
+            Failure::Invalid(message)
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        Failure::Invalid(message.into())
+    }
+}
+
+impl From<Refusal> for Failure {
+    fn from(r: Refusal) -> Self {
+        match r {
+            Refusal::Conflict(m) => Failure::Conflict(m),
+            Refusal::Invalid(m) => Failure::Invalid(m),
+        }
+    }
+}
+
+/// A temporary folder removed however the request ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(kind: &str) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "open-jcam-{kind}-{}-{}-{stamp}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        Ok(Scratch(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn engine() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| e.to_string())
+}
+
+/// The last line an engine run wrote to stderr, as its error.
+fn last_line(stderr: &str) -> String {
+    stderr.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("native engine failed").to_owned()
+}
+
+/// Runs one engine command in a child process and returns its JSON output.
+fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
+    let out = Command::new(engine()?).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(last_line(&String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(out.stdout)
+}
+
+/// Runs a command whose input is one JSON document.
+fn run_json(command: &str, input: &Value) -> Result<Vec<u8>, String> {
+    let folder = Scratch::new("serve")?;
+    let source = folder.0.join("request.json");
+    std::fs::write(&source, serde_json::to_vec(input).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    run(&[command.as_ref(), source.as_os_str()])
+}
+
+fn parse(bytes: &[u8]) -> Result<Value, Failure> {
+    serde_json::from_slice(bytes).map_err(|e| Failure::Invalid(e.to_string()))
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Some(v) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn send(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        500 => "Internal Server Error",
+        _ => "Unprocessable Entity",
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+fn send_error(stream: &mut TcpStream, status: u16) -> std::io::Result<()> {
+    send(stream, status, "text/plain; charset=utf-8", if status == 403 { b"Forbidden" } else { b"Not Found" })
+}
+
+fn send_failure(stream: &mut TcpStream, failure: Failure) -> std::io::Result<()> {
+    let (status, message) = match failure {
+        Failure::Conflict(m) => (409, m),
+        Failure::Invalid(m) => (422, m),
+    };
+    send(stream, status, "application/json", json!({"error": message}).to_string().as_bytes())
+}
+
+fn read_head(reader: &mut BufReader<TcpStream>) -> Result<Request, String> {
+    let mut lines = Vec::new();
+    let mut total = 0;
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+        total += n;
+        if n == 0 || total > HEADER_LIMIT {
+            return Err("bad request".into());
+        }
+        let line = line.trim_end_matches(['\r', '\n']).to_owned();
+        if line.is_empty() {
+            break;
+        }
+        lines.push(line);
+    }
+    let mut first = lines.first().ok_or("bad request")?.split(' ');
+    let (method, path) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
+    let headers = lines[1..]
+        .iter()
+        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())))
+        .collect();
+    Ok(Request { method, path, headers })
+}
+
+fn content_length(request: &Request) -> u64 {
+    request.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+fn read_body(reader: &mut BufReader<TcpStream>, size: u64, limit: usize, message: &str) -> Result<Vec<u8>, Failure> {
+    if size == 0 || size > limit as u64 {
+        return Err(Failure::Invalid(message.into()));
+    }
+    let mut data = vec![0; size as usize];
+    reader.read_exact(&mut data).map_err(|_| Failure::Invalid("incomplete STEP upload".into()))?;
+    Ok(data)
+}
+
+/// Copies a large STL upload to disk in pieces and imports it with the native mesh engine.
+fn receive_stl(reader: &mut BufReader<TcpStream>, size: u64, name: &str, unit: &str) -> Result<Vec<u8>, Failure> {
+    if size == 0 || size > STL_LIMIT {
+        return Err("STL file exceeds 8 GB or is empty".into());
+    }
+    let folder = Scratch::new("stl")?;
+    let path = folder.0.join("upload.stl");
+    {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| e.to_string())?);
+        let copied = std::io::copy(&mut reader.take(size), &mut out).map_err(|e| e.to_string())?;
+        if copied != size {
+            return Err("incomplete STL upload".into());
+        }
+        out.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(run(&["import-stl".as_ref(), path.as_os_str(), "--stl-unit".as_ref(), unit.as_ref(), "--name".as_ref(), name.as_ref()])?)
+}
+
+fn import_cad(request: &Request, data: Vec<u8>) -> Result<Vec<u8>, Failure> {
+    let mut data = data;
+    let mut digest = None;
+    if request.header("Content-Type") == Some("application/vnd.open-jcam.asset-sha256") {
+        let text = String::from_utf8(data).map_err(|_| "invalid asset reference")?;
+        data = axiscam::asset_store::read_asset(&text)?;
+        digest = Some(text);
+    }
+    let solid: i64 = request.header("X-AxisCAM-Solid").unwrap_or("0").parse().map_err(|_| "invalid solid index")?;
+    let deflection: f64 =
+        request.header("X-AxisCAM-Deflection").unwrap_or("0.05").parse().map_err(|_| "invalid chord tolerance")?;
+    if data.is_empty() || data.len() > CAD_BYTES {
+        return Err("expected an IGES or STEP Part 21 file within 32 MiB".into());
+    }
+    let name = if request.path == "/iges" { "model.igs" } else { "model.step" };
+    let out = run_json(
+        "import-cad",
+        &json!({"step_base64": axiscam::asset_store::encode(&data), "source_name": name,
+                "deflection_mm": deflection, "solid": solid, "include_original": digest.is_none()}),
+    )?;
+    match digest {
+        Some(digest) if solid == 0 => {
+            let mut topology = parse(&out)?;
+            if let Some(map) = topology.as_object_mut() {
+                map.insert("exchange_asset_sha256".into(), json!(digest));
+            }
+            Ok(topology.to_string().into_bytes())
+        }
+        _ => Ok(out),
+    }
+}
+
+fn prepare_native_face(data: &[u8]) -> Result<Vec<u8>, Failure> {
+    let mut request = parse(data)?;
+    let map = request.as_object_mut().ok_or("Expected native face options")?;
+    if let Some(inline) = map.remove("exchange_base64") {
+        let text = inline.as_str().ok_or("CAD payload exceeds 32 MiB")?;
+        let stored = axiscam::asset_store::store_encoded(text)?;
+        if stored.get("sha256") != map.get("asset_sha256") {
+            return Err("native CAD revision mismatch".into());
+        }
+    }
+    Ok(run_json("prepare-native-face", &request)?)
+}
+
+fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>, Failure> {
+    let size = content_length(request);
+    if request.path == "/stl" {
+        let name = percent_decode(request.header("X-AxisCAM-Name").unwrap_or("model.stl"));
+        return receive_stl(reader, size, &name, request.header("X-AxisCAM-Unit").unwrap_or("mm"));
+    }
+    let limit = match request.path.as_str() {
+        "/exact-stock" | "/project-revision" | "/prepare-native-face" => 2 * CAD_BYTES,
+        "/compare-cad" => 8 * ((CAD_BYTES + 2) / 3) + 1024 * 1024,
+        _ => CAD_BYTES,
+    };
+    let data = read_body(reader, size, limit, "STEP file exceeds size limit or is empty")?;
+    match request.path.as_str() {
+        "/machine-library" | "/project-revision" => {
+            let update = parse(&data)?;
+            if !update.is_object() {
+                return Err("Invalid local workbench request".into());
+            }
+            let value = if request.path == "/machine-library" {
+                machine_library::update(&update)?
+            } else {
+                axiscam::project_store::revision(&update)?
+            };
+            Ok(value.to_string().into_bytes())
+        }
+        "/hypermill" => {
+            let name = percent_decode(request.header("X-AxisCAM-Name").unwrap_or("drawing.dwg"));
+            Ok(axiscam::hypermill::import_bytes(&data, &name)?.to_string().into_bytes())
+        }
+        "/exact-stock" => Ok(run_json("exact-stock", &parse(&data)?)?),
+        "/compare-cad" => Ok(run_json("compare-cad", &parse(&data)?)?),
+        "/prepare-native-face" => prepare_native_face(&data),
+        _ => import_cad(request, data),
+    }
+}
+
+/// Streams progress lines, then the result or the error, as JSON lines.
+fn native(stream: &mut TcpStream, request: &Request, reader: &mut BufReader<TcpStream>) -> std::io::Result<()> {
+    let job = (|| -> Result<Value, Failure> {
+        let data = read_body(reader, content_length(request), NATIVE_LIMIT, "native engine request exceeds size limit or is empty")
+            .map_err(|f| match f {
+                Failure::Invalid(m) if m.starts_with("incomplete") => Failure::Invalid("incomplete native engine request".into()),
+                other => other,
+            })?;
+        let job = parse(&data)?;
+        if !job.is_object() {
+            return Err("Invalid native engine request".into());
+        }
+        Ok(job)
+    })();
+    let job = match job {
+        Ok(job) => job,
+        Err(failure) => return send_failure(stream, failure),
+    };
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    )?;
+    stream.flush()?;
+    let sink = Arc::new(Mutex::new(stream.try_clone()?));
+    let emit = |line: &str| {
+        let mut out = sink.lock().unwrap();
+        let _ = out.write_all(line.as_bytes()).and_then(|_| out.write_all(b"\n")).and_then(|_| out.flush());
+    };
+    match run_native(&job, &emit) {
+        Ok(value) => {
+            let mut out = sink.lock().unwrap();
+            out.write_all(b"{\"value\":")?;
+            out.write_all(value.trim_ascii())?;
+            out.write_all(b"}\n")?;
+            out.flush()
+        }
+        Err(message) => {
+            emit(&json!({"error": message}).to_string());
+            Ok(())
+        }
+    }
+}
+
+fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
+    let command = job.get("command").and_then(Value::as_str).filter(|c| NATIVE_COMMANDS.contains(c));
+    let command = command.ok_or("unsupported native engine command")?;
+    let folder = Scratch::new("native")?;
+    let source = folder.0.join("project.json");
+    let project = job.get("project").cloned().unwrap_or(Value::Null);
+    std::fs::write(&source, serde_json::to_vec(&project).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let result = folder.0.join("result.json");
+    let mut child = Command::new(engine()?)
+        .args([command.as_ref(), source.as_os_str(), "--progress".as_ref()])
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(&result).map_err(|e| e.to_string())?)
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut last = String::new();
+    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
+        let line = String::from_utf8_lossy(line.map_err(|e| e.to_string())?.as_bytes()).trim().to_owned();
+        if line.starts_with("{\"progress\"") {
+            emit(&line);
+        } else if !line.is_empty() {
+            last = line;
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(if last.is_empty() { "native engine failed".into() } else { last });
+    }
+    std::fs::read(&result).map_err(|e| e.to_string())
+}
+
+fn handle(host: &Host, stream: TcpStream) -> std::io::Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut stream = stream;
+    let Ok(request) = read_head(&mut reader) else {
+        return Ok(());
+    };
+    let origin = format!("127.0.0.1:{}", host.port);
+    let same_host = request.header("Host") == Some(origin.as_str());
+    let keyed = request.header("X-AxisCAM-Key") == Some(host.token.as_str());
+    match request.method.as_str() {
+        "GET" => {
+            if request.path == "/machine-library" && same_host && keyed {
+                return match machine_library::read() {
+                    Ok(value) => send(&mut stream, 200, "application/json", value.to_string().as_bytes()),
+                    Err(Refusal::Conflict(m) | Refusal::Invalid(m)) => {
+                        send(&mut stream, 500, "application/json", json!({"error": m}).to_string().as_bytes())
+                    }
+                };
+            }
+            if request.path != "/" || !same_host {
+                return send_error(&mut stream, 404);
+            }
+            let meta = format!("<meta name=\"axiscam-step\" content=\"{}\">", host.token);
+            let page = match host.page.windows(7).position(|w| w == b"</head>") {
+                Some(at) => [&host.page[..at], meta.as_bytes(), &host.page[at..]].concat(),
+                None => host.page.clone(),
+            };
+            send(&mut stream, 200, "text/html; charset=utf-8", &page)
+        }
+        "POST" => {
+            if !POSTS.contains(&request.path.as_str())
+                || !same_host
+                || request.header("Origin") != Some(format!("http://{origin}").as_str())
+                || !keyed
+            {
+                return send_error(&mut stream, 403);
+            }
+            if request.path == "/native" {
+                return native(&mut stream, &request, &mut reader);
+            }
+            match post(&request, &mut reader) {
+                Ok(body) => send(&mut stream, 200, "application/json", &body),
+                Err(failure) => send_failure(&mut stream, failure),
+            }
+        }
+        _ => send_error(&mut stream, 404),
+    }
+}
+
+/// 192 bits from the operating system's randomness, as URL-safe base64.
+fn token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut bytes = Vec::with_capacity(24);
+    for i in 0..3u64 {
+        // Each RandomState is keyed from OS randomness; hashing distinct inputs under it is a
+        // keyed PRF, so the output is unpredictable without the key.
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(i);
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        bytes.extend_from_slice(&h.finish().to_le_bytes());
+    }
+    axiscam::asset_store::encode(&bytes).replace('+', "-").replace('/', "_").trim_end_matches('=').to_owned()
+}
+
+/// The shipped workbench page: next to the executable, in a parent folder (the repository when
+/// run from rust/target/release), or in the current folder.
+fn find_page() -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        roots.extend(exe.ancestors().skip(1).map(Path::to_path_buf));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.push(cwd);
+    }
+    roots.into_iter().find_map(|root| {
+        ["Open-JCAM-Workbench.html", "dist/Open-JCAM-Setup.html"].into_iter().map(|p| root.join(p)).find(|p| p.is_file())
+    })
+}
+
+fn open_browser(url: &str) {
+    let result = if cfg!(windows) {
+        Command::new("cmd").args(["/C", "start", "", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        Command::new("open").arg(url).spawn()
+    } else {
+        Command::new("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    };
+    if result.is_err() {
+        eprintln!("Open {url} in a browser.");
+    }
+}
+
+/// Reports which CAD kernel the engine uses for STEP, IGES and exact stock.
+fn check() -> Result<String, String> {
+    let out = run(&["occt-version".as_ref()]);
+    match out {
+        Ok(text) => {
+            let v: Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+            Ok(format!("Open CASCADE {} linked in: STEP, IGES and exact stock are available", v["occt"].as_str().unwrap_or("?")))
+        }
+        Err(e) => Err(format!("{e}\nSTEP/IGES and exact stock are unavailable in this build")),
+    }
+}
+
+pub fn main(args: &[String]) -> Result<(), String> {
+    let (mut port, mut browser, mut page) = (0u16, true, None);
+    let mut rest = args.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--no-browser" => browser = false,
+            "--check" => {
+                println!("{}", check()?);
+                return Ok(());
+            }
+            "--port" => port = rest.next().and_then(|v| v.parse().ok()).ok_or("--port requires a port number")?,
+            "--page" => page = Some(PathBuf::from(rest.next().ok_or("--page requires an HTML file")?)),
+            other => return Err(format!("unknown serve option {other}")),
+        }
+    }
+    let page = page.or_else(find_page).ok_or("The workbench HTML is missing. Restore the project files or rebuild the UI.")?;
+    let page = std::fs::read(&page).map_err(|e| format!("cannot read {}: {e}", page.display()))?;
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let host = Arc::new(Host { page, token: token(), port });
+    let url = format!("http://127.0.0.1:{port}/");
+    println!("{url}");
+    std::io::stdout().flush().ok();
+    if browser {
+        open_browser(&url);
+    }
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let host = host.clone();
+        std::thread::spawn(move || {
+            let _ = handle(&host, stream);
+        });
+    }
+    Ok(())
+}

@@ -13,3 +13,16 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 serde = {version = "1", features = ["derive"]}
 serde_json = {version="1", features=["float_roundtrip"]}
+
+[build-dependencies]
+# Open CASCADE 7.8.1, vendored by occt-sys, built with CMake and linked statically together with
+# the C++ bridge in occt/, so the native engine reads STEP/IGES and computes B-rep geometry
+# without a FreeCAD runtime. Off for the WebAssembly build.
+occt-sys = {version = "=7.8.1", optional = true}
+cc = {version = "1", optional = true}
+
+[features]
+occt = ["dep:occt-sys", "dep:cc"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }

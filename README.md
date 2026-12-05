@@ -2,11 +2,11 @@
 
 [English](README.en.md) · 繁體中文
 
-Open-JCAM 是開源多軸 CAD/CAM 工作台，內建 **Model Context Protocol（MCP）**。你可以在 CAD 畫面上選面、選刀、編排工序，也可以把同一份工件專案交給 Hermes 等支援 MCP 的 AI Agent，請它呼叫本機 CAM 核心計算刀路、執行模擬、估算工時，並產生與回讀 G-code。
+Open-JCAM 是開源多軸 CAD/CAM 工作台，計算核心是單一的 Rust 原生引擎，內建 Open CASCADE 與 **Model Context Protocol（MCP）**，目標是可在工廠使用的完整 CAM。你可以在 CAD 畫面上選面、選刀、編排工序，也可以把同一份工件專案交給 Hermes 等支援 MCP 的 AI Agent，請它呼叫本機 CAM 核心計算刀路、執行模擬、估算工時，並產生與回讀 G-code。
 
 ## 用 AI Agent 做 CAM
 
-Python 與 Rust 版各提供相同的 34 個 MCP 工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 34 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -14,39 +14,61 @@ Python 與 Rust 版各提供相同的 34 個 MCP 工具。Agent 可先查詢支�
 
 Agent 可依序呼叫 `plan_toolpath`、`simulate`、`estimate_machining_time`、`postprocess` 與 `verify_nc`。用範例原始設定，切削約 **28.27 秒**，含進退刀與定位的程式運動共 **41.95 秒**，圓弧輸出為 `G3`。換刀、主軸啟動及停止時間尚未設定，因此整件節拍仍待補齊。
 
-Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援 stdio 的 MCP 用戶端可選用 Python 或 Rust 服務。[Hermes 安裝方式](#windows-安裝-hermes-agent-的-mcp) · [通用連線設定與工具清單](#pythonrust-與-mcp)
+Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援 stdio 的 MCP 用戶端直接連接 `open-jcam mcp`。[Hermes 安裝方式](#windows-安裝-hermes-agent-的-mcp) · [通用連線設定與工具清單](#原生引擎cli-與-mcp)
 
 ## 加工能力
 
-目前可執行的流程包含 STL 球刀曲面加工、從三角網格產生 A/C 同動刀路、三軸平刀加工、虛擬旋轉台運動學、球頭三維材料移除、XYZC 車銑工序互鎖，五種控制器的三軸直線 NC 草稿，以及虛擬 A/C 雙轉台的 LinuxCNC 五軸後處理與 NC 切削模擬。Python 與 Rust 核心可獨立執行。離線 HTML 使用同一個 Rust 核心編譯成的 WebAssembly。
+目前可執行的流程包含 STL 球刀曲面加工、從三角網格產生 A/C 同動刀路、三軸平刀加工、虛擬旋轉台運動學、球頭三維材料移除、XYZC 車銑工序互鎖，五種控制器的三軸直線 NC 草稿，以及虛擬 A/C 雙轉台的 LinuxCNC 五軸後處理與 NC 切削模擬。計算全部由 Rust 原生引擎完成；離線 HTML 使用同一個核心編譯成的 WebAssembly。
 
 產品目標、使用者的加工意圖與每項可查核的試件，見[需求追溯表](docs/requirements.zh-TW.md)與[軟體設計說明書](docs/SDD.zh-TW.md)。
 
+## 產品方向：只做 Rust 原生引擎
+
+自 2026-12-04 起停止 Python 版的功能開發，產品只交付 Rust 原生引擎 `open-jcam`；2026-12-05 起儲存庫不再有 Python 執行期依賴（SDD §12 G4），舊的 Python 套件、CLI／MCP、測試與腳本封存在 `legacy/`。原本 Python 與 Rust 兩套核心並行，每項功能要寫兩次、驗兩次；Open CASCADE 靜態連結進原生引擎後，STEP／IGES 匯入、精確去料、原生曲面取樣與 CAD 版本比對都已不需要 Python 或 FreeCAD。
+
+| 項目 | 現況 | 下一步 |
+|---|---|---|
+| 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 34 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
+| CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
+| 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
+| 發行 | 推送版本標籤即為 Windows、Linux、macOS 打包內建 Open CASCADE 的執行檔，附授權、SHA256SUMS、Sigstore 簽章與建置來源證明；`open-jcam migrate` 遷移舊格式專案 | 作業系統程式碼簽章（Authenticode、Apple 公證）需另備憑證 |
+| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | 舊 Python 測試與瀏覽器測試封存在 `legacy/` |
+
+「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
+
 右上角的「語言」可在繁體中文與 English 間切換。首次開啟使用繁體中文。新增翻譯與離線建置方式見[介面語言說明](docs/i18n.zh-TW.md)。
 
-## Windows 啟動工作台
+## 下載發行版
 
-在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式會優先使用專案的 `.venv` 或系統的 Python 3.10 以上版本，以預設瀏覽器開啟本機工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。STEP／IGES 讀取與精確實體模擬需要本機服務與相容的 FreeCAD 環境；Python 專案依賴可用 `python -m pip install .` 安裝。
+[發行頁](https://github.com/isaacjackyang/Open-JCAM/releases)提供三個平台的壓縮檔，內含內建 Open CASCADE 的 `open-jcam` 執行檔、離線工作台、啟動程式、範例、`schemas/`、授權與 `THIRD-PARTY/` 第三方聲明，以及列出每個檔案 SHA-256 的 `manifest.json`。不需要 Python、FreeCAD 或網路。
+
+| 壓縮檔 | 平台 |
+|---|---|
+| `open-jcam-<版本>-windows-x64.zip` | Windows 10 以上 x64，已附 Visual C++ 執行階段 |
+| `open-jcam-<版本>-linux-x64.tar.gz` | Linux x64，glibc 2.39 以上（Ubuntu 24.04、Debian 13、Fedora 40） |
+| `open-jcam-<版本>-macos-arm64.tar.gz` | Apple 晶片的 macOS |
+
+解壓後，Windows 雙擊 `START_UI.cmd`，Linux／macOS 執行 `./start-ui.sh`；`open-jcam mcp` 啟動 MCP Server。下載後可用 `sha256sum -c SHA256SUMS --ignore-missing` 核對，`SHA256SUMS.sigstore.json` 是以發行工作流程身分做的 Sigstore 簽章（`cosign verify-blob`），每個壓縮檔也有 GitHub 建置來源證明（`gh attestation verify <檔名> --repo isaacjackyang/Open-JCAM`），完整指令附在各版說明。執行檔尚未以作業系統憑證簽章：Windows SmartScreen 可能要求確認，macOS 解壓後執行 `xattr -dr com.apple.quarantine open-jcam-*` 移除隔離標記。
+
+發行流程在推送 `v<版本>` 標籤時執行（[release.yml](.github/workflows/release.yml)）：先重跑整套驗證，在全新的執行器上把每個壓縮檔解開，只用其中的檔案、在無網路（Linux）且遮蔽 Python 的環境完成 M1 加工鏈（方料、直槽、三軸刀路、去料與 536.55 mm³ 解析體積、後處理、NC 回讀、STEP 匯入、MCP 與工作台主機），再以 Chromium 跑工作台的 STEP 流程；之後建立草稿發行頁，從發行頁下載三個壓縮檔再驗一次，全部通過才公開。
+
+### 舊專案遷移
+
+`open-jcam migrate <專案.json>` 把舊版存的工件、專案或工法檔升到目前格式，輸出變更清單與新文件；`--out <新檔>` 另存，原檔不會被改寫，也不能覆寫原檔。較新版本產生的檔案會被拒絕，不會以不認得的欄位勉強讀取。每次升級格式版本都要在 `rust/src/migrate.rs` 加入遷移步驟，並在 `acceptance/migrations/` 放入舊格式文件；`cargo test --test migrate` 檢查遷移後各命令的輸出與原檔逐位元組相同。
+
+## 從原始碼啟動工作台（Windows）
+
+在專案資料夾雙擊 `START_UI.cmd`。它依序尋找同資料夾、`bin\` 或 `rust\target\release\` 的 `open-jcam.exe`，以 `open-jcam serve` 在預設瀏覽器開啟工作台；使用期間請保留命令提示字元視窗。從原始碼使用時請先以 `cargo build --release --features occt --manifest-path rust/Cargo.toml` 建置內建 Open CASCADE 的執行檔（見「內建 Open CASCADE」）。找不到原生執行檔時直接開啟離線 HTML，並提示下載發行版或自行建置。
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
 ### Windows 安裝 Hermes Agent 的 MCP
 
-先在平常啟動 Hermes 的終端機確認 `hermes --version` 能執行，再從專案根目錄雙擊 `INSTALL_HERMES_MCP.cmd`。程式優先使用 Windows 版 Hermes，將 Open-JCAM 安裝到專案的 `.venv`，呼叫 `hermes mcp add open-jcam` 登錄 stdio 服務，再以 `hermes mcp test open-jcam` 測試連線。依 Hermes 畫面選擇工具；重新安裝時，Hermes 可能會詢問是否更新同名登錄。完成後開啟新的 Hermes 對話，輸入「請用 open-jcam 的 list_capabilities 列出加工能力」。
+先在平常啟動 Hermes 的終端機確認 `hermes --version` 能執行，再從專案根目錄（或解開的發行資料夾）雙擊 `INSTALL_HERMES_MCP.cmd`。程式優先使用 Windows 版 Hermes：找到 `open-jcam.exe` 後，在同一資料夾建立名為 `open-jcam-mcp.exe` 的硬連結（不同磁碟時改為複製）。以這個名稱執行時，原生引擎就是 MCP 服務。接著呼叫 `hermes mcp add open-jcam` 登錄 stdio 服務，再以 `hermes mcp test open-jcam` 測試連線。依 Hermes 畫面選擇工具；重新安裝時，Hermes 可能會詢問是否更新同名登錄。完成後開啟新的 Hermes 對話，輸入「請用 open-jcam 的 list_capabilities 列出加工能力」。不需要 Python。
 
-只有 Hermes 裝在 WSL2 裡才需要 WSL。找不到 Windows 版時，安裝程式會嘗試預設的 WSL 發行版。也可在 Windows 命令提示字元執行 `INSTALL_HERMES_MCP.cmd --wsl Ubuntu` 指定已安裝的發行版。這時由 Linux 端的 Hermes 登錄 Linux 執行檔，虛擬環境位於該使用者資料目錄下的 `open-jcam/mcp-venv`。兩種環境都需要 Python 3.10 以上；Ubuntu 建立虛擬環境時需要 python3-venv。STEP／IGES 與精確去料需要在執行 MCP 的那個環境配置 FreeCAD。[Hermes MCP 說明](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
-
-### Windows 檢查 FreeCAD 匯入環境
-
-在專案資料夾的命令提示字元執行 `START_UI.cmd --check-freecad`。看到 `FreeCAD and Part OK` 及 Python、模組路徑後，執行 `START_UI.cmd` 並匯入 `examples/drill-plate.step`。如曾啟動舊版，請先關閉舊工作台的命令視窗。
-
-工作台會找標準安裝位置及 PATH 上的 FreeCAD，配對同一次安裝的 Python 與原生模組，實際載入 FreeCAD 和 Part 後才用來匯入 STEP／IGES 或計算精確去料。尚未安裝時可從 [FreeCAD 官網](https://www.freecad.org/downloads.php) 安裝 Windows 版。可攜版或自訂安裝位置可在同一個命令提示字元指定路徑。以下以 `D:\CAD\FreeCAD` 為例，第二個變數請填實際含 `FreeCAD.pyd` 的資料夾（常見為 bin 或 lib）。
-
-```bat
-set "AXISCAM_FREECAD_PYTHON=D:\CAD\FreeCAD\bin\python.exe"
-set "AXISCAM_FREECAD_LIB=D:\CAD\FreeCAD\bin"
-START_UI.cmd --check-freecad
-```
+只有 Hermes 裝在 WSL2 裡才需要 WSL。找不到 Windows 版時，安裝程式會嘗試預設的 WSL 發行版。也可在 Windows 命令提示字元執行 `INSTALL_HERMES_MCP.cmd --wsl Ubuntu` 指定已安裝的發行版。這時由 Linux 端的 Hermes 執行 `scripts/install-hermes-mcp.sh`，登錄 Linux 版執行檔（解開的 Linux 發行版，或在 WSL 內建置的 `rust/target/release/open-jcam`）的 `open-jcam-mcp` 符號連結；Linux 與 macOS 也可直接執行這支腳本。[Hermes MCP 說明](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
 
 ## CAD 工作區的工件專案
 
@@ -65,7 +87,7 @@ CAD 畫面勾選「量測」後，點模型上的面或邊，或從「量測對�
 
 從 `START_UI.cmd` 開啟的工作台按「本機工件修訂」。輸入工件 ID，初次儲存時將修訂號碼填 0。後續儲存以讀取的修訂號碼為基準，也可開啟指定歷史版本。另一個工作台或工具接續儲存時，過期基準會收到衝突訊息。
 
-本機工作台、兩個 CLI 的 `project-revision` 和兩個 MCP 的 `project_revision` 共用 `OPEN_JCAM_DATA_DIR/projects`。使用預設設定時，資料位於使用者家目錄的 `.open-jcam/projects`。寫入需要支援硬連結的檔案系統，例如 NTFS 或 ext4。以 `{"project_id":"shaft","expected_revision":0,"project":…}` 儲存完整工件 JSON。只傳 `project_id` 可讀取最新快照，另加 `revision_number` 可讀歷史版本。
+本機工作台、CLI 的 `project-revision` 和 MCP 的 `project_revision` 共用 `OPEN_JCAM_DATA_DIR/projects`。使用預設設定時，資料位於使用者家目錄的 `.open-jcam/projects`。寫入需要支援硬連結的檔案系統，例如 NTFS 或 ext4。以 `{"project_id":"shaft","expected_revision":0,"project":…}` 儲存完整工件 JSON。只傳 `project_id` 可讀取最新快照，另加 `revision_number` 可讀歷史版本。
 
 ### 跨裝夾承接前刀剩料
 
@@ -77,17 +99,17 @@ CAD 畫面勾選「量測」後，點模型上的面或邊，或從「量測對�
 
 以虛擬 XYZ、XYZA 或 XYZAC 銑削工件開啟 CAD 的「數位雙生模擬」。可回讀目前工件的 NC，或載入由相同工件產生的 NC。畫面顯示回讀軸值、行號及 G93／G94 指令時間，並帶動虛擬轉台與刀具。可選擇刀路、調速、逐步或直接顯示該條切完的結果。平刀、圓鼻刀、球刀及軸向鑽頭的體素去料以毛坯或 CAD 外框為原料，畫面標示取樣格距。工作台亦保留規劃圖供檢查被阻擋的工序。
 
-`python -m open_jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動和 XY 圓弧。原版 GRBL 支援單刀三軸子集。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
+`open-jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動和 XY 圓弧。原版 GRBL 支援單刀三軸子集。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
 
 虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面和 Z 截面會隨刀位顯示剩料。可調速、逐條播放、一步一刀位、退回或直接看單條結果，切除面按刀路分色。同步細節顯示從 S、K、M3／M4 推算的帶方向轉數。
 
-可執行 `python -m open_jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
+可執行 `open-jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
 
 ### 保存與重用三維剩料
 
 虛擬 XYZA／XYZAC 可在「數位雙生模擬」由明訂毛坯或 CAD 外框開始計算體素去料。XYZ 先設定有厚度的模擬毛坯。回讀 NC 後，切換到要交接的刀位，按「匯出目前三維剩料」存成 `.stock.json`。在要接續的銑削工件開啟同一頁籤，按「匯入三維剩料」，即可用後續 NC 繼續模擬。素材格留在原材料座標，目的裝夾可旋轉或翻面。若剩料檔來自 CAD，目的工件須使用相同 CAD 版本及模型擺放。匯入的剩料會隨工件專案儲存，可按「改用原始毛坯」切回。
 
-Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。
+CLI 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 `remaining`。CLI 用 `replay-nc`，MCP 用 `replay_rotary_nc`。將 `remaining` 放入下一工件的 `milling_stock` 可延續去料。孔洞與空腔依體素解析度保留。
 
 在「前工序高度格殘料開粗」或「平面殘料清除」的「前刀剩料」面板，可將「剩料裁切來源」選成「本專案前序刀路」或「匯入的三維剩料」。前序刀路模式會從模擬毛坯、CAD 外框或已匯入的起始剩料計算前序 NC 的實際去料。重算清角時會按目前工序順序更新，沿用目標高度格與留量裁切定軸平刀的空走段。「原生曲面五軸球刀精修」也可選相同剩料來源。系統可略過整道空切，也能在同一道內略過確認無料的區段。須通過原始 CAD、剩料、治具與機台行程的退刀及重接檢查。深腔與倒扣沿用原生精修可產生的刀路和可驗證的軸向出口。[清角設定](docs/machining-methods.zh-TW.md#依三維剩料裁切清角刀路)
 
@@ -119,17 +141,17 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 
 虛擬 XYZC 把場景治具視為隨卡盤與工件一起轉動。定位與 C 軸同動的動力刀依程式角度驗證掃掠，車削與同步螺紋則檢查卡盤治具的整圈包絡。發現轉位受阻時，依裝夾的退刀方向先試機床 +X 或 +Z，自動重接需設定圓柱毛坯。動力刀可略過無法到達的局部切削並在回放標示。車削或同步切削受阻時停止規劃。
 
-在機台設定檔的機件 JSON 中可填入 `fixture_clearance_bodies`，指定要與場景治具做掃掠檢查的機件 ID，例如 `["turret"]`。預覽與雙生會顯示避讓和留下材料的段數。停機點碰撞、超出行程、無法安全接回或全部切削受阻均會停止規劃。[避讓驗收](tests/test_fixture_routing.py)
+在機台設定檔的機件 JSON 中可填入 `fixture_clearance_bodies`，指定要與場景治具做掃掠檢查的機件 ID，例如 `["turret"]`。預覽與雙生會顯示避讓和留下材料的段數。停機點碰撞、超出行程、無法安全接回或全部切削受阻均會停止規劃。[避讓驗收](acceptance/recorded/test_fixture_routing.json)
 
 ## CAD 曲面精度與精確去料
 
-執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。拓樸由 Python 核心（本機工作台）或 Rust 核心（離線 HTML 的 WebAssembly）各自計算，兩者輸出相同。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
+執行 `START_UI.cmd` 或 `open-jcam serve` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。小型 STL 的拓樸由原生引擎計算（離線 HTML 則由同一份程式的 WebAssembly 計算）；大型 STL 一律由原生引擎處理。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
 
-**安全平面與 Z 範圍**　支援「限制加工範圍」的定軸銑削工序可設定 `safe_plane_mm`（所有連接移動走這個高度）與 `z_range`（`top_mm`、`bottom_mm`，`bottom_mode` 為 `trim` 修剪或 `clamp` 壓平到下限），高度以裝夾座標表示。兩個核心會裁切範圍外的切削、去掉沒有切削的空下刀，並經由安全平面重新連接；安全平面低於加工高度時拒絕計算。工作台在特徵樹的刀路編輯器設定，並在 3D 視圖畫出對應平面。
+**安全平面與 Z 範圍**　支援「限制加工範圍」的定軸銑削工序可設定 `safe_plane_mm`（所有連接移動走這個高度）與 `z_range`（`top_mm`、`bottom_mm`，`bottom_mode` 為 `trim` 修剪或 `clamp` 壓平到下限），高度以裝夾座標表示。引擎會裁切範圍外的切削、去掉沒有切削的空下刀，並經由安全平面重新連接；安全平面低於加工高度時拒絕計算。工作台在特徵樹的刀路編輯器設定，並在 3D 視圖畫出對應平面。
 
-**計算進度**　兩個核心規劃整件時都會回報階段：逐道工序（第 i／n 道）、組合機台軌跡、檢查治具遮蔽。CLI 加 `--progress` 或設定環境變數 `AXISCAM_PROGRESS=1`，會在 stderr 逐行輸出 `{"progress":{"stage":…,"done":…,"total":…}}`；工作台的 WebAssembly 透過 `env.progress` 匯入函式把同樣的階段顯示在進度列。
+**計算進度**　引擎規劃整件時會回報階段：逐道工序（第 i／n 道）、組合機台軌跡、檢查治具遮蔽。CLI 加 `--progress` 或設定環境變數 `AXISCAM_PROGRESS=1`，會在 stderr 逐行輸出 `{"progress":{"stage":…,"done":…,"total":…}}`；工作台的 WebAssembly 透過 `env.progress` 匯入函式把同樣的階段顯示在進度列。
 
-「曲面離散弦差」以毫米表示。預設 0.05 mm，可先用於一般預覽；要檢查精修細節，可依圖面公差縮小並重算。按「依弦差重新讀取曲面」可由原始 STEP／IGES 重建。相同原檔重新離散時可沿用拓樸識別。STL 已是三角網格，要改善原始弦差應從 CAD 重新輸出。刀路弦差、步距、刀位間距與殘脊高度由各工法設定。
+「曲面離散弦差」以毫米表示，範圍 0.001～1000 mm。預設 0.05 mm，可先用於一般預覽；要檢查精修細節，可依圖面公差縮小並重算。按「依弦差重新讀取曲面」可由原始 STEP／IGES 重建。相同原檔重新離散時可沿用拓樸識別。STL 已是三角網格，要改善原始弦差應從 CAD 重新輸出。刀路弦差、步距、刀位間距與殘脊高度由各工法設定。
 
 匯入新版後，在 CAD 工作區按「以此版本更新目前零件模型」。工作台會以原始 STEP／IGES 的實際位置、方向與完整幾何重疊比對面和邊，沿用唯一相符的工序選取與限制範圍。STL 以實際尺寸和相同的三角面及邊點比對。工序有待重選的參照時仍可儲存及重開，須完成重選才可驗證及輸出 NC。若已匯入舊版專屬的三維剩料，可使用原始毛坯或匯入新版剩料。[CAD 換版操作](docs/workbench-ui.zh-TW.md#更新-cad-版本)
 
@@ -146,11 +168,11 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 虛擬四／五軸同動的平刀及球刀可在精確模式使用「同動實體掃掠公差」。預設 0.05 mm，可設 0.001～1 mm。依 XYZAC 關節軌跡建立內外掃掠實體。高密度平刀段在公差內合併，實體只保留可能接觸毛坯的刀刃高度。畫面以內掃掠結果顯示保守剩料，外掃掠的布林結果無法驗證時，回報以掃掠外殼體積估得的保守切除上界。若有封閉成品，同時顯示殘料、過切與缺料的體積範圍。鑽削時須維持固定 A／C 姿態。長刀路若超過實體計算預算，可提高掃掠公差、查看較早刀位，或在數位雙生改用三維體素回放。
 
 ```sh
-python -m open_jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
-python -m open_jcam exact-stock examples/arc.part.json
+open-jcam import-iges examples/open-cylinder.igs --deflection-mm 0.01
+open-jcam exact-stock examples/arc.part.json
 ```
 
-CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳公差、誤差界限、體積範圍、細分數與上界計算方式。Python 與 Rust 均使用本機 FreeCAD／Open CASCADE 幾何核心。
+CLI 的 `exact-stock` 與 MCP 的 `exact_stock` 也接受 `{"project": PART, "step": 12.5, "display_mm": 0.05, "sweep_mm": 0.05}` 格式的 JSON。省略刀位時輸出完工結果。切削中有旋轉軸同動時，`rotary_sweep` 回傳公差、誤差界限、體積範圍、細分數與上界計算方式。原生引擎以內建的 Open CASCADE 計算，不需要 FreeCAD。
 
 ### 原生曲面五軸球刀精修
 
@@ -164,7 +186,7 @@ CLI 可先用 `asset-put` 登錄原檔，再將含 `asset_sha256`、`source_name
 
 ## 大型 STL 加工（數百 MB 至數 GB）
 
-以 `python scripts/open_workbench.py` 開啟本機工作台後，超過 20 MB 或 20000 面的 STL 由 Rust 原生引擎處理：上傳串流寫入暫存檔，邊讀邊算 SHA-256、焊接頂點、以 30° 分面，完整網格以單精度存進資料目錄 `meshes/` 的快取（同一檔案、同一單位只算一次），頁面只收到每面附抽稀預覽的拓樸，總計約 15 萬個三角面。選面、建立工序與一般 STL 相同。
+以 `open-jcam serve` 開啟本機工作台後，超過 20 MB 或 20000 面的 STL 由 Rust 原生引擎處理：上傳串流寫入暫存檔，邊讀邊算 SHA-256、焊接頂點、以 30° 分面，完整網格以單精度存進資料目錄 `meshes/` 的快取（同一檔案、同一單位只算一次），頁面只收到每面附抽稀預覽的拓樸，總計約 15 萬個三角面。選面、建立工序與一般 STL 相同。
 
 工序以快取代號引用網格，不再把三角面放進專案。網格分層開粗與放射、螺旋、陡緩區精修在原生核心以 XY 空間索引（每格及每 16 × 16 格的包絡盒與最高點）多核心計算，接觸與掃掠抬刀的檢查與工法庫相同。整件規劃、組合機台軌跡、刀桿與刀柄對完整網格的干涉、NC 後處理與「切削模擬」都在原生引擎執行；頁面偵測到快取代號，就把計算送到本機工作台的 `/native`，進度列照常更新。每個零件最多 100 萬個刀位。
 
@@ -184,7 +206,7 @@ open-jcam simulate part.json --progress
 
 **效能（4 核心、15 GB 記憶體的雲端容器）**
 
-以 `scripts/make_bench_stl.py` 產生的 1 GB 二進位 STL（200 × 150 mm 起伏地形加圓形凹槽，20,034,444 面，分成 2061 面），以 `scripts/bench_large_stl.py` 量測：Ø10 平刀網格開粗加 Ø6 球刀 1 mm 放射精修，兩道都以未選的面為檢查面。
+以 `node scripts/bench-large-stl.cjs --make` 產生的 1 GB 二進位 STL（200 × 150 mm 起伏地形加圓形凹槽，20,034,444 面，分成 2061 面），以 `node scripts/bench-large-stl.cjs` 量測：Ø10 平刀網格開粗加 Ø6 球刀 1 mm 放射精修，兩道都以未選的面為檢查面。
 
 | 步驟 | 時間 | 峰值記憶體 | 結果 |
 |---|---|---|---|
@@ -195,11 +217,41 @@ open-jcam simulate part.json --progress
 
 TEST.stl（250,366 面）開粗加 10 萬刀位放射精修，完整 NC 約 16 秒。
 
+### STEP／IGES 細弦差與複雜零件
+
+建置原生引擎後，每個 STEP／IGES 一匯入就走原生引擎：讀檔器（內建 Open CASCADE）把每個 B-rep 面的完整三角網格串流寫進暫存檔，原生引擎存入同一個 `meshes/` 快取，鍵為三角網格內容的雜湊。三角化在 60,000 面內（且單一面不超過 20,000 面）時，各面仍在專案內保留完整三角面（`mesh.exact_faces`），顯示與 B-rep 對照不變；超過時不再拒絕，頁面收到每面附抽稀預覽的拓樸，平面保留完整三角面供面銑與口袋辨識。邊、圓孔與曲面種類照原樣保留，所以鑽孔類、輪廓、口袋、倒角、刻線、原生曲面五軸與精確去料仍以原始 B-rep 計算；精確去料的刀路改由原生核心從快取規劃。
+
+所有網格工法都在快取上以原生引擎計算：網格開粗與放射、螺旋、淺陡分區精修，以及沿面等距、殘脊上限與自動殘料清角。後三者在快取上只取所選面，從第一條開放邊界邊起算，細分與刀位等大小預算是專案內三角面的 50 倍，接觸檢查的計算量放寬到 1000 倍，所以 8 萬面的曲面也能做沿面等距精修。在同一雲端容器上，8 萬面圓頂以 4 mm 球刀做 1 mm 步距沿面等距約 37 秒、殘脊 0.05 mm 約 4 分鐘、殘料清角約 7 秒。分度（A／C）沿面精修會轉動快取上的所選面，整件干涉則需要各面都保留完整三角面。整件軌跡、刀柄干涉、NC 與 Z-map 模擬和大型 STL 相同；單一模型上限 1 億個三角面、20,000 個 B-rep 面，弦差最細 0.001 mm，原始檔仍限 32 MiB。本機工作台、CLI 的 `import-step`／`import-iges`、MCP 的 `import_step`／`import_iges` 走同一路徑；沒有原生引擎時維持 60,000 面上限並提示。
+
+```bash
+open-jcam import-step part.step --deflection-mm 0.002
+```
+
+移除前的 FreeCAD 讀檔器轉出 800 萬面（同一雲端容器）約 7 秒，原生引擎寫入快取並產生預覽約 2 秒，頁面拓樸 1.6 MB；Open CASCADE 本身的三角化時間另計，依模型而定。實際 FreeCAD（CI 的 Linux、macOS、Windows）以最細的 0.001 mm 讀 TEST.step 得到約 50 萬面，含三角化與快取共 25～36 秒；在快取上精修球冠 1～3 秒，以快取規劃的精確去料前 40 個刀位 11～20 秒。
+
+### 內建 Open CASCADE：STEP、IGES 與 B-rep 的預設核心
+
+原生引擎可以把 Open CASCADE 7.8.1 靜態連結進來：
+
+```bash
+cargo build --release --features occt --manifest-path rust/Cargo.toml
+```
+
+第一次建置會從隨附原始碼編譯 Open CASCADE（4 核心約 20 分鐘，之後重用 `rust/target/release/OCCT`），執行檔約 35 MB。建好後，工作台、CLI 與 MCP 的 STEP／IGES 匯入、精確去料、原生面取樣與 CAD 版本比對都在引擎內完成，不必安裝 FreeCAD：
+
+- 匯入沿用 FreeCAD 的編號與名稱：面、邊、實體依 `TopExp::MapShapes` 的順序編號，曲面與曲線用 FreeCAD 的型別名稱，邊以相同的弦差離散，三角化也採同樣的參數（角度 0.1 rad）。範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、邊與每個三角形都和 FreeCAD 產生的參考檔完全相同。範例匯入只需 10～70 ms；TEST.step 以 0.001 mm 讀成 21 萬面約 4.5 秒。
+- 精確去料是 `exact_worker.py` 的 Rust 移植，包括刀具掃掠實體、同動旋轉的內外包絡與體積範圍、各面工序上色，以及與 CAD 目標的殘料、過切比較。全部 20 項解析體積驗收都通過。刀具起點和先前切面重合時，OCCT 偶爾會把整塊毛坯切空；切除量超過刀具體積總和的結果會被拒絕，改從原始毛坯重切。
+
+- 原生五軸曲面的面取樣（`prepare-native-face`）移植自 `step_reader.py`：球面、圓柱與迴轉面依 UV 取樣，平面、圓錐、環面與樣條面以裝夾 XZ 截面追蹤，凹面與替代刀軸的間隙檢查、A／C 行程分支、側移進退刀、治具與道內重接也一併在引擎內計算。
+- CAD 版本比對（`compare-cad`）移植自 `cad_rebind_worker.py`：依曲面或曲線型別、外框、面積或長度、方向與修剪後的覆蓋範圍對應新舊面、邊。
+
+FreeCAD 路徑已在 G4 移除，Open CASCADE 是唯一的 CAD 核心。移除前，CI 在三個作業系統上用 FreeCAD 1.1.3 逐面、逐三角形比對兩種讀法，以兩種核心各跑一次精確去料驗收，並對照面取樣與 CAD 版本比對結果；這些結果錄在 `acceptance/` 的驗收檔中。
+
 ## 選材料、設定進退刀與檢查清角
 
 在「零件專案」選一道工序，展開「工件材料與切削條件」，選擇類別、牌號及供料狀態，再按「套用材料與切削條件」。材料屬於整件，轉速、進給、切深與步距依各工序實際刀具分別計算。「整件刀庫」可設定刀徑、有效刃長、刃數及刀具材質；平刀填入刀角半徑即為圓鼻刀，刀路以平刀接觸計算，模擬依實際刀角留下殘料。切換成工序手動設定會保留當時的計算值。「工法庫」也可試算並把數值帶入單一工法檔。
 
-材料庫收錄 77 個牌號或狀態，包括 7075-T6、T651、T7351，S45C 退火、正常化與調質，灰鑄鐵、球墨鑄鐵、不鏽鋼、純鈦、鈦合金、未填充 POM-C 與 POM-H、固化環氧複材（單向與編織 CFRP、GFRP、G10、無銅箔 FR-4）、乾燥軟木、硬木、夾板及纖維板。完整清單與係數見 [materials.json](axiscam/materials.json)。新建 STEP 零件採 6061-T6 作為可更改的試算材料。舊專案沿用已儲存的數值。
+材料庫收錄 77 個牌號或狀態，包括 7075-T6、T651、T7351，S45C 退火、正常化與調質，灰鑄鐵、球墨鑄鐵、不鏽鋼、純鈦、鈦合金、未填充 POM-C 與 POM-H、固化環氧複材（單向與編織 CFRP、GFRP、G10、無銅箔 FR-4）、乾燥軟木、硬木、夾板及纖維板。完整清單與係數見 [materials.json](data/materials.json)。新建 STEP 零件採 6061-T6 作為可更改的試算材料。舊專案沿用已儲存的數值。
 
 「機台配置」可帶入三組可編輯上限，零件專案與工法試算共用同一份材料與機台清單。小機台預設 3,000 rpm、800 mm/min，一般機台預設 6,000 rpm、2,400 mm/min，高速機台預設 12,000 rpm、4,000 mm/min。一般機台可直接改填 7,000 rpm，高速機台可改填 8,000 rpm。切削進給同時受機型的直線軸速限制，定位移動沿用機台軸速。零件檔保留套用後的兩個上限。
 
@@ -209,15 +261,15 @@ TEST.stl（250,366 面）開粗加 10 萬刀位放射精修，完整 NC 約 16 �
 
 在「逐刀去料與清角檢查」按「下一條刀路」，會沿這條刀路切削，到終點自動停止。可暫停、繼續或選 0.25× 至 4× 的模擬播放速度。切換「快速 · 直接看單條結果」後，每按一次就顯示下一條完成後的累積毛坯；「上一條刀路」可回看。兩種播放方式皆適用於上表面網格和精確實體。倍率控制畫面進度，機台進給由工序設定。切削面依最後實際去料的走刀自動上色。在「清角與過切」模式輸入公差，點「定位最大殘料」或直接點圖查看差值。檢查結果取決於素材尺寸、網格間距及目標面的解析度，可在檢查面板調整。此模式量測單一裝夾的 XYZ 上表面。
 
-Python 與 Rust CLI 均提供 `materials`、`cutting-data PART.json` 與 `stock-history PART.json`。MCP 對應工具為 `machining_materials`、`recommend_cutting_data` 與 `stock_history`。
+CLI 提供 `materials`、`cutting-data PART.json` 與 `stock-history PART.json`。MCP 對應工具為 `machining_materials`、`recommend_cutting_data` 與 `stock_history`。
 
 
 ## 拖入 STEP 做加工
 
-在 Open-JCAM 專案根目錄執行下列命令。工作台只在本機讀取檔案，STEP 讀取器使用已安裝的 FreeCAD／Open CASCADE。Linux 已驗證使用能載入 FreeCAD 的 /usr/bin/python3。其他安裝位置可用 `--python` 與 `--freecad-lib` 指定相容的執行檔及模組目錄。
+在 Open-JCAM 專案根目錄執行下列命令（或在 Windows 執行 `START_UI.cmd`）。工作台只在本機讀取檔案，STEP／IGES 由原生引擎內建的 Open CASCADE 讀取。`--port` 指定連接埠，`--no-browser` 不自動開啟瀏覽器。
 
 ```sh
-python scripts/open_workbench.py
+rust/target/release/open-jcam serve
 ```
 
 1. 將 `examples/drill-plate.step` 拖進工作台，或按「開啟 STEP 或專案」。選「新建三軸零件」與「直鑽」，輸入刀尖深度 **2.5 mm**。
@@ -236,17 +288,13 @@ python scripts/open_workbench.py
 
 新建零件使用虛擬三軸 C 型機與 G54。面加工以模型包圍盒頂面為 Z0，平面邊加工以首條選邊的起始高度為 Z0。請在「整件裝夾」核對座標，「整件刀庫」核對實際組件。每個模型顯示弦差，直接匯入預設 0.05 mm，單檔上限 32 MiB。更新現有零件的模型時，來源檔 SHA-256 有變的工序須重新選取。獨立 HTML 可離線開啟已存的零件或 .cad.json。
 
-**程式與 Agent 入口**　Python 與 Rust CLI 支援 `import-step`、`import-iges` 與 `--deflection-mm`。兩個 MCP Server 的 `import_step(step_base64, source_name)` 接收原始 STEP 位元組的 base64，回傳相同的面、邊、曲面種類及圓心資料。Agent 可在工序綁定 `faces`、`edge`、`hole_edges` 或 `boundary_edges`／`island_edges`，設定 `source_sha256`，再呼叫 `plan_toolpath`、`simulate`、`postprocess`。CLI 或 MCP 的 FreeCAD 執行環境可用 AXISCAM_FREECAD_PYTHON 與 AXISCAM_FREECAD_LIB 設定。
+**程式與 Agent 入口**　CLI 支援 `import-step`、`import-iges` 與 `--deflection-mm`。MCP 的 `import_step(step_base64, source_name)` 接收原始 STEP 位元組的 base64，回傳相同的面、邊、曲面種類及圓心資料。Agent 可在工序綁定 `faces`、`edge`、`hole_edges` 或 `boundary_edges`／`island_edges`，設定 `source_sha256`，再呼叫 `plan_toolpath`、`simulate`、`postprocess`。
 
 ```sh
-python -m open_jcam import-step examples/drill-plate.step > plate.cad.json
-python -m open_jcam import-stl examples/crown.stl --stl-unit mm > crown.cad.json
-python -m open_jcam plan examples/sloped-plate.part.json --progress > plate.plan.json
-rust/target/release/open-jcam import-step examples/drill-plate.step > plate-rust.cad.json
-rust/target/release/open-jcam import-stl examples/crown.stl --stl-unit mm > crown-rust.cad.json
-rust/target/release/open-jcam plan examples/sloped-plate.part.json --progress > plate-rust.plan.json
-python -m open_jcam import-hypermill drawing.dwg > drawing.jobs.json
-rust/target/release/open-jcam import-hypermill drawing.dwg > drawing-rust.jobs.json
+open-jcam import-step examples/drill-plate.step > plate.cad.json
+open-jcam import-stl examples/crown.stl --stl-unit mm > crown.cad.json
+open-jcam plan examples/sloped-plate.part.json --progress > plate.plan.json
+open-jcam import-hypermill drawing.dwg > drawing.jobs.json
 ```
 
 ## 加工時間估計
@@ -256,8 +304,8 @@ rust/target/release/open-jcam import-hypermill drawing.dwg > drawing-rust.jobs.j
 「機台動作時間（秒）」可填每次換刀、人工換裝夾、主軸啟停、同步接合、攻牙換向，以及每項 OEM M 動作含 I/O 等待的預期時間。未填的動作列出次數並顯示已知小計，填齊才顯示預估整件週期；可明確輸入零秒。M66 逾時值只用於監控。加減速、控制器前瞻平滑、進給倍率與非計畫停機會影響實機節拍。
 
 ```sh
-python -m open_jcam estimate-time examples/sloped-plate.part.json
-rust/target/release/open-jcam estimate-time examples/arc.part.json
+open-jcam estimate-time examples/sloped-plate.part.json
+open-jcam estimate-time examples/arc.part.json
 ```
 
 MCP 的 `estimate_machining_time(project)` 回傳秒數。斜面定位板四道工序的程式運動合計為 **34 分 44.2 秒**。圓弧試件的切削為 28.27 秒、進刀 10.50 秒、定位／退刀 3.17 秒；若填換刀 12 秒、主軸啟動 3 秒及停止 1 秒，整件估計 57.95 秒。這三個設定值是示範值。
@@ -268,28 +316,23 @@ MCP 的 `estimate_machining_time(project)` 回傳秒數。斜面定位板四道�
 
 | 開發區塊 | 可驗收的流程 | 適用範圍 |
 |---|---|---|
-| 加工工法 | 用任意簡單多邊形與島準備自適應口袋；對球刀精加工逐面檢驗給定的法向殘脊上限；對側壁依候選 A/C 角試算刀位，選第一個通過的角度。 | 自適應刀路由 FreeCAD Adaptive2d 準備。殘脊上限針對輸入三角面與球刀，無法證明時會回報。固定分度檢查整片選面。曲面五軸另有逐刀位的有限候選方向搜尋，會核對相鄰方向、工件和夾具包絡，再送交 A/C 運動學及行程檢查。 |
+| 加工工法 | 用任意簡單多邊形與島準備自適應口袋；對球刀精加工逐面檢驗給定的法向殘脊上限；對側壁依候選 A/C 角試算刀位，選第一個通過的角度。 | 自適應刀路以 FreeCAD Adaptive2d 預先準備；準備腳本已封存在 `legacy/scripts/prepare_adaptive.py`，原生引擎尚無對應命令，`examples/adaptive-pocket.method.json` 是準備好的範例。殘脊上限針對輸入三角面與球刀，無法證明時會回報。固定分度檢查整片選面。曲面五軸另有逐刀位的有限候選方向搜尋，會核對相鄰方向、工件和夾具包絡，再送交 A/C 運動學及行程檢查。 |
 | CAD 與整件工序 | 選原生 STEP 面、刻字邊、封閉輪廓及島，設定 G54–G59、模型座標基底、刀位、伸出量與依序執行的工法。前一道網格剩料可傳給後刀。 | STEP 由 Open CASCADE 讀取，刀路與干涉計算依指定弦差的網格及離散曲線進行。幾何關聯保留模型 SHA-256，換版須重選。剩料交接需要相同格距。定軸工序可跨裝夾傳遞完整高度網格，條件為兩個裝夾的 +Z 同向、XY 相差 90° 的倍數，且新原點對齊網格角落。 |
 | 數位雙生與切削模擬 | 行程及指定構件對的段內掃掠、刀桿／刀柄接觸、旋轉台定位、車削半徑剖面、銑削接續車削的三維餘料；可用 A 與 C 各一組量測點擬合共用旋轉中心。 | 機台構件使用隨動包圍盒；有 convex_vertices_mm 的構件會再以凸包支撐平面檢驗整段間距。凹形機件可拆成多個凸構件。軸套以初始夾持的毛坯座標與單主軸為基準，依切削點在旋轉座標內移除體素；重新裝夾透過模型基底映回同一體素毛坯。V 形螺紋依導程、旋向、頭數及刀尖夾角取樣，輪廓與移除體積的解析度由格距決定。 |
 | NC、刀庫及機台動作 | 三軸整件可選五種控制器；虛擬 LinuxCNC 可混排換刀、剛性攻牙、同步車螺紋、分度／同動及八種 XYZC 動力刀工序，逐行回讀軸、進給、刀號、M 碼與等待條件。 | Siemens、FANUC、三菱及 LinuxCNC 有虛擬銑床分度與同動樣板，整件 XY 圓弧支援 G2/G3。原版 GRBL 使用單把預調刀具，多刀整件會拒絕輸出。範例 M101–M107 與輸入信號僅代表隨附的虛擬 XYZC 機。 |
 
-在專案根目錄可執行以下試件。Rust CLI 同樣接受這些子命令。
+在專案根目錄可執行以下試件。
 
 ```sh
-python -m open_jcam plan examples/indexed-side.part.json
-python -m open_jcam simulate examples/sleeve.part.json
-python -m open_jcam post examples/sloped-plate.part.json > plate-output.json
-python -c "import json; print(json.load(open('plate-output.json'))['nc'], end='')" > plate.ngc
-python -m open_jcam verify examples/sloped-plate.part.json --nc plate.ngc
-python -m open_jcam calibrate examples/virtual-pivot.calibration.json
+open-jcam plan examples/indexed-side.part.json
+open-jcam simulate examples/sleeve.part.json
+open-jcam post examples/sloped-plate.part.json > plate-output.json
+jq -j .nc plate-output.json > plate.ngc
+open-jcam verify examples/sloped-plate.part.json --nc plate.ngc
+open-jcam calibrate examples/virtual-pivot.calibration.json
 ```
 
-使用已安裝 FreeCAD 的 Python 準備新幾何。Linux 範例的模組路徑為 /usr/lib/freecad/lib，其他位置可傳入 --freecad-lib。兩個命令各自輸出可攜式 JSON；使用這些文件的工作台、Python CLI 和 Rust CLI 可離線執行。
-
-```sh
-/usr/bin/python3 scripts/import_topology.py examples/sloped-plate.step plate.cad.json --deflection-mm 0.05
-/usr/bin/python3 scripts/prepare_adaptive.py examples/adaptive-source.json pocket.method.json
-```
+範例以 [jq](https://jqlang.org/) 取出 JSON 中的 NC 文字，也可用任何 JSON 工具。STEP 拓樸可直接以 `open-jcam import-step examples/sloped-plate.step --deflection-mm 0.05 > plate.cad.json` 產生，輸出的 JSON 可由工作台與 CLI 離線使用。需 FreeCAD 的舊腳本（`import_topology.py`、`prepare_adaptive.py`）已封存在 `legacy/scripts/`。
 
 **整件後處理的機型約定。** 每個裝夾的 origin_mm 是控制器工件零點在機台座標系的位置，model_origin_mm 與 model_axes 將 CAD 轉到該裝夾。C 型銑床可選 c_frame_table_xy，工作台以負 X/Y 移動、主軸頭沿 Z 移動；moving_spindle 機型將 XYZ 移動分配到刀具側。XYZAC 為共心的外 A、內 C 桌台。程式假設啟動時已在 park，換刀程序返回該處，控制器刀長表、刀號、WCS 與專案一致。各工序回到 park 後才執行換刀或換裝夾，改裝夾時輸出 M0。Siemens 使用數字刀號與 D 補正，FANUC／三菱使用配對的 H 刀長號，GRBL 使用已歸零的刀尖。上述樣板皆需依實際控制器系列驗收。
 
@@ -303,23 +346,22 @@ python -m open_jcam calibrate examples/virtual-pivot.calibration.json
 
 進入「工法庫 → 三軸曲面精加工 → 沿面等距精加工」，可直接試算摺面範例，或匯入具有邊界的開放 STL。點選外框或孔邊可增減起始邊，再輸入沿面道距、球刀直徑與法向留量。俯視圖的綠線是工件上的名義接觸線，刀路預覽顯示補償後的球刀刀尖。範例的 1 mm 道距跨越高 3 mm、水平寬 4 mm 的斜坡時，XY 圖上相鄰線相距 0.8 mm。
 
-    python -m open_jcam plan examples/equidistant.method.json
-    python -m open_jcam post examples/equidistant.method.json
-    rust/target/release/open-jcam plan examples/equidistant.method.json
+    open-jcam plan examples/equidistant.method.json
+    open-jcam post examples/equidistant.method.json
 
-兩個 MCP Server 可用 machining_methods 查詢 surface_equidistant，再以 plan_toolpath 取得刀位和名義接觸線。五種 XYZ 方言均可經 postprocess 和 verify_nc 回讀。演算法、距離近似與球刀抬升的判讀見[工法表](docs/machining-methods.zh-TW.md)。
+MCP 服務可用 machining_methods 查詢 surface_equidistant，再以 plan_toolpath 取得刀位和名義接觸線。五種 XYZ 方言均可經 postprocess 和 verify_nc 回讀。演算法、距離近似與球刀抬升的判讀見[工法表](docs/machining-methods.zh-TW.md)。
 
 ## 切削方向：順銑、逆銑、來回
 
 三軸銑削工法都可在刀路編輯器的「切削參數」或工法庫設定「切削方向」，對應工單欄位 `cut_direction`：`planned`（依工法預設，省略時即此值）、`climb`（順銑）、`conventional`（逆銑）、`zigzag`（來回）。以主軸正轉 (M3) 為準，順銑時材料在刀具前進方向的右側。
 
-兩個核心在工法計算後調整每一道刀路的方向，不改變刀路形狀：同一高度的封閉環依清角順序（由內往外或由外往內）、輪廓的內外側，或上下層的大小關係判斷材料在環內或環外；開放刀路以下一道（沒有時用上一道）所在的一側當作未切材料；來回則讓相鄰的開放刀路交替方向。反轉時一併移動定位與退刀點。高度會變化的坡降刀路（曲面精加工除外）、圓弧與沒有定位和退刀的刀路維持原樣。
+引擎在工法計算後調整每一道刀路的方向，不改變刀路形狀：同一高度的封閉環依清角順序（由內往外或由外往內）、輪廓的內外側，或上下層的大小關係判斷材料在環內或環外；開放刀路以下一道（沒有時用上一道）所在的一側當作未切材料；來回則讓相鄰的開放刀路交替方向。反轉時一併移動定位與退刀點。高度會變化的坡降刀路（曲面精加工除外）、圓弧與沒有定位和退刀的刀路維持原樣。
 
 鑽孔、攻牙、螺旋銑孔與螺紋銑削的方向由孔與螺紋旋向決定，車削沒有順逆銑之分，圓腔環切、擺線、插銑、自適應開粗與刀心圓弧的方向由演算法固定，這些工法不顯示此選項。多軸分度與 C 軸工法目前也不套用。
 
 ## 自動殘料清角
 
-工法 `mesh_rest_corner`（三軸曲面精加工 → 自動殘料清角）找出前一把球刀清不到的角落，只在那裡用本刀加工。兩個核心先在 XY 網格上分別放下前刀（`previous_dia`）與本刀（`dia`），比較兩把球刀實際能切到的高度。前刀比本刀高出 `rest_min` 以上的地方就是殘料。本刀放在某點時，若球面能切到這些殘料，該點才列入刀路。
+工法 `mesh_rest_corner`（三軸曲面精加工 → 自動殘料清角）找出前一把球刀清不到的角落，只在那裡用本刀加工。引擎先在 XY 網格上分別放下前刀（`previous_dia`）與本刀（`dia`），比較兩把球刀實際能切到的高度。前刀比本刀高出 `rest_min` 以上的地方就是殘料。本刀放在某點時，若球面能切到這些殘料，該點才列入刀路。
 
 `rest_mode` 有兩種：`pencil`（一刀清角）沿每個角落走一刀；`multi`（多刀清角）在整個殘料帶內以 `surface_step` 為間距，X、Y 雙向平行走刀。刀位高度是球刀在網格點的實際落點，兩點之間若球刀需要抬高，會插入中間點。偵測網格間距取 `surface_step` 與本刀半徑一半的較小值，網格點上限 250,000。
 
@@ -333,19 +375,19 @@ hyperMILL for AutoCAD 會把刀具表、工單與座標系存在 DWG 內。在 C
 - 工單：每個工序成為一條刀路草稿，帶入刀具、轉速、進給、下刀量、預留量、步距、安全平面與 Z 範圍。等高粗加工對應三角網格分層開粗，沿面等距精加工對應沿面等距精加工，自動殘料一刀／多刀清角對應自動殘料清角，2D 槽穴對應多邊形帶島口袋。沒有對應工法的工序標示「需選工法」。
 - 座標：安全平面與 Z 範圍沿用 hyperMILL 的加工座標，訊息列會顯示原點，請核對裝夾座標。
 
-曲面不在這份資料內，請另外把曲面輸出成 IGES 或 STEP 匯入，再為每條草稿選取加工面並計算。支援 DWG R14／2000（AC1014、AC1015）與 2004 以後的格式（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）請另存成 2004 或 2013。文字編碼支援 Big5（CP950）、GBK 與 CP1252。讀取由 Python 核心（本機工作台的 `/hypermill`）或 Rust 核心（WebAssembly 的 `import-hypermill`）各自完成，兩者輸出相同。
+曲面不在這份資料內，請另外把曲面輸出成 IGES 或 STEP 匯入，再為每條草稿選取加工面並計算。支援 DWG R14／2000（AC1014、AC1015）與 2004 以後的格式（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）請另存成 2004 或 2013。文字編碼支援 Big5（CP950）、GBK 與 CP1252。讀取由 Rust 核心完成（原生引擎與 WebAssembly 的 `import-hypermill`）；本機工作台的 `/hypermill` 也由原生引擎處理。
 
 ## 六類工法
 
-工法庫內有 77 個可計算刀位的工序。帶島口袋、分段鑽、網格分層粗加工、球冠等殘脊精加工、3+2 定位口袋及多頭車螺紋都能從工作台、Python、Rust 或 MCP 使用。各工法的幾何條件與後處理範圍見[工法表](docs/machining-methods.zh-TW.md)。
+工法庫內有 77 個可計算刀位的工序。帶島口袋、分段鑽、網格分層粗加工、球冠等殘脊精加工、3+2 定位口袋及多頭車螺紋都能從工作台、CLI 或 MCP 使用。各工法的幾何條件與後處理範圍見[工法表](docs/machining-methods.zh-TW.md)。
 
 選擇分類與工法，展開「編輯加工參數與幾何」，修改後按「計算工法刀路」。從「三角網格分層開粗」匯入 STL 時，工作台以模型的 XY 最小點與 Z 最高點設定毛坯原點，原始頂點與原點一起存入專案。網格工序可選「計算工序剩料」和「用較小刀清除剩料」。NC 回讀成功後即可下載程式。
 
-    python -m open_jcam methods
-    python -m open_jcam method-schema examples/poly_pocket.method.json
-    python -m open_jcam plan examples/poly_pocket.method.json
-    python -m open_jcam simulate examples/mesh_rough.method.json
-    python -m open_jcam post examples/turn_thread.method.json
+    open-jcam methods
+    open-jcam method-schema examples/poly_pocket.method.json
+    open-jcam plan examples/poly_pocket.method.json
+    open-jcam simulate examples/mesh_rough.method.json
+    open-jcam post examples/turn_thread.method.json
 
 Agent 可呼叫 machining_methods 取得欄位單位、預設值、適用機型與座標。指定 method 可直接取得該工法的輸入 schema。專案使用相同的 method 和 parameters，plan_toolpath 的 moves 包含每個刀位的段型、座標與道次。旋轉、同步與五軸工序另提供旋轉角、主軸相位或刀軸向量。單工序使用 method 文件，整件加工使用 part 文件。
 
@@ -376,14 +418,12 @@ Agent 可呼叫 machining_methods 取得欄位單位、預設值、適用機型�
 
 **幾何範圍**　球刀由 +Z 接近。以面、邊與頂點求接觸高度，再用相對運動的掃掠三角面檢查相鄰刀位間的球頭包絡。輸出前預留 0.001 mm 的球半徑裕量供公制 NC 座標取位。尖稜可能使整段刀路上移；「最大段內抬刀修正」與剩料圖可用來判斷是否縮小刀位間距。曲面驗證以匯入的三角網格為基準，STEP 三角化誤差、實機精度、主軸頭與工作台構件的干涉仍須另行評估。輸入上限為 20,000 個面，刀路上限 30,000 個刀位，運算亦檢查區域工作量。
 
-**STEP**　專案附可選的 FreeCAD／Open CASCADE 轉檔工具。它將實體三角化為含 mm 座標的曲面專案，兩版引擎與瀏覽器都能讀取。以下為本次驗證的 Linux 安裝路徑，其餘平台請選擇與 FreeCAD 相容的 Python 和模組目錄。
+**STEP**　STEP／IGES 曲面請直接拖入工作台，由內建 Open CASCADE 讀取。把 STEP 或 STL 轉成獨立曲面專案的舊腳本 `import_surface.py` 已封存在 `legacy/scripts/`，原生引擎尚無對應命令；`examples/crown.surface.json` 是現成的曲面專案範例。
 
 ```sh
-/usr/bin/python3 scripts/import_surface.py examples/cylindrical-cap.step cap.surface.json --freecad-lib /usr/lib/freecad/lib --deflection-mm 0.05
-python scripts/import_surface.py examples/crown.stl crown.surface.json --stl-unit mm
-python -m open_jcam surface examples/crown.surface.json
-python -m open_jcam simulate examples/crown.surface.json
-python -m open_jcam post examples/crown.surface.json
+open-jcam surface examples/crown.surface.json
+open-jcam simulate examples/crown.surface.json
+open-jcam post examples/crown.surface.json
 ```
 
 ## 從曲面到虛擬五軸切削
@@ -402,13 +442,12 @@ python -m open_jcam post examples/crown.surface.json
 
 以原來球刀包絡路徑的球心 C 為基準，換向後刀尖為 C − r × 刀軸。引擎在球心直線上插入刀位，將「刀尖線性內插＋刀軸球面內插」造成的球心偏差限制在 0.0005 mm 內。每段用 r × θ² / 8 估算上界，θ 為兩端刀軸夾角的弧度值。此數值只描述理想球頭的幾何內插誤差。指定夾具時會檢查傾斜球頭、刀桿、刀柄的整段保守包圍盒；重疊時回報刀位、構件和夾具名稱，可能包含實際仍有間隙的組合。刀桿對工件、整機構件、控制器實際插補及機台精度仍待校驗；各軸速度與加速度上限由 LinuxCNC 五軸後處理處理（見下文）。單一五軸運動文件上限為 1,024 個刀位。
 
-Python 與 Rust 的 orient 命令接受同一份專案。輸出含 motion、samples、球心偏差上界與最大採樣轉角。MCP Client 可先呼叫 surface_motion_schema，再將專案傳入 plan_surface_motion。把回傳的 motion 傳入 simulate_ball_stock 即可驗證含毛坯的作業。命令列的等效流程如下。
+`orient` 命令接受曲面專案。輸出含 motion、samples、球心偏差上界與最大採樣轉角。MCP Client 可先呼叫 surface_motion_schema，再將專案傳入 plan_surface_motion。把回傳的 motion 傳入 simulate_ball_stock 即可驗證含毛坯的作業。命令列的等效流程如下。
 
 ```sh
-python -m open_jcam orient examples/freeform.orientation.json > result.json
-rust/target/release/open-jcam orient examples/freeform.orientation.json > result-rust.json
-python -c "import json; print(json.dumps(json.load(open('result.json'))['motion']))" > motion.json
-python -m open_jcam volume motion.json
+open-jcam orient examples/freeform.orientation.json > result.json
+jq -c .motion result.json > motion.json
+open-jcam volume motion.json
 ```
 
 雙曲率試件由 24 個三角面構成，使用 Ø4 mm 球刀。以範例內的前傾 5°、側傾 −6° 計算，77 個原始移動點細分為 104 個刀位，A/C 求解得到 166 個採樣點，球心段內偏差上界為 0.000377 mm。以 0.5 mm 體素和定位退刀模擬，移除量為 338.750 mm³，三個退刀段接觸剩料。工作台以 1 起算列出刀位 14、29、59，JSON 陣列以 0 起算。
@@ -452,42 +491,37 @@ Siemens SINUMERIK 840D sl 的整件專案可選「控制器 RTCP · Siemens 840D
 後處理將「刀尖直線與刀軸球面插補」轉換為線性機台軸指令。對每段，以機台軸直線正解軌跡的二階導數界估計相對刀尖弦線的最大偏差，再加上刀軸方向偏差乘球半徑（設定刀柄時採完整軸向長度），並計入八位小數取位。原始夾具包圍盒另保留 0.00045 mm。此界描述後處理額外引入的幾何誤差；原始網格近似、工序留量與球刀規劃自身的誤差另計。
 
 ```sh
-python -m open_jcam post examples/freeform.orientation.json > posted.json
-python -c "import json; print(json.load(open('posted.json'))['nc'],end='')" > freeform.ngc
-python -m open_jcam verify examples/freeform.orientation.json --nc freeform.ngc
-python -m open_jcam simulate-nc examples/freeform.orientation.json --nc freeform.ngc
+open-jcam post examples/freeform.orientation.json > posted.json
+jq -j .nc posted.json > freeform.ngc
+open-jcam verify examples/freeform.orientation.json --nc freeform.ngc
+open-jcam simulate-nc examples/freeform.orientation.json --nc freeform.ngc
 ```
 
-發行壓縮檔附 examples/freeform.ngc，可直接載入雙曲率範例回讀。Rust CLI 接受相同命令與 JSON。Agent 可依序使用 postprocess、verify_nc 與 simulate_nc_stock。發行驗收以 LinuxCNC 2.9.4 的獨立 rs274 解譯器讀取兩套引擎的雙曲率範例，核對精停模式、起始定位、全部 1,020 個進給段的 XYZAC 與程式結束。指令總時間 57.988 s，段內偏差上界 0.00044646 mm。0.5 mm 體素模型量得 338.750 mm³，7 個 NC 段回報定位接觸，對應原工序 3 個退刀段。設定環境變數 RS274 為獨立解譯器的執行檔路徑，可重跑該項驗收。完整機床碰撞、實機軸向與零點校驗、現場節拍及 OEM 數位雙生仍屬後續驗收。
+發行壓縮檔附 examples/freeform.ngc，可直接載入雙曲率範例回讀。Agent 可依序使用 postprocess、verify_nc 與 simulate_nc_stock。發行驗收以 LinuxCNC 2.9.4 的獨立 rs274 解譯器讀取雙曲率範例，核對精停模式、起始定位、全部 1,020 個進給段的 XYZAC 與程式結束。指令總時間 57.988 s，段內偏差上界 0.00044646 mm。0.5 mm 體素模型量得 338.750 mm³，7 個 NC 段回報定位接觸，對應原工序 3 個退刀段。設定環境變數 RS274 為獨立解譯器的執行檔路徑，可重跑該項驗收。完整機床碰撞、實機軸向與零點校驗、現場節拍及 OEM 數位雙生仍屬後續驗收。
 
-## Python、Rust 與 MCP
+## 原生引擎、CLI 與 MCP
 
-Python 3.10 以上可在專案根目錄安裝。安裝後使用 `open-jcam` 或 `open-jcam-mcp`。既有的 `axiscam` 命令、Python 匯入路徑與零件專案檔仍可使用。
+Rust 使用 stable 工具鏈（1.89 以上），從專案根目錄建置。原生執行檔為 `rust/target/release/open-jcam`（Windows 為 `open-jcam.exe`），本文的 `open-jcam` 指的就是它，可加入 PATH 或寫完整路徑。`--features occt` 內建 Open CASCADE；首次建置約 20 分鐘。
 
 ```sh
-python -m pip install .
-python -m open_jcam plan examples/slot.project.json
-python -m open_jcam simulate examples/slot.project.json
-python -m open_jcam post examples/slot.project.json
-python -m open_jcam solve examples/five-axis.motion.json
-python -m open_jcam volume examples/five-axis.motion.json
-python -m open_jcam audit examples/xyzc.sequence.json
-python -m open_jcam verify examples/slot.project.json --nc path/to/draft.nc
+cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+open-jcam plan examples/slot.project.json
+open-jcam simulate examples/slot.project.json
+open-jcam post examples/slot.project.json
+open-jcam solve examples/five-axis.motion.json
+open-jcam volume examples/five-axis.motion.json
+open-jcam audit examples/xyzc.sequence.json
+open-jcam verify examples/slot.project.json --nc path/to/draft.nc
+open-jcam mcp
 ```
 
-Rust 使用 stable 工具鏈，從專案根目錄執行。原生執行檔為 `rust/target/release/open-jcam`。相同命令接受相同 JSON，post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc 參數接受純文字 NC 檔。
-
-```sh
-cargo build --release --locked --manifest-path rust/Cargo.toml
-rust/target/release/open-jcam simulate examples/slot.project.json
-rust/target/release/open-jcam mcp
-```
-
-任選一個 stdio MCP Server。以下為 Python 安裝後的 client 設定。使用 Rust 時，command 改為本機 open-jcam 原生執行檔的絕對路徑，args 設為 ["mcp"]。
+post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc 參數接受純文字 NC 檔。MCP 用戶端的設定如下，command 填原生執行檔的絕對路徑。
 
 ```json
-{"mcpServers":{"open-jcam":{"command":"open-jcam-mcp","args":[]}}}
+{"mcpServers":{"open-jcam":{"command":"/path/to/open-jcam","args":["mcp"]}}}
 ```
+
+不接受參數的 Agent（例如 Hermes）可登錄 `open-jcam-mcp`：把執行檔複製或連結成這個名稱，執行時就是 MCP 服務，工具清單與 `open-jcam mcp` 相同。舊的 Python 套件與 Python MCP 已封存在 `legacy/`，不再安裝。
 
 | 加工任務 | MCP 工具 |
 | --- | --- |
@@ -513,43 +547,43 @@ rust/target/release/open-jcam mcp
 
 使用回傳的 `job_id` 查詢或取消。若傳入指定修訂，狀態與結果都會帶 `source_revision`。工件另存新版時，該工作仍使用原本的修訂。引擎有回報時，`get_job` 會附上最新的 `progress.stage`、`done`、`total`。其中計數對應目前階段，工作完成以 `state` 為準。每個 MCP 服務同時執行最多兩個工作，同一服務工作階段以相同鍵和來源重試時沿用原工作。
 
-使用指定修訂時，可加上 `"retain":true`，並記下回傳的 `job_id`。背景工作可在 MCP 服務關閉後繼續，並保存完成、失敗或取消結果。重新開啟 Python 或 Rust MCP 後，使用同一個 `OPEN_JCAM_DATA_DIR` 即可用原 ID 查詢或取消。同一工件以相同 `request_id`、修訂及命令重試，會取回同一筆工作。計算程序意外退出，或 Windows 用戶端在關閉時結束整個程序群組時，下次查詢會從原修訂重新計算。記錄存於資料目錄的 `jobs/`，預設位於使用者家目錄的 `.open-jcam/jobs/`。
+使用指定修訂時，可加上 `"retain":true`，並記下回傳的 `job_id`。背景工作可在 MCP 服務關閉後繼續，並保存完成、失敗或取消結果。重新開啟 MCP 後，使用同一個 `OPEN_JCAM_DATA_DIR` 即可用原 ID 查詢或取消。同一工件以相同 `request_id`、修訂及命令重試，會取回同一筆工作。計算程序意外退出，或 Windows 用戶端在關閉時結束整個程序群組時，下次查詢會從原修訂重新計算。記錄存於資料目錄的 `jobs/`，預設位於使用者家目錄的 `.open-jcam/jobs/`。
 
 `start_job` 和 `get_job` 可設定 `result_mode`。`summary` 只回傳狀態與進度。`assets` 在完成後提供 `result_assets`，列出完整報告的 UTF-8 位元組數與依序存放的 SHA-256 資產。用 `get_asset` 讀取各段後合併原始位元組，再解析 JSON。預設 `inline` 會內嵌報告。
 
 ### 以 SHA-256 傳遞 CAD 與 NC
 
-兩版 CLI 可用 `asset-put examples/sloped-plate.step` 登錄本機檔案。MCP 的 `store_asset` 接收 `data_base64`，也會傳回 `sha256` 和大小。在同一個資料目錄中，兩版 MCP 和本機工作台都能使用這些資產，同內容共用同一檔。單一資產上限為 32 MiB。
+CLI 可用 `asset-put examples/sloped-plate.step` 登錄本機檔案。MCP 的 `store_asset` 接收 `data_base64`，也會傳回 `sha256` 和大小。在同一個資料目錄中，CLI、MCP 和本機工作台都能使用這些資產，同內容共用同一檔。單一資產上限為 32 MiB。
 
 - STEP／IGES 匯入時傳入 `asset_sha256` 和需要的 `source_name`。匯入結果保留拓樸和 `exchange_asset_sha256`，可存入工件 JSON。本機工作台可用該參照重新離散曲面，精確去料也會讀回原始實體。
-- 呼叫 `postprocess` 時可設 `"store_nc":true`，取得 `nc_asset` 和回讀報告。將其中的 `sha256` 作為 `nc_asset_sha256` 傳給 `verify_nc`、`replay_rotary_nc` 或 `simulate_nc_stock`。兩版 CLI 的回讀命令也支援 `--nc-asset SHA256`。
+- 呼叫 `postprocess` 時可設 `"store_nc":true`，取得 `nc_asset` 和回讀報告。將其中的 `sha256` 作為 `nc_asset_sha256` 傳給 `verify_nc`、`replay_rotary_nc` 或 `simulate_nc_stock`。CLI 的回讀命令也支援 `--nc-asset SHA256`。
 - 需要原始 bytes 時，使用 `get_asset` 傳入 `sha256`、`offset` 與 `max_bytes`。回傳 base64 片段及下一個 `next_offset`，為 `null` 時已讀到結尾。單次最多 256 KiB。
 
 資產檔位於 `OPEN_JCAM_DATA_DIR/assets/` 或預設的 `.open-jcam/assets/`。要在另一台電腦用工件的資產參照重讀原始 CAD，請將對應的資產檔也帶過去。原有內嵌檔案格式仍可開啟。
 
 ## 模型與限制
 
-- 工件專案以裝夾座標和毛坯為基準，可配置刀具、刀柄、機件及治具。無模型時可用指定方料做虛擬加工及逐刀去料。精確模式以 FreeCAD／Open CASCADE 計算實體差集，成品偏差檢查使用封閉 STEP 或 IGES。
+- 工件專案以裝夾座標和毛坯為基準，可配置刀具、刀柄、機件及治具。無模型時可用指定方料做虛擬加工及逐刀去料。精確模式以內建的 Open CASCADE 計算實體差集，成品偏差檢查使用封閉 STEP 或 IGES。
 - 五軸同動的虛擬架構採外 A 繞 X、內 C 繞 Z，兩軸共用設定的旋轉中心。支援的控制器 RTCP 回讀可重新換算機械軸軌跡，核對行程、治具干涉及剩料。實機旋轉中心、控制器補償、伺服及 OEM 互鎖依機台驗收。
 - 整件後處理可依所選機台安排換刀、補正與 M 碼。GRBL 使用原版單刀 XYZ 子集，車銑例使用虛擬 LinuxCNC XYZC。其餘控制器版本、可用的運動模式及對應的驗收入口見規格。[SDD](docs/SDD.zh-TW.md)
 
 ## 重建與驗收
 
-建置需要 Python 3.10 以上及 Rust 1.89 以上。GitHub Actions 提供 Linux、Windows、macOS 的引擎及原生 CAD 驗收。 [整合驗收](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
+產品只需要 Rust 1.89 以上，不需要 Python；離線工作台與瀏覽器測試另需 Node.js。GitHub Actions 提供 Linux、Windows、macOS 的引擎及內建 Open CASCADE 驗收。 [整合驗收](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
 
 ```sh
-python scripts/compile_recipes.py
+cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+cargo test --release --features occt --manifest-path rust/Cargo.toml
 rustup target add wasm32-unknown-unknown
 cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
 npm ci
 npm run build
-python -m unittest discover -s tests -v
 ```
 
-測試需要先依上一節建置原生 Rust CLI 並安裝 Python 套件。工作台輸出為 dist/Open-JCAM-Setup.html。瀏覽器整合測試使用 Playwright Chromium，可透過 CHROMIUM 指定已安裝的瀏覽器，再執行 python tests/browser_flow.py、python tests/browser_methods.py、python tests/browser_geodesic.py 及 python tests/browser_parts.py。
+工作台輸出為 dist/Open-JCAM-Setup.html。`node scripts/package-release.cjs` 把建好的執行檔打成本平台的發行壓縮檔（預設放在 `dist/release/`），`node scripts/check-release.cjs <壓縮檔> [SHA256SUMS]` 解開後執行上述 M1 檢查，`node scripts/third-party.cjs --check` 確認原生引擎連結的每個 crate 都有授權聲明（`--write` 重新產生 `THIRD-PARTY/Rust-crates-native.txt`）。`cargo test`（在 `rust/`）執行 Rust 整合測試與 `acceptance/` 的語言無關驗收檔，對象是建置好的原生執行檔；加上 `--features occt` 時也跑 STEP／IGES 與 B-rep 案例。瀏覽器整合測試以 Node 的 Playwright Chromium 對離線頁面與 `open-jcam serve` 執行，不需要 Python：`npm ci`、`npx playwright install chromium` 後執行 `node tests/browser/run.cjs`，可加名稱只跑部分測試；CHROMIUM 可指定已安裝的瀏覽器，OPEN_JCAM_ENGINE 可指定執行檔。工法配方在 `rust/recipes/*.recipe`，以 Python 語法的小子集撰寫，由 `build.rs`（`rust/build/recipes.rs`）在建置時編譯並內嵌，不支援的語法會讓建置失敗並指出檔名與行號；`cargo test --test recipe_compiler` 驗證編譯器。舊 Python 套件、測試與腳本只封存在 `legacy/`，CI 會在 `legacy/` 以外出現 Python 檔時失敗。
 
-軟體驗收涵蓋解析直槽、交疊加工、五種方言公英制回讀與錯誤 NC、A/C 逆解正解回算、分度禁動、行程、球體掃掠與實體剖面、車銑互鎖，以及兩套 MCP Server。範例直槽解析值為 536.548668 mm³，0.1 mm 網格的兩版結果均為 536.560 mm³。
+軟體驗收涵蓋解析直槽、交疊加工、五種方言公英制回讀與錯誤 NC、A/C 逆解正解回算、分度禁動、行程、球體掃掠與實體剖面、車銑互鎖，以及 MCP Server。範例直槽解析值為 536.548668 mm³，0.1 mm 網格結果為 536.560 mm³。
 
 ## 授權
 
-專案自有原始碼採 Apache-2.0。發行包內的第三方授權列於 THIRD-PARTY 目錄。
+專案自有原始碼採 Apache-2.0。發行包內的第三方授權列於 THIRD-PARTY 目錄：Open CASCADE、離線頁面的 three.js 與 Ajv、WebAssembly 建置的 Rust crate（`Rust-crates.txt`），以及只有原生執行檔連結的 crate 與 SQLite（`Rust-crates-native.txt`）；Windows 壓縮檔另附 Visual C++ 執行階段的說明。CI 在每次建置檢查清單是否涵蓋所有連結的 crate。

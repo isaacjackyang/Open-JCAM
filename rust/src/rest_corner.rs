@@ -18,6 +18,7 @@ pub(crate) struct Field<'a> {
     size: f64,
     allow: f64,
     count: u64,
+    limit: u64,
     bins: HashMap<(i64, i64), Vec<usize>>,
     boxes: Vec<[f64; 4]>,
 }
@@ -30,6 +31,7 @@ impl<'a> Field<'a> {
             size,
             allow,
             count: 0,
+            limit: CONTACT_LIMIT,
             bins: HashMap::new(),
             boxes: Vec::new(),
         };
@@ -68,7 +70,7 @@ impl<'a> Field<'a> {
                         continue;
                     }
                     self.count += 1;
-                    if self.count > CONTACT_LIMIT {
+                    if self.count > self.limit {
                         return Err("rest detection workload exceeds budget".into());
                     }
                     best = best.max(surface::contact(x, y, &self.mesh[n], reach));
@@ -161,6 +163,13 @@ fn offsets() -> Vec<(i64, i64)> {
 pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(p["surface_mesh"].clone()).map_err(|e| e.to_string())?;
+    plan_on(p, &mesh, progress, 1, 1)
+}
+
+/// Plan on facets given apart from the parameters, such as a cached mesh's selected faces.
+/// `scale` multiplies the grid and cutter-location budgets and `work` the contact-test budget:
+/// 1 for inline faces; more on a cached mesh.
+pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64), scale: usize, work: usize) -> Result<Value> {
     let num = |k: &str| p[k].as_f64().ok_or(format!("missing {k}"));
     let r = num("dia")? / 2.;
     let big = num("previous_dia")? / 2.;
@@ -176,7 +185,7 @@ pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value
     let mut lo = [mesh[0][0][0], mesh[0][0][1]];
     let mut hi = lo;
     let mut top = mesh[0][0][2];
-    for f in &mesh {
+    for f in mesh {
         for q in f {
             lo = [lo[0].min(q[0]), lo[1].min(q[1])];
             hi = [hi[0].max(q[0]), hi[1].max(q[1])];
@@ -186,10 +195,11 @@ pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value
     let g = step.min(r / 2.);
     let nx = ((hi[0] - lo[0]) / g).ceil() as usize + 1;
     let ny = ((hi[1] - lo[1]) / g).ceil() as usize + 1;
-    if nx * ny > NODE_LIMIT {
+    if nx * ny > NODE_LIMIT * scale {
         return Err("rest detection grid exceeds budget; increase the stepover".into());
     }
-    let mut field = Field::new(&mesh, lo, big + allow + 0.001, allow);
+    let mut field = Field::new(mesh, lo, big + allow + 0.001, allow);
+    field.limit = CONTACT_LIMIT * work as u64;
     let xs: Vec<f64> = (0..nx).map(|i| lo[0] + i as f64 * g).collect();
     let ys: Vec<f64> = (0..ny).map(|j| lo[1] + j as f64 * g).collect();
     let mut small = Vec::with_capacity(ny);
@@ -356,7 +366,7 @@ pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value
             path.push(w[1]);
         }
         count += path.len() + 2;
-        if count > MOVE_LIMIT {
+        if count > MOVE_LIMIT * scale {
             return Err("operation exceeds cutter location budget".into());
         }
         highest = path.iter().fold(highest, |h, q| h.max(q[2]));

@@ -20,7 +20,7 @@ function usesMeshCache(project) {
 }
 async function desktopCall(command, project, onProgress) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
-  if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 scripts/open_workbench.py 開啟。"));
+  if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 START_UI.cmd（或 open-jcam serve） 開啟。"));
   const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "Content-Type": "application/json"}, body: JSON.stringify({command, project})});
   if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
   const reader = res.body.getReader(), decoder = new TextDecoder();

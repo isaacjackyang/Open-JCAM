@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":73.48813535277245,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.036,"feed_per_tooth_mm":0.018,"flutes":2,"material_id":"JIS S45C 調質 25–30 HRC","parameters":{"down":1.2,"step":1.2},"rates":{"entry_feed_mm_min":67.36896,"feed_mm_min":210.528,"spindle_rpm":5848.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":73.5}]}

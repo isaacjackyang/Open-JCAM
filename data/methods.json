@@ -1,0 +1,6373 @@
+{
+  "families": [
+    "平面與 2.5D 銑削",
+    "孔與螺紋加工",
+    "三軸粗加工與半精加工",
+    "三軸曲面精加工",
+    "分度與連續多軸",
+    "車削與 XYZC 車銑"
+  ],
+  "fields": {
+    "dia": {
+      "title": "刀具直徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 4
+    },
+    "depth": {
+      "title": "從頂面量的深度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 4
+    },
+    "down": {
+      "title": "每層最大降深 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "step": {
+      "title": "跨距 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "width": {
+      "title": "Y 寬度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 20
+    },
+    "length": {
+      "title": "X 長度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 32
+    },
+    "side": {
+      "title": "側壁留量 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10000,
+      "default": 0
+    },
+    "floor": {
+      "title": "底面留量 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10000,
+      "default": 0
+    },
+    "safe": {
+      "title": "淨空距離 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 4
+    },
+    "islands": {
+      "title": "島嶼 [左, 下, 右, 上] (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 4,
+        "maxItems": 4
+      },
+      "minItems": 0,
+      "maxItems": 24,
+      "default": [
+        [
+          12,
+          6,
+          18,
+          12
+        ]
+      ]
+    },
+    "path": {
+      "title": "中心線／刃口 XY (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          14,
+          5
+        ]
+      ]
+    },
+    "width_path": {
+      "title": "刻字中心 X,Y 與筆畫寬度 (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          8,
+          0,
+          2
+        ],
+        [
+          10,
+          4,
+          1
+        ]
+      ]
+    },
+    "angle": {
+      "title": "刀具夾角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 179,
+      "default": 90
+    },
+    "bevel": {
+      "title": "倒角寬度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 0.5
+    },
+    "pilot": {
+      "title": "已有底孔直徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 6
+    },
+    "holes": {
+      "title": "孔中心 XY (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          0
+        ],
+        [
+          15,
+          0
+        ]
+      ]
+    },
+    "peck": {
+      "title": "分段深度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 1.5
+    },
+    "lift": {
+      "title": "斷屑回提 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 0.4
+    },
+    "hole_dia": {
+      "title": "目標孔徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 10
+    },
+    "pitch": {
+      "title": "螺距／每圈降深 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 1
+    },
+    "hand": {
+      "title": "螺紋旋向",
+      "enum": [
+        "right",
+        "left"
+      ],
+      "default": "right"
+    },
+    "chord": {
+      "title": "弦差 (mm)",
+      "type": "number",
+      "minimum": 0.0001,
+      "maximum": 1,
+      "default": 0.02
+    },
+    "stock_r": {
+      "title": "毛坯半徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 14
+    },
+    "target_r": {
+      "title": "目標半徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 10
+    },
+    "bore_r": {
+      "title": "已有內孔半徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 6
+    },
+    "tool_width": {
+      "title": "切槽刀寬 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "groove_width": {
+      "title": "槽寬 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 4
+    },
+    "station": {
+      "title": "距端面 Z 距離 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 8
+    },
+    "turn_len": {
+      "title": "軸向長度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 20
+    },
+    "profile": {
+      "title": "輪廓 [距端面深度,目標半徑] (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          9
+        ],
+        [
+          6,
+          9
+        ],
+        [
+          12,
+          10
+        ],
+        [
+          20,
+          11
+        ]
+      ]
+    },
+    "starts": {
+      "title": "螺紋頭數",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12,
+      "default": 1
+    },
+    "thread_depth": {
+      "title": "螺牙徑向深度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 0.8
+    },
+    "radius": {
+      "title": "圓柱／球面半徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 14
+    },
+    "cap": {
+      "title": "球冠截止極角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 85,
+      "default": 55
+    },
+    "allow": {
+      "title": "曲面法向留量 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 0
+    },
+    "scallop": {
+      "title": "允許殘脊高 (mm)",
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 5,
+      "default": 0.08
+    },
+    "split": {
+      "title": "淺陡分界角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 84,
+      "default": 35
+    },
+    "cell": {
+      "title": "網格邊長 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 5
+    },
+    "top": {
+      "title": "目標高度格 (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 48
+      },
+      "minItems": 2,
+      "maxItems": 48,
+      "default": [
+        [
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4
+        ],
+        [
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4
+        ],
+        [
+          -4,
+          -4,
+          -4,
+          0,
+          -4,
+          -4,
+          -4,
+          -4
+        ],
+        [
+          -4,
+          -4,
+          -4,
+          0,
+          -4,
+          -4,
+          -4,
+          -4
+        ],
+        [
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4
+        ],
+        [
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4,
+          -4
+        ]
+      ]
+    },
+    "stock_grid": {
+      "title": "前工序剩料頂面格 (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 48
+      },
+      "minItems": 2,
+      "maxItems": 48,
+      "default": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    "engagement": {
+      "title": "環切接觸角上限 (°)",
+      "type": "number",
+      "minimum": 10,
+      "maximum": 85,
+      "default": 70
+    },
+    "channel": {
+      "title": "槽寬 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 10
+    },
+    "spacing": {
+      "title": "沿路刀位間距 (mm)",
+      "type": "number",
+      "minimum": 0.05,
+      "maximum": 100,
+      "default": 1.5
+    },
+    "neck": {
+      "title": "刀頸直徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "opening": {
+      "title": "既有直槽開口寬 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 3
+    },
+    "lip": {
+      "title": "槽頂距毛坯頂面 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "head_h": {
+      "title": "刀頭軸向厚度 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 2
+    },
+    "ruled_low": {
+      "title": "下導線 XYZ (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 128,
+      "default": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          16,
+          0,
+          0
+        ]
+      ]
+    },
+    "ruled_high": {
+      "title": "上導線 XYZ (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 128,
+      "default": [
+        [
+          0,
+          2,
+          6
+        ],
+        [
+          8,
+          2,
+          6
+        ],
+        [
+          16,
+          2,
+          6
+        ]
+      ]
+    },
+    "flute": {
+      "title": "有效刃長 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 12
+    },
+    "rail0": {
+      "title": "第一導線 XYZ (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 128,
+      "default": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          8,
+          0,
+          2
+        ],
+        [
+          16,
+          0,
+          1
+        ]
+      ]
+    },
+    "rail1": {
+      "title": "第二導線 XYZ (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 128,
+      "default": [
+        [
+          0,
+          8,
+          2
+        ],
+        [
+          8,
+          8,
+          3
+        ],
+        [
+          16,
+          8,
+          2
+        ]
+      ]
+    },
+    "slope": {
+      "title": "V 谷單側斜率",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 5,
+      "default": 0.5
+    },
+    "wrap": {
+      "title": "展開座標 [軸向,周向弧長] (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          0
+        ],
+        [
+          4,
+          14
+        ],
+        [
+          10,
+          28
+        ],
+        [
+          15,
+          55
+        ]
+      ]
+    },
+    "rot_path": {
+      "title": "旋轉面曲線 [軸向,角度,半徑] (mm,°,mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          0,
+          0,
+          14
+        ],
+        [
+          5,
+          45,
+          13
+        ],
+        [
+          10,
+          135,
+          12
+        ],
+        [
+          15,
+          220,
+          13
+        ]
+      ]
+    },
+    "a_deg": {
+      "title": "A 分度角 (°)",
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 30
+    },
+    "c_deg": {
+      "title": "C 分度角 (°)",
+      "type": "number",
+      "minimum": -720,
+      "maximum": 720,
+      "default": 45
+    },
+    "bolt": {
+      "title": "孔位節圓半徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 8
+    },
+    "count": {
+      "title": "圓周孔數",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 4
+    },
+    "offset": {
+      "title": "輪廓加工側",
+      "enum": [
+        "inside",
+        "outside"
+      ],
+      "default": "inside"
+    },
+    "thread_side": {
+      "title": "螺紋位置",
+      "enum": [
+        "outside",
+        "inside"
+      ],
+      "default": "outside"
+    },
+    "polar_path": {
+      "title": "中心線／刃口 XY (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 2,
+      "maxItems": 512,
+      "default": [
+        [
+          8,
+          0
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          -2,
+          7
+        ]
+      ]
+    },
+    "start_angle": {
+      "title": "球帶起始極角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 160,
+      "default": 85
+    },
+    "stop_angle": {
+      "title": "球帶終止極角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 160,
+      "default": 105
+    },
+    "boundary": {
+      "title": "口袋／輪廓外框 XY (mm)",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 3,
+      "maxItems": 128,
+      "default": [
+        [
+          0,
+          0
+        ],
+        [
+          30,
+          0
+        ],
+        [
+          34,
+          8
+        ],
+        [
+          26,
+          22
+        ],
+        [
+          0,
+          22
+        ]
+      ]
+    },
+    "poly_islands": {
+      "type": "array",
+      "title": "島嶼多邊形 XY (mm)",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "minItems": 3,
+        "maxItems": 128
+      },
+      "minItems": 0,
+      "maxItems": 16,
+      "default": [
+        [
+          [
+            10,
+            6
+          ],
+          [
+            18,
+            6
+          ],
+          [
+            15,
+            14
+          ]
+        ]
+      ]
+    },
+    "previous_dia": {
+      "title": "前刀球徑 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 10
+    },
+    "flank": {
+      "title": "燕尾刀側刃相對刀軸角 (°)",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 75,
+      "default": 15
+    },
+    "mesh": {
+      "type": ["array", "object"],
+      "description": "Facets inline, or a large STL or STEP/IGES tessellation in the native mesh cache by handle.",
+      "properties": {
+        "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
+        "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
+        "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
+        "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
+        "limit_to_faces": {"type": "boolean"},
+        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false}
+      },
+      "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
+      "additionalProperties": false,
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 1,
+      "maxItems": 20000,
+      "title": "工件三角面 XYZ (mm)，毛坯頂面 Z=0",
+      "default": [
+        [
+          [
+            6,
+            6,
+            -4
+          ],
+          [
+            24,
+            6,
+            -4
+          ],
+          [
+            15,
+            18,
+            -1
+          ]
+        ],
+        [
+          [
+            6,
+            6,
+            -4
+          ],
+          [
+            15,
+            18,
+            -1
+          ],
+          [
+            6,
+            18,
+            -4
+          ]
+        ]
+      ]
+    },
+    "nx": {
+      "title": "X 格數",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 2000,
+      "default": 8
+    },
+    "ny": {
+      "title": "Y 格數",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 2000,
+      "default": 6
+    },
+    "base": {
+      "title": "無模型區域的保留底面 Z (mm)",
+      "type": "number",
+      "minimum": -10000,
+      "default": -5,
+      "maximum": -0.001
+    },
+    "mesh_origin": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -10000,
+        "maximum": 10000
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "title": "毛坯左下角頂面在模型中的 XYZ (mm)",
+      "default": [
+        0,
+        0,
+        0
+      ]
+    },
+    "surface_mesh": {
+      "type": ["array", "object"],
+      "description": "Facets inline, or a large STL or STEP/IGES tessellation in the native mesh cache by handle.",
+      "properties": {
+        "mesh_cache": {"type": "string", "minLength": 67, "pattern": "^[0-9a-f]{64}-(mm|inch)$"},
+        "faces": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 20000},
+        "model_origin_mm": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
+        "model_axes": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3},
+        "limit_to_faces": {"type": "boolean"},
+        "placement": {"type": "object", "description": "The model's scene placement, applied to the cached mesh before the setup frame.", "properties": {"offset_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "rotation": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": -1.000001, "maximum": 1.000001}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 3}}, "required": ["offset_mm", "rotation"], "additionalProperties": false},
+        "index": {"type": "object", "description": "An indexed trial: the setup-frame part turned about the pivot by C, then A, after the setup frame.", "properties": {"pivot_mm": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3}, "ac_deg": {"type": "array", "items": {"type": "number", "minimum": -360, "maximum": 360}, "minItems": 2, "maxItems": 2}}, "required": ["pivot_mm", "ac_deg"], "additionalProperties": false}
+      },
+      "required": ["mesh_cache", "faces", "model_origin_mm", "model_axes"],
+      "additionalProperties": false,
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -10000,
+            "maximum": 10000
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 1,
+      "maxItems": 15000,
+      "title": "加工曲面三角面 XYZ (mm)",
+      "default": [
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0
+          ],
+          [
+            10,
+            4,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            10,
+            4,
+            0
+          ],
+          [
+            0,
+            4,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            4,
+            0
+          ],
+          [
+            10,
+            4,
+            0
+          ],
+          [
+            10,
+            8,
+            3
+          ]
+        ],
+        [
+          [
+            0,
+            4,
+            0
+          ],
+          [
+            10,
+            8,
+            3
+          ],
+          [
+            0,
+            8,
+            3
+          ]
+        ],
+        [
+          [
+            0,
+            8,
+            3
+          ],
+          [
+            10,
+            8,
+            3
+          ],
+          [
+            10,
+            12,
+            4
+          ]
+        ],
+        [
+          [
+            0,
+            8,
+            3
+          ],
+          [
+            10,
+            12,
+            4
+          ],
+          [
+            0,
+            12,
+            4
+          ]
+        ]
+      ]
+    },
+    "surface_step": {
+      "title": "沿面道距 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 1
+    },
+    "seed_edges": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 14999
+        }
+      },
+      "title": "起始邊 [面號, 邊號]（由 0 起算）",
+      "default": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "subdivisions": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32,
+      "default": 5,
+      "title": "每條三角邊的細分數"
+    },
+    "prepared": {
+      "type": "object",
+      "properties": {
+        "diameter": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "center": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "start": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -10000,
+                      "maximum": 10000
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 1,
+                  "maxItems": 40000
+                },
+                "minItems": 1,
+                "maxItems": 4000
+              }
+            },
+            "required": [
+              "center",
+              "start",
+              "runs"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "diameter",
+        "regions"
+      ],
+      "additionalProperties": false,
+      "title": "自適應核心產生的進刀與切削區域",
+      "default": {
+        "diameter": 3,
+        "regions": [
+          {
+            "center": [
+              5.0,
+              4.0
+            ],
+            "start": [
+              5.0,
+              3.250704225352113
+            ],
+            "runs": [
+              [
+                [
+                  5.0,
+                  3.250704225352113
+                ],
+                [
+                  5.028169014084507,
+                  3.215492957746479
+                ],
+                [
+                  5.063380281690141,
+                  3.1887323943661974
+                ],
+                [
+                  5.167605633802817,
+                  3.1507042253521127
+                ],
+                [
+                  5.273239436619718,
+                  3.136619718309859
+                ],
+                [
+                  5.378873239436619,
+                  3.1422535211267606
+                ],
+                [
+                  5.549295774647887,
+                  3.1971830985915495
+                ],
+                [
+                  5.6394366197183095,
+                  3.2464788732394365
+                ],
+                [
+                  5.694366197183099,
+                  3.284507042253521
+                ],
+                [
+                  5.749295774647887,
+                  3.3309859154929575
+                ],
+                [
+                  5.82112676056338,
+                  3.404225352112676
+                ],
+                [
+                  5.894366197183099,
+                  3.5
+                ],
+                [
+                  5.946478873239436,
+                  3.591549295774648
+                ],
+                [
+                  5.983098591549296,
+                  3.671830985915493
+                ],
+                [
+                  6.014084507042254,
+                  3.769014084507042
+                ],
+                [
+                  6.035211267605634,
+                  3.8647887323943664
+                ],
+                [
+                  6.046478873239437,
+                  3.9746478873239437
+                ],
+                [
+                  6.045070422535211,
+                  4.077464788732394
+                ],
+                [
+                  6.033802816901408,
+                  4.180281690140845
+                ],
+                [
+                  6.011267605633803,
+                  4.284507042253521
+                ],
+                [
+                  5.977464788732394,
+                  4.384507042253521
+                ],
+                [
+                  5.933802816901409,
+                  4.480281690140845
+                ],
+                [
+                  5.883098591549296,
+                  4.573239436619718
+                ],
+                [
+                  5.809859154929577,
+                  4.674647887323943
+                ],
+                [
+                  5.736619718309859,
+                  4.759154929577464
+                ],
+                [
+                  5.650704225352112,
+                  4.833802816901408
+                ],
+                [
+                  5.574647887323944,
+                  4.8887323943661976
+                ],
+                [
+                  5.483098591549296,
+                  4.940845070422535
+                ],
+                [
+                  5.390140845070422,
+                  4.984507042253521
+                ],
+                [
+                  5.271830985915493,
+                  5.023943661971831
+                ],
+                [
+                  5.164788732394366,
+                  5.049295774647887
+                ],
+                [
+                  5.053521126760564,
+                  5.06056338028169
+                ],
+                [
+                  4.957746478873239,
+                  5.061971830985915
+                ],
+                [
+                  4.852112676056338,
+                  5.050704225352113
+                ],
+                [
+                  4.749295774647887,
+                  5.030985915492958
+                ],
+                [
+                  4.633802816901408,
+                  4.995774647887324
+                ],
+                [
+                  4.530985915492958,
+                  4.953521126760563
+                ],
+                [
+                  4.432394366197183,
+                  4.901408450704225
+                ],
+                [
+                  4.338028169014085,
+                  4.838028169014085
+                ],
+                [
+                  4.252112676056338,
+                  4.766197183098591
+                ],
+                [
+                  4.173239436619719,
+                  4.687323943661972
+                ],
+                [
+                  4.105633802816901,
+                  4.597183098591549
+                ],
+                [
+                  4.056338028169014,
+                  4.516901408450704
+                ],
+                [
+                  4.011267605633803,
+                  4.422535211267606
+                ],
+                [
+                  3.9746478873239437,
+                  4.325352112676057
+                ],
+                [
+                  3.945070422535211,
+                  4.211267605633803
+                ],
+                [
+                  3.9295774647887325,
+                  4.102816901408451
+                ],
+                [
+                  3.923943661971831,
+                  3.9943661971830986
+                ],
+                [
+                  3.9295774647887325,
+                  3.8830985915492957
+                ],
+                [
+                  3.9464788732394367,
+                  3.7746478873239435
+                ],
+                [
+                  3.9746478873239437,
+                  3.667605633802817
+                ],
+                [
+                  4.012676056338028,
+                  3.564788732394366
+                ],
+                [
+                  4.061971830985915,
+                  3.4661971830985916
+                ],
+                [
+                  4.121126760563381,
+                  3.3732394366197185
+                ],
+                [
+                  4.188732394366197,
+                  3.2859154929577463
+                ],
+                [
+                  4.261971830985916,
+                  3.204225352112676
+                ],
+                [
+                  4.357746478873239,
+                  3.111267605633803
+                ],
+                [
+                  4.474647887323943,
+                  3.019718309859155
+                ],
+                [
+                  4.581690140845071,
+                  2.947887323943662
+                ],
+                [
+                  4.7,
+                  2.880281690140845
+                ],
+                [
+                  4.828169014084507,
+                  2.8295774647887324
+                ],
+                [
+                  4.929577464788732,
+                  2.8
+                ],
+                [
+                  5.030985915492958,
+                  2.780281690140845
+                ],
+                [
+                  5.143661971830986,
+                  2.771830985915493
+                ],
+                [
+                  5.249295774647887,
+                  2.7704225352112677
+                ],
+                [
+                  5.384507042253521,
+                  2.7830985915492956
+                ],
+                [
+                  5.5,
+                  2.8056338028169012
+                ],
+                [
+                  5.612676056338028,
+                  2.8422535211267608
+                ],
+                [
+                  5.705633802816902,
+                  2.8816901408450706
+                ],
+                [
+                  5.802816901408451,
+                  2.935211267605634
+                ],
+                [
+                  5.894366197183099,
+                  2.9943661971830986
+                ],
+                [
+                  5.994366197183099,
+                  3.076056338028169
+                ],
+                [
+                  6.077464788732394,
+                  3.1577464788732392
+                ],
+                [
+                  6.154929577464789,
+                  3.247887323943662
+                ],
+                [
+                  6.223943661971831,
+                  3.347887323943662
+                ],
+                [
+                  6.28169014084507,
+                  3.4507042253521125
+                ],
+                [
+                  6.329577464788732,
+                  3.5591549295774647
+                ],
+                [
+                  6.367605633802817,
+                  3.6732394366197183
+                ],
+                [
+                  6.394366197183099,
+                  3.788732394366197
+                ],
+                [
+                  6.411267605633803,
+                  3.907042253521127
+                ],
+                [
+                  6.416901408450705,
+                  4.025352112676057
+                ],
+                [
+                  6.411267605633803,
+                  4.143661971830986
+                ],
+                [
+                  6.394366197183099,
+                  4.261971830985916
+                ],
+                [
+                  6.370422535211268,
+                  4.378873239436619
+                ],
+                [
+                  6.326760563380281,
+                  4.514084507042254
+                ],
+                [
+                  6.27887323943662,
+                  4.630985915492958
+                ],
+                [
+                  6.219718309859155,
+                  4.746478873239437
+                ],
+                [
+                  6.149295774647888,
+                  4.857746478873239
+                ],
+                [
+                  6.066197183098591,
+                  4.957746478873239
+                ],
+                [
+                  5.992957746478873,
+                  5.033802816901408
+                ],
+                [
+                  5.901408450704225,
+                  5.112676056338028
+                ],
+                [
+                  5.805633802816901,
+                  5.183098591549296
+                ],
+                [
+                  5.6845070422535215,
+                  5.256338028169014
+                ],
+                [
+                  5.571830985915493,
+                  5.311267605633803
+                ],
+                [
+                  5.453521126760563,
+                  5.357746478873239
+                ],
+                [
+                  5.326760563380281,
+                  5.394366197183099
+                ],
+                [
+                  5.2,
+                  5.419718309859155
+                ],
+                [
+                  5.071830985915493,
+                  5.433802816901409
+                ],
+                [
+                  4.94225352112676,
+                  5.436619718309859
+                ],
+                [
+                  4.814084507042254,
+                  5.428169014084507
+                ],
+                [
+                  4.685915492957746,
+                  5.408450704225352
+                ],
+                [
+                  4.559154929577465,
+                  5.377464788732395
+                ],
+                [
+                  4.436619718309859,
+                  5.336619718309859
+                ],
+                [
+                  4.31830985915493,
+                  5.285915492957747
+                ],
+                [
+                  4.204225352112676,
+                  5.223943661971831
+                ],
+                [
+                  4.1,
+                  5.147887323943662
+                ],
+                [
+                  4.022535211267606,
+                  5.083098591549295
+                ],
+                [
+                  3.9380281690140846,
+                  5.001408450704226
+                ],
+                [
+                  3.8450704225352115,
+                  4.894366197183099
+                ],
+                [
+                  3.759154929577465,
+                  4.776056338028169
+                ],
+                [
+                  3.6943661971830988,
+                  4.657746478873239
+                ],
+                [
+                  3.649295774647887,
+                  4.561971830985915
+                ],
+                [
+                  3.6070422535211266,
+                  4.44225352112676
+                ],
+                [
+                  3.574647887323944,
+                  4.326760563380281
+                ],
+                [
+                  3.547887323943662,
+                  4.18169014084507
+                ],
+                [
+                  3.535211267605634,
+                  4.052112676056338
+                ],
+                [
+                  3.5323943661971833,
+                  3.9211267605633804
+                ],
+                [
+                  3.5422535211267605,
+                  3.7859154929577463
+                ],
+                [
+                  3.563380281690141,
+                  3.656338028169014
+                ],
+                [
+                  3.6,
+                  3.528169014084507
+                ],
+                [
+                  3.636619718309859,
+                  3.428169014084507
+                ],
+                [
+                  3.6859154929577467,
+                  3.316901408450704
+                ],
+                [
+                  3.756338028169014,
+                  3.183098591549296
+                ],
+                [
+                  3.8450704225352115,
+                  3.047887323943662
+                ],
+                [
+                  3.9295774647887325,
+                  2.9338028169014083
+                ],
+                [
+                  4.033802816901408,
+                  2.825352112676056
+                ],
+                [
+                  4.118309859154929,
+                  2.747887323943662
+                ],
+                [
+                  4.223943661971831,
+                  2.6661971830985913
+                ],
+                [
+                  4.332394366197183,
+                  2.592957746478873
+                ],
+                [
+                  4.473239436619719,
+                  2.5140845070422535
+                ],
+                [
+                  4.601408450704225,
+                  2.454929577464789
+                ],
+                [
+                  4.738028169014084,
+                  2.4098591549295776
+                ],
+                [
+                  4.849295774647888,
+                  2.3816901408450706
+                ],
+                [
+                  4.97887323943662,
+                  2.36056338028169
+                ],
+                [
+                  5.107042253521127,
+                  2.352112676056338
+                ],
+                [
+                  5.230985915492957,
+                  2.3492957746478873
+                ],
+                [
+                  5.4,
+                  2.363380281690141
+                ],
+                [
+                  5.5366197183098596,
+                  2.3859154929577464
+                ],
+                [
+                  5.673239436619719,
+                  2.423943661971831
+                ],
+                [
+                  5.777464788732394,
+                  2.4619718309859153
+                ],
+                [
+                  5.895774647887324,
+                  2.5126760563380284
+                ],
+                [
+                  6.028169014084507,
+                  2.583098591549296
+                ],
+                [
+                  6.154929577464789,
+                  2.664788732394366
+                ],
+                [
+                  6.264788732394366,
+                  2.7549295774647886
+                ],
+                [
+                  6.347887323943662,
+                  2.8338028169014087
+                ],
+                [
+                  6.436619718309859,
+                  2.9338028169014083
+                ],
+                [
+                  6.515492957746479,
+                  3.035211267605634
+                ],
+                [
+                  6.598591549295775,
+                  3.1633802816901406
+                ],
+                [
+                  6.663380281690141,
+                  3.284507042253521
+                ],
+                [
+                  6.719718309859155,
+                  3.4112676056338027
+                ],
+                [
+                  6.766197183098591,
+                  3.546478873239437
+                ],
+                [
+                  6.801408450704225,
+                  3.6816901408450704
+                ],
+                [
+                  6.825352112676057,
+                  3.8197183098591547
+                ],
+                [
+                  6.83943661971831,
+                  3.96056338028169
+                ],
+                [
+                  6.842253521126761,
+                  4.1
+                ],
+                [
+                  6.833802816901408,
+                  4.240845070422536
+                ],
+                [
+                  6.814084507042254,
+                  4.381690140845071
+                ],
+                [
+                  6.783098591549296,
+                  4.51830985915493
+                ],
+                [
+                  6.740845070422536,
+                  4.653521126760563
+                ],
+                [
+                  6.688732394366197,
+                  4.784507042253521
+                ],
+                [
+                  6.625352112676056,
+                  4.911267605633803
+                ],
+                [
+                  6.552112676056338,
+                  5.032394366197183
+                ],
+                [
+                  6.469014084507042,
+                  5.147887323943662
+                ],
+                [
+                  6.377464788732395,
+                  5.256338028169014
+                ],
+                [
+                  6.277464788732394,
+                  5.357746478873239
+                ],
+                [
+                  6.170422535211268,
+                  5.450704225352113
+                ],
+                [
+                  6.056338028169014,
+                  5.535211267605634
+                ],
+                [
+                  5.9352112676056334,
+                  5.609859154929578
+                ],
+                [
+                  5.808450704225352,
+                  5.674647887323943
+                ],
+                [
+                  5.677464788732395,
+                  5.729577464788733
+                ],
+                [
+                  5.542253521126761,
+                  5.774647887323944
+                ],
+                [
+                  5.404225352112676,
+                  5.812676056338028
+                ],
+                [
+                  5.226760563380282,
+                  5.846478873239437
+                ],
+                [
+                  5.074647887323944,
+                  5.864788732394366
+                ],
+                [
+                  4.918309859154929,
+                  5.866197183098592
+                ],
+                [
+                  4.795774647887324,
+                  5.859154929577465
+                ],
+                [
+                  4.653521126760563,
+                  5.83943661971831
+                ],
+                [
+                  4.515492957746479,
+                  5.812676056338028
+                ],
+                [
+                  4.356338028169014,
+                  5.767605633802817
+                ],
+                [
+                  4.216901408450704,
+                  5.716901408450704
+                ],
+                [
+                  4.080281690140845,
+                  5.654929577464789
+                ],
+                [
+                  3.947887323943662,
+                  5.574647887323944
+                ],
+                [
+                  3.850704225352113,
+                  5.5084507042253525
+                ],
+                [
+                  3.743661971830986,
+                  5.419718309859155
+                ],
+                [
+                  3.6450704225352113,
+                  5.326760563380281
+                ],
+                [
+                  3.543661971830986,
+                  5.214084507042253
+                ],
+                [
+                  3.4577464788732395,
+                  5.101408450704225
+                ],
+                [
+                  3.37887323943662,
+                  4.98169014084507
+                ],
+                [
+                  3.3056338028169012,
+                  4.854929577464789
+                ],
+                [
+                  3.2338028169014086,
+                  4.7
+                ],
+                [
+                  3.1788732394366197,
+                  4.559154929577465
+                ],
+                [
+                  3.1380281690140843,
+                  4.408450704225352
+                ],
+                [
+                  3.112676056338028,
+                  4.284507042253521
+                ],
+                [
+                  3.095774647887324,
+                  4.142253521126761
+                ],
+                [
+                  3.0873239436619717,
+                  4.002816901408451
+                ],
+                [
+                  3.091549295774648,
+                  3.8366197183098594
+                ],
+                [
+                  3.1056338028169015,
+                  3.687323943661972
+                ],
+                [
+                  3.129577464788732,
+                  3.5380281690140847
+                ],
+                [
+                  3.1661971830985913,
+                  3.387323943661972
+                ],
+                [
+                  3.212676056338028,
+                  3.2422535211267607
+                ],
+                [
+                  3.2704225352112677,
+                  3.101408450704225
+                ],
+                [
+                  3.33943661971831,
+                  2.963380281690141
+                ],
+                [
+                  3.416901408450704,
+                  2.832394366197183
+                ],
+                [
+                  3.5042253521126763,
+                  2.7070422535211267
+                ],
+                [
+                  3.6,
+                  2.5887323943661973
+                ],
+                [
+                  3.704225352112676,
+                  2.4774647887323944
+                ],
+                [
+                  3.815492957746479,
+                  2.3746478873239436
+                ],
+                [
+                  3.935211267605634,
+                  2.280281690140845
+                ],
+                [
+                  4.06056338028169,
+                  2.1943661971830988
+                ],
+                [
+                  4.191549295774648,
+                  2.1183098591549294
+                ],
+                [
+                  4.328169014084507,
+                  2.052112676056338
+                ],
+                [
+                  4.469014084507042,
+                  1.995774647887324
+                ],
+                [
+                  4.614084507042254,
+                  1.9507042253521127
+                ],
+                [
+                  4.761971830985916,
+                  1.9169014084507043
+                ],
+                [
+                  5.185915492957746,
+                  1.8647887323943662
+                ],
+                [
+                  5.566197183098591,
+                  1.8915492957746478
+                ],
+                [
+                  5.692957746478873,
+                  1.9183098591549297
+                ],
+                [
+                  5.864788732394366,
+                  1.967605633802817
+                ],
+                [
+                  6.030985915492958,
+                  2.036619718309859
+                ],
+                [
+                  6.18169014084507,
+                  2.1183098591549294
+                ],
+                [
+                  6.290140845070423,
+                  2.184507042253521
+                ],
+                [
+                  6.408450704225352,
+                  2.2647887323943663
+                ],
+                [
+                  6.549295774647887,
+                  2.376056338028169
+                ],
+                [
+                  6.68169014084507,
+                  2.4971830985915493
+                ],
+                [
+                  6.791549295774648,
+                  2.623943661971831
+                ],
+                [
+                  6.866197183098592,
+                  2.7183098591549295
+                ],
+                [
+                  6.950704225352113,
+                  2.8450704225352115
+                ],
+                [
+                  7.025352112676057,
+                  2.9676056338028167
+                ],
+                [
+                  7.105633802816901,
+                  3.128169014084507
+                ],
+                [
+                  7.169014084507042,
+                  3.27887323943662
+                ],
+                [
+                  7.225352112676056,
+                  3.436619718309859
+                ],
+                [
+                  7.271830985915493,
+                  3.6070422535211266
+                ],
+                [
+                  7.295774647887324,
+                  3.7746478873239435
+                ],
+                [
+                  7.307042253521127,
+                  3.888732394366197
+                ],
+                [
+                  7.314084507042254,
+                  4.0366197183098596
+                ],
+                [
+                  7.308450704225352,
+                  4.214084507042253
+                ],
+                [
+                  7.291549295774648,
+                  4.390140845070422
+                ],
+                [
+                  7.259154929577464,
+                  4.553521126760564
+                ],
+                [
+                  7.225352112676056,
+                  4.683098591549296
+                ],
+                [
+                  7.174647887323943,
+                  4.832394366197183
+                ],
+                [
+                  7.114084507042254,
+                  4.970422535211267
+                ],
+                [
+                  7.046478873239437,
+                  5.1
+                ],
+                [
+                  6.971830985915493,
+                  5.232394366197183
+                ],
+                [
+                  6.869014084507042,
+                  5.380281690140845
+                ],
+                [
+                  6.767605633802817,
+                  5.509859154929577
+                ],
+                [
+                  6.654929577464789,
+                  5.6394366197183095
+                ],
+                [
+                  6.52112676056338,
+                  5.76056338028169
+                ],
+                [
+                  6.418309859154929,
+                  5.845070422535211
+                ],
+                [
+                  6.288732394366197,
+                  5.936619718309859
+                ],
+                [
+                  6.154929577464789,
+                  6.015492957746479
+                ],
+                [
+                  6.025352112676057,
+                  6.085915492957747
+                ],
+                [
+                  5.666197183098592,
+                  6.22112676056338
+                ],
+                [
+                  5.215492957746479,
+                  6.304225352112676
+                ],
+                [
+                  4.854929577464789,
+                  6.31830985915493
+                ],
+                [
+                  4.561971830985915,
+                  6.291549295774648
+                ],
+                [
+                  4.336619718309859,
+                  6.243661971830986
+                ],
+                [
+                  4.005633802816901,
+                  6.125352112676056
+                ],
+                [
+                  3.9,
+                  6.074647887323944
+                ],
+                [
+                  3.7422535211267607,
+                  5.984507042253521
+                ],
+                [
+                  3.591549295774648,
+                  5.883098591549296
+                ],
+                [
+                  3.46056338028169,
+                  5.780281690140845
+                ],
+                [
+                  3.3422535211267608,
+                  5.677464788732395
+                ],
+                [
+                  3.215492957746479,
+                  5.547887323943662
+                ],
+                [
+                  3.1056338028169015,
+                  5.419718309859155
+                ],
+                [
+                  3.0028169014084507,
+                  5.285915492957747
+                ],
+                [
+                  2.908450704225352,
+                  5.140845070422535
+                ],
+                [
+                  2.832394366197183,
+                  4.988732394366197
+                ],
+                [
+                  2.784507042253521,
+                  4.880281690140845
+                ],
+                [
+                  2.732394366197183,
+                  4.73943661971831
+                ],
+                [
+                  2.6816901408450704,
+                  4.573239436619718
+                ],
+                [
+                  2.640845070422535,
+                  4.397183098591549
+                ],
+                [
+                  2.612676056338028,
+                  4.228169014084507
+                ],
+                [
+                  2.592957746478873,
+                  4.049295774647887
+                ],
+                [
+                  2.5859154929577466,
+                  3.869014084507042
+                ],
+                [
+                  2.6,
+                  3.691549295774648
+                ],
+                [
+                  2.6140845070422536,
+                  3.5704225352112675
+                ],
+                [
+                  2.6450704225352113,
+                  3.4183098591549297
+                ],
+                [
+                  2.6802816901408453,
+                  3.276056338028169
+                ],
+                [
+                  2.732394366197183,
+                  3.102816901408451
+                ],
+                [
+                  2.797183098591549,
+                  2.9338028169014083
+                ],
+                [
+                  2.870422535211268,
+                  2.769014084507042
+                ],
+                [
+                  2.96056338028169,
+                  2.612676056338028
+                ],
+                [
+                  3.035211267605634,
+                  2.4957746478873237
+                ],
+                [
+                  3.136619718309859,
+                  2.359154929577465
+                ],
+                [
+                  3.2422535211267607,
+                  2.230985915492958
+                ],
+                [
+                  3.3661971830985915,
+                  2.1
+                ],
+                [
+                  3.4943661971830986,
+                  1.9816901408450704
+                ],
+                [
+                  3.880281690140845,
+                  1.684507042253521
+                ],
+                [
+                  4.0366197183098596,
+                  1.5985915492957747
+                ],
+                [
+                  4.226760563380282,
+                  1.5408450704225352
+                ],
+                [
+                  5.959154929577465,
+                  1.5492957746478873
+                ],
+                [
+                  6.276056338028169,
+                  1.6098591549295775
+                ],
+                [
+                  6.529577464788733,
+                  1.7295774647887323
+                ],
+                [
+                  6.79718309859155,
+                  1.9098591549295774
+                ],
+                [
+                  6.952112676056338,
+                  2.03943661971831
+                ],
+                [
+                  7.07887323943662,
+                  2.1661971830985913
+                ],
+                [
+                  7.195774647887324,
+                  2.3014084507042254
+                ],
+                [
+                  7.295774647887324,
+                  2.4380281690140846
+                ],
+                [
+                  7.376056338028169,
+                  2.5591549295774647
+                ],
+                [
+                  7.466197183098592,
+                  2.7056338028169016
+                ],
+                [
+                  7.546478873239437,
+                  2.8661971830985915
+                ],
+                [
+                  7.618309859154929,
+                  3.0295774647887326
+                ],
+                [
+                  7.68169014084507,
+                  3.1971830985915495
+                ],
+                [
+                  7.733802816901409,
+                  3.369014084507042
+                ],
+                [
+                  7.776056338028169,
+                  3.543661971830986
+                ],
+                [
+                  7.802816901408451,
+                  3.72112676056338
+                ],
+                [
+                  7.816901408450704,
+                  3.8661971830985915
+                ],
+                [
+                  7.822535211267605,
+                  4.03943661971831
+                ],
+                [
+                  7.814084507042254,
+                  4.208450704225352
+                ],
+                [
+                  7.79718309859155,
+                  4.370422535211268
+                ],
+                [
+                  7.767605633802817,
+                  4.5366197183098596
+                ],
+                [
+                  7.732394366197183,
+                  4.7
+                ],
+                [
+                  7.68169014084507,
+                  4.871830985915493
+                ],
+                [
+                  7.621126760563381,
+                  5.040845070422535
+                ],
+                [
+                  7.552112676056338,
+                  5.207042253521127
+                ],
+                [
+                  7.471830985915493,
+                  5.367605633802817
+                ],
+                [
+                  7.383098591549296,
+                  5.523943661971831
+                ],
+                [
+                  7.285915492957747,
+                  5.674647887323943
+                ],
+                [
+                  7.173239436619719,
+                  5.8154929577464785
+                ],
+                [
+                  7.081690140845071,
+                  5.919718309859155
+                ],
+                [
+                  6.96056338028169,
+                  6.03943661971831
+                ],
+                [
+                  6.838028169014085,
+                  6.149295774647888
+                ],
+                [
+                  6.492957746478873,
+                  6.374647887323944
+                ],
+                [
+                  6.343661971830986,
+                  6.433802816901409
+                ],
+                [
+                  6.253521126760563,
+                  6.457746478873239
+                ],
+                [
+                  4.090140845070422,
+                  6.454929577464789
+                ],
+                [
+                  3.8422535211267608,
+                  6.425352112676056
+                ],
+                [
+                  3.63943661971831,
+                  6.367605633802817
+                ],
+                [
+                  3.3661971830985915,
+                  6.235211267605634
+                ],
+                [
+                  3.132394366197183,
+                  6.080281690140845
+                ],
+                [
+                  2.988732394366197,
+                  5.970422535211267
+                ],
+                [
+                  2.8563380281690143,
+                  5.846478873239437
+                ],
+                [
+                  2.732394366197183,
+                  5.714084507042253
+                ],
+                [
+                  2.636619718309859,
+                  5.590140845070422
+                ],
+                [
+                  2.5605633802816903,
+                  5.484507042253521
+                ],
+                [
+                  2.463380281690141,
+                  5.330985915492958
+                ],
+                [
+                  2.37887323943662,
+                  5.170422535211268
+                ],
+                [
+                  2.308450704225352,
+                  5.01830985915493
+                ],
+                [
+                  2.243661971830986,
+                  4.849295774647888
+                ],
+                [
+                  2.1901408450704225,
+                  4.676056338028169
+                ],
+                [
+                  2.147887323943662,
+                  4.504225352112676
+                ],
+                [
+                  2.1154929577464787,
+                  4.325352112676057
+                ],
+                [
+                  2.0943661971830987,
+                  4.146478873239436
+                ],
+                [
+                  2.084507042253521,
+                  3.9676056338028167
+                ],
+                [
+                  2.0859154929577466,
+                  3.788732394366197
+                ],
+                [
+                  2.0985915492957745,
+                  3.6098591549295773
+                ],
+                [
+                  2.1225352112676057,
+                  3.432394366197183
+                ],
+                [
+                  2.1535211267605634,
+                  3.2549295774647886
+                ],
+                [
+                  2.1971830985915495,
+                  3.0788732394366196
+                ],
+                [
+                  2.249295774647887,
+                  2.9056338028169013
+                ],
+                [
+                  2.3112676056338026,
+                  2.7352112676056337
+                ],
+                [
+                  2.3830985915492957,
+                  2.5690140845070424
+                ],
+                [
+                  2.463380281690141,
+                  2.407042253521127
+                ],
+                [
+                  2.5535211267605633,
+                  2.250704225352113
+                ],
+                [
+                  2.652112676056338,
+                  2.1
+                ],
+                [
+                  2.759154929577465,
+                  1.9549295774647888
+                ],
+                [
+                  3.052112676056338,
+                  1.6140845070422536
+                ],
+                [
+                  3.1253521126760564,
+                  1.564788732394366
+                ],
+                [
+                  3.164788732394366,
+                  1.5450704225352112
+                ],
+                [
+                  3.1859154929577467,
+                  1.5394366197183098
+                ],
+                [
+                  3.202816901408451,
+                  1.5450704225352112
+                ]
+              ],
+              [
+                [
+                  3.2084507042253523,
+                  1.552112676056338
+                ],
+                [
+                  3.2014084507042253,
+                  1.5577464788732394
+                ],
+                [
+                  3.1887323943661974,
+                  1.5577464788732394
+                ],
+                [
+                  3.1802816901408453,
+                  1.5549295774647887
+                ],
+                [
+                  3.183098591549296,
+                  1.5492957746478873
+                ],
+                [
+                  3.2098591549295774,
+                  1.5380281690140845
+                ],
+                [
+                  3.4422535211267604,
+                  1.5394366197183098
+                ],
+                [
+                  3.5183098591549298,
+                  1.547887323943662
+                ],
+                [
+                  3.5605633802816903,
+                  1.5577464788732394
+                ],
+                [
+                  3.6422535211267606,
+                  1.5929577464788733
+                ],
+                [
+                  3.6802816901408453,
+                  1.6126760563380282
+                ]
+              ],
+              [
+                [
+                  5.623943661971831,
+                  1.7422535211267605
+                ],
+                [
+                  5.877464788732395,
+                  1.5901408450704226
+                ],
+                [
+                  5.949295774647887,
+                  1.5619718309859154
+                ],
+                [
+                  6.06056338028169,
+                  1.5380281690140845
+                ],
+                [
+                  6.736619718309859,
+                  1.5464788732394366
+                ],
+                [
+                  6.969014084507042,
+                  1.5887323943661973
+                ],
+                [
+                  7.070422535211268,
+                  1.6267605633802817
+                ],
+                [
+                  7.32112676056338,
+                  1.795774647887324
+                ],
+                [
+                  7.467605633802817,
+                  1.9225352112676057
+                ],
+                [
+                  7.590140845070422,
+                  2.0535211267605633
+                ],
+                [
+                  7.707042253521127,
+                  2.1901408450704225
+                ],
+                [
+                  7.811267605633803,
+                  2.3366197183098594
+                ],
+                [
+                  7.898591549295775,
+                  2.4690140845070423
+                ],
+                [
+                  7.988732394366197,
+                  2.623943661971831
+                ],
+                [
+                  8.067605633802817,
+                  2.784507042253521
+                ],
+                [
+                  8.188732394366196,
+                  3.0943661971830987
+                ],
+                [
+                  8.278873239436619,
+                  3.4746478873239437
+                ],
+                [
+                  8.32394366197183,
+                  3.897183098591549
+                ],
+                [
+                  8.309859154929578,
+                  4.319718309859155
+                ],
+                [
+                  8.192957746478873,
+                  4.911267605633803
+                ],
+                [
+                  8.01549295774648,
+                  5.397183098591549
+                ],
+                [
+                  7.940845070422535,
+                  5.56056338028169
+                ],
+                [
+                  7.856338028169014,
+                  5.719718309859155
+                ],
+                [
+                  7.759154929577464,
+                  5.871830985915493
+                ],
+                [
+                  7.674647887323943,
+                  5.994366197183099
+                ],
+                [
+                  7.561971830985915,
+                  6.135211267605634
+                ],
+                [
+                  7.333802816901408,
+                  6.349295774647888
+                ],
+                [
+                  7.27887323943662,
+                  6.390140845070422
+                ],
+                [
+                  7.17887323943662,
+                  6.443661971830986
+                ],
+                [
+                  7.136619718309859,
+                  6.46056338028169
+                ],
+                [
+                  6.618309859154929,
+                  6.46056338028169
+                ],
+                [
+                  6.540845070422535,
+                  6.450704225352113
+                ],
+                [
+                  6.467605633802817,
+                  6.430985915492958
+                ],
+                [
+                  6.433802816901409,
+                  6.415492957746479
+                ],
+                [
+                  6.402816901408451,
+                  6.397183098591549
+                ],
+                [
+                  6.377464788732395,
+                  6.373239436619718
+                ]
+              ],
+              [
+                [
+                  6.594366197183098,
+                  1.8380281690140845
+                ],
+                [
+                  6.602816901408451,
+                  1.7450704225352112
+                ],
+                [
+                  6.612676056338028,
+                  1.704225352112676
+                ],
+                [
+                  6.628169014084507,
+                  1.667605633802817
+                ],
+                [
+                  6.649295774647888,
+                  1.6380281690140845
+                ],
+                [
+                  6.676056338028169,
+                  1.6126760563380282
+                ],
+                [
+                  6.705633802816902,
+                  1.591549295774648
+                ],
+                [
+                  6.73943661971831,
+                  1.5746478873239436
+                ],
+                [
+                  6.809859154929577,
+                  1.552112676056338
+                ],
+                [
+                  6.884507042253521,
+                  1.5380281690140845
+                ],
+                [
+                  7.307042253521127,
+                  1.5436619718309859
+                ],
+                [
+                  7.51830985915493,
+                  1.5774647887323943
+                ],
+                [
+                  7.642253521126761,
+                  1.619718309859155
+                ],
+                [
+                  7.892957746478873,
+                  1.7887323943661972
+                ],
+                [
+                  8.03661971830986,
+                  1.9183098591549297
+                ],
+                [
+                  8.292957746478873,
+                  2.2183098591549295
+                ],
+                [
+                  8.388732394366198,
+                  2.363380281690141
+                ],
+                [
+                  8.459154929577466,
+                  2.5690140845070424
+                ],
+                [
+                  8.446478873239437,
+                  5.273239436619718
+                ],
+                [
+                  8.414084507042254,
+                  5.484507042253521
+                ],
+                [
+                  8.30281690140845,
+                  5.792957746478873
+                ],
+                [
+                  8.06056338028169,
+                  6.192957746478873
+                ],
+                [
+                  7.897183098591549,
+                  6.380281690140845
+                ],
+                [
+                  7.804225352112676,
+                  6.44225352112676
+                ],
+                [
+                  7.761971830985916,
+                  6.46056338028169
+                ],
+                [
+                  7.5366197183098596,
+                  6.46056338028169
+                ],
+                [
+                  7.459154929577465,
+                  6.450704225352113
+                ],
+                [
+                  7.385915492957746,
+                  6.430985915492958
+                ],
+                [
+                  7.352112676056338,
+                  6.415492957746479
+                ],
+                [
+                  7.32112676056338,
+                  6.397183098591549
+                ],
+                [
+                  7.295774647887324,
+                  6.373239436619718
+                ]
+              ],
+              [
+                [
+                  7.208450704225352,
+                  1.8394366197183099
+                ],
+                [
+                  7.209859154929577,
+                  1.7450704225352112
+                ],
+                [
+                  7.216901408450704,
+                  1.704225352112676
+                ],
+                [
+                  7.229577464788733,
+                  1.6690140845070423
+                ],
+                [
+                  7.250704225352113,
+                  1.6380281690140845
+                ],
+                [
+                  7.276056338028169,
+                  1.6126760563380282
+                ],
+                [
+                  7.305633802816901,
+                  1.591549295774648
+                ],
+                [
+                  7.33943661971831,
+                  1.5746478873239436
+                ],
+                [
+                  7.409859154929578,
+                  1.552112676056338
+                ],
+                [
+                  7.484507042253521,
+                  1.5380281690140845
+                ],
+                [
+                  7.907042253521126,
+                  1.5450704225352112
+                ],
+                [
+                  8.11830985915493,
+                  1.5845070422535212
+                ],
+                [
+                  8.2,
+                  1.6140845070422536
+                ],
+                [
+                  8.36056338028169,
+                  1.7211267605633802
+                ],
+                [
+                  8.392957746478872,
+                  1.7507042253521128
+                ],
+                [
+                  8.429577464788732,
+                  1.804225352112676
+                ],
+                [
+                  8.45774647887324,
+                  1.8633802816901408
+                ],
+                [
+                  8.46056338028169,
+                  1.9056338028169013
+                ],
+                [
+                  8.459154929577466,
+                  1.9056338028169013
+                ],
+                [
+                  8.449295774647887,
+                  1.980281690140845
+                ],
+                [
+                  8.43943661971831,
+                  2.015492957746479
+                ],
+                [
+                  8.426760563380281,
+                  2.046478873239437
+                ],
+                [
+                  8.409859154929578,
+                  2.067605633802817
+                ]
+              ],
+              [
+                [
+                  7.930985915492958,
+                  1.723943661971831
+                ],
+                [
+                  7.869014084507042,
+                  1.667605633802817
+                ],
+                [
+                  7.850704225352112,
+                  1.6408450704225352
+                ],
+                [
+                  7.846478873239437,
+                  1.6169014084507043
+                ],
+                [
+                  7.856338028169014,
+                  1.5943661971830987
+                ],
+                [
+                  7.877464788732395,
+                  1.5774647887323943
+                ],
+                [
+                  7.905633802816902,
+                  1.5633802816901408
+                ],
+                [
+                  8.009859154929577,
+                  1.5380281690140845
+                ],
+                [
+                  8.326760563380281,
+                  1.5422535211267605
+                ],
+                [
+                  8.390140845070423,
+                  1.552112676056338
+                ],
+                [
+                  8.428169014084506,
+                  1.5718309859154929
+                ],
+                [
+                  8.44225352112676,
+                  1.5887323943661973
+                ],
+                [
+                  8.459154929577466,
+                  1.6267605633802817
+                ],
+                [
+                  8.449295774647887,
+                  1.7394366197183098
+                ],
+                [
+                  8.433802816901409,
+                  1.8126760563380282
+                ],
+                [
+                  8.409859154929578,
+                  1.884507042253521
+                ]
+              ],
+              [
+                [
+                  8.225352112676056,
+                  4.912676056338028
+                ],
+                [
+                  8.356338028169015,
+                  5.053521126760564
+                ],
+                [
+                  8.4,
+                  5.115492957746479
+                ],
+                [
+                  8.432394366197183,
+                  5.1845070422535215
+                ],
+                [
+                  8.450704225352112,
+                  5.25774647887324
+                ],
+                [
+                  8.46056338028169,
+                  5.333802816901408
+                ],
+                [
+                  8.453521126760563,
+                  5.967605633802817
+                ],
+                [
+                  8.426760563380281,
+                  6.136619718309859
+                ],
+                [
+                  8.385915492957746,
+                  6.261971830985916
+                ],
+                [
+                  8.312676056338027,
+                  6.374647887323944
+                ],
+                [
+                  8.298591549295775,
+                  6.391549295774648
+                ],
+                [
+                  8.205633802816902,
+                  6.453521126760563
+                ],
+                [
+                  8.183098591549296,
+                  6.46056338028169
+                ],
+                [
+                  8.11549295774648,
+                  6.46056338028169
+                ],
+                [
+                  8.043661971830986,
+                  6.449295774647887
+                ],
+                [
+                  8.02112676056338,
+                  6.438028169014085
+                ]
+              ],
+              [
+                [
+                  8.314084507042253,
+                  6.063380281690141
+                ],
+                [
+                  8.373239436619718,
+                  6.004225352112676
+                ],
+                [
+                  8.4,
+                  5.987323943661972
+                ],
+                [
+                  8.42112676056338,
+                  5.985915492957746
+                ],
+                [
+                  8.43661971830986,
+                  5.998591549295774
+                ],
+                [
+                  8.447887323943663,
+                  6.022535211267606
+                ],
+                [
+                  8.46056338028169,
+                  6.084507042253521
+                ],
+                [
+                  8.45774647887324,
+                  6.316901408450704
+                ],
+                [
+                  8.447887323943663,
+                  6.380281690140845
+                ],
+                [
+                  8.43943661971831,
+                  6.401408450704225
+                ],
+                [
+                  8.414084507042254,
+                  6.438028169014085
+                ],
+                [
+                  8.395774647887324,
+                  6.452112676056338
+                ],
+                [
+                  8.373239436619718,
+                  6.459154929577465
+                ],
+                [
+                  8.257746478873239,
+                  6.449295774647887
+                ],
+                [
+                  8.183098591549296,
+                  6.433802816901409
+                ],
+                [
+                  8.111267605633802,
+                  6.407042253521126
+                ]
+              ],
+              [
+                [
+                  4.336619718309859,
+                  6.252112676056338
+                ],
+                [
+                  4.163380281690141,
+                  6.378873239436619
+                ],
+                [
+                  4.095774647887324,
+                  6.418309859154929
+                ],
+                [
+                  4.025352112676057,
+                  6.443661971830986
+                ],
+                [
+                  3.915492957746479,
+                  6.46056338028169
+                ],
+                [
+                  3.307042253521127,
+                  6.452112676056338
+                ],
+                [
+                  3.0816901408450703,
+                  6.409859154929578
+                ],
+                [
+                  2.991549295774648,
+                  6.380281690140845
+                ],
+                [
+                  2.7070422535211267,
+                  6.215492957746479
+                ],
+                [
+                  2.5380281690140847,
+                  6.084507042253521
+                ],
+                [
+                  2.4,
+                  5.967605633802817
+                ],
+                [
+                  2.2732394366197184,
+                  5.838028169014085
+                ],
+                [
+                  2.156338028169014,
+                  5.698591549295775
+                ],
+                [
+                  2.067605633802817,
+                  5.573239436619718
+                ],
+                [
+                  1.9943661971830986,
+                  5.456338028169014
+                ],
+                [
+                  1.7774647887323944,
+                  5.043661971830986
+                ],
+                [
+                  1.6450704225352113,
+                  4.669014084507042
+                ],
+                [
+                  1.5690140845070422,
+                  4.21830985915493
+                ],
+                [
+                  1.5394366197183098,
+                  3.3845070422535213
+                ],
+                [
+                  1.576056338028169,
+                  2.956338028169014
+                ],
+                [
+                  1.623943661971831,
+                  2.730985915492958
+                ],
+                [
+                  1.7140845070422535,
+                  2.476056338028169
+                ],
+                [
+                  1.9154929577464788,
+                  2.064788732394366
+                ],
+                [
+                  2.016901408450704,
+                  1.9154929577464788
+                ],
+                [
+                  2.249295774647887,
+                  1.6098591549295775
+                ],
+                [
+                  2.3225352112676054,
+                  1.5591549295774647
+                ],
+                [
+                  2.3619718309859157,
+                  1.5394366197183098
+                ],
+                [
+                  2.4380281690140846,
+                  1.547887323943662
+                ],
+                [
+                  2.480281690140845,
+                  1.5577464788732394
+                ],
+                [
+                  2.5211267605633805,
+                  1.5732394366197182
+                ],
+                [
+                  2.5605633802816903,
+                  1.5943661971830987
+                ],
+                [
+                  2.591549295774648,
+                  1.6183098591549296
+                ]
+              ],
+              [
+                [
+                  3.408450704225352,
+                  6.164788732394366
+                ],
+                [
+                  3.426760563380282,
+                  6.283098591549296
+                ],
+                [
+                  3.423943661971831,
+                  6.31830985915493
+                ],
+                [
+                  3.4140845070422534,
+                  6.347887323943662
+                ],
+                [
+                  3.395774647887324,
+                  6.374647887323944
+                ],
+                [
+                  3.371830985915493,
+                  6.398591549295775
+                ],
+                [
+                  3.3422535211267608,
+                  6.416901408450705
+                ],
+                [
+                  3.3098591549295775,
+                  6.432394366197183
+                ],
+                [
+                  3.23943661971831,
+                  6.450704225352113
+                ],
+                [
+                  3.1661971830985913,
+                  6.46056338028169
+                ],
+                [
+                  2.7380281690140844,
+                  6.453521126760563
+                ],
+                [
+                  2.4901408450704223,
+                  6.408450704225352
+                ],
+                [
+                  2.37887323943662,
+                  6.367605633802817
+                ],
+                [
+                  2.064788732394366,
+                  6.16056338028169
+                ],
+                [
+                  1.9732394366197183,
+                  6.084507042253521
+                ],
+                [
+                  1.7774647887323944,
+                  5.892957746478873
+                ],
+                [
+                  1.6267605633802817,
+                  5.711267605633803
+                ],
+                [
+                  1.5690140845070422,
+                  5.608450704225352
+                ],
+                [
+                  1.5436619718309859,
+                  5.543661971830986
+                ],
+                [
+                  1.5394366197183098,
+                  5.52112676056338
+                ],
+                [
+                  1.5394366197183098,
+                  5.047887323943662
+                ],
+                [
+                  1.5464788732394366,
+                  4.970422535211267
+                ],
+                [
+                  1.564788732394366,
+                  4.897183098591549
+                ],
+                [
+                  1.5788732394366196,
+                  4.863380281690141
+                ],
+                [
+                  1.595774647887324,
+                  4.835211267605634
+                ],
+                [
+                  1.615492957746479,
+                  4.816901408450704
+                ]
+              ],
+              [
+                [
+                  2.797183098591549,
+                  6.211267605633803
+                ],
+                [
+                  2.8647887323943664,
+                  6.3
+                ],
+                [
+                  2.876056338028169,
+                  6.328169014084507
+                ],
+                [
+                  2.876056338028169,
+                  6.354929577464789
+                ],
+                [
+                  2.863380281690141,
+                  6.378873239436619
+                ],
+                [
+                  2.8422535211267608,
+                  6.4
+                ],
+                [
+                  2.815492957746479,
+                  6.418309859154929
+                ],
+                [
+                  2.784507042253521,
+                  6.432394366197183
+                ],
+                [
+                  2.7140845070422537,
+                  6.450704225352113
+                ],
+                [
+                  2.640845070422535,
+                  6.46056338028169
+                ],
+                [
+                  2.167605633802817,
+                  6.453521126760563
+                ],
+                [
+                  2.0323943661971833,
+                  6.433802816901409
+                ],
+                [
+                  1.8746478873239436,
+                  6.391549295774648
+                ],
+                [
+                  1.791549295774648,
+                  6.352112676056338
+                ],
+                [
+                  1.6183098591549296,
+                  6.230985915492957
+                ],
+                [
+                  1.5732394366197182,
+                  6.176056338028169
+                ],
+                [
+                  1.5394366197183098,
+                  6.115492957746479
+                ],
+                [
+                  1.5464788732394366,
+                  6.038028169014084
+                ],
+                [
+                  1.5549295774647887,
+                  6.002816901408451
+                ],
+                [
+                  1.5676056338028168,
+                  5.970422535211267
+                ],
+                [
+                  1.5845070422535212,
+                  5.949295774647887
+                ]
+              ],
+              [
+                [
+                  2.1056338028169015,
+                  6.2873239436619714
+                ],
+                [
+                  2.1901408450704225,
+                  6.356338028169014
+                ],
+                [
+                  2.2056338028169016,
+                  6.377464788732395
+                ],
+                [
+                  2.2070422535211267,
+                  6.398591549295775
+                ],
+                [
+                  2.195774647887324,
+                  6.416901408450705
+                ],
+                [
+                  2.1732394366197183,
+                  6.430985915492958
+                ],
+                [
+                  2.1450704225352113,
+                  6.44225352112676
+                ],
+                [
+                  2.0408450704225354,
+                  6.46056338028169
+                ],
+                [
+                  1.7253521126760563,
+                  6.457746478873239
+                ],
+                [
+                  1.6352112676056338,
+                  6.443661971830986
+                ],
+                [
+                  1.5929577464788733,
+                  6.423943661971831
+                ],
+                [
+                  1.5732394366197182,
+                  6.411267605633803
+                ],
+                [
+                  1.5422535211267605,
+                  6.376056338028169
+                ],
+                [
+                  1.5507042253521126,
+                  6.3605633802816905
+                ]
+              ],
+              [
+                [
+                  1.5633802816901408,
+                  6.357746478873239
+                ],
+                [
+                  1.580281690140845,
+                  6.366197183098592
+                ],
+                [
+                  1.6169014084507043,
+                  6.402816901408451
+                ],
+                [
+                  1.6253521126760564,
+                  6.42112676056338
+                ],
+                [
+                  1.6211267605633803,
+                  6.433802816901409
+                ],
+                [
+                  1.5929577464788733,
+                  6.446478873239436
+                ],
+                [
+                  1.5746478873239436,
+                  6.432394366197183
+                ],
+                [
+                  1.5591549295774647,
+                  6.414084507042253
+                ],
+                [
+                  1.5464788732394366,
+                  6.3
+                ],
+                [
+                  1.547887323943662,
+                  6.222535211267606
+                ],
+                [
+                  1.5591549295774647,
+                  6.147887323943662
+                ]
+              ],
+              [
+                [
+                  1.7253521126760563,
+                  3.453521126760563
+                ],
+                [
+                  1.6873239436619718,
+                  3.3732394366197185
+                ],
+                [
+                  1.5887323943661973,
+                  3.1943661971830988
+                ],
+                [
+                  1.5732394366197182,
+                  3.156338028169014
+                ],
+                [
+                  1.5380281690140845,
+                  3.016901408450704
+                ],
+                [
+                  1.5492957746478873,
+                  2.0253521126760563
+                ],
+                [
+                  1.5929577464788733,
+                  1.7774647887323944
+                ],
+                [
+                  1.6253521126760564,
+                  1.6915492957746479
+                ],
+                [
+                  1.6746478873239437,
+                  1.615492957746479
+                ],
+                [
+                  1.7070422535211267,
+                  1.5830985915492957
+                ],
+                [
+                  1.763380281690141,
+                  1.5464788732394366
+                ],
+                [
+                  1.7845070422535212,
+                  1.5394366197183098
+                ],
+                [
+                  1.8535211267605634,
+                  1.547887323943662
+                ],
+                [
+                  1.876056338028169,
+                  1.5591549295774647
+                ]
+              ],
+              [
+                [
+                  1.6830985915492958,
+                  1.8873239436619718
+                ],
+                [
+                  1.615492957746479,
+                  1.9704225352112676
+                ],
+                [
+                  1.595774647887324,
+                  1.9859154929577465
+                ],
+                [
+                  1.5774647887323943,
+                  1.9830985915492958
+                ],
+                [
+                  1.5633802816901408,
+                  1.963380281690141
+                ],
+                [
+                  1.5380281690140845,
+                  1.8915492957746478
+                ],
+                [
+                  1.5408450704225352,
+                  1.643661971830986
+                ],
+                [
+                  1.5436619718309859,
+                  1.6211267605633803
+                ],
+                [
+                  1.5507042253521126,
+                  1.5985915492957747
+                ],
+                [
+                  1.5788732394366196,
+                  1.564788732394366
+                ],
+                [
+                  1.5971830985915494,
+                  1.552112676056338
+                ],
+                [
+                  1.6169014084507043,
+                  1.5436619718309859
+                ],
+                [
+                  1.6338028169014085,
+                  1.5422535211267605
+                ]
+              ],
+              [
+                [
+                  1.6380281690140845,
+                  1.5422535211267605
+                ],
+                [
+                  1.6225352112676057,
+                  1.536619718309859
+                ],
+                [
+                  1.6211267605633803,
+                  1.5267605633802817
+                ],
+                [
+                  1.63943661971831,
+                  1.5014084507042254
+                ],
+                [
+                  8.361971830985915,
+                  1.5028169014084507
+                ],
+                [
+                  8.398591549295775,
+                  1.5112676056338028
+                ],
+                [
+                  8.43943661971831,
+                  1.532394366197183
+                ],
+                [
+                  8.467605633802817,
+                  1.56056338028169
+                ],
+                [
+                  8.487323943661972,
+                  1.595774647887324
+                ],
+                [
+                  8.498591549295774,
+                  1.6408450704225352
+                ],
+                [
+                  8.497183098591549,
+                  6.361971830985915
+                ],
+                [
+                  8.490140845070423,
+                  6.397183098591549
+                ],
+                [
+                  8.467605633802817,
+                  6.43943661971831
+                ],
+                [
+                  8.43943661971831,
+                  6.467605633802817
+                ],
+                [
+                  8.404225352112675,
+                  6.487323943661972
+                ],
+                [
+                  8.359154929577464,
+                  6.498591549295774
+                ],
+                [
+                  1.6380281690140845,
+                  6.497183098591549
+                ],
+                [
+                  1.6014084507042254,
+                  6.488732394366197
+                ],
+                [
+                  1.5661971830985915,
+                  6.471830985915493
+                ],
+                [
+                  1.5338028169014084,
+                  6.44225352112676
+                ],
+                [
+                  1.5098591549295775,
+                  6.394366197183099
+                ],
+                [
+                  1.5014084507042254,
+                  6.361971830985915
+                ],
+                [
+                  1.5028169014084507,
+                  1.6380281690140845
+                ],
+                [
+                  1.5112676056338028,
+                  1.6014084507042254
+                ],
+                [
+                  1.5352112676056338,
+                  1.5577464788732394
+                ],
+                [
+                  1.564788732394366,
+                  1.5295774647887324
+                ],
+                [
+                  1.595774647887324,
+                  1.5126760563380282
+                ],
+                [
+                  1.6380281690140845,
+                  1.5014084507042254
+                ],
+                [
+                  1.63943661971831,
+                  1.5014084507042254
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "pattern_center": {
+      "title": "圖樣中心 XY",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -10000,
+        "maximum": 10000
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "default": [
+        5,
+        6
+      ]
+    },
+    "split_angle": {
+      "title": "淺陡分界角 °",
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 89.9,
+      "default": 30
+    },
+    "arc_center": {
+      "title": "刀心圓弧中心 XY",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -10000,
+        "maximum": 10000
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "default": [
+        0,
+        0
+      ]
+    },
+    "sweep_deg": {
+      "title": "有號掃掠角 °",
+      "type": "number",
+      "minimum": -360,
+      "maximum": 360,
+      "default": 270
+    },
+    "arc_start_deg": {
+      "title": "起始角 °",
+      "type": "number",
+      "minimum": -360,
+      "maximum": 360,
+      "default": 0
+    },
+    "native_contact_rows": {
+      "title": "原生面接觸點與法線",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 341,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 1022,
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            }
+          }
+        }
+      },
+      "default": [
+        [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          [
+            [
+              2,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ]
+        ]
+      ]
+    },
+    "native_clearance_z": {
+      "title": "原生面連接高度 Z (mm)",
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000,
+      "default": 12
+    },
+    "native_step_mm": {
+      "title": "跨距 (mm)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 0.5
+    },
+    "native_source": {
+      "title": "原生面來源",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_name": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "face": {
+          "type": "string",
+          "pattern": "^Face[1-9][0-9]{0,4}$"
+        },
+        "surface_type": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "axis_search": {"type": "boolean"},
+        "link_search": {"type": "boolean"},
+        "link_axis_search": {"type": "boolean"},
+        "fixture_bounds_mm": {
+          "type":"array", "maxItems":64,
+          "items":{"type":"array", "minItems":2, "maxItems":2,
+            "items":{"type":"array", "minItems":3, "maxItems":3,
+              "items":{"type":"number", "minimum":-1000000, "maximum":1000000}}}
+        },
+        "link_side_mm": {"type":"number", "minimum":0.1, "maximum":500},
+        "link_max_turns": {"type":"integer", "minimum":1, "maximum":6},
+        "access_links": {
+          "type":"array", "minItems":1, "maxItems":341,
+          "items":{"type":"array", "minItems":2, "maxItems":2,
+            "items":{"type":"array", "maxItems":8,
+              "items":{"type":"array", "minItems":3, "maxItems":3,
+                "items":{"type":"number", "minimum":-100000, "maximum":100000}}}}
+        },
+        "access_axes": {
+          "type":"array", "minItems":1, "maxItems":341,
+          "items":{"type":"array", "minItems":2, "maxItems":2,
+            "items":{"type":"array", "maxItems":8,
+              "items":{"type":"array", "minItems":3, "maxItems":3,
+                "items":{"type":"number", "minimum":-1.000000001, "maximum":1.000000001}}}}
+        },
+        "ball_center_interpolation": {"type": "boolean"},
+        "initial_ac_deg": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "number", "minimum": -10000, "maximum": 10000}
+        },
+        "machine_travel": {
+          "type": "object", "additionalProperties": false,
+          "required": ["origin_mm", "pivot_mm", "limits", "park"],
+          "properties": {
+            "origin_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number"}},
+            "pivot_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number"}},
+            "park": {"type":"array", "minItems":5, "maxItems":5, "items":{"type":"number"}},
+            "limits": {"type":"array", "minItems":5, "maxItems":5,
+              "items":{"type":"array", "minItems":2, "maxItems":2, "items":{"type":"number"}}}
+          }
+        },
+        "cavity_tool": {
+          "type": "object",
+          "required": ["stickout_mm", "holder_diameter_mm", "holder_length_mm"],
+          "additionalProperties": false,
+          "properties": {
+            "stickout_mm": {"type": "number", "minimum": 0.01, "maximum": 10000},
+            "holder_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 10000},
+            "holder_length_mm": {"type": "number", "minimum": 0.01, "maximum": 10000}
+          }
+        },
+        "rest_axial": {
+          "type": "object", "additionalProperties": false,
+          "required": ["tool", "rows", "bounds_mm"],
+          "properties": {
+            "tool": {
+              "type":"object", "additionalProperties":false,
+              "required":["stickout_mm", "holder_diameter_mm", "holder_length_mm"],
+              "properties":{
+                "stickout_mm":{"type":"number", "minimum":0.01, "maximum":10000},
+                "holder_diameter_mm":{"type":"number", "minimum":0.01, "maximum":10000},
+                "holder_length_mm":{"type":"number", "minimum":0.01, "maximum":10000}
+              }
+            },
+            "bounds_mm": {"type":"array", "minItems":2, "maxItems":2,
+              "items":{"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number"}}},
+            "rows": {"type":"array", "minItems":1, "maxItems":4000,
+              "items":{"type":"array", "minItems":2, "maxItems":4000,
+                "items":{"type":"array", "maxItems":6, "items":{"type":"number"}}}}
+          }
+        },
+        "cavity_bounds_mm": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+        },
+        "model_origin_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100000,
+            "maximum": 100000
+          }
+        },
+        "model_axes": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number",
+              "minimum": -1.000000001,
+              "maximum": 1.000000001
+            }
+          }
+        },
+        "exchange_placement": {
+          "type": "object",
+          "properties": {
+            "rotation": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number",
+                  "minimum": -1.000000001,
+                  "maximum": 1.000000001
+                }
+              }
+            },
+            "offset_mm": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              }
+            }
+          },
+          "required": [
+            "rotation",
+            "offset_mm"
+          ],
+          "additionalProperties": false
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "dia",
+            "allow",
+            "chord",
+            "safe",
+            "step"
+          ],
+          "properties": {
+            "dia": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10000
+            },
+            "allow": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "chord": {
+              "type": "number",
+              "minimum": 0.0001,
+              "maximum": 1
+            },
+            "safe": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 10000
+            },
+            "step": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 10000
+            }
+          }
+        }
+      },
+      "default": {
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "source_name": "example.step",
+        "face": "Face1",
+        "surface_type": "example",
+        "model_origin_mm": [
+          0,
+          0,
+          0
+        ],
+        "model_axes": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "exchange_placement": {
+          "rotation": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "offset_mm": [
+            0,
+            0,
+            0
+          ]
+        },
+        "settings": {
+          "dia": 4,
+          "allow": 0,
+          "safe": 4,
+          "chord": 0.01,
+          "step": 0.5
+        }
+      },
+      "required": [
+        "sha256",
+        "source_name",
+        "face",
+        "surface_type",
+        "model_origin_mm",
+        "model_axes",
+        "exchange_placement",
+        "settings"
+      ]
+    },
+    "rest_mode": {
+      "title": "清角方式",
+      "type": "string",
+      "enum": [
+        "pencil",
+        "multi"
+      ],
+      "default": "pencil",
+      "x-labels": {
+        "pencil": "一刀清角",
+        "multi": "多刀清角"
+      }
+    },
+    "rest_min": {
+      "title": "最小殘料厚度 (mm)",
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 5,
+      "default": 0.02
+    }
+  },
+  "common": {
+    "version": {
+      "const": 1
+    },
+    "method": {},
+    "parameters": {},
+    "post": {
+      "enum": [
+        "linuxcnc",
+        "fanuc",
+        "siemens",
+        "mitsubishi",
+        "grbl"
+      ]
+    },
+    "feed_mm_min": {
+      "title": "切削進給 (mm/min)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 240
+    },
+    "entry_feed_mm_min": {
+      "title": "入刀進給 (mm/min)",
+      "type": "number",
+      "minimum": 0.01,
+      "maximum": 10000,
+      "default": 80
+    },
+    "spindle_rpm": {
+      "title": "主軸轉速 (rpm)",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 3000
+    }
+  },
+  "methods": {
+    "face": {
+      "family": 1,
+      "label": "矩形面銑",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "floor",
+        "safe"
+      ],
+      "routine": "planar",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "矩形工件，平底中心切削立銑刀。島嶼以矩形框輸入。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "rect_profile": {
+      "family": 1,
+      "label": "矩形內外輪廓",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "side",
+        "floor",
+        "offset",
+        "safe"
+      ],
+      "routine": "planar",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "矩形工件，平底中心切削立銑刀。島嶼以矩形框輸入。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "pocket": {
+      "family": 1,
+      "label": "封閉帶島口袋",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe",
+        "islands"
+      ],
+      "routine": "planar",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "矩形工件，平底中心切削立銑刀。島嶼以矩形框輸入。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "open_pocket": {
+      "family": 1,
+      "label": "開口帶島口袋",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe",
+        "islands"
+      ],
+      "routine": "planar",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "矩形工件，平底中心切削立銑刀。島嶼以矩形框輸入。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "slot": {
+      "family": 1,
+      "label": "直線寬槽與鍵槽",
+      "fields": [
+        "dia",
+        "length",
+        "channel",
+        "depth",
+        "down",
+        "step",
+        "safe"
+      ],
+      "routine": "slot",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "直槽與圓端鍵槽，使用平底中心切削立銑刀。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "engrave": {
+      "family": 1,
+      "label": "V 刀變深刻字",
+      "fields": [
+        "width_path",
+        "angle",
+        "safe"
+      ],
+      "routine": "engrave",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "V 形刀沿折線走刀，各頂點線寬決定刀尖深度。",
+      "tool_role": "form"
+    },
+    "chamfer": {
+      "family": 1,
+      "label": "直邊倒角",
+      "fields": [
+        "path",
+        "angle",
+        "bevel",
+        "safe"
+      ],
+      "routine": "edge",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "直線稜邊與角度相符的錐刀。",
+      "tool_role": "form"
+    },
+    "deburr": {
+      "family": 1,
+      "label": "直邊去毛邊",
+      "fields": [
+        "path",
+        "angle",
+        "bevel",
+        "safe"
+      ],
+      "routine": "edge",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "直線稜邊與角度相符的錐刀。",
+      "tool_role": "form"
+    },
+    "t_slot": {
+      "family": 1,
+      "label": "開口 T 形槽",
+      "fields": [
+        "length",
+        "dia",
+        "neck",
+        "opening",
+        "lip",
+        "head_h",
+        "safe"
+      ],
+      "routine": "form_slot",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "兩端開放且已預開槽，由毛坯端面外側進出。須配合指定刀頭及刀頸。",
+      "tool_role": "form"
+    },
+    "dovetail": {
+      "family": 1,
+      "label": "開口燕尾槽",
+      "fields": [
+        "length",
+        "dia",
+        "neck",
+        "opening",
+        "lip",
+        "head_h",
+        "safe",
+        "flank"
+      ],
+      "routine": "form_slot",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "兩端開放且已預開槽，由毛坯端面外側進出。須配合指定刀頭及刀頸。",
+      "tool_role": "form"
+    },
+    "spot": {
+      "family": 2,
+      "label": "定點鑽",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "dia",
+        "angle"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "angle": 90
+      },
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "drill": {
+      "family": 2,
+      "label": "直鑽",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "dia",
+        "angle"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "angle": 118
+      },
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "ream": {
+      "family": 2,
+      "label": "鉸孔",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "pilot",
+        "hole_dia"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "bore": {
+      "family": 2,
+      "label": "定徑精搪",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "pilot",
+        "hole_dia"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "counterbore": {
+      "family": 2,
+      "label": "平底沉座孔",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "pilot",
+        "hole_dia"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "enlarge": {
+      "family": 2,
+      "label": "擴孔",
+      "fields": [
+        "holes",
+        "depth",
+        "safe",
+        "pilot",
+        "hole_dia"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "peck": {
+      "family": 2,
+      "label": "全退排屑鑽",
+      "fields": [
+        "holes",
+        "depth",
+        "peck",
+        "safe",
+        "dia",
+        "angle"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "angle": 118
+      },
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "chip_break": {
+      "family": 2,
+      "label": "斷屑鑽",
+      "fields": [
+        "holes",
+        "depth",
+        "peck",
+        "safe",
+        "lift",
+        "dia",
+        "angle"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "angle": 118
+      },
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "countersink": {
+      "family": 2,
+      "label": "沉頭孔",
+      "fields": [
+        "holes",
+        "hole_dia",
+        "pilot",
+        "angle",
+        "safe"
+      ],
+      "routine": "holes",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "刀尖沿孔軸進給。依工序選用定點鑽、鑽頭、鉸刀、搪刀或沉孔刀，預孔需先完成。",
+      "tool_role": "drill"
+    },
+    "helix_bore": {
+      "family": 2,
+      "label": "螺旋銑孔",
+      "fields": [
+        "holes",
+        "hole_dia",
+        "dia",
+        "depth",
+        "pitch",
+        "chord",
+        "safe"
+      ],
+      "routine": "helix",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "hole_dia": 7
+      },
+      "scope": "從孔心附近進刀，螺旋段由線段近似。內牙需預孔與相符的單刃型螺紋銑刀。",
+      "tool_role": "flat"
+    },
+    "thread_mill": {
+      "family": 2,
+      "label": "內螺紋銑削",
+      "fields": [
+        "holes",
+        "hole_dia",
+        "dia",
+        "depth",
+        "pitch",
+        "chord",
+        "safe",
+        "hand",
+        "pilot"
+      ],
+      "routine": "helix",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "從孔心附近進刀，螺旋段由線段近似。內牙需預孔與相符的單刃型螺紋銑刀。",
+      "tool_role": "form"
+    },
+    "tap": {
+      "family": 2,
+      "label": "同步攻牙",
+      "fields": [
+        "holes",
+        "depth",
+        "pitch",
+        "hand",
+        "safe"
+      ],
+      "routine": "tap",
+      "machine": "xyz",
+      "axes": "XYZ+phase",
+      "linear_nc": false,
+      "scope": "已鑽底孔。絲攻螺距須相符，NC 使用具主軸回授的同步循環。",
+      "tool_role": "drill"
+    },
+    "zrough": {
+      "family": 3,
+      "label": "高度格分層開粗",
+      "fields": [
+        "top",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "routine": "terrain",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀；以矩形網格描述階梯工件，每格輸入目標頂面 Z。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "rest_rough": {
+      "family": 3,
+      "label": "前工序高度格殘料開粗",
+      "fields": [
+        "top",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe",
+        "stock_grid"
+      ],
+      "routine": "terrain",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀；以矩形網格描述階梯工件，每格輸入目標頂面 Z。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "semi": {
+      "family": 3,
+      "label": "高度格半精加工",
+      "fields": [
+        "top",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "routine": "terrain",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "floor": 0.4,
+        "side": 0.3
+      },
+      "scope": "平底中心切削立銑刀；以矩形網格描述階梯工件，每格輸入目標頂面 Z。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "rest_flat": {
+      "family": 1,
+      "label": "平面殘料清除",
+      "fields": [
+        "top",
+        "stock_grid",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "routine": "terrain",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀；以矩形網格描述階梯工件，每格輸入目標頂面 Z。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "adaptive_ring": {
+      "family": 3,
+      "label": "圓腔接觸角限制環切",
+      "fields": [
+        "hole_dia",
+        "pilot",
+        "dia",
+        "depth",
+        "down",
+        "engagement",
+        "chord",
+        "safe"
+      ],
+      "routine": "adaptive",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "從已打通的圓形預孔以同心環擴孔，接觸角上限用於決定相鄰環切半徑。",
+      "tool_role": "flat"
+    },
+    "trochoid": {
+      "family": 3,
+      "label": "直槽擺線粗加工",
+      "fields": [
+        "dia",
+        "channel",
+        "length",
+        "step",
+        "depth",
+        "down",
+        "safe",
+        "chord"
+      ],
+      "routine": "channel_rough",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "defaults": {
+        "channel": 7
+      },
+      "scope": "平底中心切削立銑刀，用於兩端開放的直槽。",
+      "tool_role": "flat"
+    },
+    "plunge_mill": {
+      "family": 3,
+      "label": "直槽插銑粗加工",
+      "fields": [
+        "dia",
+        "channel",
+        "length",
+        "step",
+        "depth",
+        "down",
+        "safe"
+      ],
+      "routine": "channel_rough",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀，用於兩端開放的直槽。",
+      "tool_role": "flat"
+    },
+    "waterline": {
+      "family": 4,
+      "label": "球冠等高精加工",
+      "fields": [
+        "radius",
+        "cap",
+        "dia",
+        "step",
+        "allow",
+        "chord",
+        "safe"
+      ],
+      "routine": "cap_finish",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀加工解析球冠，由球半徑與加工角域決定接觸面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "scallop": {
+      "family": 4,
+      "label": "球冠等殘脊精加工",
+      "fields": [
+        "radius",
+        "cap",
+        "dia",
+        "allow",
+        "chord",
+        "safe",
+        "scallop"
+      ],
+      "routine": "cap_finish",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀加工解析球冠，由球半徑與加工角域決定接觸面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "radial": {
+      "family": 4,
+      "label": "球冠放射精加工",
+      "fields": [
+        "radius",
+        "cap",
+        "dia",
+        "step",
+        "allow",
+        "chord",
+        "safe"
+      ],
+      "routine": "cap_finish",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀加工解析球冠，由球半徑與加工角域決定接觸面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "spiral": {
+      "family": 4,
+      "label": "球冠螺旋精加工",
+      "fields": [
+        "radius",
+        "cap",
+        "dia",
+        "step",
+        "allow",
+        "chord",
+        "safe"
+      ],
+      "routine": "cap_finish",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀加工解析球冠，由球半徑與加工角域決定接觸面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "steep_shallow": {
+      "family": 4,
+      "label": "球冠淺陡分區",
+      "fields": [
+        "radius",
+        "cap",
+        "dia",
+        "step",
+        "allow",
+        "chord",
+        "safe",
+        "split"
+      ],
+      "routine": "cap_finish",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀加工解析球冠，由球半徑與加工角域決定接觸面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "flow": {
+      "family": 4,
+      "label": "雙導線曲面流線精加工",
+      "fields": [
+        "rail0",
+        "rail1",
+        "step",
+        "spacing",
+        "dia",
+        "allow",
+        "safe"
+      ],
+      "routine": "flow",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀在兩條等長點列之間掃描。XY 導線對應點的位移須一致。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "pencil": {
+      "family": 4,
+      "label": "對稱 V 谷筆式清角",
+      "fields": [
+        "length",
+        "slope",
+        "dia",
+        "allow",
+        "safe"
+      ],
+      "routine": "pencil",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀沿對稱 V 谷底線走刀。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "index4": {
+      "family": 5,
+      "label": "3+1 分度鑽孔",
+      "fields": [
+        "holes",
+        "depth",
+        "a_deg",
+        "safe"
+      ],
+      "routine": "indexed",
+      "machine": "xyz_a",
+      "axes": "XYZA",
+      "linear_nc": false,
+      "scope": "旋轉軸定位後在局部加工面鑽孔；孔位以已定向平面的座標輸入。",
+      "tool_role": "drill"
+    },
+    "index5": {
+      "family": 5,
+      "label": "3+2 定位鑽孔",
+      "fields": [
+        "holes",
+        "depth",
+        "a_deg",
+        "c_deg",
+        "safe"
+      ],
+      "routine": "indexed",
+      "machine": "xyz_ac",
+      "axes": "XYZAC",
+      "linear_nc": false,
+      "scope": "旋轉軸定位後在局部加工面鑽孔；孔位以已定向平面的座標輸入。",
+      "tool_role": "drill"
+    },
+    "wrap_a": {
+      "family": 5,
+      "label": "四軸圓柱包覆",
+      "fields": [
+        "wrap",
+        "radius",
+        "depth",
+        "safe"
+      ],
+      "routine": "wrap_path",
+      "machine": "sim_a",
+      "axes": "XYZA",
+      "linear_nc": false,
+      "scope": "A 軸圓柱以展開距離或明確角度編程；角度連續，可超過一轉。",
+      "tool_role": "flat"
+    },
+    "rotary_a": {
+      "family": 5,
+      "label": "連續四軸旋轉面輪廓",
+      "fields": [
+        "rot_path",
+        "radius",
+        "safe"
+      ],
+      "routine": "wrap_path",
+      "machine": "sim_a",
+      "axes": "XYZA",
+      "linear_nc": false,
+      "scope": "A 軸圓柱以展開距離或明確角度編程；角度連續，可超過一轉。",
+      "tool_role": "flat"
+    },
+    "swarf": {
+      "family": 5,
+      "label": "直紋面側刃銑削",
+      "fields": [
+        "ruled_low",
+        "ruled_high",
+        "dia",
+        "flute",
+        "safe"
+      ],
+      "routine": "ruled",
+      "machine": "sim_ac",
+      "axes": "tool_pose",
+      "linear_nc": false,
+      "scope": "側銑採平面直紋面與圓柱刀；修邊依空間稜線及指定刀向。",
+      "tool_role": "flat"
+    },
+    "trim5": {
+      "family": 5,
+      "label": "五軸空間修邊",
+      "fields": [
+        "ruled_low",
+        "ruled_high",
+        "dia",
+        "flute",
+        "safe"
+      ],
+      "routine": "ruled",
+      "machine": "sim_ac",
+      "axes": "tool_pose",
+      "linear_nc": false,
+      "scope": "側銑採平面直紋面與圓柱刀；修邊依空間稜線及指定刀向。",
+      "tool_role": "flat"
+    },
+    "turn_face": {
+      "family": 6,
+      "label": "車端面",
+      "fields": [
+        "stock_r",
+        "depth",
+        "down",
+        "safe"
+      ],
+      "routine": "turn_face",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "單刀塔虛擬車刀，X 表示半徑。",
+      "tool_role": "turn"
+    },
+    "turn_od": {
+      "family": 6,
+      "label": "外徑輪廓粗精車",
+      "fields": [
+        "profile",
+        "down",
+        "safe",
+        "stock_r"
+      ],
+      "routine": "turn_profile",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "以刀尖點描述粗精車，Z 單調輪廓可含錐面。",
+      "tool_role": "turn"
+    },
+    "turn_id": {
+      "family": 6,
+      "label": "內孔輪廓粗精搪",
+      "fields": [
+        "profile",
+        "down",
+        "safe",
+        "bore_r"
+      ],
+      "routine": "turn_profile",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "以刀尖點描述粗精車，Z 單調輪廓可含錐面。",
+      "tool_role": "turn"
+    },
+    "groove_od": {
+      "family": 6,
+      "label": "外徑車槽",
+      "fields": [
+        "station",
+        "tool_width",
+        "groove_width",
+        "down",
+        "safe",
+        "stock_r",
+        "depth"
+      ],
+      "routine": "turn_groove",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "按切槽刀片寬度排刀，X 表示半徑。",
+      "tool_role": "turn"
+    },
+    "groove_id": {
+      "family": 6,
+      "label": "內孔車槽",
+      "fields": [
+        "station",
+        "tool_width",
+        "groove_width",
+        "down",
+        "safe",
+        "depth",
+        "bore_r"
+      ],
+      "routine": "turn_groove",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "按切槽刀片寬度排刀，X 表示半徑。",
+      "tool_role": "turn"
+    },
+    "groove_face": {
+      "family": 6,
+      "label": "端面車槽",
+      "fields": [
+        "station",
+        "tool_width",
+        "groove_width",
+        "down",
+        "safe",
+        "stock_r",
+        "depth",
+        "target_r"
+      ],
+      "routine": "turn_groove",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "按切槽刀片寬度排刀，X 表示半徑。",
+      "tool_role": "turn"
+    },
+    "part": {
+      "family": 6,
+      "label": "切斷",
+      "fields": [
+        "station",
+        "tool_width",
+        "down",
+        "safe",
+        "stock_r"
+      ],
+      "routine": "turn_groove",
+      "machine": "xyzc",
+      "axes": "XZ_radius",
+      "linear_nc": false,
+      "scope": "按切槽刀片寬度排刀，X 表示半徑。",
+      "tool_role": "turn"
+    },
+    "turn_thread": {
+      "family": 6,
+      "label": "同步多頭車螺紋",
+      "fields": [
+        "radius",
+        "turn_len",
+        "pitch",
+        "starts",
+        "hand",
+        "thread_side",
+        "thread_depth",
+        "down",
+        "safe"
+      ],
+      "routine": "turn_thread",
+      "machine": "xyzc",
+      "axes": "XZ+phase",
+      "linear_nc": false,
+      "defaults": {
+        "down": 0.25
+      },
+      "scope": "單點螺紋刀，依牙距、頭數及旋向同步；需主軸編碼器及退刀空間。",
+      "tool_role": "turn"
+    },
+    "live_axial": {
+      "family": 6,
+      "label": "端面動力刀鑽孔",
+      "fields": [
+        "count",
+        "depth",
+        "safe",
+        "bolt"
+      ],
+      "routine": "live",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "動力鑽頭，C 軸在每個孔位固定。",
+      "tool_role": "live_axial"
+    },
+    "live_radial": {
+      "family": 6,
+      "label": "徑向動力刀鑽孔",
+      "fields": [
+        "count",
+        "depth",
+        "safe",
+        "radius",
+        "station"
+      ],
+      "routine": "live",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "動力鑽頭，C 軸在每個孔位固定。",
+      "tool_role": "live_radial"
+    },
+    "wrap_c": {
+      "family": 6,
+      "label": "C 軸圓柱展開插補",
+      "fields": [
+        "wrap",
+        "radius",
+        "depth",
+        "safe"
+      ],
+      "routine": "wrap_path",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "A 軸圓柱以展開距離或明確角度編程；角度連續，可超過一轉。",
+      "tool_role": "live_radial"
+    },
+    "polar": {
+      "family": 6,
+      "label": "C 軸端面極座標銑削",
+      "fields": [
+        "polar_path",
+        "depth",
+        "chord",
+        "safe"
+      ],
+      "routine": "polar",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "動力刀連續 C 軸輪廓。端面路徑避開主軸中心奇點。",
+      "tool_role": "live_axial"
+    },
+    "undercut_ball": {
+      "family": 5,
+      "label": "外露球面倒扣五軸點銑",
+      "fields": [
+        "radius",
+        "start_angle",
+        "stop_angle",
+        "dia",
+        "step",
+        "allow",
+        "chord",
+        "safe"
+      ],
+      "routine": "undercut_ball",
+      "machine": "sim_ac",
+      "axes": "tool_pose",
+      "linear_nc": false,
+      "scope": "球刀沿外露球帶跨越赤道，依徑向刀軸求解 A/C 轉台。",
+      "tool_role": "ball"
+    },
+    "poly_profile": {
+      "family": 1,
+      "label": "多邊形內外輪廓",
+      "fields": [
+        "boundary",
+        "dia",
+        "depth",
+        "down",
+        "side",
+        "floor",
+        "offset",
+        "safe"
+      ],
+      "routine": "polygon",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀。輪廓與口袋可含凹邊；輪廓在凹角以刀具可達的交點轉向、在外凸角繞弧，刀徑放不進的窄縫會回報無法偏置。口袋可含互不相交的島。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "poly_pocket": {
+      "family": 1,
+      "label": "任意簡單多邊形帶島口袋",
+      "fields": [
+        "boundary",
+        "poly_islands",
+        "dia",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "routine": "polygon",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平底中心切削立銑刀。輪廓與口袋可含凹邊；輪廓在凹角以刀具可達的交點轉向、在外凸角繞弧，刀徑放不進的窄縫會回報無法偏置。口袋可含互不相交的島。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "pencil_rest": {
+      "family": 4,
+      "label": "V 谷前刀殘料精修",
+      "fields": [
+        "length",
+        "slope",
+        "dia",
+        "previous_dia",
+        "step",
+        "allow",
+        "safe"
+      ],
+      "routine": "pencil_rest",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "對稱 V 谷，用前刀與本刀半徑計算精修帶。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "thread_external": {
+      "family": 2,
+      "label": "外螺紋銑削",
+      "fields": [
+        "radius",
+        "thread_depth",
+        "dia",
+        "depth",
+        "pitch",
+        "chord",
+        "hand",
+        "safe"
+      ],
+      "routine": "thread_external",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "外牙以單刃型螺紋銑刀環繞圓柱加工。",
+      "tool_role": "form"
+    },
+    "index4_pocket": {
+      "family": 5,
+      "label": "3+1 分度帶島口袋",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe",
+        "islands",
+        "a_deg"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyz_a",
+      "axes": "XYZA",
+      "linear_nc": false,
+      "scope": "固定旋轉軸，在已定向的局部 XY 面加工，Z 為該面法向。",
+      "tool_role": "flat"
+    },
+    "index5_pocket": {
+      "family": 5,
+      "label": "3+2 定位帶島口袋",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe",
+        "islands",
+        "a_deg",
+        "c_deg"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyz_ac",
+      "axes": "XYZAC",
+      "linear_nc": false,
+      "scope": "固定旋轉軸，在已定向的局部 XY 面加工，Z 為該面法向。",
+      "tool_role": "flat"
+    },
+    "index4_face": {
+      "family": 5,
+      "label": "3+1 分度面銑",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "floor",
+        "safe",
+        "a_deg"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyz_a",
+      "axes": "XYZA",
+      "linear_nc": false,
+      "scope": "固定旋轉軸，在已定向的局部 XY 面加工，Z 為該面法向。",
+      "tool_role": "flat"
+    },
+    "index5_face": {
+      "family": 5,
+      "label": "3+2 定位面銑",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "floor",
+        "safe",
+        "a_deg",
+        "c_deg"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyz_ac",
+      "axes": "XYZAC",
+      "linear_nc": false,
+      "scope": "固定旋轉軸，在已定向的局部 XY 面加工，Z 為該面法向。",
+      "tool_role": "flat"
+    },
+    "live_face_pocket": {
+      "family": 6,
+      "label": "端面動力刀帶島口袋",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "side",
+        "floor",
+        "safe",
+        "islands",
+        "c_deg",
+        "radius"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "固定 C 軸及動力刀方向。端面幾何置中於棒料，徑向槽沿主軸方向延伸，請確認夾持長度與可用 Y 行程。",
+      "defaults": {
+        "radius": 35
+      },
+      "tool_role": "live_axial"
+    },
+    "live_face_slot": {
+      "family": 6,
+      "label": "端面動力刀鍵槽",
+      "fields": [
+        "dia",
+        "length",
+        "channel",
+        "depth",
+        "down",
+        "step",
+        "safe",
+        "c_deg",
+        "radius"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "固定 C 軸及動力刀方向。端面幾何置中於棒料，徑向槽沿主軸方向延伸，請確認夾持長度與可用 Y 行程。",
+      "defaults": {
+        "radius": 35
+      },
+      "tool_role": "live_axial"
+    },
+    "live_radial_slot": {
+      "family": 6,
+      "label": "徑向動力刀鍵槽",
+      "fields": [
+        "dia",
+        "length",
+        "channel",
+        "depth",
+        "down",
+        "step",
+        "safe",
+        "c_deg",
+        "radius",
+        "station"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "固定 C 軸及動力刀方向。端面幾何置中於棒料，徑向槽沿主軸方向延伸，請確認夾持長度與可用 Y 行程。",
+      "defaults": {
+        "radius": 35
+      },
+      "tool_role": "live_radial"
+    },
+    "live_radial_flat": {
+      "family": 6,
+      "label": "徑向動力刀銑平面",
+      "fields": [
+        "dia",
+        "width",
+        "length",
+        "depth",
+        "down",
+        "step",
+        "floor",
+        "safe",
+        "c_deg",
+        "radius",
+        "station"
+      ],
+      "routine": "fixed_plane",
+      "machine": "xyzc",
+      "axes": "XYZC",
+      "linear_nc": false,
+      "scope": "固定 C 軸及動力刀方向。端面幾何置中於棒料，徑向槽沿主軸方向延伸，請確認夾持長度與可用 Y 行程。",
+      "defaults": {
+        "radius": 35
+      },
+      "tool_role": "live_radial"
+    },
+    "mesh_rough": {
+      "family": 3,
+      "label": "三角網格分層開粗",
+      "fields": [
+        "mesh",
+        "mesh_origin",
+        "nx",
+        "ny",
+        "base",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "routine": "terrain",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "方料左下角為 XY 原點，頂面 Z=0。按格裁剪三角面，保留各格最高點與指定基底。網格以外的範圍由加工區裁切。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
+    "surface_equidistant": {
+      "family": 4,
+      "label": "沿面等距精加工",
+      "fields": [
+        "surface_mesh",
+        "seed_edges",
+        "surface_step",
+        "subdivisions",
+        "dia",
+        "allow",
+        "safe"
+      ],
+      "routine": "geodesic",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "以選定的網格邊界為起點，依沿面的近似最短距離建立等距刀路。使用三軸垂直球刀，適用於從 +Z 可見的連通開放曲面。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "mesh_scallop": {
+      "family": 4,
+      "label": "自由曲面殘脊上限精加工",
+      "fields": [
+        "surface_mesh",
+        "seed_edges",
+        "scallop",
+        "subdivisions",
+        "dia",
+        "allow",
+        "safe"
+      ],
+      "routine": "mesh_scallop",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "逐面檢查殘脊法向上限，逐次縮小道距；無法驗證的區域會回報。",
+      "defaults": {
+        "surface_mesh": [
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              0,
+              0
+            ],
+            [
+              8,
+              4,
+              1
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              4,
+              1
+            ],
+            [
+              0,
+              4,
+              1
+            ]
+          ],
+          [
+            [
+              0,
+              4,
+              1
+            ],
+            [
+              8,
+              4,
+              1
+            ],
+            [
+              8,
+              8,
+              1.5
+            ]
+          ],
+          [
+            [
+              0,
+              4,
+              1
+            ],
+            [
+              8,
+              8,
+              1.5
+            ],
+            [
+              0,
+              8,
+              1.5
+            ]
+          ]
+        ],
+        "scallop": 0.12
+      },
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "adaptive_pocket": {
+      "family": 3,
+      "label": "多邊形帶島自適應開粗",
+      "routine": "adaptive_pocket",
+      "fields": [
+        "prepared",
+        "depth",
+        "down",
+        "safe"
+      ],
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "FreeCAD Adaptive2d 計算任意口袋與島嶼的徑向吃刀。修改輪廓、刀徑或吃刀量後由 prepare_adaptive.py 重算。",
+      "tool_role": "flat"
+    },
+    "mesh_radial": {
+      "family": 4,
+      "label": "自由曲面放射精加工",
+      "fields": [
+        "surface_mesh",
+        "dia",
+        "allow",
+        "safe",
+        "surface_step",
+        "pattern_center"
+      ],
+      "routine": "mesh_patterns",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "以三角面裁剪 XY 投影走刀，按全網格球刀掃掠校核段內高度。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "mesh_spiral": {
+      "family": 4,
+      "label": "自由曲面螺旋精加工",
+      "fields": [
+        "surface_mesh",
+        "dia",
+        "allow",
+        "safe",
+        "surface_step",
+        "pattern_center",
+        "chord"
+      ],
+      "routine": "mesh_patterns",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "以三角面裁剪 XY 投影走刀，按全網格球刀掃掠校核段內高度。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "mesh_steep_shallow": {
+      "family": 4,
+      "label": "自由曲面淺陡分區精加工",
+      "fields": [
+        "surface_mesh",
+        "dia",
+        "allow",
+        "safe",
+        "surface_step",
+        "split_angle"
+      ],
+      "routine": "mesh_patterns",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "以三角面裁剪 XY 投影走刀，按全網格球刀掃掠校核段內高度。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "mesh_rest_corner": {
+      "family": 4,
+      "label": "自動殘料清角",
+      "fields": [
+        "surface_mesh",
+        "dia",
+        "previous_dia",
+        "rest_mode",
+        "rest_min",
+        "surface_step",
+        "allow",
+        "safe"
+      ],
+      "routine": "rest_corner",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "比較前刀與本刀在曲面上的球刀包絡，自動找出殘料角落；一刀清角沿角落走一刀，多刀清角在殘料帶內 X、Y 雙向平行走刀。",
+      "defaults": {
+        "surface_mesh": [
+          [
+            [
+              0,
+              0,
+              -1
+            ],
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              10,
+              20,
+              -6
+            ]
+          ],
+          [
+            [
+              0,
+              0,
+              -1
+            ],
+            [
+              10,
+              20,
+              -6
+            ],
+            [
+              0,
+              20,
+              -1
+            ]
+          ],
+          [
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              20,
+              0,
+              -1
+            ],
+            [
+              20,
+              20,
+              -1
+            ]
+          ],
+          [
+            [
+              10,
+              0,
+              -6
+            ],
+            [
+              20,
+              20,
+              -1
+            ],
+            [
+              10,
+              20,
+              -6
+            ]
+          ]
+        ],
+        "dia": 4,
+        "previous_dia": 10,
+        "surface_step": 0.5
+      },
+      "tool_role": "ball",
+      "machining_region": true
+    },
+    "xy_arc": {
+      "family": 1,
+      "label": "刀心圓弧輪廓",
+      "fields": [
+        "arc_center",
+        "radius",
+        "arc_start_deg",
+        "sweep_deg",
+        "depth",
+        "down",
+        "chord",
+        "safe",
+        "dia"
+      ],
+      "routine": "xy_arc",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "G17 平面刀心圓弧。整件 NC 使用 G2/G3；單工法線性輸出依弦差離散。",
+      "tool_role": "flat"
+    },
+    "native_ball_uv": {
+      "family": 5,
+      "label": "原生曲面五軸球刀精修",
+      "fields": [
+        "dia",
+        "native_step_mm",
+        "allow",
+        "chord",
+        "safe",
+        "native_contact_rows",
+        "native_clearance_z",
+        "native_source"
+      ],
+      "defaults": {
+        "chord": 0.01
+      },
+      "routine": "native_ball_uv",
+      "machine": "sim_ac",
+      "axes": "tool_pose",
+      "linear_nc": false,
+      "scope": "從 STEP／IGES 取原生接觸點與法線。圓柱面與球面沿 UV 分道。凹面依所選刀具組件檢查可達性。平面、圓錐面、環面與修剪樣條面沿裝夾 X 方向分道並避開面內孔洞。",
+      "tool_role": "ball"
+    }
+  },
+  "rotary_example": {
+    "pivot_mm": [
+      0,
+      0,
+      0
+    ],
+    "limits": {
+      "X": [
+        -250,
+        250
+      ],
+      "Y": [
+        -250,
+        250
+      ],
+      "Z": [
+        -250,
+        250
+      ],
+      "A": [
+        -720,
+        720
+      ],
+      "C": [
+        -720,
+        720
+      ]
+    }
+  },
+  "cutting_setup_schema": {
+    "type": "object",
+    "properties": {
+      "speed_level": {
+        "type": "string",
+        "enum": [
+          "low",
+          "normal",
+          "high"
+        ],
+        "default": "normal"
+      },
+      "material_id": {
+        "enum": [
+          "1050-O",
+          "1100-H14",
+          "2017-T4",
+          "2024-T351",
+          "5052-H32",
+          "5083-H116",
+          "6061-T6",
+          "6063-T5",
+          "6082-T6",
+          "7075-T6",
+          "7075-T651",
+          "7075-T7351",
+          "A356-T6",
+          "ADC12 鑄態",
+          "ARMCO 商業純鐵",
+          "JIS FC200",
+          "JIS FC250",
+          "JIS FC300",
+          "JIS FCD400-18",
+          "JIS FCD450-10",
+          "JIS FCD500-7",
+          "JIS FCD600-3",
+          "ASTM A36 熱軋",
+          "SS400 熱軋",
+          "Q235B 熱軋",
+          "AISI 1018 冷拉",
+          "AISI 1020 正常化",
+          "JIS S45C 退火",
+          "JIS S45C 正常化",
+          "JIS S45C 調質 25–30 HRC",
+          "JIS S50C 正常化",
+          "AISI 1045 正常化",
+          "AISI 4130 退火",
+          "AISI 4140 退火",
+          "AISI 4140 調質 28–32 HRC",
+          "JIS SCM440 調質 28–32 HRC",
+          "AISI 4340 退火",
+          "P20 預硬 28–32 HRC",
+          "H13 退火",
+          "D2 退火",
+          "JIS SKD11 退火",
+          "AISI 303 退火",
+          "AISI 304 退火",
+          "AISI 304L 退火",
+          "AISI 316 退火",
+          "AISI 316L 退火",
+          "AISI 410 退火",
+          "AISI 420 退火",
+          "AISI 430 退火",
+          "17-4 PH H1150",
+          "17-4 PH H900",
+          "2205 雙相 固溶",
+          "ASTM Grade 1 退火",
+          "ASTM Grade 2 退火",
+          "ASTM Grade 3 退火",
+          "ASTM Grade 4 退火",
+          "Grade 5 Ti-6Al-4V 退火",
+          "Grade 23 Ti-6Al-4V ELI 退火",
+          "Grade 9 Ti-3Al-2.5V 退火",
+          "POM-C 未填充共聚",
+          "POM-H 未填充均聚",
+          "松木 乾燥軟木",
+          "雲杉 乾燥軟木",
+          "西部紅柏 乾燥軟木",
+          "山毛櫸 乾燥硬木",
+          "硬楓木 乾燥硬木",
+          "白橡木 乾燥硬木",
+          "黑胡桃木 乾燥硬木",
+          "樺木 乾燥硬木",
+          "樺木夾板",
+          "MDF 中密度纖維板",
+          "HDF 高密度纖維板",
+          "GFRP 玻璃纖維／環氧層壓板",
+          "G10 玻纖／環氧層壓板",
+          "FR-4 玻纖／環氧層壓板（無銅箔）",
+          "CFRP 單向碳纖維／環氧層壓板",
+          "CFRP 編織碳纖維／環氧層壓板"
+        ]
+      },
+      "substrate": {
+        "enum": [
+          "hss",
+          "carbide"
+        ]
+      },
+      "flutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "diameter_mm": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 100000
+      },
+      "max_spindle_rpm": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "max_cutting_feed_mm_min": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 100000
+      }
+    },
+    "required": [
+      "speed_level",
+      "material_id",
+      "substrate",
+      "flutes",
+      "diameter_mm",
+      "max_spindle_rpm",
+      "max_cutting_feed_mm_min"
+    ],
+    "additionalProperties": false
+  },
+  "cut_direction": {
+    "schema": {
+      "title": "切削方向",
+      "enum": [
+        "planned",
+        "climb",
+        "conventional",
+        "zigzag"
+      ],
+      "default": "planned",
+      "x-labels": {
+        "planned": "依工法預設",
+        "climb": "順銑",
+        "conventional": "逆銑",
+        "zigzag": "來回"
+      }
+    },
+    "exempt": [
+      "adaptive_ring",
+      "trochoid",
+      "plunge_mill",
+      "adaptive_pocket",
+      "xy_arc"
+    ]
+  }
+}

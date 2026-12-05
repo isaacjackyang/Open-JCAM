@@ -1,0 +1,211 @@
+{
+ "basis": "Method slot (XYZ) with its catalog defaults. The plan and schema goldens were recorded when the native engine matched the Python reference core within 1e-7 (tests/test_methods.py, 2026-12-04); posted NC must read back through the engine's verifier.",
+ "cases": [
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/slot.job.json"
+   },
+   "expect": [
+    {
+     "path": "/moves",
+     "len_min": 1
+    },
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/slot.plan.json"
+    }
+   ]
+  },
+  {
+   "id": "schema",
+   "command": "method-schema",
+   "input": {
+    "$file": "acceptance/inputs/methods/slot.job.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/slot.schema.json"
+    }
+   ]
+  },
+  {
+   "id": "post-verify",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/slot.job.json"
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/slot.job.json"
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-siemens",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/slot.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "siemens"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/slot.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "siemens"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-fanuc",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/slot.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "fanuc"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/slot.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "fanuc"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-mitsubishi",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/slot.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "mitsubishi"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/slot.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "mitsubishi"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-grbl",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/slot.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "grbl"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/slot.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "grbl"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,679 @@
+{
+ "basis": "Recorded from the native engine while tests/test_rest_corner.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "RestCorner.test_multi_covers_the_rest_band_both_ways#0",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_rest_corner",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ],
+       [
+        0,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        0,
+        -1
+       ],
+       [
+        20,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        20,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ]
+     ],
+     "dia": 4,
+     "previous_dia": 10,
+     "rest_mode": "multi",
+     "rest_min": 0.02,
+     "surface_step": 0.5,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/7f6f73be1bc4d6f9.json"
+    }
+   ]
+  },
+  {
+   "id": "RestCorner.test_pocket_corners_are_cleaned_at_the_wall_foot#1",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_rest_corner",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        -10
+       ],
+       [
+        40,
+        0,
+        -10
+       ],
+       [
+        40,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -10
+       ],
+       [
+        40,
+        30,
+        -10
+       ],
+       [
+        0,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        0,
+        0
+       ],
+       [
+        40,
+        0,
+        -10
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        0,
+        -10
+       ],
+       [
+        0,
+        0,
+        -10
+       ]
+      ],
+      [
+       [
+        40,
+        0,
+        0
+       ],
+       [
+        40,
+        30,
+        0
+       ],
+       [
+        40,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        40,
+        0,
+        0
+       ],
+       [
+        40,
+        30,
+        -10
+       ],
+       [
+        40,
+        0,
+        -10
+       ]
+      ],
+      [
+       [
+        40,
+        30,
+        0
+       ],
+       [
+        0,
+        30,
+        0
+       ],
+       [
+        0,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        40,
+        30,
+        0
+       ],
+       [
+        0,
+        30,
+        -10
+       ],
+       [
+        40,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        0,
+        30,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        -10
+       ]
+      ],
+      [
+       [
+        0,
+        30,
+        0
+       ],
+       [
+        0,
+        0,
+        -10
+       ],
+       [
+        0,
+        30,
+        -10
+       ]
+      ],
+      [
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        50,
+        -10,
+        0
+       ],
+       [
+        40,
+        0,
+        0
+       ]
+      ],
+      [
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        40,
+        0,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       [
+        50,
+        -10,
+        0
+       ],
+       [
+        50,
+        40,
+        0
+       ],
+       [
+        40,
+        30,
+        0
+       ]
+      ],
+      [
+       [
+        50,
+        -10,
+        0
+       ],
+       [
+        40,
+        30,
+        0
+       ],
+       [
+        40,
+        0,
+        0
+       ]
+      ],
+      [
+       [
+        50,
+        40,
+        0
+       ],
+       [
+        -10,
+        40,
+        0
+       ],
+       [
+        0,
+        30,
+        0
+       ]
+      ],
+      [
+       [
+        50,
+        40,
+        0
+       ],
+       [
+        0,
+        30,
+        0
+       ],
+       [
+        40,
+        30,
+        0
+       ]
+      ],
+      [
+       [
+        -10,
+        40,
+        0
+       ],
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       [
+        -10,
+        40,
+        0
+       ],
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        0,
+        30,
+        0
+       ]
+      ]
+     ],
+     "dia": 4,
+     "previous_dia": 12,
+     "rest_mode": "pencil",
+     "rest_min": 0.02,
+     "surface_step": 0.5,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d3e1a5d05a0577f1.json"
+    }
+   ]
+  },
+  {
+   "id": "RestCorner.test_rejections#2",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_rest_corner",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ],
+       [
+        0,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        0,
+        -1
+       ],
+       [
+        20,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        20,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ]
+     ],
+     "dia": 4,
+     "previous_dia": 4,
+     "rest_mode": "pencil",
+     "rest_min": 0.02,
+     "surface_step": 0.5,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "reference tool must be larger than the current tool"
+  },
+  {
+   "id": "RestCorner.test_rejections#3",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_rest_corner",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        20,
+        0,
+        -1
+       ],
+       [
+        20,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        20,
+        20,
+        -1
+       ],
+       [
+        0,
+        20,
+        -1
+       ]
+      ]
+     ],
+     "dia": 4,
+     "previous_dia": 10,
+     "rest_mode": "pencil",
+     "rest_min": 0.02,
+     "surface_step": 0.5,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "no rest material above the minimum thickness"
+  },
+  {
+   "id": "RestCorner.test_rejections#4",
+   "command": "plan",
+   "input": {
+    "version": 1,
+    "method": "mesh_rest_corner",
+    "parameters": {
+     "surface_mesh": [
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ],
+      [
+       [
+        0,
+        0,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ],
+       [
+        0,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        0,
+        -1
+       ],
+       [
+        20,
+        20,
+        -1
+       ]
+      ],
+      [
+       [
+        10,
+        0,
+        -6
+       ],
+       [
+        20,
+        20,
+        -1
+       ],
+       [
+        10,
+        20,
+        -6
+       ]
+      ]
+     ],
+     "dia": 4,
+     "previous_dia": 10,
+     "rest_mode": "pencil",
+     "rest_min": 0.02,
+     "surface_step": 5,
+     "allow": 0,
+     "safe": 4
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 240,
+    "entry_feed_mm_min": 80,
+    "spindle_rpm": 3000
+   },
+   "error": "mesh stepover exceeds cutter diameter"
+  }
+ ]
+}

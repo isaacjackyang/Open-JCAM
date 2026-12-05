@@ -1,0 +1,198 @@
+{
+ "basis": "Recorded from the native engine while tests/test_cad_rebind.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#0",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/3ae20f6f8c0bed9e.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b97f063593c96094.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#1",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/d8570aafaa2602cb.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a591981b35da4a88.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#2",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/4f5481e1a5f99cda.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d4bc5f8d151e53d2.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#3",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/83523fec41239051.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/17bc2d86da03cc77.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#4",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b33c220f628ef0ad.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/4e27043182789146.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#5",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/2f168e58a1072402.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d4bc5f8d151e53d2.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#6",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/545cc4f2af5bb705.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/7f323a322f88c3d3.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#7",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/69159245b5208506.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/350c301fe9034ad3.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_identical_revisions_match_in_place_and_moved_ones_change#8",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0675008d8c57f440.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d4bc5f8d151e53d2.json"
+    }
+   ]
+  },
+  {
+   "id": "LinkedRebind.test_invalid_requests_are_refused#9",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/7e5dcdae7ff89e13.json"
+   },
+   "error": "OCCT: ValueError: invalid CAD entity IDs"
+  },
+  {
+   "id": "LinkedRebind.test_invalid_requests_are_refused#10",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/e2234b844eee5066.json"
+   },
+   "error": "OCCT: ValueError: CAD placement must preserve orientation"
+  },
+  {
+   "id": "LinkedRebind.test_invalid_requests_are_refused#11",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/c5ef5bf5a360ffbd.json"
+   },
+   "error": "OCCT: ValueError: CAD comparison revision hash mismatch"
+  },
+  {
+   "id": "LinkedRebind.test_python_tools_hand_both_to_the_linked_kernel#12",
+   "requires": [
+    "occt"
+   ],
+   "command": "compare-cad",
+   "input": {
+    "$file": "acceptance/inputs/recorded/45468fed20f0e710.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1610ad6100ce3ca4.json"
+    }
+   ]
+  }
+ ]
+}

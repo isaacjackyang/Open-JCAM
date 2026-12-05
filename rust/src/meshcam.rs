@@ -6,7 +6,8 @@
 //! test or a projected line only visits the triangles near it. Mesh roughing builds its target
 //! heightfield natively and clears it level by level; radial, spiral and steep/shallow
 //! finishing project lines onto the surface with the same ball contact and swept-lift checks
-//! as the recipe library, computed on all cores.
+//! as the recipe library, computed on all cores. Equidistant, scallop and rest-corner finishing
+//! run their recipe planners on the selected faces loaded from the cache.
 use crate::{bigmesh, methods::merge, methods::report_progress, surface, Result};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -16,7 +17,15 @@ pub const MAX_MOVES: usize = 3_000_000;
 /// Cells along X or Y of a native roughing heightfield.
 pub const MAX_GRID: usize = 2000;
 /// Methods that accept a cached-mesh handle.
-pub const METHODS: [&str; 4] = ["mesh_rough", "mesh_radial", "mesh_spiral", "mesh_steep_shallow"];
+pub const METHODS: [&str; 7] =
+    ["mesh_rough", "mesh_radial", "mesh_spiral", "mesh_steep_shallow", "surface_equidistant", "mesh_scallop", "mesh_rest_corner"];
+/// How many times the inline budgets the recipe planners get on a cached mesh: size budgets
+/// (refined triangles, grid nodes, cutter locations), which bound memory, and contact-test
+/// budgets, which only bound time on the desktop.
+const FACET_PLANNER_SCALE: usize = 50;
+const FACET_PLANNER_WORK: usize = 1000;
+/// Methods planned by the recipe planners on the selected faces alone.
+const FACET_PLANNERS: [&str; 3] = ["surface_equidistant", "mesh_scallop", "mesh_rest_corner"];
 
 type P = [f64; 3];
 type Tri = [P; 3];
@@ -73,11 +82,30 @@ pub fn load(handle: &Value) -> Result<Surface> {
         }
         None => ([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
     };
+    // An indexed trial turns the setup-frame part about the pivot, A after C, as the recipe
+    // library's rotate_about does.
+    let index = match handle.get("index") {
+        Some(ix) => {
+            let ac = ix["ac_deg"].as_array().filter(|a| a.len() == 2).ok_or("invalid mesh index")?;
+            let (a, c) = (number(&ac[0], "mesh index")?.to_radians(), number(&ac[1], "mesh index")?.to_radians());
+            Some((vec3(&ix["pivot_mm"], "mesh index pivot")?, a.sin_cos(), c.sin_cos()))
+        }
+        None => None,
+    };
     let local = |v: [f32; 3]| -> [f32; 3] {
         let v = [v[0] as f64, v[1] as f64, v[2] as f64];
         let v: P = std::array::from_fn(|k| turn[k][0] * v[0] + turn[k][1] * v[1] + turn[k][2] * v[2] + shift[k]);
         let u = [v[0] - origin[0], v[1] - origin[1], v[2] - origin[2]];
-        axes.map(|a| (u[0] * a[0] + u[1] * a[1] + u[2] * a[2]) as f32)
+        let q = axes.map(|a| u[0] * a[0] + u[1] * a[1] + u[2] * a[2]);
+        let q = match index {
+            Some((p, (sa, ca), (sc, cc))) => {
+                let (x, y, z) = (q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+                let (u, v) = (x * cc - y * sc, x * sc + y * cc);
+                [p[0] + u, p[1] + v * ca - z * sa, p[2] + v * sa + z * ca]
+            }
+            None => q,
+        };
+        q.map(|n| n as f32)
     };
     let pick = |want: bool| -> Vec<[[f32; 3]; 3]> {
         (0..mesh.triangles.len())
@@ -464,11 +492,12 @@ struct Moves {
     list: Vec<Value>,
     path: usize,
     last_kind: &'static str,
+    last_xyz: P,
 }
 
 impl Moves {
     fn new() -> Self {
-        Moves { list: Vec::new(), path: 0, last_kind: "" }
+        Moves { list: Vec::new(), path: 0, last_kind: "", last_xyz: [f64::NAN; 3] }
     }
     fn put(&mut self, kind: &'static str, xyz: P) -> Result<()> {
         if self.list.len() >= MAX_MOVES {
@@ -477,10 +506,15 @@ impl Moves {
         if xyz.iter().any(|v| !v.is_finite() || v.abs() > 100000.0) {
             return Err("invalid cutter coordinate".into());
         }
+        // A path that continues from its own end point would repeat it as a zero-length cut.
+        if kind == "cut" && xyz == self.last_xyz {
+            return Ok(());
+        }
         if kind == "rapid" && !self.list.is_empty() && self.last_kind != "rapid" {
             self.path += 1;
         }
         self.last_kind = kind;
+        self.last_xyz = xyz;
         self.list.push(json!({"kind": kind, "xyz": xyz, "path": self.path}));
         Ok(())
     }
@@ -941,16 +975,52 @@ fn rough(p: &Value, g: &[Vec<f64>]) -> Result<Vec<Value>> {
     Ok(moves.list)
 }
 
+/// The first open boundary edge of a facet list as [facet, side]: the edge the page picks as the
+/// start of equidistant and scallop finishing on inline faces.
+fn first_boundary(mesh: &[Tri]) -> Result<[usize; 2]> {
+    use std::collections::HashMap;
+    let key = |q: P| q.map(|n| (n * 1e7).round() as i64);
+    let mut seen: HashMap<([i64; 3], [i64; 3]), (usize, usize, bool)> = HashMap::new();
+    for (i, t) in mesh.iter().enumerate() {
+        for j in 0..3 {
+            let (a, b) = (key(t[j]), key(t[(j + 1) % 3]));
+            let id = if a <= b { (a, b) } else { (b, a) };
+            seen.entry(id).and_modify(|e| e.2 = false).or_insert((i, j, true));
+        }
+    }
+    seen.values().filter(|e| e.2).map(|e| [e.0, e.1]).min().ok_or_else(|| "equidistant finishing needs selected faces with an open boundary".into())
+}
+
 /// Plan an operation whose geometry is a cached-mesh handle.
 pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     if !METHODS.contains(&method) {
-        return Err("large STL meshes support mesh roughing and radial, spiral or steep and shallow finishing".into());
+        return Err("cached meshes support mesh roughing and finishing methods".into());
     }
     let p = &job["parameters"];
     let handle = handle(job).ok_or("missing mesh handle")?;
     report_progress("mesh", 0.0, 1.0);
     let s = load(handle)?;
+    if FACET_PLANNERS.contains(&method) {
+        // As on inline faces, only the selected faces: they start at their first open boundary
+        // edge, since seed edges picked on a preview do not number the cached facets.
+        let mesh: Vec<Tri> = (0..s.drive).map(|i| s.tri(i)).collect();
+        drop(s);
+        let mut p = p.clone();
+        let mut result = match method {
+            "mesh_rest_corner" => crate::rest_corner::plan_on(&p, &mesh, &mut |st, d, t| report_progress(st, d, t), FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?,
+            _ => {
+                p["seed_edges"] = json!([first_boundary(&mesh)?]);
+                if method == "mesh_scallop" {
+                    crate::scallop_mesh::plan_on(&p, &mesh, FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?
+                } else {
+                    crate::geodesic::plan_on(&p, &mesh, FACET_PLANNER_SCALE, FACET_PLANNER_WORK)?
+                }
+            }
+        };
+        result["native_mesh"] = json!({"triangles": mesh.len(), "drive": mesh.len()});
+        return Ok(result);
+    }
     let mut result = json!({"method": method, "machine": spec["machine"], "coordinates": spec["axes"], "verification": "virtual_feature_geometry", "native_mesh": {"triangles": s.tris.len(), "drive": s.drive}});
     let moves = if method == "mesh_rough" {
         let grid = heightfield(p, &s)?;

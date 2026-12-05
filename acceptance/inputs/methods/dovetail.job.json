@@ -1,0 +1,1 @@
+{"version": 1, "method": "dovetail", "parameters": {"length": 32, "dia": 4, "neck": 2, "opening": 3, "lip": 2, "head_h": 2, "safe": 4, "flank": 15}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}
