@@ -5983,7 +5983,7 @@
       "machine": "xyz",
       "axes": "XYZ",
       "linear_nc": true,
-      "scope": "FreeCAD Adaptive2d 計算任意口袋與島嶼的徑向吃刀。修改輪廓、刀徑或吃刀量後由 prepare_adaptive.py 重算。",
+      "scope": "原生自適應開粗：每一步限制新切面積與接觸角，適用任意口袋與島嶼。修改輪廓、刀徑或吃刀量後以 open-jcam prepare-adaptive 或 MCP prepare_adaptive_pocket 重算。",
       "tool_role": "flat"
     },
     "mesh_radial": {

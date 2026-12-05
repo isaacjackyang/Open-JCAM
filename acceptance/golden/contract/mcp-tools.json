@@ -341,6 +341,22 @@
    "name": "import_step"
   },
   {
+   "description": "Prepare engagement-controlled adaptive clearing for a pocket: a simple polygon boundary with optional island polygons (mm), diameter_mm, radial_step_mm, depth_mm, stepdown_mm and optional side_mm, tolerance_mm, clearance_mm, post, feed_mm_min, entry_feed_mm_min and spindle_rpm. Returns an adaptive_pocket project ready for plan_toolpath and postprocess, and a report of the replayed clearing: maximum contact angle, plunge area, wall stock, cleared and uncleared area. Supply prepared paths to check them instead.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "source": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "source"
+    ],
+    "type": "object"
+   },
+   "name": "prepare_adaptive_pocket"
+  },
+  {
    "description": "Prepare a five-axis ball job for a native STEP or IGES cylinder, sphere, or trimmed spline. Supply asset_sha256, face and optional source_name, model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe. Set rest_axial=true with tool_assembly to prepare axial links for voxel_rest. Set link_search=true with axis_search, machine_travel and optional link_side_mm and link_max_turns to plan a side exit. Set link_axis_search=true to allow one verified change of tool axis per access link. Side exits require a part with imported 3D stock or stock from earlier verified operations. With axis_search and machine_travel, supply optional fixture_bounds_mm to include clearance-expanded scene fixture bounds [minXYZ, maxXYZ] in setup coordinates.",
    "inputSchema": {
     "additionalProperties": false,

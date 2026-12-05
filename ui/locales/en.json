@@ -77,7 +77,7 @@
   "DXF 群組碼與資料行不成對。": "Unpaired DXF group code or data line.",
   "FANUC 0i-F Plus（依車／銑系統）": "FANUC 0i-F Plus (turning/milling variants)",
   "FR-4 玻纖／環氧層壓板（無銅箔）": "FR-4 glass/epoxy laminate, unclad",
-  "FreeCAD Adaptive2d 計算任意口袋與島嶼的徑向吃刀。修改輪廓、刀徑或吃刀量後由 prepare_adaptive.py 重算。": "FreeCAD Adaptive2d calculates radial engagement for pockets with islands. Run prepare_adaptive.py after changing the contour, tool diameter or engagement.",
+  "原生自適應開粗：每一步限制新切面積與接觸角，適用任意口袋與島嶼。修改輪廓、刀徑或吃刀量後以 open-jcam prepare-adaptive 或 MCP prepare_adaptive_pocket 重算。": "Native adaptive clearing limits the cut area and contact angle at every step, for any pocket with islands. Run open-jcam prepare-adaptive or the MCP tool prepare_adaptive_pocket again after changing the contour, tool diameter or engagement.",
   "G10 玻纖／環氧層壓板": "G10 glass/epoxy laminate",
   "G17 平面刀心圓弧。整件 NC 使用 G2/G3；單工法線性輸出依弦差離散。": "Tool-center arc in G17. Part NC uses G2/G3. Single-method linear output follows the chord tolerance.",
   "GFRP 玻璃纖維／環氧層壓板": "GFRP glass/epoxy laminate",

@@ -15,7 +15,7 @@
 | `scripts/install_hermes_mcp.py` | Python 版 Hermes 註冊程式 | `INSTALL_HERMES_MCP.cmd`、`scripts/install-hermes-mcp.sh` |
 | `scripts/import_topology.py` | 以 FreeCAD 輸出 STEP 拓樸 JSON | `open-jcam import-step` |
 | `scripts/gen_codepages.py` | 產生 DWG 讀取用的 `data/codepages.bin` | 產物已入庫，不需重產 |
-| `scripts/prepare_adaptive.py` | 以 FreeCAD Adaptive2d 預先準備自適應口袋刀路 | **尚無原生替代**；`examples/adaptive-pocket.method.json` 為已準備的範例 |
+| `scripts/prepare_adaptive.py` | 以 FreeCAD Adaptive2d 預先準備自適應口袋刀路 | `open-jcam prepare-adaptive`、MCP `prepare_adaptive_pocket`（`rust/src/adaptive.rs`）；舊範例刀路在 `examples/adaptive-pocket.adaptive2d.method.json` |
 | `scripts/import_surface.py` | 以 FreeCAD 把 STEP／STL 轉成獨立曲面專案 | **尚無原生替代**；工作台可直接讀 STEP／IGES 曲面，`examples/crown.surface.json` 為範例 |
 
 檔案保留移出前的原樣。它們以自身位置推算儲存庫根目錄並引用舊的 Python 主機，移到這裡後不能直接執行；需要時請從 git 歷史中原位置的版本取用。

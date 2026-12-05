@@ -6,6 +6,7 @@ pub mod meshcam;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod zmap;
 mod access;
+pub mod adaptive;
 mod feature_nc;
 mod direction;
 mod feature_stock;
@@ -395,6 +396,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "migrate" {
         return migrate::migrate(input);
+    }
+    if command == "prepare-adaptive" {
+        return adaptive::prepare(input);
     }
     if command == "part-schema" {
         return Ok(serde_json::from_str(parts::SCHEMA).unwrap());

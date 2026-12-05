@@ -6,7 +6,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，計算核心是單一的 Rust 原�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 34 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 35 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -29,7 +29,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 34 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 35 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -316,7 +316,7 @@ MCP 的 `estimate_machining_time(project)` 回傳秒數。斜面定位板四道�
 
 | 開發區塊 | 可驗收的流程 | 適用範圍 |
 |---|---|---|
-| 加工工法 | 用任意簡單多邊形與島準備自適應口袋；對球刀精加工逐面檢驗給定的法向殘脊上限；對側壁依候選 A/C 角試算刀位，選第一個通過的角度。 | 自適應刀路以 FreeCAD Adaptive2d 預先準備；準備腳本已封存在 `legacy/scripts/prepare_adaptive.py`，原生引擎尚無對應命令，`examples/adaptive-pocket.method.json` 是準備好的範例。殘脊上限針對輸入三角面與球刀，無法證明時會回報。固定分度檢查整片選面。曲面五軸另有逐刀位的有限候選方向搜尋，會核對相鄰方向、工件和夾具包絡，再送交 A/C 運動學及行程檢查。 |
+| 加工工法 | 用任意簡單多邊形與島準備自適應口袋；對球刀精加工逐面檢驗給定的法向殘脊上限；對側壁依候選 A/C 角試算刀位，選第一個通過的角度。 | 自適應刀路由 `open-jcam prepare-adaptive source.json`（MCP `prepare_adaptive_pocket`）依外框與島產生，每一步限制新切面積與接觸角，並回報重播的最大接觸角、下刀切除面積、牆面留量與未切面積；`examples/adaptive-source.json` 與 `examples/adaptive-pocket.method.json` 是輸入與輸出範例，舊 FreeCAD Adaptive2d 腳本與其範例刀路封存在 `legacy/`。殘脊上限針對輸入三角面與球刀，無法證明時會回報。固定分度檢查整片選面。曲面五軸另有逐刀位的有限候選方向搜尋，會核對相鄰方向、工件和夾具包絡，再送交 A/C 運動學及行程檢查。 |
 | CAD 與整件工序 | 選原生 STEP 面、刻字邊、封閉輪廓及島，設定 G54–G59、模型座標基底、刀位、伸出量與依序執行的工法。前一道網格剩料可傳給後刀。 | STEP 由 Open CASCADE 讀取，刀路與干涉計算依指定弦差的網格及離散曲線進行。幾何關聯保留模型 SHA-256，換版須重選。剩料交接需要相同格距。定軸工序可跨裝夾傳遞完整高度網格，條件為兩個裝夾的 +Z 同向、XY 相差 90° 的倍數，且新原點對齊網格角落。 |
 | 數位雙生與切削模擬 | 行程及指定構件對的段內掃掠、刀桿／刀柄接觸、旋轉台定位、車削半徑剖面、銑削接續車削的三維餘料；可用 A 與 C 各一組量測點擬合共用旋轉中心。 | 機台構件使用隨動包圍盒；有 convex_vertices_mm 的構件會再以凸包支撐平面檢驗整段間距。凹形機件可拆成多個凸構件。軸套以初始夾持的毛坯座標與單主軸為基準，依切削點在旋轉座標內移除體素；重新裝夾透過模型基底映回同一體素毛坯。V 形螺紋依導程、旋向、頭數及刀尖夾角取樣，輪廓與移除體積的解析度由格距決定。 |
 | NC、刀庫及機台動作 | 三軸整件可選五種控制器；虛擬 LinuxCNC 可混排換刀、剛性攻牙、同步車螺紋、分度／同動及八種 XYZC 動力刀工序，逐行回讀軸、進給、刀號、M 碼與等待條件。 | Siemens、FANUC、三菱及 LinuxCNC 有虛擬銑床分度與同動樣板，整件 XY 圓弧支援 G2/G3。原版 GRBL 使用單把預調刀具，多刀整件會拒絕輸出。範例 M101–M107 與輸入信號僅代表隨附的虛擬 XYZC 機。 |
@@ -332,7 +332,7 @@ open-jcam verify examples/sloped-plate.part.json --nc plate.ngc
 open-jcam calibrate examples/virtual-pivot.calibration.json
 ```
 
-範例以 [jq](https://jqlang.org/) 取出 JSON 中的 NC 文字，也可用任何 JSON 工具。STEP 拓樸可直接以 `open-jcam import-step examples/sloped-plate.step --deflection-mm 0.05 > plate.cad.json` 產生，輸出的 JSON 可由工作台與 CLI 離線使用。需 FreeCAD 的舊腳本（`import_topology.py`、`prepare_adaptive.py`）已封存在 `legacy/scripts/`。
+範例以 [jq](https://jqlang.org/) 取出 JSON 中的 NC 文字，也可用任何 JSON 工具。STEP 拓樸可直接以 `open-jcam import-step examples/sloped-plate.step --deflection-mm 0.05 > plate.cad.json` 產生，輸出的 JSON 可由工作台與 CLI 離線使用。需 FreeCAD 的舊腳本（`import_topology.py`、`prepare_adaptive.py`）已封存在 `legacy/scripts/`；自適應口袋改用 `open-jcam prepare-adaptive examples/adaptive-source.json`。
 
 **整件後處理的機型約定。** 每個裝夾的 origin_mm 是控制器工件零點在機台座標系的位置，model_origin_mm 與 model_axes 將 CAD 轉到該裝夾。C 型銑床可選 c_frame_table_xy，工作台以負 X/Y 移動、主軸頭沿 Z 移動；moving_spindle 機型將 XYZ 移動分配到刀具側。XYZAC 為共心的外 A、內 C 桌台。程式假設啟動時已在 park，換刀程序返回該處，控制器刀長表、刀號、WCS 與專案一致。各工序回到 park 後才執行換刀或換裝夾，改裝夾時輸出 M0。Siemens 使用數字刀號與 D 補正，FANUC／三菱使用配對的 H 刀長號，GRBL 使用已歸零的刀尖。上述樣板皆需依實際控制器系列驗收。
 
@@ -527,7 +527,7 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 | --- | --- |
 | 查詢能力、工法與專案格式 | `list_capabilities`、`machining_methods`、`project_schema`、`part_schema` |
 | 匯入或比對 CAD、取得切削條件 | `import_step`、`import_iges`、`compare_cad_geometry`、`machining_materials`、`recommend_cutting_data` |
-| 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face` |
+| 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face`、`prepare_adaptive_pocket` |
 | 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
 | 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |
