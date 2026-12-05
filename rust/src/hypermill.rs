@@ -5,7 +5,7 @@
 use serde_json::{json, Map, Value};
 
 const MAX_TEXT: usize = 300;
-const CODEPAGES: &[u8] = include_bytes!("../../axiscam/codepages.bin");
+const CODEPAGES: &[u8] = include_bytes!("../../data/codepages.bin");
 const CANDIDATES: [&str; 10] = [
     "dia",
     "previous_dia",

@@ -1,11 +1,11 @@
 use crate::{validate, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
-pub const SCHEMA: &str = include_str!("../../axiscam/turn.schema.json");
+pub const SCHEMA: &str = include_str!("../../schemas/turn.schema.json");
 pub fn audit(input: &Value) -> Result<Value> {
     validate(&serde_json::from_str(SCHEMA).unwrap(), input, "$")?;
     let rules: Value =
-        serde_json::from_str(include_str!("../../axiscam/transitions.json")).unwrap();
+        serde_json::from_str(include_str!("../../data/transitions.json")).unwrap();
     let mut tools = HashMap::new();
     let mut slots = HashSet::new();
     for t in input["tools"].as_array().unwrap() {

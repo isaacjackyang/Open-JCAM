@@ -488,9 +488,9 @@ fn check() -> Result<String, String> {
     match out {
         Ok(text) => {
             let v: Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
-            Ok(format!("Open CASCADE {} linked in: STEP, IGES and exact stock need no FreeCAD", v["occt"].as_str().unwrap_or("?")))
+            Ok(format!("Open CASCADE {} linked in: STEP, IGES and exact stock are available", v["occt"].as_str().unwrap_or("?")))
         }
-        Err(e) => Err(format!("{e}\nSTEP/IGES and exact stock then use FreeCAD (AXISCAM_FREECAD_PYTHON, AXISCAM_FREECAD_LIB)")),
+        Err(e) => Err(format!("{e}\nSTEP/IGES and exact stock are unavailable in this build")),
     }
 }
 
@@ -506,9 +506,6 @@ pub fn main(args: &[String]) -> Result<(), String> {
             }
             "--port" => port = rest.next().and_then(|v| v.parse().ok()).ok_or("--port requires a port number")?,
             "--page" => page = Some(PathBuf::from(rest.next().ok_or("--page requires an HTML file")?)),
-            // The legacy FreeCAD runtime, for an engine built without Open CASCADE.
-            "--python" => std::env::set_var("AXISCAM_FREECAD_PYTHON", rest.next().ok_or("--python requires a path")?),
-            "--freecad-lib" => std::env::set_var("AXISCAM_FREECAD_LIB", rest.next().ok_or("--freecad-lib requires a path")?),
             other => return Err(format!("unknown serve option {other}")),
         }
     }

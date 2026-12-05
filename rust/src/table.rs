@@ -2,7 +2,7 @@ use crate::{validate, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-pub const SCHEMA: &str = include_str!("../../axiscam/table.schema.json");
+pub const SCHEMA: &str = include_str!("../../schemas/table.schema.json");
 #[derive(Deserialize)]
 struct Pose {
     kind: String,

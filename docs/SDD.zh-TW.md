@@ -18,15 +18,15 @@ lang: zh-TW
 
 **單一引擎決議（2026-12-04）**　停止 Python 版的功能開發，產品只交付 Rust 原生引擎。原雙版本策略（Python 領先一個小功能、Rust 跟進）造成每項功能兩份實作與兩份驗收，且 Python 核心讀不到大型網格快取、須靠 FreeCAD 執行 B-rep 運算。Open CASCADE 已靜態連結進原生引擎（A84），STEP／IGES 匯入、精確去料、原生曲面取樣與 CAD 版本比對都不再需要 Python 或 FreeCAD，單一引擎的條件已成立。
 
-| 交付面 | Rust 原生引擎（產品） | Python 程式碼（凍結） |
+| 交付面 | Rust 原生引擎（產品） | 舊 Python 程式碼（G4 已封存於 `legacy/`） |
 |---|---|---|
-| 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格、B-rep（內建 Open CASCADE） | 不再新增功能；只修會讓驗收誤判的錯誤 |
-| 入口 | `open-jcam` CLI、`open-jcam mcp`（stdio MCP）、WebAssembly 離線工作台 | Python CLI 與 MCP 有原生引擎時轉交 Rust；之後移除 |
-| 本機工作台主機 | `open-jcam serve`（第 12 節 G1 已完成） | `scripts/open_workbench.py` 只在沒有原生執行檔時作遺留主機，G4 移除 |
-| CAD 核心 | `--features occt` 連結 Open CASCADE 7.8.1 | FreeCAD 路徑只作過渡期的獨立比對基準（`OPEN_JCAM_CAD_KERNEL=freecad`） |
-| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 驗收檔）及 Node Playwright 瀏覽器測試，皆以原生執行檔為對象（G2 已完成） | 既有 Python 測試只作移除前的對照 |
+| 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格、B-rep（內建 Open CASCADE） | 不再使用 |
+| 入口 | `open-jcam` CLI、`open-jcam mcp`（stdio MCP）、WebAssembly 離線工作台 | Python CLI 與 MCP 已封存；MCP 工具清單與契約不變（`acceptance/golden/contract/mcp-tools.json`） |
+| 本機工作台主機 | `open-jcam serve`（第 12 節 G1 已完成） | `scripts/open_workbench.py` 已封存 |
+| CAD 核心 | `--features occt` 連結 Open CASCADE 7.8.1 | FreeCAD 路徑與 `OPEN_JCAM_CAD_KERNEL` 已移除；移除前的逐面比對結果記錄在驗收檔 |
+| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 驗收檔）及 Node Playwright 瀏覽器測試，皆以原生執行檔為對象（G2 已完成） | Python 測試已封存於 `legacy/python-tests/` |
 
-**開發方式**　採規格驅動開發（Spec-Driven Development）。先定義行為、失敗情境、單位、公差和可重跑案例，再寫設計決議與程式。新功能只在 Rust 實作。驗收基準採解析解、獨立參考解譯器、量測或公開參考資料；凍結的 Python 結果與 FreeCAD 只在移除前作交叉比對，不得充當唯一基準。共享 CAD 函式庫須標明來源，該函式庫的結果不能充當獨立基準。
+**開發方式**　採規格驅動開發（Spec-Driven Development）。先定義行為、失敗情境、單位、公差和可重跑案例，再寫設計決議與程式。新功能只在 Rust 實作。驗收基準採解析解、獨立參考解譯器、量測或公開參考資料；封存的 Python 結果與 FreeCAD 只曾在移除前作交叉比對，不得充當唯一基準。共享 CAD 函式庫須標明來源，該函式庫的結果不能充當獨立基準。
 
 ## 2　功能規格清單
 
@@ -196,7 +196,7 @@ M0 驗證設定契約與機型配對，M2 納入實體刀庫與第一批方言�
 
 **A16 五軸後處理與 NC 回讀**　虛擬 LinuxCNC XYZAC 會將刀尖與刀軸曲線細分為受行程、段內誤差、線性軸速、旋轉軸速與段時間限制的 G93 程式。兩套引擎互讀輸出，獨立 LinuxCNC 解譯器核對所有軸字。竄改軸、F、精停模態、主軸或結束段時拒絕。從回讀 NC 重建球頭切削與定位接觸，使用者可從接觸記錄定位到實際 NC 行。
 
-**A17 六類工法契約與驗收**　每道工序使用版本、工法識別碼、幾何參數、進給與控制器。適用時附旋轉中心與行程。Python 執行數值策略，Rust 原生與 WASM 內嵌由該策略產生的指令，幾何接觸、旋轉解算與後處理在各引擎執行。專案文件只提供資料。兩版測試所有工法的有效試件與 NC 能力範圍，另以解析距離、主軸相位、材料上界、旋轉超程及離線操作流程驗收。交付範圍詳見[六類工法表](machining-methods.zh-TW.md)。
+**A17 六類工法契約與驗收**　每道工序使用版本、工法識別碼、幾何參數、進給與控制器。適用時附旋轉中心與行程。工法配方（`rust/recipes/*.recipe`）在建置時編譯成數值策略指令，由 Rust 原生與 WASM 內嵌執行，幾何接觸、旋轉解算與後處理在各引擎執行。專案文件只提供資料。兩版測試所有工法的有效試件與 NC 能力範圍，另以解析距離、主軸相位、材料上界、旋轉超程及離線操作流程驗收。交付範圍詳見[六類工法表](machining-methods.zh-TW.md)。
 
 **A18 沿面等距精加工**　從使用者指定的網格邊界開始，輸出以 mm 定義的沿面距離等值線、補償後球刀刀尖、實際使用的離散尺度及最大抬升量。驗收以可展開斜面、跨摺面、雙曲率球帶及帶孔曲面，分別檢查道距、閉環、分支退刀與刀球掃掠。Python、Rust CLI、MCP 與離線工作台共用工法專案格式。
 
@@ -225,22 +225,22 @@ M0 驗證設定契約與機型配對，M2 納入實體刀庫與第一批方言�
 | G9 效能預算 | 固定參考硬體，公開匯入、規劃、模擬、回讀與播放的時間與記憶體上限 | CI 以基準工件量測並在超出預算時失敗 |
 | G10 穩健性 | STEP、IGES、STL、DWG 與 NC 解析器模糊測試；輸出可重現（同輸入同位元組）；異常輸入不崩潰、不產生部分結果 | 模糊測試持續運行無崩潰；重算 NC 位元組相同 |
 
-**現況**　G1 已完成：`open-jcam serve` 提供離線頁面、上傳、修訂、精確去料、原生面、CAD 比對與工作進度，`START_UI.cmd` 先找原生執行檔；23 支瀏覽器整合測試（`tests/browser/*.test.cjs`）以 Node Playwright 對頁面與原生主機執行，CI 在 Windows、Linux、macOS 的原生核心工作中執行，不安裝 Python。G2 已完成：Python 對照測試的原生呼叫錄為 `acceptance/recorded/`（每案在錄製時已對照 Python 參考核心或測試所述性質），依賴本機資產庫或快取的流程改寫為 `rust/tests/*.rs`；`acceptance/methods/` 每個工法一檔；大型 STL 效能冒煙測試改為 `node scripts/bench-large-stl.cjs`。G3 已完成：每次 CI 在 Windows、Linux、macOS 以 `scripts/package-release.cjs` 打包內建 Open CASCADE 的執行檔、離線頁面、啟動程式、範例、授權與第三方聲明及 `manifest.json`（每檔 SHA-256、來源 commit、OCCT 版本；Windows 另附 Visual C++ 執行階段），`scripts/third-party.cjs --check` 確認每個連結的 crate 都有聲明；未建置過的全新執行器以 `scripts/check-release.cjs` 解開壓縮檔，只用其中檔案，在無網路（Linux 網路命名空間）且遮蔽 Python 的環境完成 M1 加工鏈：直槽刀位、536.56 mm³ 去料（解析值 536.55 mm³）、後處理、NC 回讀、STEP 匯入、MCP 握手與工具呼叫、工作台主機的頁面與 STEP 上傳，另以 Chromium 跑工作台 STEP 流程。推送 `v<版本>` 標籤時 [release.yml](../.github/workflows/release.yml) 重跑整套驗證，產生 SHA256SUMS、以工作流程身分做 Sigstore 無金鑰簽章並為每個壓縮檔記錄 GitHub 建置來源證明，建立草稿發行頁，從發行頁下載三個壓縮檔核對 SHA256SUMS 並重跑 M1，全部通過才公開。專案格式以 `open-jcam migrate` 遷移（`rust/src/migrate.rs`）：拒絕較新版本、不改寫原檔，舊格式文件放在 `acceptance/migrations/`，`cargo test --test migrate` 驗證遷移後 plan、simulate、post 與精確去料的輸出與原檔逐位元組相同；目前格式皆為版本 1，遷移內容為 A63 的 `thread_mill_sections` 改名 `cutting_sections`。作業系統程式碼簽章（Windows Authenticode、Apple 公證）需另備憑證，尚未納入。
+**現況**　G1 已完成：`open-jcam serve` 提供離線頁面、上傳、修訂、精確去料、原生面、CAD 比對與工作進度，`START_UI.cmd` 先找原生執行檔；23 支瀏覽器整合測試（`tests/browser/*.test.cjs`）以 Node Playwright 對頁面與原生主機執行，CI 在 Windows、Linux、macOS 的原生核心工作中執行，不安裝 Python。G2 已完成：Python 對照測試的原生呼叫錄為 `acceptance/recorded/`（每案在錄製時已對照 Python 參考核心或測試所述性質），依賴本機資產庫或快取的流程改寫為 `rust/tests/*.rs`；`acceptance/methods/` 每個工法一檔；大型 STL 效能冒煙測試改為 `node scripts/bench-large-stl.cjs`。G3 已完成：每次 CI 在 Windows、Linux、macOS 以 `scripts/package-release.cjs` 打包內建 Open CASCADE 的執行檔、離線頁面、啟動程式、範例、授權與第三方聲明及 `manifest.json`（每檔 SHA-256、來源 commit、OCCT 版本；Windows 另附 Visual C++ 執行階段），`scripts/third-party.cjs --check` 確認每個連結的 crate 都有聲明；未建置過的全新執行器以 `scripts/check-release.cjs` 解開壓縮檔，只用其中檔案，在無網路（Linux 網路命名空間）且遮蔽 Python 的環境完成 M1 加工鏈：直槽刀位、536.56 mm³ 去料（解析值 536.55 mm³）、後處理、NC 回讀、STEP 匯入、MCP 握手與工具呼叫、工作台主機的頁面與 STEP 上傳，另以 Chromium 跑工作台 STEP 流程。推送 `v<版本>` 標籤時 [release.yml](../.github/workflows/release.yml) 重跑整套驗證，產生 SHA256SUMS、以工作流程身分做 Sigstore 無金鑰簽章並為每個壓縮檔記錄 GitHub 建置來源證明，建立草稿發行頁，從發行頁下載三個壓縮檔核對 SHA256SUMS 並重跑 M1，全部通過才公開。專案格式以 `open-jcam migrate` 遷移（`rust/src/migrate.rs`）：拒絕較新版本、不改寫原檔，舊格式文件放在 `acceptance/migrations/`，`cargo test --test migrate` 驗證遷移後 plan、simulate、post 與精確去料的輸出與原檔逐位元組相同；目前格式皆為版本 1，遷移內容為 A63 的 `thread_mill_sections` 改名 `cutting_sections`。作業系統程式碼簽章（Windows Authenticode、Apple 公證）需另備憑證，尚未納入。G4 已完成：`axiscam` 套件、Python CLI／MCP、FreeCAD 工作程式、Python 測試與舊腳本以 `git mv` 封存到 `legacy/`（不刪除），`OPEN_JCAM_CAD_KERNEL` 與所有 FreeCAD 執行路徑自 `rust/src/step.rs` 移除，Open CASCADE 為唯一 CAD 核心；結構描述與資料檔移到 `schemas/`、`data/`。工法配方改為 `rust/recipes/*.recipe`（Python 語法子集），由 `build.rs`（`rust/build/recipes.rs`）在建置時編譯成指令樹嵌入引擎，輸出與舊 `recipes.json` 逐位元組相同，不支援的語法以檔名與行號讓建置失敗，`cargo test --test recipe_compiler` 驗證編譯器。`START_UI.cmd` 只找原生執行檔，`INSTALL_HERMES_MCP.cmd` 與 `scripts/install-hermes-mcp.sh` 為 Hermes 建立 `open-jcam-mcp` 連結（以此名稱執行即為 MCP 服務）。`cargo test --test mcp_contract` 以 `acceptance/golden/contract/mcp-tools.json` 鎖住握手與 34 個工具的名稱、說明與輸入結構描述；CI 在 `legacy/` 以外出現 Python 檔即失敗。FreeCAD Adaptive2d 的自適應口袋刀路準備與 STEP／STL 轉獨立曲面專案兩支腳本封存後尚無原生命令，列入 G5。
 
-**順序**　G1、G2 先行，使產品不再需要 Python；G3 接著發行；G4 在 G1～G3 完成後執行。G5～G10 依實機取得情況並行，每完成一個機型與控制器組合就更新相容表。
+**順序**　G1～G4 已完成，產品與儲存庫皆不再需要 Python。G5～G10 依實機取得情況並行，每完成一個機型與控制器組合就更新相容表。
 
 ## v0.10 軟體驗收
 
 | 區塊 | 驗收條件 | 可重現的試件 |
 |---|---|---|
 | CAD 與工序 | 拖入原始 STEP 可在可旋轉視圖點可見面、單邊、孔口圓及封閉外框／島。工序綁定原生識別碼。更換模型後，舊關聯應阻擋驗證與 NC 輸出。直接從雙孔板建檔後不得混入範例工序。 | tests/browser/step.test.cjs、examples/drill-plate.step、examples/sloped-plate.step |
-| 工法 | 網格放射、螺旋與淺陡分區的切削段不得跨越選面間隙；連續刀軸搜尋需通過雙壁深腔，無解可回報。 | tests/test_release10.py、examples/cavity.orientation.json |
+| 工法 | 網格放射、螺旋與淺陡分區的切削段不得跨越選面間隙；連續刀軸搜尋需通過雙壁深腔，無解可回報。 | acceptance/recorded/test_release10.json、examples/cavity.orientation.json |
 | 數位雙生 | 輸出已配置配對及各工序工件檢查範圍。單一刀位差異須觸發卡爪碰撞。翻面與螺紋應沿用前序材料，再走同一螺紋的移除量為零。 | examples/sleeve-collision.part.json、examples/reclamp-thread.part.json |
-| NC／刀庫 | 順逆 XY 圓弧五種樣板經回讀，LinuxCNC 參考解譯器辨識圓弧。累積壽命不足或占位超出容量須回報，換用姊妹刀後帶入該把刀的刀長補正。可用表單安排工序前後 M 動作。 | examples/arc.part.json、tests/test_release10.py |
+| NC／刀庫 | 順逆 XY 圓弧五種樣板經回讀，LinuxCNC 參考解譯器辨識圓弧。累積壽命不足或占位超出容量須回報，換用姊妹刀後帶入該把刀的刀長補正。可用表單安排工序前後 M 動作。 | examples/arc.part.json、acceptance/recorded/test_release10.json |
 
 機床行程與旋轉中心實測、實體刀庫及夾具幾何、控制器版本、OEM M 碼與 I/O、空跑及試切另列為真機驗收，待設備資料到位後執行。
 
-加工時間驗收以後處理運動段累計秒數。圓弧依弧長、G93 依逆時間進給、剛性攻牙含往返行程。按真實出現次數加入換刀與等待；缺少事件時間時只回報已知小計與缺項。來源見 tests/test_release10.py。
+加工時間驗收以後處理運動段累計秒數。圓弧依弧長、G93 依逆時間進給、剛性攻牙含往返行程。按真實出現次數加入換刀與等待；缺少事件時間時只回報已知小計與缺項。來源見 acceptance/recorded/test_release10.json。
 
 ### 材料條件與剩料檢查的實作契約
 
@@ -267,7 +267,7 @@ M0 驗證設定契約與機型配對，M2 納入實體刀庫與第一批方言�
 
 ### CAD 交換與實體去料精度
 
-STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精確去料共用 FreeCAD 執行環境。在 Windows 自動尋找同一套安裝的 Python 與模組，保留手動指定路徑的選項，並以實際載入 FreeCAD 和 Part 檢查相容性。工作台提供獨立診斷指令。[Windows 檢查方式](../README.md#windows-檢查-freecad-匯入環境)
+STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精確去料皆由原生引擎靜態連結的 Open CASCADE 7.8.1 執行，不需 FreeCAD 或 Python；`open-jcam occt-version` 回報連結的版本，`open-jcam serve --check` 檢查工作台主機的 CAD 能力。
 
 網格工法用模型離散弦差產生三角面。原生五軸球刀精修從 STEP／IGES 的凸圓柱面、球面或修剪樣條面取得接觸點和法線。此工法的刀路弦差直接控制曲面到刀路線段的近似，與顯示網格獨立。準備結果綁定原檔 SHA-256、面 ID、裝夾座標、模型定位及切削幾何設定。這些值變更後須重新準備。尺寸公差仍須分配給模型、刀路近似、加工及量測。
 
@@ -281,7 +281,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **CAD-02 物件定位。** 在模型右手座標系中，移動取目標點減基準點，旋轉以指定的模型軸、中心及角度（度）定義。剛體變換為 `p′ = R·p + t`，新操作左乘既有定位。場景物件保存原形、旋轉及位移，舊檔預設單位旋轉。主工件的顯示網格、原生邊、圓心及軸向使用同一變換。保留原始交換檔與雜湊，在精確比較時先定位原始實體再轉入裝夾座標。預覽不寫入工件。分度與加工座標由各裝夾指定。
 
-**A23 定位與避讓驗收。** 用畫面上的兩個頂點將治具對齊另一個物件，選旋轉中心轉 90°，核對存檔重開的姿態。取消預覽應得到相同的專案資料。旋轉治具與直接建立在該位置的同形治具應產生相同避讓 NC。對原生 STEP 變更工件定位及裝夾後，兩個引擎須得到等價的精確實體比較結果。[瀏覽器](../tests/browser/scene-placement.test.cjs) · [避讓](../tests/test_fixture_routing.py) · [精確實體](../tests/test_exact_stock.py)
+**A23 定位與避讓驗收。** 用畫面上的兩個頂點將治具對齊另一個物件，選旋轉中心轉 90°，核對存檔重開的姿態。取消預覽應得到相同的專案資料。旋轉治具與直接建立在該位置的同形治具應產生相同避讓 NC。對原生 STEP 變更工件定位及裝夾後，兩個引擎須得到等價的精確實體比較結果。[瀏覽器](../tests/browser/scene-placement.test.cjs) · [避讓](../acceptance/recorded/test_fixture_routing.json) · [精確實體](../acceptance/recorded/test_exact_stock.json)
 
 **UI-02 視角與圖解。** 預設等角平行投影，可切換透視；方塊的面、邊、角與左右旋轉控制相機。XYZ 軸標示正向並隨視角更新。設定頁以圖示說明尺寸和作用位置，刀柄導角位於伸出量終點，兩段刀柄只在前端施作導角。[工作台 UI 規格](workbench-ui.zh-TW.md)
 
@@ -307,67 +307,67 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 3. **後處理、刀庫與 M 碼（NC-01、MAG-01、AUX-01）**。以獨立 LinuxCNC 解譯器核對雙生分度試件的 XYZAC 端點，重跑現有虛擬換刀、刀補、刀庫、PLC 等待與車銑時序案例。待補控制器系列／版本相容矩陣、各廠牌多軸與車銑、完整機床構件及換刀機構模型。OEM M 碼、I/O、刀補表、機床量測、空跑與試切待實機資料。
 4. **專案修訂、MCP 與發行（API-01、OSS-01）**。同一台電腦的工作台服務、CLI 及 MCP 可讀寫同一套不可覆寫的工件快照，儲存時使用預期基準修訂，競爭寫入只接受第一筆。兩版 MCP 提供 `start_job`、`get_job`、`cancel_job`，查詢結果包含來源修訂與引擎回報的最新階段。指定修訂的工作可用 `retain` 跨服務及引擎重試、查詢與取消，MCP 服務中斷後可繼續執行。計算程序意外退出時，由下次查詢載入原修訂重新執行。詳 A65。STEP／IGES、NC 及長工作的完整報告可用 SHA-256 資產傳遞。跨平台安裝與 CAD 核心、舊欄位相容及大型報告的驗收見 A62～A67。M4 發行須另驗實機與效能預算。
 
-**A25 NC 回放。** 四軸、分度側壁與連續側刃試件由兩引擎回讀，核對 NC 行號、XYZAC、G93 時間和回到停機位置。改動進給模式須拒絕。分度側壁另以獨立 LinuxCNC 解譯器核對，工作台測試 A 軸從 0° 轉至 90° 及切除指定毛坯。[核心驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
+**A25 NC 回放。** 四軸、分度側壁與連續側刃試件由兩引擎回讀，核對 NC 行號、XYZAC、G93 時間和回到停機位置。改動進給模式須拒絕。分度側壁另以獨立 LinuxCNC 解譯器核對，工作台測試 A 軸從 0° 轉至 90° 及切除指定毛坯。[核心驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
 
-**A26 工作與修訂。** 標準 MCP 用戶端測試同鍵重試、不同輸入的衝突、查詢結果及取消。Python 與 Rust 同寫一個基準修訂只接受一筆。工作台儲存後由 CLI 讀取，CLI 新版可由工作台開啟，舊版仍可讀取。[CLI 與 MCP 驗收](../tests/test_engine.py) · [工作台修訂驗收](../tests/browser/project-revision.test.cjs)
+**A26 工作與修訂。** 標準 MCP 用戶端測試同鍵重試、不同輸入的衝突、查詢結果及取消。Python 與 Rust 同寫一個基準修訂只接受一筆。工作台儲存後由 CLI 讀取，CLI 新版可由工作台開啟，舊版仍可讀取。[CLI 與 MCP 驗收](../acceptance/recorded/test_engine.json) · [工作台修訂驗收](../tests/browser/project-revision.test.cjs)
 
-**A27 裝夾間承接剩料。** 先開粗 8×6 高度格，再換到原點位於另一角、繞 Z 轉 90° 且 Z 零點抬高 0.5 mm 的裝夾。兩引擎須得到相同的 6×8 剩料與目標格，並以該格規劃清角。半格偏移、角落錯位、Z 零點低於頂面及反向 Z 都須拒絕。[剩料交接驗收](../tests/test_parts.py)
+**A27 裝夾間承接剩料。** 先開粗 8×6 高度格，再換到原點位於另一角、繞 Z 轉 90° 且 Z 零點抬高 0.5 mm 的裝夾。兩引擎須得到相同的 6×8 剩料與目標格，並以該格規劃清角。半格偏移、角落錯位、Z 零點低於頂面及反向 Z 都須拒絕。[剩料交接驗收](../acceptance/recorded/test_parts.json)
 
-**A28 車銑、同步與圓弧回放。** 用虛擬 XYZC 軸套驗證 C 軸、換刀、M66 與完工截面，竄改 M66 或發現夾具干涉須拒絕回讀。用翻面軸套的 G33 及剛性攻牙 G33.1 核對兩版位置與名目給進時間。用含非零 WCS 偏置的正反向圓弧與 GRBL 單刀圓弧核對採樣刀位、行號及按弧長計算的時間。[核心驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
+**A28 車銑、同步與圓弧回放。** 用虛擬 XYZC 軸套驗證 C 軸、換刀、M66 與完工截面，竄改 M66 或發現夾具干涉須拒絕回讀。用翻面軸套的 G33 及剛性攻牙 G33.1 核對兩版位置與名目給進時間。用含非零 WCS 偏置的正反向圓弧與 GRBL 單刀圓弧核對採樣刀位、行號及按弧長計算的時間。[核心驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
 
 **A29 MTConnect 遙測（TWIN-02）。** 回讀 NC 後可載入 MTConnectStreams 的實際位置 XML，或由工作台對使用者選定的 `/current` 網址定時進行唯讀 GET。工作台保存每軸的資料 ID、倍率、偏置與對齊時間，依最後一筆有效觀測比對指令軸值。以反向 X、英吋 Z、Y 偏置、資料缺口、過期、不可用和採集延遲驗證結果。瀏覽器測試另模擬連線、重複序號、斷線與 Agent 重啟，確認可匯出先前快照並重播。實機 Agent、跨來源與座標校正依控制器及現場網路驗收。更高採樣率的 `/sample` 串流、控制器時鐘同步與伺服級追蹤列為擴充。[遙測試件](../examples/arc.mtconnect.xml) · [瀏覽器驗收](../tests/browser/telemetry.test.cjs)
 
-**A30 長工作進度與指定修訂（API-01）。** 兩版 MCP 皆可用明確的工件 ID 和修訂號啟動計算。提交 r1 後儲存 r2，r1 產生的 NC、工序行號和結果來源必須持續指向 r1。以同一請求鍵提交 r2 須回報衝突。計算程序在標準錯誤串流輸出進度事件，由 MCP 回傳最新完成數與總數。驗收對照 Python 與 Rust 的規劃、碰撞審核、後處理及 NC 回讀階段，並保留原有內嵌 JSON、失敗及取消流程。[MCP 驗收](../tests/test_engine.py) · [進度驗收](../tests/test_progress.py)
+**A30 長工作進度與指定修訂（API-01）。** 兩版 MCP 皆可用明確的工件 ID 和修訂號啟動計算。提交 r1 後儲存 r2，r1 產生的 NC、工序行號和結果來源必須持續指向 r1。以同一請求鍵提交 r2 須回報衝突。計算程序在標準錯誤串流輸出進度事件，由 MCP 回傳最新完成數與總數。驗收對照 Python 與 Rust 的規劃、碰撞審核、後處理及 NC 回讀階段，並保留原有內嵌 JSON、失敗及取消流程。[MCP 驗收](../acceptance/recorded/test_engine.json) · [進度驗收](../acceptance/recorded/test_progress.json)
 
-**A31 跨 MCP 工作階段取回結果（API-01）。** 用指定修訂啟動工作時可設定 `retain`。服務在背景讀取計算程序的終態，寫入暫存 JSON 後以硬連結發布，已保存紀錄不可覆寫。新的 Python 或 Rust 服務可依同一資料目錄內的工作 ID 讀回來源修訂、引擎、最新進度及完整結果。失敗與取消只保存狀態及可用的診斷。驗收在完成前省略狀態輪詢，使後端自行發布，並跨引擎重開驗證完成、失敗與取消結果。[MCP 驗收](../tests/test_engine.py)
+**A31 跨 MCP 工作階段取回結果（API-01）。** 用指定修訂啟動工作時可設定 `retain`。服務在背景讀取計算程序的終態，寫入暫存 JSON 後以硬連結發布，已保存紀錄不可覆寫。新的 Python 或 Rust 服務可依同一資料目錄內的工作 ID 讀回來源修訂、引擎、最新進度及完整結果。失敗與取消只保存狀態及可用的診斷。驗收在完成前省略狀態輪詢，使後端自行發布，並跨引擎重開驗證完成、失敗與取消結果。[MCP 驗收](../acceptance/recorded/test_engine.json)
 
-**A32 交換資產參照（CAD-01、NC-01、API-01）。** 同一份 CAD 或 NC 原始位元組在兩版共用 SHA-256，原子發布而不覆寫。任一版可由另一版登錄的資產匯入 STEP／IGES、精確去料、驗證 NC 或回放。資產可分段讀取，錯誤範圍須回報。引擎使用前核對完整雜湊。工作台用資產參照重新離散曲面時，保留原參照。驗收涵蓋重複登錄、NC 回讀、檔案被修改及同一 CAD 改變弦差。[MCP 驗收](../tests/test_engine.py) · [工作台驗收](../tests/browser/asset-ref.test.cjs)
+**A32 交換資產參照（CAD-01、NC-01、API-01）。** 同一份 CAD 或 NC 原始位元組在兩版共用 SHA-256，原子發布而不覆寫。任一版可由另一版登錄的資產匯入 STEP／IGES、精確去料、驗證 NC 或回放。資產可分段讀取，錯誤範圍須回報。引擎使用前核對完整雜湊。工作台用資產參照重新離散曲面時，保留原參照。驗收涵蓋重複登錄、NC 回讀、檔案被修改及同一 CAD 改變弦差。[MCP 驗收](../acceptance/recorded/test_engine.json) · [工作台驗收](../tests/browser/asset-ref.test.cjs)
 
-**A33 原生面連續五軸（CAM-04、CAD-01、NC-01）。** 用原生凸圓柱面與球面取點及法線。IGES 亦接受可辨識為圓柱或球面的解析旋轉面。以 STEP／IGES 球面測試非零模型定位與裝夾，核對接觸點至球心半徑、刀軸、指定留量、同切削段的 A/C 變化及兩版本 NC 交叉回讀。更換原檔雜湊、裝夾、模型位置或刀徑後，舊刀路須拒絕。跨縫、球極、內凹、非四邊等參數修剪面須拒絕。本機工作台用 IGES 圓柱修剪面測試特徵樹選面、設定跨距、規劃整件及雙生回放。一般修剪樣條面見 A35，旋轉治具避讓見 A43。精確五軸去料待驗收。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs) · [MCP 驗收](../tests/test_engine.py)
+**A33 原生面連續五軸（CAM-04、CAD-01、NC-01）。** 用原生凸圓柱面與球面取點及法線。IGES 亦接受可辨識為圓柱或球面的解析旋轉面。以 STEP／IGES 球面測試非零模型定位與裝夾，核對接觸點至球心半徑、刀軸、指定留量、同切削段的 A/C 變化及兩版本 NC 交叉回讀。更換原檔雜湊、裝夾、模型位置或刀徑後，舊刀路須拒絕。跨縫、球極、內凹、非四邊等參數修剪面須拒絕。本機工作台用 IGES 圓柱修剪面測試特徵樹選面、設定跨距、規劃整件及雙生回放。一般修剪樣條面見 A35，旋轉治具避讓見 A43。精確五軸去料待驗收。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs) · [MCP 驗收](../acceptance/recorded/test_engine.json)
 
-**A34 車銑逐段去料與主軸遙測（TWIN-01、TWIN-02、NC-01）。** 虛擬 LinuxCNC XYZC 使用已驗證的 NC 刀位，從含預孔設定的圓柱毛坯記錄逐段切除。車削用原有母線模型，動力刀用有限刃長包絡，G33 用名目同步螺旋及刀尖角。材料格固定於首道工序的裝夾，翻面後依模型基底交接。回傳的 `chuck_replay.initial_rows` 按 Z、Y 存放占用的 X 半開區間。Z 由工件端面往 −Z 編號。`events` 每筆含從 0 起算的刀位與扁平半開區間，各體素索引為 `(z * ny + y) * nx + x`。工件截面與 3D 顏色用同一組事件資料。驗收逐段移除、退回重現原截面、快轉和雙引擎剩料一致。G33 依 S、K 及 M3／M4 推算名目轉數，G33.1 返回段的方向反轉。遙測以連續編碼器角度比較對齊後的起訖角位移，兩端需有效樣本。測試注入 5° 差異與缺樣。實際主軸索引零位、控制器等待、時間同步和伺服跟隨誤差仍要以現場資料驗收。[核心驗收](../tests/test_parts.py) · [畫面與回放](../tests/browser/feature-tree.test.cjs) · [編碼器驗收](../tests/browser/telemetry.test.cjs)
+**A34 車銑逐段去料與主軸遙測（TWIN-01、TWIN-02、NC-01）。** 虛擬 LinuxCNC XYZC 使用已驗證的 NC 刀位，從含預孔設定的圓柱毛坯記錄逐段切除。車削用原有母線模型，動力刀用有限刃長包絡，G33 用名目同步螺旋及刀尖角。材料格固定於首道工序的裝夾，翻面後依模型基底交接。回傳的 `chuck_replay.initial_rows` 按 Z、Y 存放占用的 X 半開區間。Z 由工件端面往 −Z 編號。`events` 每筆含從 0 起算的刀位與扁平半開區間，各體素索引為 `(z * ny + y) * nx + x`。工件截面與 3D 顏色用同一組事件資料。驗收逐段移除、退回重現原截面、快轉和雙引擎剩料一致。G33 依 S、K 及 M3／M4 推算名目轉數，G33.1 返回段的方向反轉。遙測以連續編碼器角度比較對齊後的起訖角位移，兩端需有效樣本。測試注入 5° 差異與缺樣。實際主軸索引零位、控制器等待、時間同步和伺服跟隨誤差仍要以現場資料驗收。[核心驗收](../acceptance/recorded/test_parts.json) · [畫面與回放](../tests/browser/feature-tree.test.cjs) · [編碼器驗收](../tests/browser/telemetry.test.cjs)
 
-**A35 原生修剪樣條面五軸精修（CAM-04、CAD-01、NC-01）。** 在裝夾座標以 Y 向跨距交截非週期、向 +Z 可達的原生樣條面。各個交集邊分成獨立刀路，外框斜切與內孔都能限制接觸點。刀路細分按四分點、中央與四分之三點檢查偏差。原生 CAD 再量測球刀中心弦線與原始模型的最小距離，納入刀軸內插與虛擬 NC 誤差上界，並檢查進退刀。臨近面阻擋時回報無解。以帶圓孔及斜切外框的 STEP／IGES 測試，驗證兩版產生相同接觸資料、A/C 同時變動、NC 回讀時球心保持留量，並在工作台實際選面及整件回放。凹面刀柄掃掠見 A39，旋轉治具避讓見 A43。一般深腔與倒扣仍待補。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A35 原生修剪樣條面五軸精修（CAM-04、CAD-01、NC-01）。** 在裝夾座標以 Y 向跨距交截非週期、向 +Z 可達的原生樣條面。各個交集邊分成獨立刀路，外框斜切與內孔都能限制接觸點。刀路細分按四分點、中央與四分之三點檢查偏差。原生 CAD 再量測球刀中心弦線與原始模型的最小距離，納入刀軸內插與虛擬 NC 誤差上界，並檢查進退刀。臨近面阻擋時回報無解。以帶圓孔及斜切外框的 STEP／IGES 測試，驗證兩版產生相同接觸資料、A/C 同時變動、NC 回讀時球心保持留量，並在工作台實際選面及整件回放。凹面刀柄掃掠見 A39，旋轉治具避讓見 A43。一般深腔與倒扣仍待補。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A36 跨裝夾重建剩料（JOB-01、CAM-02、SIM-01）。** 選擇重建時，把來源剩料與目標高度格視為材料柱，在目的裝夾以每格的 XY 邊界裁切投影，取其中最高 Z，再以 0.001 mm 向上取整。空格以投影下界表示。平行且同向的 Z 支援任意平面轉角、平移和不同格距。改變 Z 方向時須有來源毛坯底部，已知底部可隨後續工序承接。目的裝夾原點須涵蓋投影材料，且網格每邊最多 48 格。用 30° 平面旋轉、30° 傾斜和 180° 翻面驗證投影上界、工序鏈與 Python／Rust 的 NC 交叉回讀。缺少底部、覆寫成過高的底部或格距過小時須回報。高度格在每格只保存頂面上界，深孔、倒扣和內部空腔仍須三維剩料表示。[核心驗收](../tests/test_parts.py) · [CAD 特徵樹驗收](../tests/browser/feature-tree.test.cjs)
+**A36 跨裝夾重建剩料（JOB-01、CAM-02、SIM-01）。** 選擇重建時，把來源剩料與目標高度格視為材料柱，在目的裝夾以每格的 XY 邊界裁切投影，取其中最高 Z，再以 0.001 mm 向上取整。空格以投影下界表示。平行且同向的 Z 支援任意平面轉角、平移和不同格距。改變 Z 方向時須有來源毛坯底部，已知底部可隨後續工序承接。目的裝夾原點須涵蓋投影材料，且網格每邊最多 48 格。用 30° 平面旋轉、30° 傾斜和 180° 翻面驗證投影上界、工序鏈與 Python／Rust 的 NC 交叉回讀。缺少底部、覆寫成過高的底部或格距過小時須回報。高度格在每格只保存頂面上界，深孔、倒扣和內部空腔仍須三維剩料表示。[核心驗收](../acceptance/recorded/test_parts.json) · [CAD 特徵樹驗收](../tests/browser/feature-tree.test.cjs)
 
-**A37 銑削三維剩料匯出與承接（SIM-01、TWIN-01、JOB-01）。** Python、Rust 與 WASM 在同一材料框架內依回讀 NC 的切削與入刀段取樣。毛坯格不因換裝夾重新離散。最多 100,000 個體素。`milling_replay` 回傳 `initial`、`events` 與 `remaining`。剩料檔保存模型原點、右手正交基底、上下界及格數。`occupied` 扁平區間採半開表示，索引為 `(z * ny + y) * nx + x`，Z 從下界往上。`events` 以從 0 開始的 NC 回放刀位指向切除區間。後續工件由 `milling_stock` 匯入，CAD 關聯檔須核對原檔雜湊與模型擺放。用雙面鑽孔驗證盲孔空間能經序列化後保留，翻面接續得到與連續加工相同的完工占用，重走不重複去料。體素供 NC 回放與材料檢查。定軸清角見 A38。分度的精確掃掠見 A44。[雙引擎驗收](../tests/test_parts.py) · [匯出匯入驗收](../tests/browser/feature-tree.test.cjs)
+**A37 銑削三維剩料匯出與承接（SIM-01、TWIN-01、JOB-01）。** Python、Rust 與 WASM 在同一材料框架內依回讀 NC 的切削與入刀段取樣。毛坯格不因換裝夾重新離散。最多 100,000 個體素。`milling_replay` 回傳 `initial`、`events` 與 `remaining`。剩料檔保存模型原點、右手正交基底、上下界及格數。`occupied` 扁平區間採半開表示，索引為 `(z * ny + y) * nx + x`，Z 從下界往上。`events` 以從 0 開始的 NC 回放刀位指向切除區間。後續工件由 `milling_stock` 匯入，CAD 關聯檔須核對原檔雜湊與模型擺放。用雙面鑽孔驗證盲孔空間能經序列化後保留，翻面接續得到與連續加工相同的完工占用，重走不重複去料。體素供 NC 回放與材料檢查。定軸清角見 A38。分度的精確掃掠見 A44。[雙引擎驗收](../acceptance/recorded/test_parts.json) · [匯出匯入驗收](../tests/browser/feature-tree.test.cjs)
 
-**A38 以體素剩料裁切定軸清角（CAM-02、SIM-01、JOB-01）。** 工序設定 `voxel_rest: true` 時，`rest_rough` 與 `rest_flat` 先依目標高度格、側壁留量、底面留量及工序範圍生成水平候選段。匯入體素按材料座標轉至裝夾，以包圍盒估算有限刃長平刀的切削接觸區。跨越空料的部分縮短或分段，各段垂直進退刀。規劃檢查裝夾 Z 零位、安全面、停機高度與刃長，再沿用既有治具避讓和 NC 回讀。`plan.voxel_rest` 回傳治具避讓前的候選與保留段數。驗收涵蓋分離餘料、保留立壁與底面、材料框架轉換、空快照、過低停機高度及刃長不足。匯入模式使用同一份匯入快照。依本專案前序去料更新的模式見 A46。一般深腔、倒扣及隨材料更新的自適應規劃持續列為待辦。[雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
+**A38 以體素剩料裁切定軸清角（CAM-02、SIM-01、JOB-01）。** 工序設定 `voxel_rest: true` 時，`rest_rough` 與 `rest_flat` 先依目標高度格、側壁留量、底面留量及工序範圍生成水平候選段。匯入體素按材料座標轉至裝夾，以包圍盒估算有限刃長平刀的切削接觸區。跨越空料的部分縮短或分段，各段垂直進退刀。規劃檢查裝夾 Z 零位、安全面、停機高度與刃長，再沿用既有治具避讓和 NC 回讀。`plan.voxel_rest` 回傳治具避讓前的候選與保留段數。驗收涵蓋分離餘料、保留立壁與底面、材料框架轉換、空快照、過低停機高度及刃長不足。匯入模式使用同一份匯入快照。依本專案前序去料更新的模式見 A46。一般深腔、倒扣及隨材料更新的自適應規劃持續列為待辦。[雙引擎驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
 
-**A39 原生凹面五軸可達性（CAM-04、CAD-01、SIM-02、NC-01）。** STEP／IGES 的解析凹圓柱面和凹球面裁片可使用向裝夾 +Z 開放的原生法線刀軸。球半徑、留量與弦差須適合凹面曲率。將刀刃、刀桿與刀柄包住的膠囊表示為沿刀軸線段與定半徑球體的掃掠。相鄰姿態間，以兩三角形加刀軸弧差及雙線性內插誤差上界判定連續間隙。量測對象為原始 CAD。檢查涵蓋進退刀及切削段，無法確認淨空時拒絕。刀柄採最大直徑的保守包絡。後處理的姿態細分納入刀柄末端距離，整件規劃另核對刀具組件、旋轉工件外接球及軸向退避高度。驗收用凹圓柱槽、凹球面裁片及過短伸出量配寬刀柄，另測刀徑過大、刃長不足、停機高度過低及加工時更換刀柄。替代刀軸見 A40。旋轉治具避讓見 A43。任意倒扣及精確多軸去料仍列於待辦。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A39 原生凹面五軸可達性（CAM-04、CAD-01、SIM-02、NC-01）。** STEP／IGES 的解析凹圓柱面和凹球面裁片可使用向裝夾 +Z 開放的原生法線刀軸。球半徑、留量與弦差須適合凹面曲率。將刀刃、刀桿與刀柄包住的膠囊表示為沿刀軸線段與定半徑球體的掃掠。相鄰姿態間，以兩三角形加刀軸弧差及雙線性內插誤差上界判定連續間隙。量測對象為原始 CAD。檢查涵蓋進退刀及切削段，無法確認淨空時拒絕。刀柄採最大直徑的保守包絡。後處理的姿態細分納入刀柄末端距離，整件規劃另核對刀具組件、旋轉工件外接球及軸向退避高度。驗收用凹圓柱槽、凹球面裁片及過短伸出量配寬刀柄，另測刀徑過大、刃長不足、停機高度過低及加工時更換刀柄。替代刀軸見 A40。旋轉治具避讓見 A43。任意倒扣及精確多軸去料仍列於待辦。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A40 原生精修搜尋替代刀軸（CAM-04、CAD-01、SIM-02、NC-01）。** 工序可選 `axis_search`。每道先試曲面法線，無法進出時再嘗試上一道可用的固定刀軸或候選方向。固定候選沿裝夾 +Z 取 0°、15°、30°、45°、60°、75° 傾角，非零傾角各取 16 個方位。接觸點、曲面法線與刀軸分開儲存，以曲面法線定位球心，符合球頭切削側才評估間隙。每道沿選定軸做直線進退刀，切削段與進退刀沿用 A39 的原始 CAD 組件間隙檢查。換方向在超過 CAD 外框的安全面，整件規劃仍核對停機高度、機台行程與旋轉軸姿態。驗收涵蓋法線進退受遮擋的凹槽、法線朝下但可斜向進出的圓弧，以及所有候選進路均被封住的模型。同道換姿見 A41，機台行程篩選與分支追蹤見 A42。場景治具旋轉避讓與多軸精確去料另列待辦。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A40 原生精修搜尋替代刀軸（CAM-04、CAD-01、SIM-02、NC-01）。** 工序可選 `axis_search`。每道先試曲面法線，無法進出時再嘗試上一道可用的固定刀軸或候選方向。固定候選沿裝夾 +Z 取 0°、15°、30°、45°、60°、75° 傾角，非零傾角各取 16 個方位。接觸點、曲面法線與刀軸分開儲存，以曲面法線定位球心，符合球頭切削側才評估間隙。每道沿選定軸做直線進退刀，切削段與進退刀沿用 A39 的原始 CAD 組件間隙檢查。換方向在超過 CAD 外框的安全面，整件規劃仍核對停機高度、機台行程與旋轉軸姿態。驗收涵蓋法線進退受遮擋的凹槽、法線朝下但可斜向進出的圓弧，以及所有候選進路均被封住的模型。同道換姿見 A41，機台行程篩選與分支追蹤見 A42。場景治具旋轉避讓與多軸精確去料另列待辦。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A41 原生精修道內連續換姿（CAM-04、SIM-02、NC-01）。** 曲面法線與固定刀軸均無法完成一道時，在各接觸點搜尋一串刀軸。候選間最多相差 30°。路徑代價計入總轉角與偏離面法線程度。每段驗證球頭可切削側及完整組件對原始 CAD 的掃掠間隙，兩端也須各自通過軸向進退刀。球心線性插補，刀軸沿球面插補，刀尖按球半徑回算。NC 細分的誤差上界涵蓋整個刀具組件。新準備的資料記錄 `ball_center_interpolation`，既有工序延續保存時的插補方式。驗收用兩端分別遮擋的凹槽，核對同一道內 A／C 同動、回讀後的球心留量與兩個出入口。機台行程和分支追蹤見 A42。旋轉治具避讓見 A43。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A41 原生精修道內連續換姿（CAM-04、SIM-02、NC-01）。** 曲面法線與固定刀軸均無法完成一道時，在各接觸點搜尋一串刀軸。候選間最多相差 30°。路徑代價計入總轉角與偏離面法線程度。每段驗證球頭可切削側及完整組件對原始 CAD 的掃掠間隙，兩端也須各自通過軸向進退刀。球心線性插補，刀軸沿球面插補，刀尖按球半徑回算。NC 細分的誤差上界涵蓋整個刀具組件。新準備的資料記錄 `ball_center_interpolation`，既有工序延續保存時的插補方式。驗收用兩端分別遮擋的凹槽，核對同一道內 A／C 同動、回讀後的球心留量與兩個出入口。機台行程和分支追蹤見 A42。旋轉治具避讓見 A43。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A42 原生精修納入機台行程與 A／C 分支（CAM-04、KIN-01、NC-01）。** 本機工作台把機台軸限、旋轉中心、停機位置和裝夾偏置一併傳給已啟用替代刀軸搜尋的工序。CAD 準備階段除了檢查間隙，也用虛擬外 A 內 C 逆解檢查進刀、切削、退刀與道間移動的取樣位置。保留仍可連續前進的旋轉等價分支，某一候選碰到行程或無法連續換姿時繼續試其他候選。保存所選起始 A／C 分支，Python、Rust 與 WASM 使用相同起始分支驗算整件與 NC。工件儲存機台條件快照，變更行程、旋轉中心、停機位置或裝夾偏置時須重新準備。套用新機台設定檔會先重算受影響的搜尋工序，再驗證並替換目前工件。依已確認的前一道接續搜尋，跨道回溯先前已定姿態仍待補強。控制器 RTCP 待配機驗收。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A42 原生精修納入機台行程與 A／C 分支（CAM-04、KIN-01、NC-01）。** 本機工作台把機台軸限、旋轉中心、停機位置和裝夾偏置一併傳給已啟用替代刀軸搜尋的工序。CAD 準備階段除了檢查間隙，也用虛擬外 A 內 C 逆解檢查進刀、切削、退刀與道間移動的取樣位置。保留仍可連續前進的旋轉等價分支，某一候選碰到行程或無法連續換姿時繼續試其他候選。保存所選起始 A／C 分支，Python、Rust 與 WASM 使用相同起始分支驗算整件與 NC。工件儲存機台條件快照，變更行程、旋轉中心、停機位置或裝夾偏置時須重新準備。套用新機台設定檔會先重算受影響的搜尋工序，再驗證並替換目前工件。依已確認的前一道接續搜尋，跨道回溯先前已定姿態仍待補強。控制器 RTCP 待配機驗收。[核心驗收](../acceptance/recorded/test_methods.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A43 旋轉治具掃掠與重新接回（KIN-01、SIM-02、TWIN-01、NC-01）。** 虛擬 XYZA／XYZAC 的分度與連續刀路依整件關節軌跡檢查。把場景治具的定位包圍盒轉入裝夾，沿 A／C 掃掠並與刀刃、刀桿及分段刀柄包絡比較。間距包含匯入弦差及 NC 回讀誤差。遇到干涉時，使用明訂方料或 `milling_stock` 在連續軌跡尋找兩端均高於材料且無治具干涉的既有接點。沿機床 +Z 提刀至高於當段轉動中治具與毛坯的保守上界，核對行程及提刀、移位和下降的掃掠。區間內的進給保留材料，回傳 `plan.fixture_routing` 的提刀次數、略過進給數及原始刀位範圍。估時、後處理與去料共用更新後的 `trace`，NC 回讀再檢查治具間距。機床 +Z 無法安全重接、停機位置干涉或整道切削被遮擋時須拒絕輸出。固定 XYZ 可用側繞，旋轉工序採提刀。[雙引擎驗收](../tests/test_fixture_routing.py) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
+**A43 旋轉治具掃掠與重新接回（KIN-01、SIM-02、TWIN-01、NC-01）。** 虛擬 XYZA／XYZAC 的分度與連續刀路依整件關節軌跡檢查。把場景治具的定位包圍盒轉入裝夾，沿 A／C 掃掠並與刀刃、刀桿及分段刀柄包絡比較。間距包含匯入弦差及 NC 回讀誤差。遇到干涉時，使用明訂方料或 `milling_stock` 在連續軌跡尋找兩端均高於材料且無治具干涉的既有接點。沿機床 +Z 提刀至高於當段轉動中治具與毛坯的保守上界，核對行程及提刀、移位和下降的掃掠。區間內的進給保留材料，回傳 `plan.fixture_routing` 的提刀次數、略過進給數及原始刀位範圍。估時、後處理與去料共用更新後的 `trace`，NC 回讀再檢查治具間距。機床 +Z 無法安全重接、停機位置干涉或整道切削被遮擋時須拒絕輸出。固定 XYZ 可用側繞，旋轉工序採提刀。[雙引擎驗收](../acceptance/recorded/test_fixture_routing.json) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
 
-**A44 分度實體去料（SIM-01、JOB-01）。** XYZA／XYZAC 的切削與入刀段在 A／C 固定時，於該刀段的主軸座標建立有限刃長的解析掃掠，分別支援平刀、球刀與軸向鑽頭。以兩旋轉軸的逆轉換、旋轉中心、WCS 偏置和裝夾定位，將掃掠體轉回第一道工序的材料座標，再對同一份方料做 OCCT 實體差集。分度時按初始毛坯保守驗算連續掃掠淨空，無法確認即拒絕精確模式。同動的實體掃掠見 A45。解析側鑽試件驗收非零旋轉中心、A／C 兩種姿態、跨裝夾、部分刀位體積與逐刀著色。[雙引擎驗收](../tests/test_exact_stock.py) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
+**A44 分度實體去料（SIM-01、JOB-01）。** XYZA／XYZAC 的切削與入刀段在 A／C 固定時，於該刀段的主軸座標建立有限刃長的解析掃掠，分別支援平刀、球刀與軸向鑽頭。以兩旋轉軸的逆轉換、旋轉中心、WCS 偏置和裝夾定位，將掃掠體轉回第一道工序的材料座標，再對同一份方料做 OCCT 實體差集。分度時按初始毛坯保守驗算連續掃掠淨空，無法確認即拒絕精確模式。同動的實體掃掠見 A45。解析側鑽試件驗收非零旋轉中心、A／C 兩種姿態、跨裝夾、部分刀位體積與逐刀著色。[雙引擎驗收](../acceptance/recorded/test_exact_stock.json) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
 
-**A45 同動實體掃掠的公差與體積範圍（SIM-01、CAM-03、CAM-04）。** 平刀與球刀沿虛擬 XYZA／XYZAC 的關節線性插補細分。由刀尖或球心位置的二階導數上界估計弦線偏差，再計入中點刀軸與實際刀軸的偏差。每段刀刃體積以有限刃長的圓柱和球體建構。對圓柱的徑向與軸向、球體的半徑分別縮放，建立包在實際掃掠內及包住實際掃掠的兩組實體。OCCT 對毛坯做兩次差集，回報切除量上下界及保守剩料上界。封閉目標另外回報殘料、過切與缺料量的區間。`sweep_mm` 預設 0.05 mm，和畫面的 `display_mm` 分開。支援小數刀位、逐刀顏色與快轉。布林計算仍受 OCCT 數值容差影響，複雜刀路可能超過細分或時間預算。定位時旋轉的刀具沿用原毛坯淨空檢查。[雙引擎驗收](../tests/test_exact_stock.py) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
+**A45 同動實體掃掠的公差與體積範圍（SIM-01、CAM-03、CAM-04）。** 平刀與球刀沿虛擬 XYZA／XYZAC 的關節線性插補細分。由刀尖或球心位置的二階導數上界估計弦線偏差，再計入中點刀軸與實際刀軸的偏差。每段刀刃體積以有限刃長的圓柱和球體建構。對圓柱的徑向與軸向、球體的半徑分別縮放，建立包在實際掃掠內及包住實際掃掠的兩組實體。OCCT 對毛坯做兩次差集，回報切除量上下界及保守剩料上界。封閉目標另外回報殘料、過切與缺料量的區間。`sweep_mm` 預設 0.05 mm，和畫面的 `display_mm` 分開。支援小數刀位、逐刀顏色與快轉。布林計算仍受 OCCT 數值容差影響，複雜刀路可能超過細分或時間預算。定位時旋轉的刀具沿用原毛坯淨空檢查。[雙引擎驗收](../acceptance/recorded/test_exact_stock.json) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
 
-**A46 承接本專案的前序三維剩料（CAM-02、SIM-01、JOB-01、NC-01）。** 在 `voxel_rest: true` 的定軸平刀工序設定 `voxel_rest_source: "in_process"`。規劃時按現行順序，使用已準備的全部前序工序產生 NC 並回讀。避讓、模態、座標偏置和進退刀沿用整件規劃的語意。以 A37 的同一材料格取得前序去料後的快照，再用 A38 的方法裁切目前候選刀路。原專案的起始毛坯與快照保留，變更上游會在下次規劃重算。前序須至少有一道工序，初始材料可用明訂方料、CAD 外框或匯入快照。回傳 `plan.voxel_rest.source` 及候選與保留段數。跨工件交接仍可用匯入快照。一般深腔和倒扣的刀軸搜尋另行擴充。[雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
+**A46 承接本專案的前序三維剩料（CAM-02、SIM-01、JOB-01、NC-01）。** 在 `voxel_rest: true` 的定軸平刀工序設定 `voxel_rest_source: "in_process"`。規劃時按現行順序，使用已準備的全部前序工序產生 NC 並回讀。避讓、模態、座標偏置和進退刀沿用整件規劃的語意。以 A37 的同一材料格取得前序去料後的快照，再用 A38 的方法裁切目前候選刀路。原專案的起始毛坯與快照保留，變更上游會在下次規劃重算。前序須至少有一道工序，初始材料可用明訂方料、CAD 外框或匯入快照。回傳 `plan.voxel_rest.source` 及候選與保留段數。跨工件交接仍可用匯入快照。一般深腔和倒扣的刀軸搜尋另行擴充。[雙引擎驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/feature-tree.test.cjs)
 
-**A47 原生五軸球刀剩料清角（CAM-04、SIM-01、SIM-02、JOB-01）。** `native_ball_uv` 可使用 `voxel_rest` 與已匯入或前序 NC 計算的三維剩料。前序模式依每格外接球，只有完整落在先前刀具切削體內才移除該格。針對候選道，由每個 XYZAC 關節線性段的中點刀具包絡，加上線性及角度位移上界，檢查進刀、切削與退刀是否可能碰到占用格。整道無料時，嘗試在既有進退刀端點之間沿機床 Z 提升並重接。掃掠涵蓋初始毛坯外框、原生 CAD 外框、場景治具、已設定機床構件配對和軸行程。無法驗證時保留原道及原進退刀。實際 NC、估時與模擬使用選擇後的軌跡，`plan.voxel_rest.omitted_paths` 回報略過的原始道次。[核心驗收](../tests/test_native_rest.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A47 原生五軸球刀剩料清角（CAM-04、SIM-01、SIM-02、JOB-01）。** `native_ball_uv` 可使用 `voxel_rest` 與已匯入或前序 NC 計算的三維剩料。前序模式依每格外接球，只有完整落在先前刀具切削體內才移除該格。針對候選道，由每個 XYZAC 關節線性段的中點刀具包絡，加上線性及角度位移上界，檢查進刀、切削與退刀是否可能碰到占用格。整道無料時，嘗試在既有進退刀端點之間沿機床 Z 提升並重接。掃掠涵蓋初始毛坯外框、原生 CAD 外框、場景治具、已設定機床構件配對和軸行程。無法驗證時保留原道及原進退刀。實際 NC、估時與模擬使用選擇後的軌跡，`plan.voxel_rest.omitted_paths` 回報略過的原始道次。[核心驗收](../acceptance/recorded/test_native_rest.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A48 CAD 幾何換版重綁（CAD-01、JOB-01、UI-01、API-01）。** 在同一工作件模型座標比對新舊版選取。STEP／IGES 讀取兩原檔並核對 SHA-256 與模型定位，再以 Open CASCADE 比對物件方向、面積或弧長與完整幾何交集。相同原檔重新離散可沿用拓樸識別。STL 在實際尺寸下比對方向一致的三角面集合及邊點序列。唯一匹配才更新加工面、邊、島、孔及 CAD 限制範圍，並保留有對應的沿面起算邊。原生曲面換版重算接觸刀位。未完成的工序或限制範圍用 `geometry_rebind_required` 保存待修狀態，兩個核心阻擋完整規劃和 NC 輸出。舊版三維剩料仍受原 CAD 雜湊與定位約束。CLI `compare-cad` 與 MCP `compare_cad_geometry` 提供唯讀的原生比對。[雙引擎驗收](../tests/test_cad_rebind.py) · [工作台驗收](../tests/browser/cad-rebind.test.cjs)
+**A48 CAD 幾何換版重綁（CAD-01、JOB-01、UI-01、API-01）。** 在同一工作件模型座標比對新舊版選取。STEP／IGES 讀取兩原檔並核對 SHA-256 與模型定位，再以 Open CASCADE 比對物件方向、面積或弧長與完整幾何交集。相同原檔重新離散可沿用拓樸識別。STL 在實際尺寸下比對方向一致的三角面集合及邊點序列。唯一匹配才更新加工面、邊、島、孔及 CAD 限制範圍，並保留有對應的沿面起算邊。原生曲面換版重算接觸刀位。未完成的工序或限制範圍用 `geometry_rebind_required` 保存待修狀態，兩個核心阻擋完整規劃和 NC 輸出。舊版三維剩料仍受原 CAD 雜湊與定位約束。CLI `compare-cad` 與 MCP `compare_cad_geometry` 提供唯讀的原生比對。[雙引擎驗收](../acceptance/recorded/test_cad_rebind.json) · [工作台驗收](../tests/browser/cad-rebind.test.cjs)
 
-**A49 原生五軸道內剩料清角（CAM-04、SIM-01、SIM-02、JOB-01、API-01）。** 選用三維剩料重算工序時，原生準備可用 `rest_axial: true` 與 `tool_assembly` 檢查 STEP／IGES 原檔。以球頭、刀身及最大刀柄包絡沿各接觸刀軸確認軸向間隙，至刀具完全離開原始模型。資料與 CAD 版本、裝夾定位、刀具尺寸、每個已檢查刀尖和刀軸綁定。規劃只考慮連續無料的切削區段，兩端須符合準備時的原始接觸刀位。沿機床 +Z 退刀和下降時重新檢查完整刀具組件、當下的剩料體素與場景治具。在毛坯、CAD 和治具上方才可調整 X／Y 與 A／C，完整重接須通過已設定的機床構件與行程檢查。資料或間隙不充分時保留該段刀路。原有專案可重新計算取得道內清角。結果由 `plan.voxel_rest.omitted_spans` 回報所在道次、接回刀位與略過的 NC 關節線性段數。[雙引擎驗收](../tests/test_native_rest.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A49 原生五軸道內剩料清角（CAM-04、SIM-01、SIM-02、JOB-01、API-01）。** 選用三維剩料重算工序時，原生準備可用 `rest_axial: true` 與 `tool_assembly` 檢查 STEP／IGES 原檔。以球頭、刀身及最大刀柄包絡沿各接觸刀軸確認軸向間隙，至刀具完全離開原始模型。資料與 CAD 版本、裝夾定位、刀具尺寸、每個已檢查刀尖和刀軸綁定。規劃只考慮連續無料的切削區段，兩端須符合準備時的原始接觸刀位。沿機床 +Z 退刀和下降時重新檢查完整刀具組件、當下的剩料體素與場景治具。在毛坯、CAD 和治具上方才可調整 X／Y 與 A／C，完整重接須通過已設定的機床構件與行程檢查。資料或間隙不充分時保留該段刀路。原有專案可重新計算取得道內清角。結果由 `plan.voxel_rest.omitted_spans` 回報所在道次、接回刀位與略過的 NC 關節線性段數。[雙引擎驗收](../acceptance/recorded/test_native_rest.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A50 XYZC 卡盤治具避讓與機件掃掠（KIN-01、SIM-02、TWIN-01、NC-01）。** 原始場景治具經工作件定位及裝夾轉換後固定在卡盤 C 框架。C 軸受控的定位與同動工序驗算每段插補，車削及同步螺紋則用原治具內外半徑與 Z 範圍組成整圈包絡。遇到阻擋時，使用圓柱毛坯和當前裝夾重建安全端點。依裝夾先測試 +X 或 +Z，另一軸可做備選。退刀、橫移及重接須通過毛坯、治具、已配置的構件配對及軸行程檢查。車削與同步切削受阻時拒絕編程。動力刀允許略過受遮擋的部分切削並保留材料，規劃、去料、後處理與 NC 回讀沿用實際執行的刀位。避讓後仍依 NC 語意執行動力刀停止與解除 C 軸。各型機台可透過 `fixture_clearance_bodies` 選指定機件與場景治具做連續掃掠，避讓或輸出前檢查所選聯動範圍。預設只檢查場景治具與刀具組件，構件配對由機台設定檔指定。[雙引擎驗收](../tests/test_fixture_routing.py) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
+**A50 XYZC 卡盤治具避讓與機件掃掠（KIN-01、SIM-02、TWIN-01、NC-01）。** 原始場景治具經工作件定位及裝夾轉換後固定在卡盤 C 框架。C 軸受控的定位與同動工序驗算每段插補，車削及同步螺紋則用原治具內外半徑與 Z 範圍組成整圈包絡。遇到阻擋時，使用圓柱毛坯和當前裝夾重建安全端點。依裝夾先測試 +X 或 +Z，另一軸可做備選。退刀、橫移及重接須通過毛坯、治具、已配置的構件配對及軸行程檢查。車削與同步切削受阻時拒絕編程。動力刀允許略過受遮擋的部分切削並保留材料，規劃、去料、後處理與 NC 回讀沿用實際執行的刀位。避讓後仍依 NC 語意執行動力刀停止與解除 C 軸。各型機台可透過 `fixture_clearance_bodies` 選指定機件與場景治具做連續掃掠，避讓或輸出前檢查所選聯動範圍。預設只檢查場景治具與刀具組件，構件配對由機台設定檔指定。[雙引擎驗收](../acceptance/recorded/test_fixture_routing.json) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
 
-**A51 原生五軸側移進退刀（CAM-04、SIM-02、KIN-01、NC-01、API-01）。** 可在原生球刀精修設定 `link_search: true` 與 `link_side_mm`。啟用時須有替代刀軸搜尋與實際使用的虛擬 A／C 機台行程。既有直線進退刀搜尋後，可在有固定刀軸的道次嘗試 XY 側移再沿該刀軸抬升。搜尋各側向方向與距離，驗證球刀、刀桿和刀柄在原始 CAD 的完整掃掠及機台分支。選定的轉折點與共用淨空保存在 `native_source.access_links`，區分進刀與退刀，保留原有切削段。整件規劃依匯入或前序 NC 的三維剩料，核對實際插補刀位上的刀具組件掃掠、換道與停機移動。側移路線中的低位轉折屬於已驗證路徑，遇治具或所設定機件遮擋時拒絕輸出。單獨的工法可以預覽，NC 從含工件、機台和剩料的整件專案輸出。多轉折側移見 A53，單段側移搭配換姿見 A54。[雙引擎驗收](../tests/test_native_side_exit.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A51 原生五軸側移進退刀（CAM-04、SIM-02、KIN-01、NC-01、API-01）。** 可在原生球刀精修設定 `link_search: true` 與 `link_side_mm`。啟用時須有替代刀軸搜尋與實際使用的虛擬 A／C 機台行程。既有直線進退刀搜尋後，可在有固定刀軸的道次嘗試 XY 側移再沿該刀軸抬升。搜尋各側向方向與距離，驗證球刀、刀桿和刀柄在原始 CAD 的完整掃掠及機台分支。選定的轉折點與共用淨空保存在 `native_source.access_links`，區分進刀與退刀，保留原有切削段。整件規劃依匯入或前序 NC 的三維剩料，核對實際插補刀位上的刀具組件掃掠、換道與停機移動。側移路線中的低位轉折屬於已驗證路徑，遇治具或所設定機件遮擋時拒絕輸出。單獨的工法可以預覽，NC 從含工件、機台和剩料的整件專案輸出。多轉折側移見 A53，單段側移搭配換姿見 A54。[雙引擎驗收](../acceptance/recorded/test_native_side_exit.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A52 旋轉治具遮擋後的切削段重接（KIN-01、CAM-04、SIM-02、NC-01、UI-01）。** 在虛擬 XYZA／XYZAC 的旋轉台銑削，可設定 `fixture_avoidance.recover_cuts`。依刀具、刀柄與已選機件的連續掃掠，在受遮擋的進退刀範圍內找出原本無干涉的連續進給段。每個重接起點及終點均需通過固定姿態的機床 +Z 進退刀驗證。剩料使用方料的旋轉包絡，或依已占用的體素檢查完整刀具組件。轉場於毛坯及治具上方進行，符合機台行程、構件配對與旋轉段角度上限。可重接的切削保留原軸位置、進給及相鄰插補，受阻區或無可驗證出口的區段保留材料。無可用切削時仍回報無法規劃。作用於平刀或球刀的旋轉台工序，涵蓋分度銑削、四軸包覆與輪廓及五軸空間修邊等。NC 與模擬採用實際重接後的軌跡。`plan.fixture_routing.recovered_cut_spans` 記錄恢復的原進給段數，`skipped_ranges` 回報仍未切削的段落。[核心驗收](../tests/test_fixture_routing.py) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
+**A52 旋轉治具遮擋後的切削段重接（KIN-01、CAM-04、SIM-02、NC-01、UI-01）。** 在虛擬 XYZA／XYZAC 的旋轉台銑削，可設定 `fixture_avoidance.recover_cuts`。依刀具、刀柄與已選機件的連續掃掠，在受遮擋的進退刀範圍內找出原本無干涉的連續進給段。每個重接起點及終點均需通過固定姿態的機床 +Z 進退刀驗證。剩料使用方料的旋轉包絡，或依已占用的體素檢查完整刀具組件。轉場於毛坯及治具上方進行，符合機台行程、構件配對與旋轉段角度上限。可重接的切削保留原軸位置、進給及相鄰插補，受阻區或無可驗證出口的區段保留材料。無可用切削時仍回報無法規劃。作用於平刀或球刀的旋轉台工序，涵蓋分度銑削、四軸包覆與輪廓及五軸空間修邊等。NC 與模擬採用實際重接後的軌跡。`plan.fixture_routing.recovered_cut_spans` 記錄恢復的原進給段數，`skipped_ranges` 回報仍未切削的段落。[核心驗收](../acceptance/recorded/test_fixture_routing.json) · [工作台驗收](../tests/browser/fixture-scene.test.cjs)
 
-**A53 多轉折側移進退刀（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** `link_max_turns` 接受 1 至 6，預設 1。單一轉折無法通過時，已開放多轉折的工序在側移上限內按固定刀軸搜尋裝夾 XY 網格。每個候選邊及末段軸向抬升均檢查原始 CAD 的球刀、刀桿與刀柄掃掠。包圍盒只用於證明距離足夠的快速檢查，其餘回到 OCCT 精確間隙。只保留沿 A／C 分支及 XYZ 行程可從前道接入並退出的路徑。資料保存於 `native_source.access_links`，按實際順序展開所有轉折，再由整件引擎驗證當下三維剩料、治具、機件、停機移動及 NC 回讀。既有單轉折專案可直接使用。設定上限與計算預算都會限制搜尋。單段側移搭配換姿見 A54。[雙引擎驗收](../tests/test_native_side_exit.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A53 多轉折側移進退刀（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** `link_max_turns` 接受 1 至 6，預設 1。單一轉折無法通過時，已開放多轉折的工序在側移上限內按固定刀軸搜尋裝夾 XY 網格。每個候選邊及末段軸向抬升均檢查原始 CAD 的球刀、刀桿與刀柄掃掠。包圍盒只用於證明距離足夠的快速檢查，其餘回到 OCCT 精確間隙。只保留沿 A／C 分支及 XYZ 行程可從前道接入並退出的路徑。資料保存於 `native_source.access_links`，按實際順序展開所有轉折，再由整件引擎驗證當下三維剩料、治具、機件、停機移動及 NC 回讀。既有單轉折專案可直接使用。設定上限與計算預算都會限制搜尋。單段側移搭配換姿見 A54。[雙引擎驗收](../acceptance/recorded/test_native_side_exit.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A54 進退刀途中換姿（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** `link_axis_search` 預設關閉，須與 `link_search` 一同使用。單段固定刀軸側移受阻時，試更接近裝夾 +Z 的刀軸，並限制每條進退刀各改變一次刀軸，角度最多 30°。側移時可同步換姿，也可到達轉折點後維持球心位置換姿，再沿新刀軸抬升。球心使用線性插補，刀軸使用球面插補，每段都檢查球頭、刀桿與刀柄對原始 CAD 的掃掠。當首道從垂直刀軸接入時，可在停機高度建立後續傾角需要的 C 軸分支。準備資料的 `native_source.access_axes` 與 `access_links` 對齊。整件仍按剩料、治具、機件及行程覆核進退刀和 NC 插補。保留原切削點、刀軸及留量。[雙引擎驗收](../tests/test_native_side_exit.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A54 進退刀途中換姿（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** `link_axis_search` 預設關閉，須與 `link_search` 一同使用。單段固定刀軸側移受阻時，試更接近裝夾 +Z 的刀軸，並限制每條進退刀各改變一次刀軸，角度最多 30°。側移時可同步換姿，也可到達轉折點後維持球心位置換姿，再沿新刀軸抬升。球心使用線性插補，刀軸使用球面插補，每段都檢查球頭、刀桿與刀柄對原始 CAD 的掃掠。當首道從垂直刀軸接入時，可在停機高度建立後續傾角需要的 C 軸分支。準備資料的 `native_source.access_axes` 與 `access_links` 對齊。整件仍按剩料、治具、機件及行程覆核進退刀和 NC 插補。保留原切削點、刀軸及留量。[雙引擎驗收](../acceptance/recorded/test_native_side_exit.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
-**A55 場景治具參與原生刀軸搜尋（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** A／C 球刀工序可以選擇將治具納入固定候選或道內換姿搜尋。每個治具的角點依實際場景定位與裝夾轉換，再把裝夾座標的包圍盒加上安全間距與模型公差。準備時把這些盒與原始 CAD 一起檢查完整刀具組件的切削和進退刀掃掠，保留接觸點及留量。整件覆核 `native_source.fixture_bounds_mm` 是否符合現有治具及間距，並沿實際機械軸掃掠再次檢查。治具位置或間距有變時，工作台重新計算會更新受影響的原生工序。[雙引擎驗收](../tests/test_native_side_exit.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
+**A55 場景治具參與原生刀軸搜尋（CAM-04、KIN-01、SIM-02、NC-01、UI-01、API-01）。** A／C 球刀工序可以選擇將治具納入固定候選或道內換姿搜尋。每個治具的角點依實際場景定位與裝夾轉換，再把裝夾座標的包圍盒加上安全間距與模型公差。準備時把這些盒與原始 CAD 一起檢查完整刀具組件的切削和進退刀掃掠，保留接觸點及留量。整件覆核 `native_source.fixture_bounds_mm` 是否符合現有治具及間距，並沿實際機械軸掃掠再次檢查。治具位置或間距有變時，工作台重新計算會更新受影響的原生工序。[雙引擎驗收](../acceptance/recorded/test_native_side_exit.json) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
 **A25–A32 驗收。** 123 項自動化案例與 4 項 Rust 單元測試通過。Chromium 重跑加工特徵樹、NC 回放、本機工件修訂、繁中／英文切換及機台設定檔。MTConnect 回放及模擬 Agent 的瀏覽器測試也通過。重建 Rust 原生與 WASM，並將 Python wheel 安裝到暫存虛擬環境核對 CLI 回放。
 
@@ -421,7 +421,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 五軸同動以控制器 RTCP（旋轉刀尖點補償）為正式輸出規格。程式在加工中指定工件座標的刀尖點和旋轉姿態，控制器依旋轉中心、裝夾與刀長執行補償。同一刀尖點換姿時，數位雙生須顯示保持工件座標而機械 XYZ 隨姿態改變。3+2 工序的定位與固定姿態切削仍個別驗證。
 
-**A56 LinuxCNC XYZAC RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案可設定 `machine.tcp: "linuxcnc_xyzac_trt"`。後處理先使用 G43 H 選定刀長，於同動加工段用 M428 啟用 RTCP。進入分度、機械軸避讓轉場或返回停機位置前以 M429 切回機械軸路徑。回讀解析 XYZAC、WCS、G93 與切換，線性插補工件座標及旋轉軸，再求機械軸位置。軌跡細分的線性偏差上界為 0.0002 mm，行程、機件、治具與剩料通道檢查都納入上界。精確去料的掃掠體積區間另納入該上界。新建 LinuxCNC 五軸同動機台設定檔預選 RTCP，既有零件可使用 CAM 解軸模式。 [雙引擎驗收](../tests/test_parts.py) · [設定檔驗收](../tests/browser/machine-profiles.test.cjs)
+**A56 LinuxCNC XYZAC RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案可設定 `machine.tcp: "linuxcnc_xyzac_trt"`。後處理先使用 G43 H 選定刀長，於同動加工段用 M428 啟用 RTCP。進入分度、機械軸避讓轉場或返回停機位置前以 M429 切回機械軸路徑。回讀解析 XYZAC、WCS、G93 與切換，線性插補工件座標及旋轉軸，再求機械軸位置。軌跡細分的線性偏差上界為 0.0002 mm，行程、機件、治具與剩料通道檢查都納入上界。精確去料的掃掠體積區間另納入該上界。新建 LinuxCNC 五軸同動機台設定檔預選 RTCP，既有零件可使用 CAM 解軸模式。 [雙引擎驗收](../acceptance/recorded/test_parts.json) · [設定檔驗收](../tests/browser/machine-profiles.test.cjs)
 
 **A56 驗收。** 159 項自動化案例與 4 項 Rust 單元測試通過。固定刀尖轉動試件在兩端符合行程時，仍能找出中途 X 軸超程。非零旋轉中心及 WCS 的 581 個 RTCP 刀段，以 40 mm 和 75 mm 刀長交叉核對 LinuxCNC 2.9.4 運動學模組，端點與軟體回讀差異小於 0.000001 mm。利用測試 remap 的獨立 LinuxCNC 解譯器執行 NC 至結束。兩核心、MCP 及離線 WASM 的程式和回放一致。Chromium 驗證新設定檔、匯出及回讀顯示。精確去料的指定刀位與體積區間已做雙引擎驗證。另一高密度五軸修邊試件的 OCCT 體積區間仍可能不一致，計算會停止並回報。
 
@@ -429,7 +429,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 ### 三菱 M800V／M80V Type 1 RTCP
 
-**A57 三菱 XYZAC Type 1 RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案使用 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動段以獨立的 G43.4 H P1 方塊啟用。P1 關閉 G00 暫時解除功能。旋轉軸指令使用 A／C 角，XYZ 刀尖位置以隨轉台旋轉的座標系給定。切回機械軸移動時先以獨立 G49 解除，再恢復目前刀具的 G43 H。G94 同動進給依刀尖位移估時，刀尖定點換姿只發 A／C 與角進給。NC 回讀使用相同模態，按補償後的機械軸核對行程、干涉、剩料和去料。 [雙引擎驗收](../tests/test_parts.py) · [設定檔驗收](../tests/browser/machine-profiles.test.cjs)
+**A57 三菱 XYZAC Type 1 RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案使用 `machine.tcp: "mitsubishi_m800v_type1"` 與 `mitsubishi` 後處理。同動段以獨立的 G43.4 H P1 方塊啟用。P1 關閉 G00 暫時解除功能。旋轉軸指令使用 A／C 角，XYZ 刀尖位置以隨轉台旋轉的座標系給定。切回機械軸移動時先以獨立 G49 解除，再恢復目前刀具的 G43 H。G94 同動進給依刀尖位移估時，刀尖定點換姿只發 A／C 與角進給。NC 回讀使用相同模態，按補償後的機械軸核對行程、干涉、剩料和去料。 [雙引擎驗收](../acceptance/recorded/test_parts.json) · [設定檔驗收](../tests/browser/machine-profiles.test.cjs)
 
 **A57 驗收。** 160 項自動化案例與 4 項 Rust 單元測試通過。雙引擎驗證刀補號、模態、G94 估時、定點換姿的中途超程、原生 STEP 曲面避讓及指定刀位精確去料。兩版 MCP 與離線 WASM 輸出相同 NC，Chromium 驗證機台設定檔、匯出重開與雙生回讀。另用獨立的 `xyzac-trt-kins` 運動學模組對照 581 個指令端點，在 40 mm 與 75 mm 刀長的共同旋轉中心模型中，位置差小於 0.000001 mm。三菱韌體與實際機台仍須配機驗收。
 
@@ -439,7 +439,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **A58 FANUC XYZAC Type 1 RTCP 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案以 `machine.tcp: "fanuc_30i_type1"` 搭配 `fanuc` 後處理。在 `G43.4` 啟用時，以當下 A／C 姿態建立隨轉台轉動的程式座標系。刀尖位移以 G94 給定切向進給。定點換姿只輸出 A／C 與角進給。數位雙生將同動刀位轉回裝夾及機械軸，覆核中間姿態的行程、治具、剩料及去料。
 
-整件刀庫對每把用刀保存 `gauge_length_mm`，即主軸量規面到刀尖的量測距離，須與輸出 H 號在控制器上的生效刀長（含磨耗補正）一致。啟用 `G43.4` 的 Z 指定切換前的刀尖，解除 `G49` 的 Z 指定同一主軸量規位置。兩個方塊各自帶 G1、G94 及進給。分度、停機及機械軸避讓動作使用 G49 下的量規位置輸出。回讀會驗證切換方塊的 Z 與 H，並附 `gauge_z_mm` 供核對。同一 H 號有不同量測值時會停止輸出。`q` 和專案各軸行程沿用刀尖基準。設定 Z 行程時，應依所用刀長將真機量規行程換算成共同可用的刀尖範圍。[雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
+整件刀庫對每把用刀保存 `gauge_length_mm`，即主軸量規面到刀尖的量測距離，須與輸出 H 號在控制器上的生效刀長（含磨耗補正）一致。啟用 `G43.4` 的 Z 指定切換前的刀尖，解除 `G49` 的 Z 指定同一主軸量規位置。兩個方塊各自帶 G1、G94 及進給。分度、停機及機械軸避讓動作使用 G49 下的量規位置輸出。回讀會驗證切換方塊的 Z 與 H，並附 `gauge_z_mm` 供核對。同一 H 號有不同量測值時會停止輸出。`q` 和專案各軸行程沿用刀尖基準。設定 Z 行程時，應依所用刀長將真機量規行程換算成共同可用的刀尖範圍。[雙引擎驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
 
 **A58 驗收。** 161 項自動化案例與 4 項 Rust 單元測試通過。核對非零啟用姿態、兩組裝夾與刀長、切換時的主軸位置、定點換姿中途超程、刀長缺漏及 H 號衝突。使用獨立 `xyzac-trt-kins` 驗算共同旋轉中心模型的 581 個 FANUC 程式端點，40 mm 與 75.25 mm 的刀長均在 0.000001 mm 內一致。另驗證兩個 STEP 曲面試件的避讓、精確去料的指定刀位、兩版 MCP 與離線 WASM。Chromium 驗證量測刀長編輯、設定檔匯出、套用與雙生回讀。FANUC 韌體與實機需另做配機驗收。
 
@@ -447,7 +447,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 ### Siemens SINUMERIK 840D sl TRAORI RTCP
 
-**A59 Siemens XYZAC TRAORI 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案以 `machine.tcp: "siemens_840d_traori"` 搭配 `siemens` 後處理。用獨立的 `TRAORI` 與 `TRAFOOF` 方塊切換同動與機械軸路徑。每次切換都重新選擇工件零點、G17 與目前刀刃 D 補正。第 5、6 組零點在專案中分別以 58、59 保存，在 840D sl 輸出為 G505、G506。`ORIWKS` 與 `ORIAXESFR` 使用工件座標與指定的旋轉軸位置。切削時輸出工件刀尖 XYZ、機械 A／C 與 G93 逆時間進給。回讀由實際 NC 文字追蹤轉換、零點、刀補和方向模態，再以補償後的路徑執行行程、干涉及去料檢查。 [雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
+**A59 Siemens XYZAC TRAORI 參考實作（CAM-04、KIN-01、NC-01、TWIN-01）。** 整件專案以 `machine.tcp: "siemens_840d_traori"` 搭配 `siemens` 後處理。用獨立的 `TRAORI` 與 `TRAFOOF` 方塊切換同動與機械軸路徑。每次切換都重新選擇工件零點、G17 與目前刀刃 D 補正。第 5、6 組零點在專案中分別以 58、59 保存，在 840D sl 輸出為 G505、G506。`ORIWKS` 與 `ORIAXESFR` 使用工件座標與指定的旋轉軸位置。切削時輸出工件刀尖 XYZ、機械 A／C 與 G93 逆時間進給。回讀由實際 NC 文字追蹤轉換、零點、刀補和方向模態，再以補償後的路徑執行行程、干涉及去料檢查。 [雙引擎驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
 
 **A59 驗收。** 162 項自動化案例與 4 項 Rust 單元測試通過。雙引擎驗證兩組裝夾零點、D6／D9 換刀、3+2 定位、定點換姿的中途超程、模態遭改動及零點或刀補缺漏。Chromium 驗證設定檔依後處理帶入 TRAORI，並核對匯出、套用與回讀顯示。兩個 STEP 曲面試件的治具避讓、指定刀位精確去料、兩版 MCP 與離線 WASM 也通過驗證。用獨立 `xyzac-trt-kins` 運動學模組對照 581 個程式端點，在兩種刀長的共同旋轉中心模型中，位置差小於 0.000001 mm。Siemens 韌體與實機仍須配機驗收。
 
@@ -459,29 +459,29 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **A60 旋轉平刀掃掠效能（SIM-01、TWIN-01）。** 同一道刀路的連續平刀取樣可合併為一組掃掠。合併前驗算原始關節路徑到新線段的最大刀具位移，並納入 NC 回讀誤差。掃掠組依完整刀路決定，指定刀位只截取該組已走過的部分。依毛坯角點、旋轉偏差及公差求得刀刃可能接觸材料的高度，再建立封閉的平刀掃掠體。每道的著色依保留切削面與新切削面分配。
 
-增量布林切除遇到接縫時會重試個別實體。旋轉掃掠也可在指定公差內加大內外包絡間距，重新核對有效性與體積。上界按順序切除外掃掠實體。如果外掃掠的布林結果無法驗證，使用各對內外掃掠的解析體積差合計作保守上界，並以 `bounds_method: "analytic_shell_volume"` 標明。工作台仍以已驗證的內掃掠呈現剩料並提示上界來源。 [精確去料驗收](../tests/test_exact_stock.py)
+增量布林切除遇到接縫時會重試個別實體。旋轉掃掠也可在指定公差內加大內外包絡間距，重新核對有效性與體積。上界按順序切除外掃掠實體。如果外掃掠的布林結果無法驗證，使用各對內外掃掠的解析體積差合計作保守上界，並以 `bounds_method: "analytic_shell_volume"` 標明。工作台仍以已驗證的內掃掠呈現剩料並提示上界來源。 [精確去料驗收](../acceptance/recorded/test_exact_stock.json)
 
 **A60 驗收。** 原先超過 180 秒的 584 刀位 RTCP 試件，改用 41 段旋轉掃掠後在本次雲端測試中以 Python 約 56 秒、Rust 約 63 秒完成。0.05 mm 設定下，兩版的誤差上界為 0.0463712 mm，切除體積均為 14.0578553–15.1973157 mm³。同一刀路的中途、完工與回到較早刀位已核對體積與顏色。12 項精確去料測試與 4 項 Rust 單元測試通過，兩版 MCP 的指定刀位結果一致。Chromium 驗證 IGES、定軸、分度及同動實體逐刀播放。另用解析球冠試件模擬外掃掠布林失敗，保守體積區間仍涵蓋解析值。
 
 ### 固定刀軸成形刀實體去料
 
-**A61 錐刀與槽刀（SIM-01、TWIN-01）。** 精確模式支援 V 刀刻字、倒角、去毛邊、錐孔倒角、T 槽與燕尾槽。V 刀與錐孔倒角使用實際刀尖錐角、刀徑及有效刃長。整件刀庫有填 `point_angle_deg` 時以刀庫形狀計算，既有刀具省略時採用工序角度。斜向移動由入端刀具與向前的錐面及端面形成實體掃掠。T 槽採平頭刀頭，燕尾槽依最大刀徑、刀頭高度及側刃角建立錐台。兩者沿用工法的前置直槽條件，前道與後道對同一毛坯計算並逐刀分色。指定中途刀位只切除已走過的區段。 [解析體積與雙引擎驗收](../tests/test_exact_stock.py) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
+**A61 錐刀與槽刀（SIM-01、TWIN-01）。** 精確模式支援 V 刀刻字、倒角、去毛邊、錐孔倒角、T 槽與燕尾槽。V 刀與錐孔倒角使用實際刀尖錐角、刀徑及有效刃長。整件刀庫有填 `point_angle_deg` 時以刀庫形狀計算，既有刀具省略時採用工序角度。斜向移動由入端刀具與向前的錐面及端面形成實體掃掠。T 槽採平頭刀頭，燕尾槽依最大刀徑、刀頭高度及側刃角建立錐台。兩者沿用工法的前置直槽條件，前道與後道對同一毛坯計算並逐刀分色。指定中途刀位只切除已走過的區段。 [解析體積與雙引擎驗收](../acceptance/recorded/test_exact_stock.json) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
 
 **A61 驗收。** 166 項自動化案例與 4 項 Rust 單元測試通過。Python、Rust 的六種工序與解析切除體積一致，核對前置直槽、先鑽導孔、中途刀位與反向斜走。另以 32 組斜向掃掠核對解析體積，以封閉 STEP 核對餘料及過切報告。兩版 MCP 的 V 槽切除體積皆為 2.13089969 mm³。Chromium 驗證快轉、切削面著色與回到毛坯。
 
 **A62 螺紋銑刀（SIM-01、TWIN-01、MAG-01）。** 定軸內螺紋與外螺紋銑削的精確去料使用整件刀庫的 `thread_mill_sections`。工作台可新增、修改及移除剖面段，並提供繁體中文與英文圖解。每段從刀尖沿軸輸入起訖距離 `start_mm`、`end_mm`，以及兩端的切削直徑 `start_diameter_mm`、`end_diameter_mm`。段落依序排列，可相接或留空，均須位於有效刃長內。最大剖面直徑須與規劃用刀徑相同。姊妹刀替換也須核對剖面。
 
-實體模式依 NC 螺旋離散後的線段掃掠剖面。等徑段以圓柱切除，異徑段以錐台切除，段與段之間留空時保留該高度尚未切過的材料。內牙可承接前道鑽孔，逐道顯示切除與顏色。加工弦差 `chord` 控制螺旋刀路離散，顯示弦差控制實體繪製。既有刀具可以沿用原 NC 工作流程，啟用精確去料時須填實測剖面。 [核心驗收](../tests/test_exact_stock.py) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
+實體模式依 NC 螺旋離散後的線段掃掠剖面。等徑段以圓柱切除，異徑段以錐台切除，段與段之間留空時保留該高度尚未切過的材料。內牙可承接前道鑽孔，逐道顯示切除與顏色。加工弦差 `chord` 控制螺旋刀路離散，顯示弦差控制實體繪製。既有刀具可以沿用原 NC 工作流程，啟用精確去料時須填實測剖面。 [核心驗收](../acceptance/recorded/test_exact_stock.json) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
 
 **A62 驗收。** 169 項自動化案例與 4 項 Rust 單元測試通過。Python 與 Rust 的內牙試件從已鑽孔的 40.19796616 mm³ 累積至完工的 42.41579174 mm³。兩版 MCP 在同一中途刀位均回報 40.69580052 mm³，並公告對應的刀庫欄位。雙引擎另核對左旋外牙的等徑和異徑剖面、不合格的尺寸及姊妹刀換刀。Chromium 核對剖面編輯與存檔、先鑽孔再銑牙的逐刀著色，以及繁中與英文切換。4 圈內牙試件在本次雲端平行驗收期間用約 121 秒完成，較長或較密的刀路需要更久；實體計算不設時間上限。
 
 **A63 孔類精加工刃形（SIM-01、TWIN-01、MAG-01）。** 鉸孔、定徑精搪、平底沉座孔、擴孔及內外螺紋銑削共用整件刀庫的 `cutting_sections`。四種孔類工序使用鑽刀類型。可在工作台按刀尖基準輸入實測導入斜面、等徑刃段和無刃間隔。沿固定刀軸的進、退刀掃掠均可依精確模式檢查。依原 NC 的刀位依序切除，共用毛坯及前序導孔。既有 `thread_mill_sections` 仍可讀取，編輯刃形後以 `cutting_sections` 儲存。
 
-**A63 驗收。** 四種孔類工序的試件先建立 Ø4 mm 導孔，再用 Ø6 mm 的實測錐台和等徑段去料。兩引擎的前序去料與實測刃形新增的環狀切除分別為 75.39822369 mm³、43.88412238 mm³，符合解析體積。另驗證兩種欄位可產生相同結果，及缺少實測剖面時的診斷。Chromium 驗證孔類刃形圖解與實體回放，兩版 MCP 回報相同的 119.28234607 mm³。4 項 Rust 單元測試通過。[雙引擎驗收](../tests/test_exact_stock.py) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
+**A63 驗收。** 四種孔類工序的試件先建立 Ø4 mm 導孔，再用 Ø6 mm 的實測錐台和等徑段去料。兩引擎的前序去料與實測刃形新增的環狀切除分別為 75.39822369 mm³、43.88412238 mm³，符合解析體積。另驗證兩種欄位可產生相同結果，及缺少實測剖面時的診斷。Chromium 驗證孔類刃形圖解與實體回放，兩版 MCP 回報相同的 119.28234607 mm³。4 項 Rust 單元測試通過。[雙引擎驗收](../acceptance/recorded/test_exact_stock.json) · [工作台驗收](../tests/browser/exact-iges.test.cjs)
 
 ### 整件五軸同動的 RTCP 要求
 
-**A64 五軸同動設定檔（CAM-04、KIN-01、NC-01）。** 五軸同動機台設定檔依後處理方言帶入 LinuxCNC XYZAC、三菱 Type 1、FANUC Type 1 或 Siemens TRAORI 的控制器 RTCP。已綁定機台設定檔的專案執行五軸同動工法時須保存有效的 `machine.tcp`。缺少 RTCP 或指定 `cam_axes` 的設定檔須在機台設定檔重新儲存並套用後才能規劃及輸出。舊版未綁定機台設定檔的虛擬專案仍可回放其機械軸資料。3+2 定位程式按原機台模式輸出。 [雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
+**A64 五軸同動設定檔（CAM-04、KIN-01、NC-01）。** 五軸同動機台設定檔依後處理方言帶入 LinuxCNC XYZAC、三菱 Type 1、FANUC Type 1 或 Siemens TRAORI 的控制器 RTCP。已綁定機台設定檔的專案執行五軸同動工法時須保存有效的 `machine.tcp`。缺少 RTCP 或指定 `cam_axes` 的設定檔須在機台設定檔重新儲存並套用後才能規劃及輸出。舊版未綁定機台設定檔的虛擬專案仍可回放其機械軸資料。3+2 定位程式按原機台模式輸出。 [雙引擎驗收](../acceptance/recorded/test_parts.json) · [工作台驗收](../tests/browser/machine-profiles.test.cjs)
 
 **A64 驗收。** 172 項自動化案例通過。Python 與 Rust 均攔下缺少 RTCP 和指定 CAM 解軸的五軸同動機台設定檔，並核對 3+2 定位輸出。Chromium 驗證四種方言自動選擇控制器 RTCP、儲存機台設定檔、輸出及數位雙生回讀。
 
@@ -489,7 +489,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **A65 跨服務重啟（API-01）。** `retain: true` 的工作保存請求及來源修訂，在與 MCP 服務生命週期分離的程序計算，並由該程序發布終態。共享同一資料目錄的 Python 和 Rust MCP 可依原本的 `job_id` 接續查詢或取消。每個工件的相同 `request_id`、修訂及命令重試時使用同一 ID。用相同請求鍵改送另一修訂或命令時回報衝突。
 
-保留工作使用同一把作業系統檔案鎖，讓單一計算程序取得該工件工作的執行權。每次執行建立獨立的進度及診斷檔。計算程序消失後，下次 `get_job` 或相同請求重試會載入原修訂從頭計算。取消可在另一個 MCP 服務執行，取消或計算完成的第一筆終態以不可覆寫方式發布。舊版已保存的結果仍可用原 ID 取回。 [MCP 驗收](../tests/test_engine.py)
+保留工作使用同一把作業系統檔案鎖，讓單一計算程序取得該工件工作的執行權。每次執行建立獨立的進度及診斷檔。計算程序消失後，下次 `get_job` 或相同請求重試會載入原修訂從頭計算。取消可在另一個 MCP 服務執行，取消或計算完成的第一筆終態以不可覆寫方式發布。舊版已保存的結果仍可用原 ID 取回。 [MCP 驗收](../acceptance/recorded/test_engine.json)
 
 Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序群組。發生這種情況時，重新連線後用原 `job_id` 或相同的保留請求繼續，服務會重新讀取原修訂並啟動計算。
 
@@ -499,15 +499,15 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A66 原生執行環境（CAD-01、SIM-01、API-01、OSS-01）。** STEP／IGES 匯入、曲面準備及實體去料以暫存 UTF-8 腳本交給 FreeCAD Python，CAD 路徑和模擬資料各自用參數或標準輸入傳入。這可避開 Windows 的命令列長度限制。可用 `AXISCAM_FREECAD_PYTHON` 與 `AXISCAM_FREECAD_LIB` 指定 FreeCAD，亦可由現有 Conda 環境尋找相符的直譯器與模組。GitHub Actions 在 Linux、Windows、macOS 建置兩版入口，並在另外的 FreeCAD 環境測試 STEP、IGES 和實體去料。Linux 工作台另重建 WASM 並驗證語言切換。
 
-**A66 本機驗收。** 在新的 Linux Python 環境安裝專案，於包含中文與空格的目錄從兩版 CLI 匯入 STEP／IGES、核對原檔雜湊及拓樸，並按解析體積驗證 44.56637061 mm³ 的實體切除。`--check-freecad`、40,000 字元腳本以及工作流程語法均通過。跨平台執行狀態見工作流程。 [平台驗收](../tests/platform_kernel.py) · [GitHub Actions](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
+**A66 本機驗收。** 在新的 Linux Python 環境安裝專案，於包含中文與空格的目錄從兩版 CLI 匯入 STEP／IGES、核對原檔雜湊及拓樸，並按解析體積驗證 44.56637061 mm³ 的實體切除。`--check-freecad`、40,000 字元腳本以及工作流程語法均通過。跨平台執行狀態見工作流程。 [平台驗收](../legacy/python-tests/platform_kernel.py) · [GitHub Actions](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
 
 ### 大型加工結果的 MCP 資產
 
 **A67 長工作結果（API-01、SIM-01）。** `start_job` 可執行 `exact-stock`，可沿用指定工件修訂及 `retain` 的中斷復原。`start_job` 與 `get_job` 的 `result_mode` 可選原有完整回覆 `inline`、只讀工作狀態的 `summary`，或將完成結果轉為 `assets`。資產清單依原 UTF-8 位元組順序回報每段 SHA-256 與大小，每段最多 32 MiB。`get_asset` 可跨引擎讀取。依序重組位元組再解析 JSON，可還原整份原始報告及網格。
 
-**A67 驗收。** 標準 MCP 用戶端測試兩版可取回另一版所建立的結果資產，驗證片段雜湊、尺寸、繁體中文字及重組後的報告等同內嵌結果。兩版背景精確去料的實測槽切除均為 44.56637061 mm³。舊工作用原 ID、舊刀庫用既有欄位、先前已存版本 1 的快照皆保留讀取入口。 [MCP 驗收](../tests/test_engine.py)
+**A67 驗收。** 標準 MCP 用戶端測試兩版可取回另一版所建立的結果資產，驗證片段雜湊、尺寸、繁體中文字及重組後的報告等同內嵌結果。兩版背景精確去料的實測槽切除均為 44.56637061 mm³。舊工作用原 ID、舊刀庫用既有欄位、先前已存版本 1 的快照皆保留讀取入口。 [MCP 驗收](../acceptance/recorded/test_engine.json)
 
-**A68 Windows 子程序相容（CAD-01、SIM-01、API-01、OSS-01）。** 工法、材料與 schema 資料以 UTF-8 讀取，Python CLI 的標準串流同樣明確採用 UTF-8，讓不同語系的 MCP 主程式可啟動子程序並傳遞繁中資料。Rust 的實體去料和 CAD 換版會把 FreeCAD 工作腳本與輸入資料透過標準輸入傳給橋接程序，保持 Windows 命令列在長度限制內。驗收包含 ASCII 系統編碼下的繁中工序識別碼與工作目錄含中文的 STEP／IGES 匯入、解析體積去料。 [引擎驗收](../tests/test_engine.py) · [平台驗收](../tests/platform_kernel.py)
+**A68 Windows 子程序相容（CAD-01、SIM-01、API-01、OSS-01）。** 工法、材料與 schema 資料以 UTF-8 讀取，Python CLI 的標準串流同樣明確採用 UTF-8，讓不同語系的 MCP 主程式可啟動子程序並傳遞繁中資料。Rust 的實體去料和 CAD 換版會把 FreeCAD 工作腳本與輸入資料透過標準輸入傳給橋接程序，保持 Windows 命令列在長度限制內。驗收包含 ASCII 系統編碼下的繁中工序識別碼與工作目錄含中文的 STEP／IGES 匯入、解析體積去料。 [引擎驗收](../acceptance/recorded/test_engine.json) · [平台驗收](../legacy/python-tests/platform_kernel.py)
 
 ### 五軸各軸速度、加速度與奇異點
 
@@ -515,7 +515,7 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 奇異點：外 A 內 C 轉台在 A≈0° 時刀軸與 C 軸重合，C 角度無定義。逆解在刀軸正好垂直時沿用前一個 C 角，避免任意跳轉。後處理把刀軸與 C 軸夾角在 `singularity_cone_deg` 內、或 A 軸跨過 0° 且 C 軸有轉動的段落標記為奇異區段。預設 `axis_limited` 由 C 軸速度與加速度上限自動降低刀尖進給。`reject` 遇到奇異區切削段即拒絕產生 NC，並回報刀位序號。
 
-**A69 驗收。** 197 項自動化案例（未裝 FreeCAD 時略過 42 項）與 8 項 Rust 單元測試通過。兩引擎產生相同的 NC。依回讀的軸字與 F 值逐段核對各軸梯形／三角曲線的最短時間，並確認峰值速度不超過設定。各軸速限全部設成與共用速限相同時，輸出與原版逐字一致。凹腔試件設側傾 1° 時有奇異區切削段，`reject` 在兩引擎都停止產生 NC。[雙引擎驗收](../tests/test_ac_nc.py)
+**A69 驗收。** 197 項自動化案例（未裝 FreeCAD 時略過 42 項）與 8 項 Rust 單元測試通過。兩引擎產生相同的 NC。依回讀的軸字與 F 值逐段核對各軸梯形／三角曲線的最短時間，並確認峰值速度不超過設定。各軸速限全部設成與共用速限相同時，輸出與原版逐字一致。凹腔試件設側傾 1° 時有奇異區切削段，`reject` 在兩引擎都停止產生 NC。[雙引擎驗收](../acceptance/recorded/test_ac_nc.json)
 
 **限制。** 加速度模型以單段精停為基準，不含控制器前瞻、加加速度（jerk）與伺服延遲。奇異區只做偵測、降速及拒絕，不會自動改變刀軸姿態來避開奇異點。實機的軸速、加速度與奇異區設定仍須依控制器參數驗收。
 
@@ -523,27 +523,27 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A70 切削方向（CAM-01、CAM-02、CFG-01）。** 三軸銑削工序的 `cut_direction` 可選 `planned`（依工法預設，省略時即此值）、`climb`（順銑）、`conventional`（逆銑）或 `zigzag`（來回）。以主軸正轉（M3）為準，順銑時未切材料位於前進方向右側。兩個核心在工法計算後只調整每道刀路的行進方向，不改變形狀。同高度封閉環依清角順序、輪廓內外側或上下層的大小判斷材料側。開放刀路以下一道（沒有時用上一道）所在一側為未切材料。`zigzag` 讓相鄰開放刀路交替方向。反轉時一併移動定位與退刀點。坡降刀路（曲面精加工除外）、圓弧以及缺少定位或退刀的刀路維持原樣。孔與螺紋類、車削，以及環切、擺線、插銑、自適應開粗與刀心圓弧等由演算法決定方向的工法不提供此選項。多軸分度與 C 軸工法暫不套用。
 
-**A70 驗收。** 面銑往返、輪廓材料側及圓頂等高線順時針順銑。`planned` 與不適用的工法輸出不變。口袋、多邊形口袋、等高粗加工、網格放射與沿面等距的順銑與逆銑反轉道數互補。未知值須拒絕。六種工法在三種方向下的 Python 與 Rust 刀位一致。[雙引擎驗收](../tests/test_direction.py)
+**A70 驗收。** 面銑往返、輪廓材料側及圓頂等高線順時針順銑。`planned` 與不適用的工法輸出不變。口袋、多邊形口袋、等高粗加工、網格放射與沿面等距的順銑與逆銑反轉道數互補。未知值須拒絕。六種工法在三種方向下的 Python 與 Rust 刀位一致。[雙引擎驗收](../acceptance/recorded/test_direction.json)
 
 **A71 自動殘料清角（CAM-02）。** 工法 `mesh_rest_corner` 在 XY 網格上分別放下前刀 `previous_dia` 與本刀 `dia` 兩把球刀，比較兩者實際可切到的高度。前刀比本刀高出 `rest_min` 以上的位置判為殘料，本刀球面可切到殘料的網格點才列入刀路。`rest_mode: "pencil"` 沿每個角落走一刀，`"multi"` 在殘料帶內以 `surface_step` 為間距沿 X、Y 雙向平行走刀。刀位高度取球刀在網格點的實際落點，兩點之間需要抬高時插入中間點。偵測格距取 `surface_step` 與本刀半徑一半的較小值，網格點上限 250,000。可搭配選面、安全平面與 Z 範圍。垂直側壁形成的深角柱可能整段都是殘料，需先以較小刀具開粗。
 
-**A71 驗收。** V 形谷的殘料高度符合球刀解析值 R(1/cos θ − 1)，一刀清角沿谷底單道行走。多刀清角在殘料帶內雙向走刀，道數與刀路數一致。口袋底面只在牆腳 2～6 mm 範圍內清角，快速移動高於工件頂面。前刀不大於本刀、無殘料及步距過大須拒絕，並回報進度。三個試件的 Python 與 Rust 刀位一致。[雙引擎驗收](../tests/test_rest_corner.py)
+**A71 驗收。** V 形谷的殘料高度符合球刀解析值 R(1/cos θ − 1)，一刀清角沿谷底單道行走。多刀清角在殘料帶內雙向走刀，道數與刀路數一致。口袋底面只在牆腳 2～6 mm 範圍內清角，快速移動高於工件頂面。前刀不大於本刀、無殘料及步距過大須拒絕，並回報進度。三個試件的 Python 與 Rust 刀位一致。[雙引擎驗收](../acceptance/recorded/test_rest_corner.json)
 
 **A72 匯入 hyperMILL 工單（CAD-01、JOB-01、MAG-01）。** 讀取 hyperMILL for AutoCAD 存在 DWG 的刀具表、工單與加工座標。球刀、平刀與鑽頭依原刀號加入專案刀庫，圓鼻刀暫以平刀表示，DWG 未記錄的刀柄尺寸先帶入預設值。每道工序轉為刀路草稿，帶入刀具、轉速、進給、下刀量、預留量、步距、安全平面與 Z 範圍。等高粗加工、沿面等距精加工、自動殘料一刀／多刀清角及 2D 槽穴分別對應網格分層開粗、`surface_equidistant`、`mesh_rest_corner` 與多邊形帶島口袋，其餘標示需選工法。DWG 不含曲面，使用者須另匯入 STEP／IGES 並為各草稿選面。支援 R14／2000（AC1014、AC1015）及 2004 以後（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）須另存。文字編碼支援 Big5（CP950）、GBK 與 CP1252。本機工作台由 Python 的 `/hypermill` 讀取，離線工作台由 WASM 的 `import-hypermill` 讀取，CLI 兩版均提供 `import-hypermill`。
 
-**A72 驗收。** 以合成的 R2000 位元串流與 R2004 壓縮分頁核對刀具、工單、安全平面、Z 範圍及座標原點。DWG 2007、非 DWG、無 hyperMILL 資料與毀損檔須分別回報。數值解析拒絕空字串、無窮大、NaN 與逗號小數，工序名稱可對應工法與清角模式。Python 與 Rust 對兩種格式輸出相同 JSON。實際 hyperMILL 版本的工單欄位仍須以使用者檔案驗收。[雙引擎驗收](../tests/test_hypermill.py)
+**A72 驗收。** 以合成的 R2000 位元串流與 R2004 壓縮分頁核對刀具、工單、安全平面、Z 範圍及座標原點。DWG 2007、非 DWG、無 hyperMILL 資料與毀損檔須分別回報。數值解析拒絕空字串、無窮大、NaN 與逗號小數，工序名稱可對應工法與清角模式。Python 與 Rust 對兩種格式輸出相同 JSON。實際 hyperMILL 版本的工單欄位仍須以使用者檔案驗收。[雙引擎驗收](../legacy/python-tests/test_hypermill.py)
 
 ### 從模型點選孔、面與邊
 
 **A73 孔、面銑、凹形輪廓與倒角綁定 CAD（CAD-01、CAM-01、UI-01）。** 孔加工工法都可用 `hole_edges` 點選孔口完整圓邊：定點鑽、直鑽、排屑鑽、斷屑鑽、鉸孔、精搪、沉座孔、擴孔、沉頭孔、螺旋銑孔、螺紋銑削與同步攻牙。圓心轉入裝夾座標後成為孔位，孔口須位於裝夾 Z0，圓軸須平行裝夾 Z。鉸孔、精搪、沉座孔、擴孔、沉頭孔與螺旋銑孔由兩個核心以所選圓邊的直徑覆寫完成孔徑，多孔須同徑；工作台另把不相容的底孔直徑預設為完成孔徑的固定比例，可再修改。直鑽、排屑鑽與斷屑鑽要求鑽頭與圓孔同徑。矩形面銑可點選一個或多個水平面，取其 XY 外框為範圍、以選面高度為深度，並以 `face_origin` 平移刀路；選面須低於裝夾 Z0，傾斜面須拒絕。倒角與去毛邊以 `boundary_edges` 點選位於 Z0 的相連邊，邊鏈可開放或封閉，可從任一端接續。`poly_profile` 改為任意簡單多邊形偏置：刀具在內側的轉角取兩條偏置邊交點，繞過的轉角以刀心圓弧近似，弦差 0.001 mm。結果須保持各偏置邊方向、與外框所有邊的距離不小於刀具半徑加側留量減弦差，且位於指定側；刀徑放不進的窄縫回報無法偏置。外側輪廓的外凸角因此由尖角改為圓弧。
 
-**A73 驗收。** 203 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。以合成 CAD 拓樸驗證 12 種孔工法的孔位與完成孔徑、異徑孔、非 Z0 孔口、非孔工法與直線邊的拒絕。面銑核對選面外框、深度、刀路 XY 範圍、Z0 面與傾斜面的拒絕。L 形外框的內外輪廓與外框保持刀具半徑距離，凹角處刀心距角點等於刀具半徑（內側）或其 √2 倍（外側）；3 mm 窄縫配 4 mm 刀具須拒絕。倒角從亂序的開放邊鏈取得正確順序，不相連的邊須拒絕。Python 與 Rust 結果一致。Chromium 離線工作台以 .cad.json 從清單選取圓邊、平面與邊鏈建立鉸孔、面銑、倒角與 L 形輪廓，核對儲存的綁定、帶出的完成孔徑與相符刀具，以及傾斜面的錯誤訊息。實體 STEP 匯入的回歸需 FreeCAD 環境。[雙引擎驗收](../tests/test_cad_bindings.py) · [工作台驗收](../tests/browser/cad-bindings.test.cjs)
+**A73 驗收。** 203 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。以合成 CAD 拓樸驗證 12 種孔工法的孔位與完成孔徑、異徑孔、非 Z0 孔口、非孔工法與直線邊的拒絕。面銑核對選面外框、深度、刀路 XY 範圍、Z0 面與傾斜面的拒絕。L 形外框的內外輪廓與外框保持刀具半徑距離，凹角處刀心距角點等於刀具半徑（內側）或其 √2 倍（外側）；3 mm 窄縫配 4 mm 刀具須拒絕。倒角從亂序的開放邊鏈取得正確順序，不相連的邊須拒絕。Python 與 Rust 結果一致。Chromium 離線工作台以 .cad.json 從清單選取圓邊、平面與邊鏈建立鉸孔、面銑、倒角與 L 形輪廓，核對儲存的綁定、帶出的完成孔徑與相符刀具，以及傾斜面的錯誤訊息。實體 STEP 匯入的回歸需 FreeCAD 環境。[雙引擎驗收](../acceptance/recorded/test_cad_bindings.json) · [工作台驗收](../tests/browser/cad-bindings.test.cjs)
 
 ### 圓鼻刀
 
 **A74 刀角半徑（TOOL-01、SIM-01）。** 刀庫的平刀可填 `corner_radius_mm`，值須介於 0 與刀具半徑之間；等於半徑時與球刀同形。非平刀填寫刀角半徑、或刀角半徑大於刀具半徑時，兩個核心都拒絕規劃。刀路計算仍以平刀底面接觸。圓鼻刀實體位於同徑平刀圓柱內，因此刀位不會切入工件，但斜面與牆腳會留下刀角殘料，需以球刀或殘料工序清除。高度格回放在刀具半徑 R、刀角半徑 r 的位置取刀尖高度加底面輪廓 f(ρ)：ρ ≤ R−r 時為 0，否則為 r − √(r² − (ρ−R+r)²)。直線段上刀尖高度加 f 是路徑參數的凸函數，以固定 60 次三分搜尋求最低點。體素回放以刀軸座標 (ρ, h) 判斷格心是否落在圓柱核心或環面內。保守模式（供體素殘料規劃的前序去料）只在格點外接球整個落在核心圓柱、環面管或刀角以上的圓柱內時才移除。精確實體模式尚未建立環面掃掠體，遇到圓鼻刀會拒絕，請改用體素或高度格回放。工作台的刀具表單新增「刀角半徑 mm（圓鼻刀）」欄位。hyperMILL 的圓鼻刀因 DWG 欄位未確認，仍以平刀匯入。
 
-**A74 驗收。** 209 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。單道槽銑的高度格在路徑兩側逐格符合環面剖面解析值，平刀仍為平底，圓鼻刀各格不低於平刀。三分搜尋的結果與 4,001 點密集取樣的差距在 0.001 mm 內，且不高於取樣最小值。體素回放移除量依平刀、r = 1.5 mm、r = R 遞減，刀角區格心只被平刀移除。保守移除為精確移除的子集。前序工序使用圓鼻刀時，體素殘料規劃兩引擎一致。非平刀、超出半徑與精確模式須拒絕。Python 與 Rust 的規劃、高度格與體素結果一致。[雙引擎驗收](../tests/test_bull_nose.py)
+**A74 驗收。** 209 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。單道槽銑的高度格在路徑兩側逐格符合環面剖面解析值，平刀仍為平底，圓鼻刀各格不低於平刀。三分搜尋的結果與 4,001 點密集取樣的差距在 0.001 mm 內，且不高於取樣最小值。體素回放移除量依平刀、r = 1.5 mm、r = R 遞減，刀角區格心只被平刀移除。保守移除為精確移除的子集。前序工序使用圓鼻刀時，體素殘料規劃兩引擎一致。非平刀、超出半徑與精確模式須拒絕。Python 與 Rust 的規劃、高度格與體素結果一致。[雙引擎驗收](../acceptance/recorded/test_bull_nose.json)
 
 ### CAD 量測與復原／重做
 
@@ -557,7 +557,7 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A76 平面、圓錐面與環面（CAD-01、CAM-02、KIN-01）。** 「原生曲面五軸球刀精修」接受 STEP／IGES 的平面、圓錐面與環面（含圓角面）。這三類面沿用修剪樣條面的截面掃描：以裝夾 XZ 平面截取實際修剪後的面，沿每條截線取原生點與法線，依弦差與 8° 法線轉角細分，並以原始模型檢查球心線段的間隙及軸向進退刀，因此任意外形的平面與面內孔洞都能處理。圓錐與環面在參數上是週期面；每個取樣點由自身的 (u, v) 求值，截線跨越接縫時只會分成兩道。接觸點的凹凸依主曲率判斷：旋轉面的緯線曲率為 (n·e)/ρ（Meusnier），法線朝向軸線時為凹；環面另有管徑方向的曲率 1/r，法線朝向管心時為凹；平面與圓錐母線為平直。只要有凹的接觸點，就要求刀具組件並執行凹面可達性檢查；球刀半徑加留量、弦差與 NC 餘量須小於最小的凹曲率半徑，否則拒絕。圓柱面與球面維持原本的 UV 分道。其他曲面回報「需為平面、圓柱、圓錐、球面、環面或樣條面」。
 
-**A76 驗收。** 213 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。曲率判斷以解析值核對：環面外赤道為凸、凹槽為管徑 r、內赤道為緯線半徑的鞍面、管頂只看管徑；30° 圓錐內面的凹半徑為 ρ／cos 30°，外面為凸，並與軸向與基準點位置無關。以替身幾何確認平面、圓錐與環面都改走截面掃描，凸面不觸發凹面檢查，凹環面要求刀具組件、執行可達性檢查，並拒絕放不進 3 mm 凹槽的 6 mm 球刀。[驗收](../tests/test_native_analytic.py)
+**A76 驗收。** 213 項自動化案例（未裝 FreeCAD 時略過 42 項）通過。曲率判斷以解析值核對：環面外赤道為凸、凹槽為管徑 r、內赤道為緯線半徑的鞍面、管頂只看管徑；30° 圓錐內面的凹半徑為 ρ／cos 30°，外面為凸，並與軸向與基準點位置無關。以替身幾何確認平面、圓錐與環面都改走截面掃描，凸面不觸發凹面檢查，凹環面要求刀具組件、執行可達性檢查，並拒絕放不進 3 mm 凹槽的 6 mm 球刀。[驗收](../legacy/python-tests/test_native_analytic.py)
 
 **限制。** 本次開發環境無法安裝 FreeCAD，實際以 OCCT 截取平面、圓錐與環面並產生刀路的回歸尚未執行，須在有 FreeCAD 的環境以實體 STEP／IGES 驗收。
 
@@ -587,17 +587,17 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A84 內建 Open CASCADE（CAD-01、SIM-01）。** `occt` 功能以 `occt-sys` 7.8.1 從隨附原始碼靜態建置 Open CASCADE，`build.rs` 以 `cc` 編譯 `occt/bridge.cpp` 與 `occt/shapes.cpp`，依高層到低層的順序連結 21 個 TK 函式庫。`bridge.cpp` 的 `ojc_import` 讀 STEP 或 IGES（`solid` 時先匯出該實體再讀回），以 `TopExp::MapShapes` 順序編號面、邊、實體；邊略過退化邊，以 `GCPnts_QuasiUniformDeflection` 離散，封閉且長度等於 2πR（相對 1e-7）的圓邊附圓心、軸向與半徑；面以 `BRepMesh_IncrementalMesh(shape, d, false, 0.1, false)` 三角化，反向面交換前兩個頂點（與 FreeCAD 相同）；外框用 `BRepBndLib` 且不加間隙。結果以 JSON 回傳並寫出 `OJFACET1` 面檔，再交給 `attach_cad_mesh`，所以快取與內嵌上限和 FreeCAD 路徑相同。`shapes.cpp` 以登錄表中的代號提供 FreeCAD Part 的建模子集：基本體、圓弧、線、多邊形、線框、面、擠出、縫合成實體、轉換、多工具差集、聯集、交集、體積、有效性、封閉性（實體逐一檢查殼）、子形狀、同一性、外框、曲面型別、面三角化、讀檔與縫合。布林運算開平行與非破壞模式。`brep.rs` 把代號包成會自動釋放的 `Shape`，`exact.rs` 逐函式移植 `exact_worker.py`；`checked_cut` 另拒絕切除量超過刀具體積總和的結果（刀具起點和先前切面重合時，OCCT 可能把整塊毛坯切空），交由逐一重切或從原始毛坯重切。`OPEN_JCAM_CAD_KERNEL=freecad` 時一律走 FreeCAD。Python 端以 `occt-version` 偵測，`import_cad` 與 `exact_stock.simulate` 有內建核心時交給原生程式。Python MCP 工具與 Python CLI 的 `verify`、`simulate-nc`、`replay-nc`、`stock-history` 遇到快取零件時也交給原生程式並轉送 NC 文字。`native_face.rs` 移植 `step_import.sample_native` 的選項驗證、`step_reader.py` 的 `sample_face` 及其輔助函式（UV 矩形修剪、迴轉面、截面追蹤、解析凹度、凹穴間隙、連續換軸搜尋、側移路線、道內重接）與 `ac_kinematics.py` 的行程分支；`shapes.cpp` 為此另提供點、平面、複合體、截面、子形狀、點在實體內判定、形狀間距、邊參數、面上曲線、曲面座標系、迴轉面與曲面導數。`rebind.rs` 移植 `cad_rebind_worker.py`。兩者在內建核心時取代 FreeCAD 工作程式。
 
-**A78–A81 驗收。** TEST.stl（250366 面）以原生引擎匯入為 8 個面，與 STEP 模型分面一致；開粗加 10 萬刀位放射精修完整產生 NC 約 16 秒。場景定位平移模型與裝夾原點相同距離時刀路不變。Z-map 無過切、無快速移動切入，殘料最大值為圓刀到不了的方塊角 6 mm；在 6 mm 頂面下挖 7 mm 槽會測到 1 mm 過切。Chromium 本機工作台匯入 TEST.stl 與 25 MB 雙件 STL，送 `/native` 規劃（含進度）與輸出 NC，快取遺失時回報錯誤；離線頁面對大檔提示改用本機工作台。索引查詢、落球與掃掠和全量掃描逐點相等，大三角形不進格仍出現在每個查詢中，密集所選面在有檢查面時保留開粗格。[單元與 CLI 驗收](../tests/test_stl_import.py) · [工作台驗收](../tests/browser/large-stl.test.cjs)
+**A78–A81 驗收。** TEST.stl（250366 面）以原生引擎匯入為 8 個面，與 STEP 模型分面一致；開粗加 10 萬刀位放射精修完整產生 NC 約 16 秒。場景定位平移模型與裝夾原點相同距離時刀路不變。Z-map 無過切、無快速移動切入，殘料最大值為圓刀到不了的方塊角 6 mm；在 6 mm 頂面下挖 7 mm 槽會測到 1 mm 過切。Chromium 本機工作台匯入 TEST.stl 與 25 MB 雙件 STL，送 `/native` 規劃（含進度）與輸出 NC，快取遺失時回報錯誤；離線頁面對大檔提示改用本機工作台。索引查詢、落球與掃掠和全量掃描逐點相等，大三角形不進格仍出現在每個查詢中，密集所選面在有檢查面時保留開粗格。[單元與 CLI 驗收](../acceptance/recorded/test_stl_import.json) · [工作台驗收](../tests/browser/large-stl.test.cjs)
 
-**A82 驗收。** 以替身 `Part` 模組提供 50 × 50 mm、頂部 Z30 至 Z34 圓頂的方塊，弦差 0.05 mm 時圓頂 32 面、拓樸與原讀檔器相同；最細的 0.001 mm 時 80,000 面進快取，0.0005 mm 被拒，Python 與 Rust CLI 結果相同，平面保留 2 個三角面，圓孔邊保留。圓頂開粗加放射精修可規劃、模擬（無過切）與輸出 NC。損壞的面號、檔頭或截斷檔案被拒。Chromium 工作台以 0.001 mm 匯入，選單列出全部網格工法，並經 `/native` 規劃放射精修與 80,000 面的沿面等距精修。實際 FreeCAD 在三個作業系統以 0.001 mm 匯入 TEST.step，兩個 CLI 快取相同，原生精修球冠，並以快取規劃精確去料。[單元驗收](../tests/test_step_mesh.py) · [核心驗收](../tests/platform_kernel.py)
+**A82 驗收。** 以替身 `Part` 模組提供 50 × 50 mm、頂部 Z30 至 Z34 圓頂的方塊，弦差 0.05 mm 時圓頂 32 面、拓樸與原讀檔器相同；最細的 0.001 mm 時 80,000 面進快取，0.0005 mm 被拒，Python 與 Rust CLI 結果相同，平面保留 2 個三角面，圓孔邊保留。圓頂開粗加放射精修可規劃、模擬（無過切）與輸出 NC。損壞的面號、檔頭或截斷檔案被拒。Chromium 工作台以 0.001 mm 匯入，選單列出全部網格工法，並經 `/native` 規劃放射精修與 80,000 面的沿面等距精修。實際 FreeCAD 在三個作業系統以 0.001 mm 匯入 TEST.step，兩個 CLI 快取相同，原生精修球冠，並以快取規劃精確去料。[單元驗收](../acceptance/recorded/test_step_mesh.json) · [核心驗收](../legacy/python-tests/platform_kernel.py)
 
-**A83 驗收。** 弦差 0.05 mm 的替身圓頂也進快取，`exact_faces` 為真，各面三角面與邊和不經快取的讀檔結果相同。0.02 mm 的圓頂上，沿面等距與殘脊上限精修從快取與從內嵌三角面規劃的刀位數相同、座標差小於 0.001 mm；殘料清角的殘料節點、路徑數與最大殘料相同。0.001 mm 的 80,000 面圓頂經 Python CLI 交給原生程式規劃沿面等距與殘料清角。範例 indexed-side 轉為快取後，分度沿面精修選到相同的 A／C 角、相同的轉動工件與刀位；`exact_faces` 為假時拒絕分度。實際 FreeCAD 在三個作業系統上，TEST.step 球冠的沿面等距精修，快取刀路與內嵌刀路重合在 0.01 mm 內（單精度頂點可能讓等距線在頂點附近多切幾段，刀位數差不超過 2%）；超出內嵌工作量預算的 0.3 mm 殘脊上限在快取上通過驗證。[單元驗收](../tests/test_step_mesh.py) · [核心驗收](../tests/platform_kernel.py)
+**A83 驗收。** 弦差 0.05 mm 的替身圓頂也進快取，`exact_faces` 為真，各面三角面與邊和不經快取的讀檔結果相同。0.02 mm 的圓頂上，沿面等距與殘脊上限精修從快取與從內嵌三角面規劃的刀位數相同、座標差小於 0.001 mm；殘料清角的殘料節點、路徑數與最大殘料相同。0.001 mm 的 80,000 面圓頂經 Python CLI 交給原生程式規劃沿面等距與殘料清角。範例 indexed-side 轉為快取後，分度沿面精修選到相同的 A／C 角、相同的轉動工件與刀位；`exact_faces` 為假時拒絕分度。實際 FreeCAD 在三個作業系統上，TEST.step 球冠的沿面等距精修，快取刀路與內嵌刀路重合在 0.01 mm 內（單精度頂點可能讓等距線在頂點附近多切幾段，刀位數差不超過 2%）；超出內嵌工作量預算的 0.3 mm 殘脊上限在快取上通過驗證。[單元驗收](../acceptance/recorded/test_step_mesh.json) · [核心驗收](../legacy/python-tests/platform_kernel.py)
 
-**A84 驗收。** 範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、曲面型別、邊號、邊離散點、圓參數與每個三角形都和 FreeCAD 產生的參考檔相同（差值 0）。不裝 FreeCAD 時，精確去料全部 20 項解析體積驗收以內建核心通過，包括球刀、鑽頭、圓弧、錐刀、螺紋銑、五軸球冠包絡、RTCP 修剪、分度鑽孔，以及跟隨工件擺放的 CAD 目標比對。快取零件經 Python MCP 規劃、後處理、讀回、重播，並經 Python CLI 讀回與重播。CI 在三個作業系統上用 FreeCAD 1.1.3 逐面、逐三角形比對兩種讀法（0.1、0.05、0.01 mm），並以兩種核心各跑一次精確去料驗收。CI 另以內建核心的 `prepare-native-face` 與 `compare-cad` 對照 FreeCAD 工作程式（測試改用任何可解析的 FreeCAD，而非固定的系統路徑）。[精確去料驗收](../tests/test_exact_stock.py) · [讀檔比對](../tests/platform_occt.py) · [快取交接](../tests/test_step_mesh.py) · [面取樣](../tests/test_methods.py) · [CAD 比對](../tests/test_cad_rebind.py)
+**A84 驗收。** 範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、曲面型別、邊號、邊離散點、圓參數與每個三角形都和 FreeCAD 產生的參考檔相同（差值 0）。不裝 FreeCAD 時，精確去料全部 20 項解析體積驗收以內建核心通過，包括球刀、鑽頭、圓弧、錐刀、螺紋銑、五軸球冠包絡、RTCP 修剪、分度鑽孔，以及跟隨工件擺放的 CAD 目標比對。快取零件經 Python MCP 規劃、後處理、讀回、重播，並經 Python CLI 讀回與重播。CI 在三個作業系統上用 FreeCAD 1.1.3 逐面、逐三角形比對兩種讀法（0.1、0.05、0.01 mm），並以兩種核心各跑一次精確去料驗收。CI 另以內建核心的 `prepare-native-face` 與 `compare-cad` 對照 FreeCAD 工作程式（測試改用任何可解析的 FreeCAD，而非固定的系統路徑）。[精確去料驗收](../acceptance/recorded/test_exact_stock.json) · [讀檔比對](../legacy/python-tests/platform_occt.py) · [快取交接](../acceptance/recorded/test_step_mesh.json) · [面取樣](../acceptance/recorded/test_methods.json) · [CAD 比對](../acceptance/recorded/test_cad_rebind.json)
 
 **A85 原生面取樣、CAD 版本比對與單一 Rust 引擎（CAD-01、CAM-04、API-01）。** `native_face.rs` 移植 `step_import.sample_native` 的選項驗證、`step_reader.py` 的 `sample_face` 與輔助函式（UV 矩形修剪、迴轉面、裝夾 XZ 截面追蹤、解析凹度、凹穴間隙、連續換軸搜尋、側移路線、道內重接）及 `ac_kinematics.py` 的 A／C 行程分支。`rebind.rs` 移植 `cad_rebind_worker.py`，依型別、外框、面積或長度、方向與修剪覆蓋對應新舊面、邊。`shapes.cpp` 另提供點、平面、複合體、截面、子形狀、點在實體內判定、形狀間距、邊參數、面上曲線、曲面座標系、迴轉面與曲面導數。內建核心時 `prepare-native-face` 與 `compare-cad` 不再呼叫 FreeCAD，Python MCP、CLI 與本機工作台也交給原生引擎。同日決議停止 Python 版開發，產品只交付 Rust 原生引擎（第 1、12 節）。
 
-**A85 驗收。** 不裝 FreeCAD 時，範例圓柱、迴轉面（IGES）與平面取得接觸道次，刀軸搜尋、機台行程、側移與道內重接均可完成；同一檔案的兩版比對全部對應原編號，移位後全部標為變更，負行列式擺放、無效編號與雜湊不符被拒絕。CI 以任何可解析的 FreeCAD 產生試件，比對內建核心與 FreeCAD 工作程式的面取樣（容差 1e-7）與 CAD 比對結果。[CAD 比對](../tests/test_cad_rebind.py) · [面取樣](../tests/test_methods.py) · [側移](../tests/test_native_side_exit.py) · [道內重接](../tests/test_native_rest.py)
+**A85 驗收。** 不裝 FreeCAD 時，範例圓柱、迴轉面（IGES）與平面取得接觸道次，刀軸搜尋、機台行程、側移與道內重接均可完成；同一檔案的兩版比對全部對應原編號，移位後全部標為變更，負行列式擺放、無效編號與雜湊不符被拒絕。CI 以任何可解析的 FreeCAD 產生試件，比對內建核心與 FreeCAD 工作程式的面取樣（容差 1e-7）與 CAD 比對結果。[CAD 比對](../acceptance/recorded/test_cad_rebind.json) · [面取樣](../acceptance/recorded/test_methods.json) · [側移](../acceptance/recorded/test_native_side_exit.json) · [道內重接](../acceptance/recorded/test_native_rest.json)
 
 **效能。** 1 GB STL（20,034,444 面、2061 面）在 4 核心、15 GB 記憶體的容器：匯入 13 秒（0.95 GB）；開粗加 344,982 刀位放射精修的整件規劃 98 秒（2.4 GB）；切削模擬 128 秒（3.9 GB，無過切，平均殘料 0.027 mm）；NC 輸出 125 秒（297,301 行）。殘料最大 5.8 mm 位於合成凹槽壁上 0.06 mm 的階梯凹口，任何 Ø6 刀具都進不去。可用 `node scripts/bench-large-stl.cjs --make` 產生測試檔並以 `node scripts/bench-large-stl.cjs` 重跑；CI 以 40 萬面地形做冒煙測試。原生精修已保證切削段的球頭間隙，載入面涵蓋整個工件時，組件檢查只對連接移動掃掠球頭，刀桿與刀柄仍檢查全部刀位。
 

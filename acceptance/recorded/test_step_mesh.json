@@ -7,10 +7,6 @@
    "input": {
     "$file": "acceptance/inputs/recorded/60c4b0fee6f520e6.json"
    },
-   "env": {
-    "AXISCAM_FREECAD_PYTHON": "/usr/local/bin/python3",
-    "AXISCAM_FREECAD_LIB": "/tmp/tmp7f25d6fs/occt"
-   },
    "expect": [
     {
      "path": "",
@@ -23,10 +19,6 @@
    "command": "plan",
    "input": {
     "$file": "acceptance/inputs/recorded/cdca52d7d23d104d.json"
-   },
-   "env": {
-    "AXISCAM_FREECAD_PYTHON": "/usr/local/bin/python3",
-    "AXISCAM_FREECAD_LIB": "/tmp/tmp7f25d6fs/occt"
    },
    "expect": [
     {
@@ -41,10 +33,6 @@
    "input": {
     "$file": "acceptance/inputs/recorded/0d2084425ab2a2de.json"
    },
-   "env": {
-    "AXISCAM_FREECAD_PYTHON": "/usr/local/bin/python3",
-    "AXISCAM_FREECAD_LIB": "/tmp/tmp7f25d6fs/occt"
-   },
    "expect": [
     {
      "path": "",
@@ -58,10 +46,6 @@
    "input": {
     "$file": "acceptance/inputs/recorded/636c7c273c7d23a8.json"
    },
-   "env": {
-    "AXISCAM_FREECAD_PYTHON": "/usr/local/bin/python3",
-    "AXISCAM_FREECAD_LIB": "/tmp/tmpjna53b6w/occt"
-   },
    "expect": [
     {
      "path": "",
@@ -74,10 +58,6 @@
    "command": "plan",
    "input": {
     "$file": "acceptance/inputs/recorded/a90fc06361cd1aaf.json"
-   },
-   "env": {
-    "AXISCAM_FREECAD_PYTHON": "/usr/local/bin/python3",
-    "AXISCAM_FREECAD_LIB": "/tmp/tmpjna53b6w/occt"
    },
    "error": "indexed finishing of a cached mesh needs a tessellation within 60000 facets"
   },

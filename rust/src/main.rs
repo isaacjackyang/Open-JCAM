@@ -40,7 +40,10 @@ fn finish(code: i32) -> ! {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("mcp") {
+    // Called as `open-jcam-mcp` (a copy, hard link or symbolic link of this executable), it is the
+    // MCP server: agents that register a command without arguments, such as Hermes, use that name.
+    let as_mcp = args.first().and_then(|a| std::path::Path::new(a).file_stem()).is_some_and(|s| s == "open-jcam-mcp");
+    if as_mcp || args.get(1).map(String::as_str) == Some("mcp") {
         if let Err(e) = mcp::serve() {
             eprintln!("{e}");
             finish(2);
@@ -86,15 +89,11 @@ fn main() {
             );
         }
         if command == "occt-version" {
-            // Whether Open CASCADE is linked in, so STEP and IGES need no FreeCAD runtime.
+            // Whether Open CASCADE is linked in, the only CAD kernel for STEP, IGES and B-rep.
             #[cfg(feature = "occt")]
-            return if std::env::var("OPEN_JCAM_CAD_KERNEL").as_deref() == Ok("freecad") {
-                Err("OPEN_JCAM_CAD_KERNEL=freecad selects the FreeCAD reader".into())
-            } else {
-                Ok(serde_json::json!({"occt": occt::version()}))
-            };
+            return Ok(serde_json::json!({"occt": occt::version()}));
             #[cfg(not(feature = "occt"))]
-            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+            return Err(step::NO_OCCT.into());
         }
         if command == "brep-distance" {
             // Test oracle: least distance from each point to a STEP or IGES shape, with the
@@ -115,17 +114,17 @@ fn main() {
                 return Ok(serde_json::json!({"distances_mm": distances, "min_mm": min}));
             }
             #[cfg(not(feature = "occt"))]
-            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+            return Err(step::NO_OCCT.into());
         }
         if command == "import-cad" {
             // A STEP or IGES import request as JSON: step_base64, source_name, deflection_mm,
-            // solid and include_original, as the workbench and the Python CLI send it.
+            // solid and include_original, as the workbench host sends it.
             let path = args.get(2).ok_or("import-cad requires a request JSON file")?;
             let request: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             return step::import(None, &request);
         }
         if command == "attach-cad-mesh" {
-            // The Python STEP reader hands a tessellation beyond the inline limits to the cache.
+            // Hands an external tessellation (a facet file) beyond the inline limits to the cache.
             let (Some(cad), Some(facets)) = (args.get(2), args.get(3)) else {
                 return Err("attach-cad-mesh requires a CAD topology JSON and its facet file".into());
             };
@@ -148,7 +147,7 @@ fn main() {
                     _ => return Err("unknown STL option".into()),
                 }
             }
-            // Small files keep the exact document shared with the Python core; larger ones go to
+            // Small files keep the exact inline document the workbench reads; larger ones go to
             // the native mesh engine, which caches the full mesh and returns a preview.
             let size = std::fs::metadata(path).map_err(|e| format!("cannot open STL: {e}"))?.len();
             if size as usize <= axiscam::stl::MAX_BYTES {
@@ -228,7 +227,7 @@ fn main() {
             #[cfg(feature = "occt")]
             return exact::run(&project);
             #[cfg(not(feature = "occt"))]
-            return Err("this engine was built without Open CASCADE (cargo build --features occt)".into());
+            return Err(step::NO_OCCT.into());
         }
         if command == "exact-stock" {
             return step::exact_stock(&project);

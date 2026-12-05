@@ -1,7 +1,34 @@
-//! With the `occt` feature, build Open CASCADE from the vendored sources and the C++ bridge.
+//! Compiles the machining recipe library to the instruction tree the engine embeds, and with the
+//! `occt` feature builds Open CASCADE from the vendored sources and the C++ bridge.
+#[path = "build/recipes.rs"]
+mod recipes;
+
+/// The recipe files in link order: a later definition of a name replaces an earlier one.
+const RECIPES: [&str; 12] = [
+    "recipes", "flow_recipes", "holder", "fixtures", "rotary_fixtures", "fixture_recovery", "regions", "links",
+    "replay_geometry", "native_rest", "cutting_data", "stock_transfer",
+];
+
+fn compile_recipes() {
+    let files: Vec<(String, String)> = RECIPES
+        .iter()
+        .map(|name| {
+            let path = format!("recipes/{name}.recipe");
+            println!("cargo:rerun-if-changed={path}");
+            let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            (path, src)
+        })
+        .collect();
+    let program = recipes::compile(&files).unwrap_or_else(|e| panic!("recipe library: {e}"));
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("recipes.json");
+    std::fs::write(out, program).unwrap();
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/recipes.rs");
     println!("cargo:rerun-if-changed=occt");
+    compile_recipes();
     #[cfg(feature = "occt")]
     occt::build();
 }

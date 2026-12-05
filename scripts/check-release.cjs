@@ -66,9 +66,7 @@ const env = {
   ...process.env,
   PATH: shadow + path.delimiter + process.env.PATH,
   OPEN_JCAM_DATA_DIR: data,
-  AXISCAM_FREECAD_PYTHON: path.join(shadow, 'python'),
 };
-delete env.OPEN_JCAM_CAD_KERNEL;
 const engine = path.join(dir, process.platform === 'win32' ? 'open-jcam.exe' : 'open-jcam');
 const example = name => path.join(dir, 'examples', name);
 

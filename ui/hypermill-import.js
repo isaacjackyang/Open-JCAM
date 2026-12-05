@@ -1,4 +1,4 @@
-// hyperMILL job lists come from the Python core (local workbench) or the Rust core
+// hyperMILL job lists come from the native engine (local workbench) or the same Rust code
 // (WebAssembly in the offline page); the page only transfers the DWG and turns the
 // returned jobs into feature-tree drafts that the user still reviews and computes.
 async function hyperMillJoblist(file) {

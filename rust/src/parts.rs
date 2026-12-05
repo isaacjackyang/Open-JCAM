@@ -1,6 +1,6 @@
 use crate::{feature_nc, methods, validate, Result};
 use serde_json::{json, Value};
-pub const SCHEMA: &str = include_str!("../../axiscam/part.schema.json");
+pub const SCHEMA: &str = include_str!("../../schemas/part.schema.json");
 fn call<const N: usize>(name: &str, args: [Value; N]) -> Result<Value> {
     methods::workflow_owned(name, args.into())
 }
@@ -277,7 +277,7 @@ pub fn post(part: &Value) -> Result<Value> {
     let p = checked_program(part)?;
     let nc = p.lines.join("\n") + "\n";
     let dialect = &part["operations"][0]["job"]["post"];
-    let profiles: Value = serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
+    let profiles: Value = serde_json::from_str(include_str!("../../data/posts.json")).unwrap();
     let mut read = readback(&p, &nc, None)?;
     if controller_tcp(part) && p.enables_rtcp() {
         read["tcp"] = part["machine"]["tcp"].clone();
@@ -392,7 +392,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
 }
 pub fn calibrate(data: &Value) -> Result<Value> {
     validate(
-        &serde_json::from_str(include_str!("../../axiscam/calibration.schema.json")).unwrap(),
+        &serde_json::from_str(include_str!("../../schemas/calibration.schema.json")).unwrap(),
         data,
         "$",
     )?;

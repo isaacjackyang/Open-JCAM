@@ -300,7 +300,7 @@ async function refreshNativeMachineTravel(part, fixturesOnly = false) {
     }
   }
 }
-// STL topology is built by the Python core (local workbench) or the Rust core
+// STL topology is built by the native engine (local workbench) or the same Rust code
 // (WebAssembly in the offline page); the page only transfers the file bytes.
 async function stlCad(file, unit) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');

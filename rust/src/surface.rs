@@ -1,7 +1,7 @@
 use crate::{validate, Move, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
-pub const SCHEMA: &str = include_str!("../../axiscam/surface.schema.json");
+pub const SCHEMA: &str = include_str!("../../schemas/surface.schema.json");
 type P = [f64; 3];
 type Tri = [P; 3];
 const EPS: f64 = 1e-10;
