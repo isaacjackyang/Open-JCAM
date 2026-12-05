@@ -125,7 +125,7 @@ surface_passes 按道次記錄 offset_mm 與名義接觸折線 contact_mm。遇�
 
 用 `native_ball_uv` 選取一個向裝夾 +Z 開放的原生 CAD 面。凸圓柱面和球面沿 U 往返、V 分道，外框由四條等參數線構成。非週期 B 樣條或 Bézier 面沿裝夾 X 掃描，依 Y 向跨距分道。外框可非矩形，可含內孔。每段從原生面取得接觸點與法線，沿法線入刀及退到共用高度。樣條面依取樣檢查線段偏差，另用原生 CAD 驗證球刀中心掃掠與整個模型的間隙。若姿態接近旋轉奇異點而超過跳角限制，需調整裝夾。球刀以外的刀柄包絡依工件專案既有的碰撞模型檢查。
 
-跨距、曲面法向留量、刀路弦差和淨空由工序編輯器設定，刀徑隨球刀設定。CLI 以 `prepare-native-face` 回傳 `job`，Python 及 Rust 皆可用 `plan`、`post` 與 `verify` 處理。MCP 提供 `prepare_native_face`。已準備的整件可在工作台回讀 NC 並作取樣體素去料。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser_native_face.py)
+跨距、曲面法向留量、刀路弦差和淨空由工序編輯器設定，刀徑隨球刀設定。CLI 以 `prepare-native-face` 回傳 `job`，Python 及 Rust 皆可用 `plan`、`post` 與 `verify` 處理。MCP 提供 `prepare_native_face`。已準備的整件可在工作台回讀 NC 並作取樣體素去料。[核心驗收](../tests/test_methods.py) · [工作台驗收](../tests/browser/native-face.test.cjs)
 
 | 工法或加工模式 | 適用機型與作業 | v0.6 現況或規劃 |
 |---|---|---|
