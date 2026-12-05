@@ -58,6 +58,12 @@ fn called_as_open_jcam_mcp_it_is_the_mcp_server() {
     let dir = std::env::temp_dir().join(format!("open-jcam-mcp-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let server = dir.join(if cfg!(windows) { "open-jcam-mcp.exe" } else { "open-jcam-mcp" });
+    let _ = std::fs::remove_file(&server);
+    // A symbolic link, as scripts/install-hermes-mcp.sh makes; a fresh copy could be executed
+    // while a test running in parallel has forked with its write handle open (ETXTBSY).
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_open-jcam"), &server).unwrap();
+    #[cfg(not(unix))]
     std::fs::copy(env!("CARGO_BIN_EXE_open-jcam"), &server).unwrap();
     let mut child = Command::new(&server).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
