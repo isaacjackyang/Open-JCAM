@@ -2,8 +2,11 @@ name: Verify Open-JCAM
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  # release.yml runs this whole workflow for a version tag and publishes the packages it builds.
+  workflow_call:
 
 permissions:
   contents: read
@@ -87,6 +90,21 @@ jobs:
       - name: Test with the linked kernel, CAD acceptance cases included
         shell: bash
         run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
+      # The release package (SDD §12 G3): engine, offline page, start script, licenses, notices for
+      # every linked crate, examples and a manifest of SHA-256 digests.
+      - name: Check the third-party notices and pack the release
+        shell: bash
+        run: |
+          node scripts/third-party.cjs --check
+          node scripts/package-release.cjs --out "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/release/*.tar.gz
+            ${{ runner.temp }}/release/*.zip
+          if-no-files-found: error
+          retention-days: 14
       # The shipped page in Chromium: offline, and served by `open-jcam serve` for STEP/IGES/STL
       # upload, revisions, exact stock, native faces, CAD compare and job progress. No Python.
       - uses: actions/setup-node@v4
@@ -98,6 +116,46 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           node tests/browser/run.cjs
+
+  # The packed release on a fresh runner that never built it: the M1 chain from the unpacked files
+  # alone, with no network on Linux and Python shadowed, then the workbench in Chromium.
+  release-check:
+    name: Release package (${{ matrix.os }})
+    needs: native-kernel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ runner.os }}
+          path: ${{ runner.temp }}/release
+      - name: Run the M1 chain from the unpacked release
+        shell: bash
+        run: |
+          archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
+          if [ "$RUNNER_OS" = Linux ]; then
+            # A network namespace with only loopback: the check cannot reach the internet.
+            sudo env "PATH=$PATH" unshare --net sh -c "ip link set lo up && ! curl -sS -m 5 https://github.com > /dev/null 2>&1 && node scripts/check-release.cjs '$archive'"
+          else
+            node scripts/check-release.cjs "$archive"
+          fi
+      - name: Workbench browser test against the released engine
+        shell: bash
+        run: |
+          archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; else tar -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; fi
+          npm ci
+          npx playwright install --with-deps chromium
+          OPEN_JCAM_ENGINE=$(ls "$RUNNER_TEMP"/unpacked/open-jcam-*/open-jcam*) node tests/browser/run.cjs step
 
   # The Python reference core until it is removed (SDD §12 G4); the native engine no longer needs it.
   python-reference:

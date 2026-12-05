@@ -15,6 +15,7 @@ pub mod hypermill;
 mod live_stock;
 mod milling_stock;
 pub mod methods;
+pub mod migrate;
 pub mod orient;
 mod parts;
 mod readback;
@@ -391,6 +392,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "materials" {
         return Ok(serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap());
+    }
+    if command == "migrate" {
+        return migrate::migrate(input);
     }
     if command == "part-schema" {
         return Ok(serde_json::from_str(parts::SCHEMA).unwrap());

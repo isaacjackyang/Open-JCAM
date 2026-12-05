@@ -73,7 +73,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|migrate|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -165,6 +165,28 @@ fn main() {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("drawing.dwg");
             return axiscam::hypermill::import_bytes(&raw, name);
+        }
+        if command == "migrate" {
+            // Brings a part, project or job saved by an earlier release to the current format.
+            // The original file is never changed: --out writes the migrated document elsewhere.
+            let path = args.get(2).ok_or("migrate requires a project file")?;
+            let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let mut report = axiscam::migrate::migrate(&doc)?;
+            return match (args.get(3).map(String::as_str), args.get(4), args.len()) {
+                (None, _, _) => Ok(report),
+                (Some("--out"), Some(out), 5) => {
+                    let same = std::path::Path::new(out).exists()
+                        && std::fs::canonicalize(out).ok() == std::fs::canonicalize(path).ok();
+                    if same {
+                        return Err("migrate keeps the original: choose another --out file".into());
+                    }
+                    let text = serde_json::to_string_pretty(&report["document"]).map_err(|e| e.to_string())? + "\n";
+                    std::fs::write(out, text).map_err(|e| e.to_string())?;
+                    report["written"] = Value::String(out.clone());
+                    Ok(report)
+                }
+                _ => Err("usage: open-jcam migrate <file> [--out <file>]".into()),
+            };
         }
         if command == "materials" || command == "methods" || command == "part-schema" {
             return axiscam::run(command, &Value::Null);

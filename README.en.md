@@ -36,13 +36,32 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 34 tools | The Python CLI/MCP is frozen, hands off to the native engine when present, and will be removed |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | `scripts/open_workbench.py` is a legacy host used only without a native executable, to be removed |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1 | FreeCAD remains only for cross-checking during the transition |
+| Release | A version tag packs the executable with Open CASCADE for Windows, Linux and macOS with licenses, SHA256SUMS, a Sigstore signature and build provenance; `open-jcam migrate` upgrades projects saved in an earlier format | Operating-system code signing (Authenticode, Apple notarization) needs certificates |
 | Acceptance | `cargo test` (Rust integration tests and the language-neutral files in `acceptance/`) and Node Playwright browser tests, all against the native executable | The Python tests remain as a cross-check until removal; the replaced Python browser tests and benchmark scripts are archived in `legacy/` |
 
 The criterion for "industrially usable" and the ten gates (native workbench host, acceptance port, signed releases, Python removal, method coverage, real machines and controllers, full-machine collision, revision and tool traceability, performance budgets, parser robustness) are in [SDD section 12](docs/SDD.zh-TW.md#12工業化目標與路線). Until a machine and controller combination has passed real-machine measurement, dry runs and test cuts, the compatibility table marks it as virtually verified only.
 
-## Start the workbench on Windows
+## Download a release
 
-Double-click `START_UI.cmd` in the project folder. The repository ships a prebuilt workbench, so it works on first launch. For now the launcher uses the project's `.venv` or a system Python 3.10 or later as the local host and opens the workbench in your default browser; keep the Command Prompt window open while you work. Without Python it opens the offline HTML directly. All computation goes to the native engine: first build `open-jcam` with Open CASCADE linked in using `cargo build --release --features occt --manifest-path rust/Cargo.toml`, and STEP/IGES reading and exact solid simulation need no FreeCAD (see "Linked Open CASCADE"). Once the host becomes the native executable, Python is no longer needed.
+The [releases page](https://github.com/isaacjackyang/Open-JCAM/releases) has an archive for each of three platforms with the `open-jcam` executable with Open CASCADE linked in, the offline workbench, a start script, the examples, `schemas/`, the license and the `THIRD-PARTY/` notices, and a `manifest.json` listing every file's SHA-256. No Python, FreeCAD or network is needed.
+
+| Archive | Platform |
+|---|---|
+| `open-jcam-<version>-windows-x64.zip` | Windows 10 or later, x64, Visual C++ runtime included |
+| `open-jcam-<version>-linux-x64.tar.gz` | Linux x64, glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40) |
+| `open-jcam-<version>-macos-arm64.tar.gz` | macOS on Apple silicon |
+
+After unpacking, double-click `START_UI.cmd` on Windows or run `./start-ui.sh` on Linux and macOS; `open-jcam mcp` starts the MCP server. Check a download with `sha256sum -c SHA256SUMS --ignore-missing`; `SHA256SUMS.sigstore.json` is a Sigstore signature made with the release workflow's identity (`cosign verify-blob`), and each archive has GitHub build provenance (`gh attestation verify <file> --repo isaacjackyang/Open-JCAM`). The full commands are in each release's notes. The executables are not yet signed with an operating-system certificate: Windows SmartScreen may ask for confirmation, and on macOS run `xattr -dr com.apple.quarantine open-jcam-*` after unpacking.
+
+The release workflow runs when a `v<version>` tag is pushed ([release.yml](.github/workflows/release.yml)). It reruns the whole verification, unpacks each archive on a fresh runner and, using only its files, with no network (Linux) and Python shadowed, completes the M1 machining chain (stock, straight slot, 3-axis path, material removal against the analytic 536.55 mm³, post-processing, NC readback, STEP import, MCP and the workbench host), then runs the workbench STEP flow in Chromium. It then creates a draft release, downloads the three archives from the release page, checks them again, and publishes only when all pass.
+
+### Migrating older projects
+
+`open-jcam migrate <project.json>` brings a part, project or method file saved by an earlier release to the current format and prints the changes with the new document; `--out <new file>` saves it elsewhere, never over the original. Files from a newer release are refused rather than read with fields this engine does not know. Every format version bump adds its step to `rust/src/migrate.rs` and old documents to `acceptance/migrations/`; `cargo test --test migrate` checks that every command prints the same bytes for the migrated and the original document.
+
+## Start the workbench from source (Windows)
+
+Double-click `START_UI.cmd` in the project folder. It looks for `open-jcam.exe` next to it, in `bin\` or in `rust\target\release\` and opens the workbench in your default browser with `open-jcam serve`; keep the Command Prompt window open while you work. From source, first build the executable with Open CASCADE linked in using `cargo build --release --features occt --manifest-path rust/Cargo.toml` (see "Linked Open CASCADE"). Only without a native executable does it fall back to the legacy Python host, and without Python it opens the offline HTML directly.
 
 In a Git clone, double-click `UPDATE.cmd` to update from the tracking branch of the current branch, then run `START_UI.cmd` again. If the local and remote branches have diverged, the window keeps the Git messages for you to read.
 
@@ -585,10 +604,10 @@ npm run build
 python -m unittest discover -s tests -v
 ```
 
-The workbench output is dist/Open-JCAM-Setup.html. `cargo test` (in `rust/`) runs the Rust integration tests and the language-neutral files in `acceptance/` against the built native executable; with `--features occt` it also runs the STEP/IGES and B-rep cases. Browser integration tests run on Node Playwright Chromium against the offline page and `open-jcam serve`, with no Python: after `npm ci` and `npx playwright install chromium`, run `node tests/browser/run.cjs`, optionally with names to run a subset; CHROMIUM selects an installed browser and OPEN_JCAM_ENGINE the executable. The Python tests in `tests/` remain only as a cross-check until removal.
+The workbench output is dist/Open-JCAM-Setup.html. `node scripts/package-release.cjs` packs the built executable into this platform's release archive (in `dist/release/` by default), `node scripts/check-release.cjs <archive> [SHA256SUMS]` unpacks it and runs the M1 check above, and `node scripts/third-party.cjs --check` confirms that every crate the native engine links has a license notice (`--write` regenerates `THIRD-PARTY/Rust-crates-native.txt`). `cargo test` (in `rust/`) runs the Rust integration tests and the language-neutral files in `acceptance/` against the built native executable; with `--features occt` it also runs the STEP/IGES and B-rep cases. Browser integration tests run on Node Playwright Chromium against the offline page and `open-jcam serve`, with no Python: after `npm ci` and `npx playwright install chromium`, run `node tests/browser/run.cjs`, optionally with names to run a subset; CHROMIUM selects an installed browser and OPEN_JCAM_ENGINE the executable. The Python tests in `tests/` remain only as a cross-check until removal.
 
 Software acceptance covers analytic straight slots, overlapping cuts, metric and inch readback for five dialects and malformed NC, A/C inverse and forward kinematics round trips, indexing motion locks, travel, ball sweeps and solid sections, mill-turn interlocks, and the MCP server. The example straight slot's analytic value is 536.548668 mm³, and the 0.1 mm grid gives 536.560 mm³.
 
 ## License
 
-The project's own source code is licensed under Apache-2.0. Third-party licenses in the release package are listed in the THIRD-PARTY directory.
+The project's own source code is licensed under Apache-2.0. Third-party licenses in the release package are listed in the THIRD-PARTY directory: Open CASCADE, three.js and Ajv in the offline page, the Rust crates of the WebAssembly build (`Rust-crates.txt`), and the crates and SQLite that only the native executable links (`Rust-crates-native.txt`); the Windows archive adds a note on the Visual C++ runtime. CI checks on every build that the notices cover all linked crates.

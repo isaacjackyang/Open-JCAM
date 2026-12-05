@@ -32,15 +32,34 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 34 個工具 | Python CLI／MCP 凍結，有原生引擎時轉交，之後移除 |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | `scripts/open_workbench.py` 只在沒有原生執行檔時作遺留主機，之後移除 |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1 | FreeCAD 只留作過渡期的交叉比對 |
+| 發行 | 推送版本標籤即為 Windows、Linux、macOS 打包內建 Open CASCADE 的執行檔，附授權、SHA256SUMS、Sigstore 簽章與建置來源證明；`open-jcam migrate` 遷移舊格式專案 | 作業系統程式碼簽章（Authenticode、Apple 公證）需另備憑證 |
 | 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | Python 測試保留為對照，之後移除；已被取代的舊 Python 瀏覽器測試與基準腳本收在 `legacy/` |
 
 「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
 
 右上角的「語言」可在繁體中文與 English 間切換。首次開啟使用繁體中文。新增翻譯與離線建置方式見[介面語言說明](docs/i18n.zh-TW.md)。
 
-## Windows 啟動工作台
+## 下載發行版
 
-在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式目前以專案的 `.venv` 或系統的 Python 3.10 以上版本當本機主機，以預設瀏覽器開啟工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。所有計算交給原生引擎：請先以 `cargo build --release --features occt --manifest-path rust/Cargo.toml` 建置內建 Open CASCADE 的 `open-jcam`，STEP／IGES 讀取與精確實體模擬就不需要 FreeCAD（見「內建 Open CASCADE」）。主機改成原生執行檔後即不再需要 Python。
+[發行頁](https://github.com/isaacjackyang/Open-JCAM/releases)提供三個平台的壓縮檔，內含內建 Open CASCADE 的 `open-jcam` 執行檔、離線工作台、啟動程式、範例、`schemas/`、授權與 `THIRD-PARTY/` 第三方聲明，以及列出每個檔案 SHA-256 的 `manifest.json`。不需要 Python、FreeCAD 或網路。
+
+| 壓縮檔 | 平台 |
+|---|---|
+| `open-jcam-<版本>-windows-x64.zip` | Windows 10 以上 x64，已附 Visual C++ 執行階段 |
+| `open-jcam-<版本>-linux-x64.tar.gz` | Linux x64，glibc 2.39 以上（Ubuntu 24.04、Debian 13、Fedora 40） |
+| `open-jcam-<版本>-macos-arm64.tar.gz` | Apple 晶片的 macOS |
+
+解壓後，Windows 雙擊 `START_UI.cmd`，Linux／macOS 執行 `./start-ui.sh`；`open-jcam mcp` 啟動 MCP Server。下載後可用 `sha256sum -c SHA256SUMS --ignore-missing` 核對，`SHA256SUMS.sigstore.json` 是以發行工作流程身分做的 Sigstore 簽章（`cosign verify-blob`），每個壓縮檔也有 GitHub 建置來源證明（`gh attestation verify <檔名> --repo isaacjackyang/Open-JCAM`），完整指令附在各版說明。執行檔尚未以作業系統憑證簽章：Windows SmartScreen 可能要求確認，macOS 解壓後執行 `xattr -dr com.apple.quarantine open-jcam-*` 移除隔離標記。
+
+發行流程在推送 `v<版本>` 標籤時執行（[release.yml](.github/workflows/release.yml)）：先重跑整套驗證，在全新的執行器上把每個壓縮檔解開，只用其中的檔案、在無網路（Linux）且遮蔽 Python 的環境完成 M1 加工鏈（方料、直槽、三軸刀路、去料與 536.55 mm³ 解析體積、後處理、NC 回讀、STEP 匯入、MCP 與工作台主機），再以 Chromium 跑工作台的 STEP 流程；之後建立草稿發行頁，從發行頁下載三個壓縮檔再驗一次，全部通過才公開。
+
+### 舊專案遷移
+
+`open-jcam migrate <專案.json>` 把舊版存的工件、專案或工法檔升到目前格式，輸出變更清單與新文件；`--out <新檔>` 另存，原檔不會被改寫，也不能覆寫原檔。較新版本產生的檔案會被拒絕，不會以不認得的欄位勉強讀取。每次升級格式版本都要在 `rust/src/migrate.rs` 加入遷移步驟，並在 `acceptance/migrations/` 放入舊格式文件；`cargo test --test migrate` 檢查遷移後各命令的輸出與原檔逐位元組相同。
+
+## 從原始碼啟動工作台（Windows）
+
+在專案資料夾雙擊 `START_UI.cmd`。它依序尋找同資料夾、`bin\` 或 `rust\target\release\` 的 `open-jcam.exe`，以 `open-jcam serve` 在預設瀏覽器開啟工作台；使用期間請保留命令提示字元視窗。從原始碼使用時請先以 `cargo build --release --features occt --manifest-path rust/Cargo.toml` 建置內建 Open CASCADE 的執行檔（見「內建 Open CASCADE」）。找不到原生執行檔時才退回 Python 遺留主機，沒有 Python 則直接開啟離線 HTML。
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
@@ -583,10 +602,10 @@ npm run build
 python -m unittest discover -s tests -v
 ```
 
-工作台輸出為 dist/Open-JCAM-Setup.html。`cargo test`（在 `rust/`）執行 Rust 整合測試與 `acceptance/` 的語言無關驗收檔，對象是建置好的原生執行檔；加上 `--features occt` 時也跑 STEP／IGES 與 B-rep 案例。瀏覽器整合測試以 Node 的 Playwright Chromium 對離線頁面與 `open-jcam serve` 執行，不需要 Python：`npm ci`、`npx playwright install chromium` 後執行 `node tests/browser/run.cjs`，可加名稱只跑部分測試；CHROMIUM 可指定已安裝的瀏覽器，OPEN_JCAM_ENGINE 可指定執行檔。`tests/` 的 Python 測試只作移除前的對照。
+工作台輸出為 dist/Open-JCAM-Setup.html。`node scripts/package-release.cjs` 把建好的執行檔打成本平台的發行壓縮檔（預設放在 `dist/release/`），`node scripts/check-release.cjs <壓縮檔> [SHA256SUMS]` 解開後執行上述 M1 檢查，`node scripts/third-party.cjs --check` 確認原生引擎連結的每個 crate 都有授權聲明（`--write` 重新產生 `THIRD-PARTY/Rust-crates-native.txt`）。`cargo test`（在 `rust/`）執行 Rust 整合測試與 `acceptance/` 的語言無關驗收檔，對象是建置好的原生執行檔；加上 `--features occt` 時也跑 STEP／IGES 與 B-rep 案例。瀏覽器整合測試以 Node 的 Playwright Chromium 對離線頁面與 `open-jcam serve` 執行，不需要 Python：`npm ci`、`npx playwright install chromium` 後執行 `node tests/browser/run.cjs`，可加名稱只跑部分測試；CHROMIUM 可指定已安裝的瀏覽器，OPEN_JCAM_ENGINE 可指定執行檔。`tests/` 的 Python 測試只作移除前的對照。
 
 軟體驗收涵蓋解析直槽、交疊加工、五種方言公英制回讀與錯誤 NC、A/C 逆解正解回算、分度禁動、行程、球體掃掠與實體剖面、車銑互鎖，以及 MCP Server。範例直槽解析值為 536.548668 mm³，0.1 mm 網格結果為 536.560 mm³。
 
 ## 授權
 
-專案自有原始碼採 Apache-2.0。發行包內的第三方授權列於 THIRD-PARTY 目錄。
+專案自有原始碼採 Apache-2.0。發行包內的第三方授權列於 THIRD-PARTY 目錄：Open CASCADE、離線頁面的 three.js 與 Ajv、WebAssembly 建置的 Rust crate（`Rust-crates.txt`），以及只有原生執行檔連結的 crate 與 SQLite（`Rust-crates-native.txt`）；Windows 壓縮檔另附 Visual C++ 執行階段的說明。CI 在每次建置檢查清單是否涵蓋所有連結的 crate。

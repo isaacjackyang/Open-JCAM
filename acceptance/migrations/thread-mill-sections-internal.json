@@ -1,0 +1,235 @@
+{
+ "basis": "A63 內螺紋銑刀以舊欄位 thread_mill_sections 定義實測剖面；錄自 test_exact_stock 舊剖面與共用欄位一致性案例。",
+ "commands": [
+  "plan",
+  "simulate",
+  "post"
+ ],
+ "document": {
+  "kind": "part",
+  "version": 1,
+  "name": "圓弧輪廓方言試件",
+  "setups": [
+   {
+    "id": "top",
+    "wcs": 54,
+    "origin_mm": [
+     0,
+     0,
+     0
+    ],
+    "model_origin_mm": [
+     0,
+     0,
+     0
+    ],
+    "model_axes": [
+     [
+      1,
+      0,
+      0
+     ],
+     [
+      0,
+      1,
+      0
+     ],
+     [
+      0,
+      0,
+      1
+     ]
+    ],
+    "escape": "Z"
+   }
+  ],
+  "tools": [
+   {
+    "id": "T1",
+    "slot": 1,
+    "role": "drill",
+    "diameter_mm": 4,
+    "flute_mm": 8,
+    "stickout_mm": 18,
+    "holder_diameter_mm": 16,
+    "holder_length_mm": 25
+   },
+   {
+    "id": "T2",
+    "slot": 2,
+    "role": "form",
+    "diameter_mm": 3,
+    "flute_mm": 8,
+    "stickout_mm": 18,
+    "holder_diameter_mm": 16,
+    "holder_length_mm": 25,
+    "thread_mill_sections": [
+     {
+      "start_mm": 0.1,
+      "end_mm": 0.35,
+      "start_diameter_mm": 2,
+      "end_diameter_mm": 3
+     },
+     {
+      "start_mm": 0.35,
+      "end_mm": 0.6,
+      "start_diameter_mm": 3,
+      "end_diameter_mm": 2
+     }
+    ]
+   },
+   {
+    "id": "T3",
+    "slot": 3,
+    "role": "ball",
+    "diameter_mm": 4,
+    "flute_mm": 8,
+    "stickout_mm": 18,
+    "holder_diameter_mm": 16,
+    "holder_length_mm": 25
+   },
+   {
+    "id": "T4",
+    "slot": 4,
+    "role": "drill",
+    "diameter_mm": 3,
+    "flute_mm": 8,
+    "stickout_mm": 18,
+    "holder_diameter_mm": 16,
+    "holder_length_mm": 25
+   }
+  ],
+  "operations": [
+   {
+    "id": "arc",
+    "setup": "top",
+    "tool": "T1",
+    "job": {
+     "version": 1,
+     "method": "drill",
+     "parameters": {
+      "holes": [
+       [
+        0,
+        0
+       ]
+      ],
+      "depth": 4,
+      "safe": 4,
+      "dia": 4,
+      "angle": 118
+     },
+     "post": "linuxcnc",
+     "feed_mm_min": 240,
+     "entry_feed_mm_min": 80,
+     "spindle_rpm": 3000
+    }
+   },
+   {
+    "id": "Thread",
+    "tool": "T2",
+    "setup": "top",
+    "job": {
+     "version": 1,
+     "method": "thread_mill",
+     "parameters": {
+      "holes": [
+       [
+        0,
+        0
+       ]
+      ],
+      "hole_dia": 5,
+      "dia": 4,
+      "depth": 1.5,
+      "pitch": 1,
+      "chord": 0.05,
+      "safe": 4,
+      "hand": "right",
+      "pilot": 4
+     },
+     "post": "linuxcnc",
+     "feed_mm_min": 240,
+     "entry_feed_mm_min": 80,
+     "spindle_rpm": 3000
+    }
+   }
+  ],
+  "machine": {
+   "model": "xyz",
+   "park": [
+    0,
+    0,
+    40,
+    0,
+    0
+   ],
+   "pivot_mm": [
+    0,
+    0,
+    0
+   ],
+   "limits": [
+    [
+     -200,
+     200
+    ],
+    [
+     -200,
+     200
+    ],
+    [
+     -200,
+     200
+    ],
+    [
+     -720,
+     720
+    ],
+    [
+     -720,
+     720
+    ]
+   ],
+   "linear_rate": 2400,
+   "rotary_rate": 600,
+   "bodies": [
+    {
+     "id": "vise",
+     "frame": "table",
+     "min_mm": [
+      45,
+      0,
+      -15
+     ],
+     "max_mm": [
+      65,
+      25,
+      0
+     ]
+    }
+   ],
+   "collision_pairs": [
+    [
+     "holder",
+     "vise"
+    ]
+   ],
+   "macros": [],
+   "layout": "c_frame_table_xy"
+  },
+  "inspection_stock": {
+   "min_mm": [
+    -4,
+    -4,
+    -5
+   ],
+   "max_mm": [
+    4,
+    4,
+    0
+   ],
+   "pitch_mm": 0.5
+  }
+ }
+}

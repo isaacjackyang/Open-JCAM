@@ -25,7 +25,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            if path.file_name().is_some_and(|n| n != "golden" && n != "inputs") {
+            if path.file_name().is_some_and(|n| n != "golden" && n != "inputs" && n != "migrations") {
                 files(&path, out);
             }
         } else if path.extension().is_some_and(|e| e == "json") {

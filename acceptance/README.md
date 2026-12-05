@@ -3,6 +3,9 @@
 Language-neutral acceptance cases for the native engine. `cargo test --test acceptance`
 (in `rust/`) runs every `*.json` here against the built `open-jcam` executable; folders named
 `inputs` and `golden` hold shared inputs and recorded outputs and are not cases themselves.
+`migrations/` holds documents in an earlier project format, each `{"basis", "commands", "document"}`:
+`cargo test --test migrate` migrates each with `open-jcam migrate --out`, checks that the original
+file is unchanged, and runs every listed command on both, which must print the same bytes.
 Set `ACCEPTANCE=<text>` to run only cases whose `file#id` contains the text.
 
 A file is one case, or `{"basis": "...", "cases": [...]}` whose cases share the basis.
