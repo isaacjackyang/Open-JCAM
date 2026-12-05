@@ -36,7 +36,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 34 tools | The Python CLI/MCP is frozen, hands off to the native engine when present, and will be removed |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | `scripts/open_workbench.py` is a legacy host used only without a native executable, to be removed |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1 | FreeCAD remains only for cross-checking during the transition |
-| Acceptance | `cargo test` (Rust integration tests and the language-neutral files in `acceptance/`) and Node Playwright browser tests, all against the native executable | The Python tests remain as a cross-check until removal |
+| Acceptance | `cargo test` (Rust integration tests and the language-neutral files in `acceptance/`) and Node Playwright browser tests, all against the native executable | The Python tests remain as a cross-check until removal; the replaced Python browser tests and benchmark scripts are archived in `legacy/` |
 
 The criterion for "industrially usable" and the ten gates (native workbench host, acceptance port, signed releases, Python removal, method coverage, real machines and controllers, full-machine collision, revision and tool traceability, performance budgets, parser robustness) are in [SDD section 12](docs/SDD.zh-TW.md#12工業化目標與路線). Until a machine and controller combination has passed real-machine measurement, dry runs and test cuts, the compatibility table marks it as virtually verified only.
 

@@ -32,7 +32,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 34 個工具 | Python CLI／MCP 凍結，有原生引擎時轉交，之後移除 |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | `scripts/open_workbench.py` 只在沒有原生執行檔時作遺留主機，之後移除 |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1 | FreeCAD 只留作過渡期的交叉比對 |
-| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | Python 測試保留為對照，之後移除 |
+| 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | Python 測試保留為對照，之後移除；已被取代的舊 Python 瀏覽器測試與基準腳本收在 `legacy/` |
 
 「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
 
