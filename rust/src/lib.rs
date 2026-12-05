@@ -26,6 +26,7 @@ mod stock_history;
 pub mod stl;
 pub mod surface;
 mod surface_stock;
+mod toolpath_report;
 pub mod table;
 pub mod turn;
 pub mod volume;
@@ -396,6 +397,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "migrate" {
         return migrate::migrate(input);
+    }
+    if command == "toolpath-report" {
+        return toolpath_report::report(input);
     }
     if command == "prepare-adaptive" {
         return adaptive::prepare(input);

@@ -1523,6 +1523,8 @@
   "沿面道距 (mm)": "Surface stepover (mm)",
   "淨空": "Clearance",
   "淨空距離 (mm)": "Clearance distance (mm)",
+  "斜線進刀角 (°)": "Ramp entry angle (°)",
+  "不抬刀連接上限 (mm)": "Longest stay-down link (mm)",
   "深度": "depth",
   "深度 (mm)": "Depth (mm)",
   "深度優先先完成一區，逐層優先先完成同一深度的各區。": "Depth-first finishes each region before moving on. Level-first machines all regions at one depth first.",

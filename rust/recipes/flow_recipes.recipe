@@ -791,6 +791,10 @@ def prepare_part(ctx, part):
             travel = ctx.getv(p["native_source"], "machine_travel", None)
             if travel != None:
                 final = ctx.overlay(final, {"limits":native_travel_limits(ctx, travel, machine, setup)})
+        fp = final["parameters"]
+        if voxel_rest and not native_rest and entry_options(method) and (ctx.getv(fp, "ramp_deg", 90) < 90 or ctx.getv(fp, "link_mm", 0) > 0):
+            # Voxel rest clipping takes plain X passes, one plunge each.
+            final = ctx.overlay(final, {"parameters": ctx.overlay(fp, {"ramp_deg": 90, "link_mm": 0})})
         options = ctx.getv(op, "indexed_ac_options", [])
         if len(options) > 0:
             selected = choose_index(ctx, part, op, setup, final, options)
@@ -2745,3 +2749,9 @@ def estimate_cycle(ctx, part, groups):
             "unplanned_stops",
         ],
     }
+
+
+def entry_options(method):
+    # Methods whose recipes ramp into each level and link neighbouring passes.
+    return (method == "zrough" or method == "semi" or method == "rest_rough" or method == "rest_flat"
+            or method == "mesh_rough" or method == "pocket" or method == "open_pocket" or method == "face")

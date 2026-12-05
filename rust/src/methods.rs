@@ -88,6 +88,13 @@ pub fn schema(method: &str) -> Result<Value> {
             fields[key]["default"] = value.clone();
         }
     }
+    // Optional fields take their catalog default when a project leaves them out.
+    if let Some(options) = spec["options"].as_array() {
+        for k in options {
+            let key = k.as_str().unwrap();
+            fields[key] = cat["fields"][key].clone();
+        }
+    }
     let mut props = cat["common"].clone();
     props["method"] = json!({"const":method});
     if method == "mesh_rough" {
@@ -757,10 +764,12 @@ fn planned(job: &Value) -> Result<Value> {
         remaining: 2000000,
         path: 0,
     };
-    ctx.call(
-        spec["routine"].as_str().unwrap(),
-        &[job["parameters"].clone(), json!(method)],
-    )?;
+    // Recipes that order their own passes see the requested cutting direction.
+    let mut parameters = job["parameters"].clone();
+    if matches!(spec["routine"].as_str(), Some("terrain" | "planar")) {
+        parameters["_cut_direction"] = job.get("cut_direction").cloned().unwrap_or(json!("planned"));
+    }
+    ctx.call(spec["routine"].as_str().unwrap(), &[parameters, json!(method)])?;
     let axes = &spec["axes"];
     let mut result = json!({"method":method,"machine":spec["machine"],"coordinates":axes,"verification":"virtual_feature_geometry"});
     if let Some(grid) = ctx.target_grid.take() {

@@ -632,6 +632,8 @@ function toolpathEditor(stage, inspector, current) {
     if (mode && (treeDerivedFields.has(k) || cadDerivedField(key, k))) continue;
     field(strategy, p, k, CAM_METHODS.fields[k]);
   }
+  // Optional fields (entry ramp, stay-down links) show their catalog default until edited.
+  for (const k of spec.options || []) field(strategy, p, k, CAM_METHODS.fields[k]);
   if (!strategy.querySelector(".orca-row")) strategy.append(el("p", "此工法的幾何由模型選取決定。", "editor-hint"));
   if (advanced.length) {
     const box = el("details", undefined, "orca-advanced");

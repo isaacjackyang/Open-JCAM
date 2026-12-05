@@ -10,6 +10,8 @@ function newMethod(key) {
   const spec = CAM_METHODS.methods[key], parameters = {};
   for (const name of spec.fields) parameters[name] = structuredClone(CAM_METHODS.fields[name].default);
   Object.assign(parameters, structuredClone(spec.defaults || {}));
+  // New jobs start from the recommended entry ramp and stay-down links; saved jobs without them keep plunging.
+  Object.assign(parameters, structuredClone(spec.recommended || {}));
   const profile = preferredForMethod(spec);
   const post = profile && spec.linear_nc ? profile.post : 'linuxcnc';
   const job = {version:1,method:key,post,parameters};
@@ -163,7 +165,7 @@ function methodPanel(host) {
     };
     label.append(control);(cutSettings&&["surface_step","scallop","dia","allow"].includes(name)?cutSettings:grid).append(label);if(['mesh_scallop','surface_equidistant'].includes(key)&&name==="seed_edges")seedEditor=control;
   }
-  if (key !== "native_ball_uv") for(const k of spec.fields)field(job.parameters,k,CAM_METHODS.fields[k]);
+  if (key !== "native_ball_uv") for(const k of [...spec.fields,...(spec.options||[])])field(job.parameters,k,CAM_METHODS.fields[k]);
   for(const k of ['feed_mm_min','entry_feed_mm_min','spindle_rpm'])field(job,k,CAM_METHODS.common[k]);
   if(cutDirectionApplies(key)){const label=el('label','切削方向');label.append(cutDirectionSelect(job,clear));grid.append(label);}
   if(job.limits){
