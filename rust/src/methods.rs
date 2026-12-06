@@ -365,6 +365,20 @@ impl Machine<'_> {
                 .find(|v| v["id"] == args[1])
                 .cloned()
                 .ok_or("missing record reference".into()),
+            // A value as message text: whole numbers without a decimal point, others to 3 places.
+            "text" => Ok(json!(match &args[0] {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => {
+                    let v = n.as_f64().unwrap_or(0.);
+                    if v.fract() == 0. && v.abs() < 1e15 {
+                        format!("{}", v as i64)
+                    } else {
+                        let t = format!("{v:.3}");
+                        t.trim_end_matches('0').trim_end_matches('.').to_owned()
+                    }
+                }
+                other => other.to_string(),
+            })),
             "unique" => {
                 let mut seen = std::collections::HashSet::new();
                 let field = args[1].as_str().unwrap();
@@ -571,6 +585,9 @@ impl Machine<'_> {
                         l == r
                     };
                     return Ok(json!(same == (tag == "==")));
+                }
+                if let ("+", Value::String(a), Value::String(b)) = (tag, &l, &r) {
+                    return Ok(json!(format!("{a}{b}")));
                 }
                 let (a, b) = (number(&l)?, number(&r)?);
                 match tag {

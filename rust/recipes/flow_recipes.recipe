@@ -601,12 +601,36 @@ def same_cutting_sections(ctx, t, base):
     return True
 
 
+def has_record(ctx, records, id):
+    for i in ctx.steps(len(records)):
+        if records[i]["id"] == id:
+            return True
+    return False
+
+
 def prepare_part(ctx, part):
     tools = part["tools"]
     setups = part["setups"]
     ops = part["operations"]
     require(len(ops)>0,"add an operation before planning the workpiece")
     machine = part["machine"]
+    # Name the tool instances behind a duplicate before the general check.
+    for i in ctx.steps(len(tools)):
+        for j in ctx.steps(i):
+            require(
+                tools[j]["id"] != tools[i]["id"],
+                "duplicate setup, WCS, tool slot or operation: tool " + tools[i]["id"] + " is listed twice",
+            )
+            require(
+                tools[j]["slot"] != tools[i]["slot"],
+                "duplicate setup, WCS, tool slot or operation: slot " + ctx.text(tools[i]["slot"])
+                + " holds " + tools[j]["id"] + " and " + tools[i]["id"],
+            )
+    for i in ctx.steps(len(ops)):
+        require(
+            has_record(ctx, tools, ops[i]["tool"]),
+            "operation " + ops[i]["id"] + " uses tool " + ops[i]["tool"] + ", which is not in the tool list",
+        )
     require(
         ctx.unique(tools, "id")
         and ctx.unique(tools, "slot")
@@ -685,7 +709,10 @@ def prepare_part(ctx, part):
                 require(ctx.getv(machine, "tcp", "cam_axes") != "cam_axes",
                         "five-axis simultaneous work on a machine profile requires controller RTCP")
         role = ctx.tool_class(method)
-        require(tool["role"] == role, "incompatible tool role")
+        require(
+            tool["role"] == role,
+            "incompatible tool role: operation " + op["id"] + " needs a " + role + " tool, " + tool["id"] + " is " + tool["role"],
+        )
         require(tool["flute_mm"] <= tool["stickout_mm"], "flute exceeds stickout")
         corner = ctx.getv(tool, "corner_radius_mm", 0)
         require(corner == 0 or tool["role"] == "flat", "corner radius requires a flat end mill")
@@ -2650,13 +2677,17 @@ def reserve_tools(ctx, part, reports):
         t = tools[i]
         start = t["slot"]
         end = start + ctx.getv(t, "occupied_slots", 1) - 1
-        require(end <= capacity, "tool exceeds magazine capacity")
+        require(
+            end <= capacity,
+            "tool exceeds magazine capacity: " + t["id"] + " occupies slots " + ctx.text(start) + "-" + ctx.text(end)
+            + " of " + ctx.text(capacity),
+        )
         for j in ctx.steps(i):
             u = tools[j]
             require(
                 end < u["slot"]
                 or start >= u["slot"] + ctx.getv(u, "occupied_slots", 1),
-                "overlapping physical magazine slots",
+                "overlapping physical magazine slots: " + u["id"] + " and " + t["id"],
             )
         if ctx.getv(t, "remaining_min", -1) >= 0:
             tracked = True
@@ -2688,7 +2719,11 @@ def reserve_tools(ctx, part, reports):
                             },
                         )
                         found = True
-            require(found, "insufficient tool life and no qualified sister tool")
+            require(
+                found,
+                "insufficient tool life and no qualified sister tool: operation " + rep["id"] + " needs "
+                + ctx.text(need) + " min of " + t["id"],
+            )
         result.append(rep)
     return result
 
