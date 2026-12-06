@@ -521,6 +521,12 @@ double ojc_length(std::uint64_t id) {
     }, -1.0);
 }
 
+// The tolerance Open CASCADE records for an edge: how far its 3D curve may stray from the faces it
+// lies on (an approximated section curve carries its approximation error here).
+double ojc_edge_tolerance(std::uint64_t id) {
+    return guarded_value([&] { return BRep_Tool::Tolerance(TopoDS::Edge(get(id))); }, -1.0);
+}
+
 int ojc_is_degenerated(std::uint64_t id) {
     return static_cast<int>(guarded_value([&] { return BRep_Tool::Degenerated(TopoDS::Edge(get(id))) ? 1.0 : 0.0; }, -1.0));
 }

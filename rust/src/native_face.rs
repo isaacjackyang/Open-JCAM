@@ -762,6 +762,7 @@ fn trimmed_spline_rows(shape: &Shape, index: usize, frame: &Frame, o: &Options, 
         allowance: o.allow + o.chord + o.nc_margin,
         required_gap: o.dia / 2.0 + o.allow + o.nc_margin + 1e-7,
         point_tol: 1e-5f64.min(o.chord / 10.0),
+        edge_tol: 0.0,
         remaining: 1024,
         clearance,
     };
@@ -802,6 +803,9 @@ struct Spline<'a> {
     allowance: f64,
     required_gap: f64,
     point_tol: f64,
+    /// The point tolerance on the edge being followed: an approximated section curve (a plane
+    /// through a torus is a quartic) strays from the face by up to its recorded tolerance.
+    edge_tol: f64,
     remaining: i64,
     clearance: f64,
 }
@@ -813,10 +817,12 @@ impl Spline<'_> {
         let section_point = edge.edge_value(t)?;
         let (u, v) = self.face.surface_parameter(section_point)?;
         let (point, axis) = self.face.face_point(u, v)?;
-        // The 3D classifier can miss a point on a trimmed spline face's boundary (a section
-        // edge ends there); the UV classifier of the face decides those.
-        if dist(point, section_point) > self.point_tol
-            || !(self.face.is_inside(point, self.point_tol, true)? || self.face.face_contains(u, v, self.point_tol)?)
+        // The contact is the surface point itself; the section point only has to lie within the
+        // edge's recorded tolerance of it. The 3D classifier can miss a point on a trimmed spline
+        // face's boundary (a section edge ends there); the UV classifier of the face decides those.
+        let tol = self.edge_tol;
+        if dist(point, section_point) > tol
+            || !(self.face.is_inside(point, tol, true)? || self.face.face_contains(u, v, tol)?)
         {
             return value("native spline section could not be evaluated on the trimmed face");
         }
@@ -864,6 +870,13 @@ impl Spline<'_> {
     }
 
     fn follow_edge(&mut self, edge: &Shape, backwards: bool) -> R<Vec<Contact>> {
+        let recorded = edge.edge_tolerance()?;
+        if recorded > self.o.chord / 10.0 {
+            return value("native spline section is too coarse for the chord tolerance");
+        }
+        // The recorded tolerance comes from samples of the curve and can fall short of the
+        // largest departure by a fifth; twice it still names the face the point belongs to.
+        self.edge_tol = self.point_tol.max(2.0 * recorded);
         let (t0, t1) = edge.edge_range()?;
         let (a, b) = (self.check_point(edge, t0)?, self.check_point(edge, t1)?);
         let mut contacts = vec![a];

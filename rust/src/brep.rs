@@ -44,6 +44,7 @@ extern "C" {
     fn ojc_read(path: *const c_char, iges: i32) -> u64;
     fn ojc_sewn(id: u64) -> u64;
     fn ojc_length(id: u64) -> f64;
+    fn ojc_edge_tolerance(id: u64) -> f64;
     fn ojc_is_degenerated(id: u64) -> i32;
     fn ojc_curve_type(id: u64) -> *const c_char;
     fn ojc_edge_points(id: u64, n: i32, out: *mut f64) -> i32;
@@ -245,6 +246,11 @@ impl Shape {
     /// An edge's length.
     pub fn length(&self) -> Result<f64> {
         let v = unsafe { ojc_length(self.0) };
+        if v < 0.0 { Err(error()) } else { Ok(v) }
+    }
+    /// The tolerance recorded on an edge (the approximation error of a section curve).
+    pub fn edge_tolerance(&self) -> Result<f64> {
+        let v = unsafe { ojc_edge_tolerance(self.0) };
         if v < 0.0 { Err(error()) } else { Ok(v) }
     }
     pub fn is_degenerated(&self) -> bool {
