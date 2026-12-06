@@ -194,6 +194,16 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     (
+        "import_hypermill",
+        "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
+        None,
+    ),
+    (
+        "migrate_project",
+        "Bring a part, project or job saved by an earlier Open-JCAM release to the current format. Returns the migrated document and the steps applied; a document from a newer release is refused.",
+        None,
+    ),
+    (
         "commission_machine",
         "Check a machine commissioning record: controller identity, axis directions, measured travel, rotary centre probe points, work zero checks, OEM M codes and I/O, measured tool offsets, and dry runs and test cuts of programs from the revision library posted for this machine. Returns each item as pass, fail or missing, the measured machine profile and the tool library update; with save and no failed item, stores the record and updates the machine and tool libraries.",
         None,
@@ -396,6 +406,27 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             axiscam::run("toolpath-report", &request)
         }
         "import_stl" => import_stl(args),
+        "import_hypermill" => {
+            let inline = args.get("dwg_base64").filter(|value| !value.is_null());
+            let asset = args.get("asset_sha256").filter(|value| !value.is_null());
+            let raw = match (inline, asset) {
+                (Some(value), None) => {
+                    let text = value.as_str().ok_or("invalid DWG base64")?;
+                    if text.len() > 4 * (32usize << 20).div_ceil(3) {
+                        return Err("DWG must contain 1 byte to 32 MiB".into());
+                    }
+                    axiscam::stl::base64_decode(text).map_err(|_| "invalid DWG base64")?
+                }
+                (None, Some(value)) => asset_store::read_asset(value.as_str().ok_or("invalid DWG asset sha256")?)?,
+                _ => return Err("provide exactly one of dwg_base64 or asset_sha256".into()),
+            };
+            let name = match args.get("name") {
+                None | Some(Value::Null) => "drawing.dwg",
+                Some(name) => name.as_str().ok_or("invalid DWG display name")?,
+            };
+            axiscam::hypermill::import_bytes(&raw, name)
+        }
+        "migrate_project" => axiscam::migrate::migrate(args.get("document").filter(|v| v.is_object()).ok_or("missing document")?),
         "commission_machine" => {
             let save = args.get("save").map(|v| v.as_bool().ok_or("save must be a boolean"))
                 .transpose()?.unwrap_or(false);
@@ -564,6 +595,17 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                             "unit":{"type":"string","enum":["mm","inch"],"default":"mm"},
                             "preview_triangles":{"type":"integer","minimum":1000,"maximum":2000000},
                         },"additionalProperties":false,
+                    }),
+                    "import_hypermill" => json!({
+                        "type":"object","properties":{
+                            "dwg_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "name":{"type":"string","default":"drawing.dwg"},
+                        },"additionalProperties":false,
+                    }),
+                    "migrate_project" => json!({
+                        "type":"object","properties":{"document":{"type":"object"}},
+                        "required":["document"],"additionalProperties":false,
                     }),
                     "commission_machine" => json!({
                         "type":"object","properties":{

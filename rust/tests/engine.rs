@@ -198,7 +198,7 @@ fn many_drills(count: usize, prefix: &str) -> Value {
 fn stdio_server_with_a_real_client() {
     let data = Temp::new();
     let mut s = Mcp::start(data.path());
-    assert_eq!(s.tools().len(), 43);
+    assert_eq!(s.tools().len(), 45);
     if linked_occt() {
         let file = std::fs::read(root().join("examples/sloped-plate.step")).unwrap();
         let topology = s.ok("import_step", json!({"step_base64": b64(&file), "source_name": "sloped-plate.step"}));
@@ -676,4 +676,38 @@ fn mcp_traces_revisions_reports_toolpaths_and_imports_stl() {
     assert!(inline["mesh"]["cache"].is_null(), "a small mesh stays inline");
     let path = root().join("examples/TEST.stl");
     assert_eq!(cli_in(&["import-stl", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap(), cached);
+}
+
+#[test]
+fn mcp_imports_hypermill_jobs_and_migrates_projects_like_the_cli() {
+    let data = Temp::new();
+    let mut s = Mcp::start(data.path());
+    let path = root().join("tests/browser/fixtures/jobs.dwg");
+    let dwg = std::fs::read(&path).unwrap();
+    let cli = cli_in(&["import-hypermill", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap();
+    let inline = s.ok("import_hypermill", json!({"dwg_base64": b64(&dwg), "name": "jobs.dwg"}));
+    assert_eq!(inline, cli);
+    let asset = s.ok("store_asset", json!({"data_base64": b64(&dwg)}))["sha256"].clone();
+    assert_eq!(s.ok("import_hypermill", json!({"asset_sha256": asset, "name": "jobs.dwg"})), cli);
+    assert!(s.call("import_hypermill", json!({"dwg_base64": b64(b"not a drawing")})).unwrap_err().contains("not a supported DWG"));
+    assert!(s.call("import_hypermill", json!({})).unwrap_err().contains("exactly one"));
+
+    // The migration cases keep the saved document under "document".
+    let saved = |name: &str| -> Value {
+        let text = std::fs::read_to_string(root().join("acceptance/migrations").join(name)).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["document"].clone()
+    };
+    for name in ["thread-mill-sections-external.json", "thread-mill-sections-internal.json"] {
+        let doc = saved(name);
+        let path = data.path().join("saved.json");
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let cli = cli_in(&["migrate", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap();
+        let migrated = s.ok("migrate_project", json!({"document": doc}));
+        assert_eq!(migrated, cli, "{name}");
+        assert_ne!(migrated["document"], doc, "{name} was migrated");
+    }
+    let mut newer = saved("thread-mill-sections-external.json");
+    newer["version"] = json!(99);
+    assert!(s.call("migrate_project", json!({"document": newer})).unwrap_err().contains("newer Open-JCAM"));
+    assert!(s.call("migrate_project", json!({})).unwrap_err().contains("missing document"));
 }

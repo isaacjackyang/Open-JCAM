@@ -8,7 +8,7 @@ The design documents linked below (SDD, requirements, method tables and UI speci
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 43 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 45 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -33,7 +33,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 43 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 45 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -538,12 +538,12 @@ Agents that register a command without arguments (such as Hermes) can register `
 | Machining task | MCP tools |
 | --- | --- |
 | Query capabilities, methods and project formats | `list_capabilities`, `machining_methods`, `project_schema`, `part_schema` |
-| Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `import_stl`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
+| Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `import_stl`, `import_hypermill`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
 | Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face`, `prepare_adaptive_pocket`, `toolpath_report` |
 | Simulate cutting, check stock removal | `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
 | Check rotary table motion and mill-turn interlocks | `table_motion_schema`, `solve_table_motion`, `calibrate_pivot`, `millturn_schema`, `audit_millturn` |
 | Output and read back NC, simulate removal from NC | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc` |
-| Read and write local workpiece revisions | `project_revision` |
+| Read and write local workpiece revisions, migrate old formats | `project_revision`, `migrate_project` |
 | Revision tracing and physical tools | `postprocess_traced`, `trace_nc`, `verify_traced`, `record_run`, `tool_library` |
 | Machine commissioning records | `commission_machine` |
 | Register assets and read chunks | `store_asset`, `get_asset` |
