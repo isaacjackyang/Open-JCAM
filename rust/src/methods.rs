@@ -134,6 +134,14 @@ fn indexed<'a>(v: &'a Value, key: &Value) -> Result<&'a Value> {
     a.get(i as usize)
         .ok_or_else(|| "index out of bounds".into())
 }
+/// SHA-256 of the compiled recipe library this engine runs: the algorithm version a traced NC
+/// program records next to the engine version.
+pub fn program_sha256() -> String {
+    let mut h = crate::stl::Sha256::new();
+    h.update(PROGRAM.as_bytes());
+    h.hex()
+}
+
 pub fn schema(method: &str) -> Result<Value> {
     let cat: Value = serde_json::from_str(CATALOG).unwrap();
     let spec = cat["methods"]

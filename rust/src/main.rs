@@ -12,6 +12,7 @@ mod occt;
 mod mcp_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 mod machine_library;
+mod trace_store;
 #[cfg(not(target_arch = "wasm32"))]
 mod serve;
 mod retained_jobs;
@@ -165,6 +166,17 @@ fn main() {
             let raw = std::fs::read(path).map_err(|e| e.to_string())?;
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("drawing.dwg");
             return axiscam::hypermill::import_bytes(&raw, name);
+        }
+        if command == "post-traced" {
+            // Posts a project and keeps it and its NC program in the local revision library.
+            let path = args.get(2).ok_or("post-traced requires a project file")?;
+            let project: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            return trace_store::post_traced(&project);
+        }
+        if command == "trace-nc" {
+            // The revision and settings that produced an NC file.
+            let path = args.get(2).ok_or("trace-nc requires an NC file")?;
+            return trace_store::trace_nc(&std::fs::read(path).map_err(|e| e.to_string())?);
         }
         if command == "migrate" {
             // Brings a part, project or job saved by an earlier release to the current format.
