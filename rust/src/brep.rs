@@ -163,8 +163,18 @@ impl Shape {
     pub fn solid_from_shell(shell: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_solid_from_shell(shell.0) })
     }
-    /// Part.read for a STEP or IGES file.
+    /// Part.read for a STEP or IGES file. The file is first read in a child process (see
+    /// occt::isolated), since Open CASCADE's readers can fault on malformed data.
     pub fn read(path: &std::path::Path, iges: bool) -> Result<Shape> {
+        if iges {
+            crate::occt::check_iges(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+        }
+        let text = path.to_str().ok_or("temporary path is not UTF-8")?;
+        crate::occt::isolated(&["read", text, if iges { "1" } else { "0" }], if iges { "IGES" } else { "STEP" })?;
+        Self::read_unchecked(path, iges)
+    }
+    /// Part.read in this process, for a file the reader child has read.
+    pub fn read_unchecked(path: &std::path::Path, iges: bool) -> Result<Shape> {
         let c = CString::new(path.to_str().ok_or("temporary path is not UTF-8")?).map_err(|e| e.to_string())?;
         wrap(unsafe { ojc_read(c.as_ptr(), iges as i32) })
     }

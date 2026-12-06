@@ -405,6 +405,46 @@ fn mutated_step_and_iges_never_crash_the_reader() {
 }
 
 #[test]
+fn malformed_iges_sections_are_refused_before_the_reader() {
+    if engine(&["occt-version"], &[]).status.code() != Some(0) {
+        eprintln!("skipped: the engine was built without Open CASCADE");
+        return;
+    }
+    // Open CASCADE's IGES reader writes past its directory when the sections disagree, so the
+    // fixed form is checked first: a cut directory record, a lost Terminate record and a
+    // parameter pointer beyond the Parameter section are each refused with the line.
+    let seed = String::from_utf8(std::fs::read(root().join("acceptance/inputs/cad/cap.igs")).unwrap()).unwrap();
+    let lines: Vec<&str> = seed.lines().collect();
+    let cut = {
+        let mut l: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+        l[9].truncate(50);
+        l.join("\n") + "\n"
+    };
+    let unterminated = lines[..lines.len() - 1].join("\n") + "\n";
+    let pointer = {
+        let mut l: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+        let d = l.iter().position(|s| s.as_bytes()[72] == b'D').unwrap();
+        l[d].replace_range(8..16, "     999");
+        l.join("\n") + "\n"
+    };
+    let dir = std::env::temp_dir().join(format!("open-jcam-iges-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (text, expected) in [
+        (cut, "malformed IGES at line 10: every record must have 80 columns"),
+        (unterminated, "malformed IGES at line 52: the file needs a Start section and one Terminate record at its end"),
+        (pointer, "malformed IGES at line 6: a directory entry's parameter data must lie inside the Parameter section"),
+    ] {
+        let path = dir.join("bad.igs");
+        std::fs::write(&path, &text).unwrap();
+        let out = engine(&["import-iges", path.to_str().unwrap()], &[("OPEN_JCAM_DATA_DIR", dir.join("data").to_str().unwrap())]);
+        assert_eq!(out.status.code(), Some(2), "{expected}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), expected);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn same_input_gives_the_same_bytes() {
     let dir = std::env::temp_dir().join(format!("open-jcam-repro-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
