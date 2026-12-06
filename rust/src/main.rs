@@ -79,7 +79,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -258,7 +258,7 @@ fn main() {
         if command == "project-revision" {
             return axiscam::project_store::revision(&project);
         }
-        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc") {
+        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc" | "replay-gcode") {
             if let Some(option) = args.get(3) {
                 if args.len() != 5 {
                     return Err("provide only one NC file or asset option".into());

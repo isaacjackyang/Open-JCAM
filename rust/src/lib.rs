@@ -12,6 +12,7 @@ pub mod adaptive;
 mod feature_nc;
 mod direction;
 mod feature_stock;
+mod gcode;
 mod fixture;
 mod geodesic;
 pub mod hypermill;
@@ -433,6 +434,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
             return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
         }
         return parts::replay_nc(input, None);
+    }
+    if command == "replay-gcode" {
+        return gcode::replay(input);
     }
     if command == "stock-probe" {
         return milling_stock::probe(input);

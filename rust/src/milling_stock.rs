@@ -156,6 +156,16 @@ fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
 }
 
 pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservative: bool) -> Result<Value> {
+    sweep(part, operations, trace, conservative, false)
+}
+
+/// The replay of an interpreted program: rapids sweep the stock too, and the samples where a
+/// rapid removed material are listed under `rapid_samples`.
+pub(crate) fn replay_all(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
+    sweep(part, operations, trace, false, true)
+}
+
+fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, rapids: bool) -> Result<Value> {
     let setups: BTreeMap<_, _> = part["setups"]
         .as_array()
         .unwrap()
@@ -201,6 +211,7 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
     let pivot = point(&part["machine"]["pivot_mm"]);
     let mode = &part["machine"]["model"];
     let mut events = Vec::new();
+    let mut rapid_samples = Vec::new();
     let mut visits = 0usize;
     let mut samples = 0usize;
     let moves = trace.as_array().unwrap().len();
@@ -209,7 +220,8 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
             crate::methods::report_progress("stock", i as f64, moves as f64);
         }
         let move_ = &pair[1];
-        if num(&move_["nc_line"]) == 0. || !matches!(move_["kind"].as_str(), Some("entry" | "cut"))
+        let rapid = rapids && move_["kind"] == "rapid";
+        if num(&move_["nc_line"]) == 0. || !(rapid || matches!(move_["kind"].as_str(), Some("entry" | "cut")))
         {
             continue;
         }
@@ -341,6 +353,9 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
         }
         if !gone.is_empty() {
             gone.sort_unstable();
+            if rapid {
+                rapid_samples.push(i + 1);
+            }
             events.push((i + 1, runs(gone.into_iter())));
         }
     }
@@ -351,7 +366,11 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
             .enumerate()
             .filter_map(|(i, v)| v.then_some(i))
     ));
-    Ok(json!({"initial":initial,"events":events,"remaining":remaining}))
+    let mut result = json!({"initial":initial,"events":events,"remaining":remaining});
+    if rapids {
+        result["rapid_samples"] = json!(rapid_samples);
+    }
+    Ok(result)
 }
 
 fn material_boxes(snapshot: &Value, setup: &Value) -> Vec<(Point, Point)> {

@@ -20,7 +20,7 @@ const HEADER_LIMIT: usize = 64 * 1024;
 /// Engine commands the page may hand to the native engine for parts on a cached large mesh,
 /// which the in-page WebAssembly core cannot read.
 const NATIVE_COMMANDS: &[&str] = &[
-    "plan", "post", "simulate", "verify", "audit", "estimate-time", "replay-nc", "simulate-nc", "stock-history",
+    "plan", "post", "simulate", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
     "volume", "cutting-data", "orient", "surface", "solve",
 ];
 const POSTS: &[&str] = &[

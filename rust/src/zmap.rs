@@ -144,6 +144,41 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
     if !part["cad"]["mesh"].is_object() {
         return Ok(None);
     }
+    verify_with(part, reports, trace)
+}
+
+/// The same against any CAD the part carries: a cached mesh, or the triangles of its faces.
+pub fn verify_any(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Value>> {
+    if !part["cad"]["mesh"].is_object() && !part["cad"]["faces"].is_array() {
+        return Ok(None);
+    }
+    verify_with(part, reports, trace)
+}
+
+/// The design's triangles in a setup's frame.
+fn design(cad: &Value, setup: &Value) -> Result<meshcam::Surface> {
+    if cad["mesh"].is_object() {
+        return meshcam::workpiece(cad, setup);
+    }
+    let origin: P = std::array::from_fn(|k| setup["model_origin_mm"][k].as_f64().unwrap_or(0.0));
+    let axes: [P; 3] = std::array::from_fn(|r| std::array::from_fn(|k| setup["model_axes"][r][k].as_f64().unwrap_or(0.0)));
+    let mut tris = Vec::new();
+    for face in cad["faces"].as_array().ok_or("missing CAD faces")? {
+        for t in face["triangles_mm"].as_array().into_iter().flatten() {
+            let tri: [[f32; 3]; 3] = std::array::from_fn(|j| {
+                let v: P = std::array::from_fn(|k| t[j][k].as_f64().unwrap_or(0.0) - origin[k]);
+                std::array::from_fn(|r| (axes[r][0] * v[0] + axes[r][1] * v[1] + axes[r][2] * v[2]) as f32)
+            });
+            tris.push(tri);
+        }
+    }
+    if tris.is_empty() {
+        return Err("the CAD has no triangles".into());
+    }
+    Ok(meshcam::Surface { drive: tris.len(), tris })
+}
+
+fn verify_with(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Value>> {
     let reports = reports.as_array().ok_or("missing operations")?;
     let Some(first) = reports.iter().find(|r| r["plan"]["coordinates"] == "XYZ") else {
         return Ok(None);
@@ -153,7 +188,7 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
         return Ok(None);
     }
     let origin: P = std::array::from_fn(|k| setup["origin_mm"][k].as_f64().unwrap_or(0.0));
-    let ws = meshcam::workpiece(&part["cad"], setup)?;
+    let ws = design(&part["cad"], setup)?;
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for t in &ws.tris {
         for p in t {
