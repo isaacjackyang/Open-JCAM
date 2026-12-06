@@ -694,8 +694,8 @@ function cadWorkspace(host) {
       catch (e) { progress.fail(); throw e; }
       if (create.isConnected && revision === cadRevision && version === epoch) {
         cadSelections.delete(cad);
-        treeSelection = {kind: "op", index: part.operations.length - 1};
-        openPart(part, part.operations.length - 1, "cad");
+        const last = part.operations.length - 1;
+        openPart(part, last, "cad", {kind: "op", index: last});
         note(
           "已從 " +
             cad.source +

@@ -907,8 +907,7 @@ async function computeToolpath(current, ticket, progress) {
     list.splice(list.indexOf(item), 1);
   }
   if (result) toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
-  treeSelection = {kind: "op", index};
-  openPart(part, index, "cad");
+  openPart(part, index, "cad", {kind: "op", index});
   note(result ? uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length})
     : uiText("已套用選取，整件仍有待修正的 CAD 參照。"));
 }

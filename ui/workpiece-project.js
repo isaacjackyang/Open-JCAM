@@ -53,6 +53,8 @@ function projectButton(parent,label,fn){
 // per-cut material check; both open from inside a stage.
 function switchProjectStage(stage){
   // The simulation stage opens with its results in the properties column.
+  // A workflow stage leaves the scene editor, which is a mode inside the operations stage.
+  sceneMode = false; sceneSelection = null;
   if (stage === "simulation") { stage = "cad"; cadTwinMode = true; treeSelection = null; }
   else if (stage === "cad") cadTwinMode = false;
   if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){

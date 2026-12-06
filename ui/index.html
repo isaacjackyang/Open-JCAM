@@ -226,7 +226,7 @@ header>.row button{padding:5px 10px;min-height:30px;white-space:nowrap}
 .language-choice{font-size:12px}
 .language-choice select{padding:3px 6px;min-height:28px;font-size:12px}
 main{flex:1;min-height:0;display:flex;flex-direction:column;padding:0;max-width:none;margin:0;width:100%}
-main>.context{flex:none;margin:8px 12px 0}
+main>.context{flex:none;margin:8px 12px 0;max-width:calc(100% - 24px)}
 section.panel{flex:1;min-height:0;margin:0;padding:10px 12px;overflow:auto;display:block}
 section.panel>article{max-width:1180px;margin:0 auto;min-height:0}
 .statusbar{flex:none;display:flex;align-items:center;height:26px;padding:0 12px;border-top:1px solid var(--line);background:#f4f6f7}
@@ -316,6 +316,7 @@ body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,
 .project-tools th,.project-tools td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;white-space:nowrap}
 .project-tools th{color:var(--muted);font-weight:600}
 @media(max-width:1000px),(max-height:560px){body{overflow:auto;height:auto}main{display:block}section.panel{overflow:visible!important}
+@media(max-width:1000px){header{flex-wrap:wrap;padding:4px 10px}header>.row{flex-wrap:wrap}.ws-bar{order:3;flex-basis:100%;overflow-x:auto}#content>.project-head .project-head-row,#content>.project-head .row{flex-wrap:wrap}fieldset{min-width:0}}
 body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article{height:auto}
 body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.project-layout{display:block}
 .cad-layout>*,.project-layout>*{margin-bottom:8px}.cad-layout>.cad-stage{height:70vh}}

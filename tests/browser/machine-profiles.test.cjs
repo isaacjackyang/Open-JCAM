@@ -60,6 +60,7 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('主軸上限 rpm', { exact: true }).fill('2800');
   await btn('儲存機台設定檔').click();
   await expect(status).toContainText('已儲存「精修銑床」');
+  await h.stage(page, '工序');
   await btn('工序清單').click();
   expect(await download('儲存零件專案')).toEqual(part);
   await h.menu(page, '機台設定檔');
