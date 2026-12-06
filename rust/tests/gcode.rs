@@ -258,3 +258,24 @@ fn machine_limits_and_collisions_are_listed_not_fatal() {
     let row = &result["plan"]["trace"][over["sample"].as_u64().unwrap() as usize];
     assert_eq!(row["nc_line"], 5);
 }
+
+#[test]
+fn the_mcp_tool_returns_the_checks_without_the_motion_unless_asked() {
+    let data = Temp::new();
+    let mut s = Mcp::start(data.path());
+    let part = blank_part();
+    let cli = replay(&part, HAND);
+    let summary = s.ok("replay_gcode", json!({"project": part, "nc": HAND}));
+    assert!(summary.get("plan").is_none());
+    assert_eq!(summary["gcode"], cli["gcode"]);
+    assert_eq!(summary["simulation"], cli["simulation"]);
+    let stock = &summary["milling_replay"];
+    assert_eq!(stock["events"], cli["milling_replay"]["events"].as_array().unwrap().len());
+    assert!(stock["removed_cells"].as_u64().unwrap() > 0);
+    // The program as a stored asset, with the full motion.
+    let sha = s.ok("store_asset", json!({"data_base64": b64(HAND.as_bytes())}))["sha256"].clone();
+    let full = s.ok("replay_gcode", json!({"project": part, "nc_asset_sha256": sha, "include_trace": true}));
+    assert_eq!(full["plan"]["trace"], cli["plan"]["trace"]);
+    let e = s.call("replay_gcode", json!({"project": part, "nc": "T9 M6\n"})).unwrap_err();
+    assert!(e.contains("line 1: T9 is not in the part's tool table"), "{e}");
+}

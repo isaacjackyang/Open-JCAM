@@ -547,6 +547,64 @@
    "name": "replay_rotary_nc"
   },
   {
+   "description": "Execute arbitrary 3/4/5-axis G-code (outside CAM or hand edited) on the project's virtual machine; return collisions, overtravel, stock findings and warnings by NC line.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "dialect": {
+      "enum": [
+       "linuxcnc",
+       "fanuc",
+       "mitsubishi",
+       "siemens",
+       "grbl",
+       null
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "include_trace": {
+      "default": false,
+      "type": "boolean"
+     },
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     },
+     "setup": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "tool": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "replay_gcode"
+  },
+  {
    "description": "Measure ball-tip volumetric swept material.",
    "inputSchema": {
     "additionalProperties": false,

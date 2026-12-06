@@ -113,6 +113,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         Some("project"),
     ),
     (
+        "replay_gcode",
+        "Execute arbitrary 3/4/5-axis G-code (outside CAM or hand edited) on the project's virtual machine; return collisions, overtravel, stock findings and warnings by NC line.",
+        Some("project"),
+    ),
+    (
         "simulate_ball_stock",
         "Measure ball-tip volumetric swept material.",
         Some("motion"),
@@ -341,6 +346,32 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             }
             Ok(result)
         }
+        "replay_gcode" => {
+            let mut request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
+            for key in ["setup", "tool", "dialect"] {
+                if let Some(value) = args[key].as_str() {
+                    request[key] = json!(value);
+                }
+            }
+            let mut report = axiscam::run("replay-gcode", &request)?;
+            if !args["include_trace"].as_bool().unwrap_or(false) {
+                // The findings and checks without the per-sample motion and stock frames.
+                let data = report.as_object_mut().unwrap();
+                data.remove("plan");
+                if let Some(stock) = data.get_mut("milling_replay") {
+                    let events = stock["events"].as_array().map_or(0, Vec::len);
+                    let removed: u64 = stock["events"].as_array().into_iter().flatten()
+                        .flat_map(|e| e[1].as_array().cloned().unwrap_or_default().chunks(2)
+                            .map(|r| r[1].as_u64().unwrap_or(0).saturating_sub(r[0].as_u64().unwrap_or(0))).collect::<Vec<_>>())
+                        .sum();
+                    *stock = json!({
+                        "events": events, "removed_cells": removed, "shape": stock["initial"]["shape"],
+                        "bounds_mm": stock["initial"]["bounds_mm"], "rapid_samples": stock["rapid_samples"],
+                    });
+                }
+            }
+            Ok(report)
+        }
         "verify_nc" | "simulate_nc_stock" | "replay_rotary_nc" => {
             let command = match name {
                 "verify_nc" => "verify",
@@ -506,6 +537,15 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                         "type":"object","properties":{
                             "project":{"type":"object"},"nc":{"type":["string","null"]},
                             "nc_asset_sha256":{"type":["string","null"]},
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "replay_gcode" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},"nc":{"type":["string","null"]},
+                            "nc_asset_sha256":{"type":["string","null"]},
+                            "setup":{"type":["string","null"]},"tool":{"type":["string","null"]},
+                            "dialect":{"type":["string","null"],"enum":["linuxcnc","fanuc","mitsubishi","siemens","grbl",null]},
+                            "include_trace":{"type":"boolean","default":false},
                         },"required":["project"],"additionalProperties":false,
                     }),
                     "exact_stock" => json!({
