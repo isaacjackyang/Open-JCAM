@@ -115,12 +115,21 @@ h.run(async ({ cleanup }) => {
   await expect(inspection).toContainText('切除範圍 0.0000–0.0000 mm³', wait);
   await page.getByLabel('同動實體掃掠公差 mm').fill('0.08');
   await page.getByLabel('刀路播放方式').selectOption('fast');
-  const [finished] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/exact-stock') && (r.request().postDataJSON()?.step || 0) > 0, wait),
-    button('下一條刀路').click(),
-  ]);
-  // The host streams progress lines, then the result.
-  const envelope = JSON.parse((await finished.text()).trim().split('\n').at(-1)).value.rotary_sweep;
+  // The host streams progress lines, then the result; keep the result the page reads.
+  await page.evaluate(() => {
+    const plain = window.streamFetch;
+    window.exactResults = [];
+    window.streamFetch = async (url, init, ...rest) => {
+      const res = await plain(url, init, ...rest);
+      if (url !== '/exact-stock' || !res.ok) return res;
+      const value = await res.json();
+      window.exactResults.push({step: JSON.parse(init.body).step || 0, value});
+      return {ok: true, status: res.status, json: async () => value};
+    };
+  });
+  await button('下一條刀路').click();
+  await page.waitForFunction(() => window.exactResults.some((r) => r.step > 0), null, wait);
+  const envelope = await page.evaluate(() => window.exactResults.find((r) => r.step > 0).value.rotary_sweep);
   const [low, high] = envelope.removed_mm3_range;
   h.assert(low > 13 && low < high && high < 15 && envelope.error_mm <= 0.08, JSON.stringify(envelope));
   await expect(inspection).toContainText(`切除範圍 ${low.toFixed(4)}–${high.toFixed(4)} mm³`);
