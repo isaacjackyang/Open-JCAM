@@ -428,6 +428,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
         }
         return parts::replay_nc(input, None);
     }
+    if command == "stock-probe" {
+        return milling_stock::probe(input);
+    }
     if command == "stock-history" {
         return stock_history::history(input);
     }

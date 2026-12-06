@@ -490,3 +490,48 @@ pub(crate) fn clip_rest(
     result["moves"] = json!(output);
     Ok(result)
 }
+
+/// Volume of a voxel stock snapshot and whether material remains at given points of its
+/// material frame (`{"stock", "points"}`), e.g. to check a section through a side slot.
+pub fn probe(input: &Value) -> Result<Value> {
+    let stock = &input["stock"];
+    if stock["kind"] != "milling_voxel_stock" {
+        return Err("stock-probe requires a milling voxel stock snapshot".into());
+    }
+    validate_snapshot(&json!({"milling_stock": stock, "machine": {"model": "xyz"}, "cad": stock.get("cad_sha256").map(|s| json!({"sha256": s, "exchange_placement": stock.get("exchange_placement")})).unwrap_or(Value::Null)}))?;
+    let lo = point(&stock["bounds_mm"][0]);
+    let hi = point(&stock["bounds_mm"][1]);
+    let size = dimensions(&stock["shape"]);
+    let pitch: Point = std::array::from_fn(|i| (hi[i] - lo[i]) / size[i] as f64);
+    let cell = pitch[0] * pitch[1] * pitch[2];
+    let total = size[0] * size[1] * size[2];
+    let intervals: Vec<(usize, usize)> = stock["occupied"]
+        .as_array()
+        .unwrap()
+        .chunks_exact(2)
+        .map(|p| (num(&p[0]) as usize, num(&p[1]) as usize))
+        .collect();
+    let cells: usize = intervals.iter().map(|(a, b)| b - a).sum();
+    let mut occupied = Vec::new();
+    for q in input["points"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let q = point(q);
+        let index: Option<[usize; 3]> = (0..3)
+            .map(|i| {
+                let k = ((q[i] - lo[i]) / pitch[i]).floor();
+                (k >= 0. && (k as usize) < size[i]).then_some(k as usize)
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|v| [v[0], v[1], v[2]]);
+        occupied.push(json!(index.is_some_and(|[x, y, z]| {
+            let i = (z * size[1] + y) * size[0] + x;
+            intervals.iter().any(|&(a, b)| a <= i && i < b)
+        })));
+    }
+    Ok(json!({
+        "pitch_mm": pitch,
+        "cells": cells,
+        "volume_mm3": cells as f64 * cell,
+        "removed_mm3": (total - cells) as f64 * cell,
+        "occupied": occupied,
+    }))
+}
