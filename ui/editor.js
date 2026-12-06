@@ -346,9 +346,12 @@ document.addEventListener('dragend',()=>document.body.classList.remove('step-dra
 byId('save').onclick=()=>{const error=problem(config);if(error){note(error,true);return;}
   const url=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download=key(config).replaceAll('/','-')+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);note('已匯出當前工序、刀庫及 M 碼設定。');};
 async function startWorkbench() {
+  // A model or project opened while the machine library loads stays open.
+  const seq=importSequence;
   try {await loadMachineLibrary();if(preferredMachine())config=machineSetup(preferredMachine());}
   catch(e){libraryError=e.message;note("機台庫讀取失敗："+e.message,true);}
-  savedProjectText=JSON.stringify(partDraft);cadModel=partDraft.cad;page=12;render();
+  if(seq===importSequence){savedProjectText=JSON.stringify(partDraft);cadModel=partDraft.cad;page=12;}
+  render();
 }
 initializeUiLanguage();
 startWorkbench();
