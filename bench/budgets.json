@@ -10,32 +10,61 @@
   "facets": 1008194,
   "finish_step_mm": 1
  },
- "stages": {
+ "note": "Budgets are about twice the baseline (import has a floor for start-up noise). Raise one only with a measured reason in the commit.",
+ "baseline": {
+  "measured_on": "4 vCPU, 15 GB Linux container, 2026-12-06",
   "import": {
-   "seconds": 1000,
-   "peak_mb": 100000
+   "seconds": 0.7,
+   "peak_mb": 68
   },
   "plan": {
-   "seconds": 1000,
-   "peak_mb": 100000
+   "seconds": 14.3,
+   "peak_mb": 1176
   },
   "verify": {
-   "seconds": 1000,
-   "peak_mb": 100000
+   "seconds": 64.5,
+   "peak_mb": 1601
   },
   "post": {
-   "seconds": 1000,
-   "peak_mb": 100000
+   "seconds": 63.1,
+   "peak_mb": 1600
   },
   "replay": {
-   "seconds": 1000,
-   "peak_mb": 100000
+   "seconds": 77.6,
+   "peak_mb": 1936
+  },
+  "playback": {
+   "fps": 35,
+   "p95_frame_ms": 67,
+   "longest_frame_ms": 83
+  }
+ },
+ "stages": {
+  "import": {
+   "seconds": 5,
+   "peak_mb": 512
+  },
+  "plan": {
+   "seconds": 30,
+   "peak_mb": 2400
+  },
+  "verify": {
+   "seconds": 130,
+   "peak_mb": 3200
+  },
+  "post": {
+   "seconds": 130,
+   "peak_mb": 3200
+  },
+  "replay": {
+   "seconds": 160,
+   "peak_mb": 4000
   }
  },
  "playback": {
   "model": "examples/TEST.stl radial finishing, NC replay at 64x",
   "window_ms": 4000,
-  "min_fps": 0,
-  "max_frame_ms": 100000
+  "min_fps": 15,
+  "max_frame_ms": 250
  }
 }
