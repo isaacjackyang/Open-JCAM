@@ -971,6 +971,14 @@ def ruled(ctx, p, method):
     low = p["ruled_low"]
     high = p["ruled_high"]
     require(len(low) == len(high), "guides must have matching stations")
+    sign = -1 if ctx.getv(p, "tool_side", "right") == "left" else 1
+    arc = ctx.getv(p, "lead", "straight") == "arc"
+    allow = ctx.getv(p, "side", 0)
+    passes = ctx.getv(p, "radial_passes", 1)
+    stock = ctx.getv(p, "wall_stock", 0)
+    if sign == -1 or arc or allow != 0 or passes != 1 or stock != 0:
+        ruled_passes(ctx, p, method, sign, arc, allow, passes, stock)
+        return 0
     for i in ctx.steps(len(low)):
         a = low[i]
         b = high[i]
@@ -1019,6 +1027,137 @@ def ruled(ctx, p, method):
         if i == len(low) - 1:
             ctx.pose("retract", clear, axis)
 
+
+
+def ruled_stations(ctx, p, method, sign):
+    # Each station: the low guide point, the tool axis along the ruling, and the wall normals on
+    # the tool side (sign 1: right of the direction of travel looking down the axis) of the
+    # strips before and after it, with the directions of travel square to the axis.
+    low = p["ruled_low"]
+    high = p["ruled_high"]
+    m = len(low)
+    out = []
+    for i in ctx.steps(m):
+        a = low[i]
+        b = high[i]
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        dz = b[2] - a[2]
+        h = hypot(hypot(dx, dy), dz)
+        require(h > 0.0001 and h <= p["flute"], "guide ruling exceeds tool reach")
+        axis = [dx / h, dy / h, dz / h]
+        sides = []
+        for k in ctx.steps(2):
+            j = min(max(i - 1 + k, 0), m - 2)
+            u = low[j]
+            v = low[j + 1]
+            tx = v[0] - u[0]
+            ty = v[1] - u[1]
+            tz = v[2] - u[2]
+            nx = ty * axis[2] - tz * axis[1]
+            ny = tz * axis[0] - tx * axis[2]
+            nz = tx * axis[1] - ty * axis[0]
+            mag = hypot(hypot(nx, ny), nz)
+            require(mag > 0.0001, "edge tangent parallel to tool axis")
+            along = tx * axis[0] + ty * axis[1] + tz * axis[2]
+            px = tx - along * axis[0]
+            py = ty - along * axis[1]
+            pz = tz - along * axis[2]
+            pm = hypot(hypot(px, py), pz)
+            sides.append({"normal": [sign * nx / mag, sign * ny / mag, sign * nz / mag], "travel": [px / pm, py / pm, pz / pm]})
+        if method == "swarf":
+            first = out[0]["after"]["normal"] if i > 0 else sides[1]["normal"]
+            for k in ctx.steps(2):
+                q = sides[k]["normal"]
+                require(
+                    hypot(hypot(q[0] - first[0], q[1] - first[1]), q[2] - first[2]) < 0.000001,
+                    "side milling requires a common strip plane",
+                )
+        out.append({"a": a, "axis": axis, "before": sides[0], "after": sides[1], "inner": i > 0 and i < m - 1})
+    return out
+
+
+def ruled_offsets(ctx, q, sign):
+    # Directions from the guide point to the tool axis at a station: one for an end or a straight
+    # station; an arc round the ruling where the wall turns away from the tool; the meeting point
+    # of the two offset walls where it turns towards it.
+    na = q["before"]["normal"]
+    nb = q["after"]["normal"]
+    if not q["inner"]:
+        return [nb]
+    ax = q["axis"]
+    cx = na[1] * nb[2] - na[2] * nb[1]
+    cy = na[2] * nb[0] - na[0] * nb[2]
+    cz = na[0] * nb[1] - na[1] * nb[0]
+    turn = cx * ax[0] + cy * ax[1] + cz * ax[2]
+    c = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]
+    if abs(turn) < 1e-9:
+        return [nb]
+    if turn * sign > 0:
+        sweep = atan2(abs(turn), c)
+        steps = max(1, ceil(sweep / (pi / 32)))
+        arc = []
+        for j in ctx.steps(steps + 1):
+            u = j / steps
+            wa = sin((1 - u) * sweep) / sin(sweep)
+            wb = sin(u * sweep) / sin(sweep)
+            arc.append([wa * na[0] + wb * nb[0], wa * na[1] + wb * nb[1], wa * na[2] + wb * nb[2]])
+        return arc
+    return [[(na[0] + nb[0]) / (1 + c), (na[1] + nb[1]) / (1 + c), (na[2] + nb[2]) / (1 + c)]]
+
+
+def ruled_passes(ctx, p, method, sign, arc, allow, passes, stock):
+    # Radial passes share the wall stock left by the previous operation down to the allowance;
+    # each pass rolls onto the wall on a quarter arc square to the tool axis and off it at the
+    # end, and moves to the next pass clear of the wall by the safe distance.
+    require(passes == 1 or stock > allow, "radial passes need wall stock above the allowance")
+    st = ruled_stations(ctx, p, method, sign)
+    r = p["dia"] / 2
+    radius = max(1, r)
+    n = 16
+    last = len(st) - 1
+    dirs = []
+    for i in ctx.steps(len(st)):
+        dirs.append(ruled_offsets(ctx, st[i], sign))
+    n0 = st[0]["after"]["normal"]
+    t0 = st[0]["after"]["travel"]
+    n1 = st[last]["before"]["normal"]
+    t1 = st[last]["before"]["travel"]
+    for k in ctx.steps(passes):
+        off = allow + (stock - allow) * (passes - 1 - k) / passes if passes > 1 else allow
+        tips = []
+        axes = []
+        for i in ctx.steps(len(st)):
+            q = st[i]
+            for j in ctx.steps(len(dirs[i])):
+                d = dirs[i][j]
+                tips.append([q["a"][0] + d[0] * (r + off), q["a"][1] + d[1] * (r + off), q["a"][2] + d[2] * (r + off)])
+                axes.append(q["axis"])
+        e = tips[-1]
+        lead = []
+        out = []
+        if arc:
+            c = [tips[0][0] + radius * n0[0], tips[0][1] + radius * n0[1], tips[0][2] + radius * n0[2]]
+            for i in ctx.steps(n):
+                a = pi / 2 * i / n
+                lead.append([c[0] - radius * (t0[0] * cos(a) + n0[0] * sin(a)), c[1] - radius * (t0[1] * cos(a) + n0[1] * sin(a)), c[2] - radius * (t0[2] * cos(a) + n0[2] * sin(a))])
+            c = [e[0] + radius * n1[0], e[1] + radius * n1[1], e[2] + radius * n1[2]]
+            for i in ctx.steps(n):
+                a = pi / 2 * (i + 1) / n
+                out.append([c[0] + radius * (t1[0] * sin(a) - n1[0] * cos(a)), c[1] + radius * (t1[1] * sin(a) - n1[1] * cos(a)), c[2] + radius * (t1[2] * sin(a) - n1[2] * cos(a))])
+        start = lead[0] if arc else tips[0]
+        end = out[-1] if arc else e
+        ctx.pose("rapid", [start[0] + p["safe"] * n0[0], start[1] + p["safe"] * n0[1], start[2] + p["safe"] * n0[2]], axes[0])
+        ctx.pose("entry", start, axes[0])
+        if arc:
+            for i in ctx.steps(len(lead) - 1):
+                ctx.pose("cut", lead[i + 1], axes[0])
+            ctx.pose("cut", tips[0], axes[0])
+        for i in ctx.steps(len(tips) - 1):
+            ctx.pose("cut", tips[i + 1], axes[i + 1])
+        for i in ctx.steps(len(out)):
+            ctx.pose("cut", out[i], axes[-1])
+        ctx.pose("retract", [end[0] + p["safe"] * n1[0], end[1] + p["safe"] * n1[1], end[2] + p["safe"] * n1[2]], axes[-1])
 
 def turn_face(ctx, p, method):
     for i in ctx.steps(ceil(p["depth"] / p["down"])):

@@ -1,0 +1,366 @@
+{
+ "basis": "Five-axis flank and trim strategies (SDD §12 G5): swarf and trim5 cut the ruled wall between a low and a high guide with the side of a cylindrical tool, its axis along each ruling. tool_side puts the tool right or left of the direction of travel; side is the wall allowance; wall_stock is the stock left by the previous operation, which radial_passes splits down to the allowance; lead arc rolls onto the wall and off it on quarter arcs square to the tool axis, of radius max(1, tool radius), and each pass leaves and returns clear of the wall by the safe distance. Where the wall turns away from the tool at a ruling the tool rolls round it; where it turns towards it the tool stops where the two offset strips meet. toolpath-report sweeps the cylinder from tip to flute end along the cut moves (tip and axis interpolated) and measures it against the ruled wall: the wall stock left after each pass and at the end (min and max), how far it cuts past the allowance, the largest radial step, and the angle at which each pass first reaches the wall and last leaves it.",
+ "cases": [
+  {
+   "id": "swarf-passes",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/swarf-wall.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/passes",
+     "equals": 3
+    },
+    {
+     "path": "/ruled/left_after_pass_mm/0",
+     "near": 1.1,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/left_after_pass_mm/1",
+     "near": 0.7,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/left_after_pass_mm/2",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/max_engagement_mm",
+     "near": 0.4,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_min_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/overcut_mm",
+     "max": 1e-09
+    },
+    {
+     "path": "/ruled/entry_angle_deg",
+     "max": 3
+    },
+    {
+     "path": "/ruled/exit_angle_deg",
+     "max": 3
+    }
+   ],
+   "note": "A planar wall leaning 15 degrees, 1.5 mm of wall stock from roughing, 0.3 mm allowance: three passes of 0.4 mm, each rolling onto the wall on a quarter arc (the last chord meets the wall at half the 5.625 degree chord angle) and off it at the end."
+  },
+  {
+   "id": "swarf-one-pass",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/swarf-wall.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/radial_passes",
+       "value": 1
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/passes",
+     "equals": 1
+    },
+    {
+     "path": "/ruled/max_engagement_mm",
+     "near": 1.2,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_min_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    }
+   ],
+   "note": "One pass takes the whole stock down to the allowance."
+  },
+  {
+   "id": "swarf-left",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/swarf-wall.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/tool_side",
+       "value": "left"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/radial_passes",
+       "value": 1
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/wall_min_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/overcut_mm",
+     "max": 1e-09
+    },
+    {
+     "path": "/ruled/entry_angle_deg",
+     "max": 3
+    }
+   ],
+   "note": "The tool on the other side of the guides."
+  },
+  {
+   "id": "swarf-straight",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/swarf-wall.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/lead",
+       "value": "straight"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/radial_passes",
+       "value": 1
+      },
+      {
+       "op": "set",
+       "path": "/parameters/wall_stock",
+       "value": 0
+      },
+      {
+       "op": "set",
+       "path": "/parameters/side",
+       "value": 0
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/entry_angle_deg",
+     "near": 90,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/exit_angle_deg",
+     "near": 90,
+     "tol": 1e-06
+    },
+    {
+     "path": "/ruled/wall_min_mm",
+     "near": 0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "near": 0,
+     "tol": 1e-09
+    }
+   ],
+   "note": "Without the new options the tool comes straight in and out along the wall normal, as before."
+  },
+  {
+   "id": "trim5-twist",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/trim5-twist.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/overcut_mm",
+     "max": 0.005
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/ruled/entry_angle_deg",
+     "max": 5
+    },
+    {
+     "path": "/ruled/exit_angle_deg",
+     "max": 5
+    }
+   ],
+   "note": "A 90 degree arc of radius 30 whose 8 mm rulings lean out from 0 to 20 degrees, 13 stations. The tool rolls round each ruling on the convex side; the twisted strip between two rulings is not developable, so a cylinder cannot follow it exactly: 0.004 mm."
+  },
+  {
+   "id": "trim5-twist-before",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/trim5-twist.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/lead",
+       "value": "straight"
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/overcut_mm",
+     "near": 0.033,
+     "tol": 0.002
+    },
+    {
+     "path": "/ruled/entry_angle_deg",
+     "near": 88.3,
+     "tol": 0.2
+    }
+   ],
+   "note": "Without the new options each station offsets along the next strip only and cuts 0.033 mm into the strip before it."
+  },
+  {
+   "id": "trim5-twist-passes",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/trim5-twist.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/tool_side",
+       "value": "left"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/radial_passes",
+       "value": 2
+      },
+      {
+       "op": "set",
+       "path": "/parameters/wall_stock",
+       "value": 1
+      },
+      {
+       "op": "set",
+       "path": "/parameters/side",
+       "value": 0.2
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/passes",
+     "equals": 2
+    },
+    {
+     "path": "/ruled/left_after_pass_mm/0",
+     "near": 0.6,
+     "tol": 0.01
+    },
+    {
+     "path": "/ruled/left_after_pass_mm/1",
+     "near": 0.2,
+     "tol": 0.01
+    },
+    {
+     "path": "/ruled/max_engagement_mm",
+     "near": 0.4,
+     "tol": 0.002
+    },
+    {
+     "path": "/ruled/overcut_mm",
+     "max": 0.015
+    },
+    {
+     "path": "/ruled/wall_max_mm",
+     "max": 0.21
+    }
+   ],
+   "note": "The concave side: offset strips meet at each ruling. 1 mm of stock in two passes to 0.2 mm."
+  },
+  {
+   "id": "trim5-cylinder-inside",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/trim5-cylinder.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/ruled/wall_max_mm",
+     "near": 0.00429,
+     "tol": 0.0002
+    },
+    {
+     "path": "/ruled/overcut_mm",
+     "max": 1e-09
+    }
+   ],
+   "note": "Upright rulings on the concave side of the arc: the only stock left is in the inside corners between strips 7.5 degrees apart, r (sec 3.75 deg - 1) = 0.00429 mm for a 2 mm radius."
+  },
+  {
+   "id": "ruled-passes-no-stock",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/trim5-twist.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/radial_passes",
+      "value": 2
+     }
+    ]
+   },
+   "error": "radial passes need wall stock above the allowance"
+  },
+  {
+   "id": "swarf-twisted",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/trim5-twist.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/method",
+      "value": "swarf"
+     }
+    ]
+   },
+   "error": "side milling requires a common strip plane"
+  }
+ ]
+}

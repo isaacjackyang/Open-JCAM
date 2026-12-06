@@ -140,6 +140,26 @@
       "maximum": 50,
       "default": 0
     },
+    "tool_side": {
+      "title": "刀具位於導線哪一側",
+      "type": "string",
+      "enum": [
+        "right",
+        "left"
+      ],
+      "default": "right",
+      "x-labels": {
+        "right": "行進方向右側",
+        "left": "行進方向左側"
+      }
+    },
+    "wall_stock": {
+      "title": "前工序側壁餘量 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 50,
+      "default": 0
+    },
     "overlap_mm": {
       "title": "分區重疊 (mm)",
       "type": "number",
@@ -5467,6 +5487,13 @@
         "flute",
         "safe"
       ],
+      "options": [
+        "tool_side",
+        "lead",
+        "side",
+        "radial_passes",
+        "wall_stock"
+      ],
       "routine": "ruled",
       "machine": "sim_ac",
       "axes": "tool_pose",
@@ -5483,6 +5510,13 @@
         "dia",
         "flute",
         "safe"
+      ],
+      "options": [
+        "tool_side",
+        "lead",
+        "side",
+        "radial_passes",
+        "wall_stock"
       ],
       "routine": "ruled",
       "machine": "sim_ac",

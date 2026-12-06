@@ -243,6 +243,9 @@ pub fn report(input: &Value) -> Result<Value> {
     if matches!(job["method"].as_str(), Some("chamfer" | "deburr")) {
         out["edge"] = edge_report(job, moves)?;
     }
+    if matches!(job["method"].as_str(), Some("swarf" | "trim5")) {
+        out["ruled"] = ruled_report(job, moves)?;
+    }
     if let (Some(z), Some((v0, want))) = (zmap, before) {
         let a = z.dx * z.dx;
         let (mut gouge, mut left, mut v1): (f64, f64, f64) = (0.0, 0.0, 0.0);
@@ -468,6 +471,14 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64, before: &[(f64, Vec<
 /// finished diameter (largest centre distance plus the cutter), the lowest cut, the angle from
 /// the orbit tangent at which the cutter first meets the pilot wall and last leaves it, and how
 /// far from the centre the tool retracts.
+// Work split over threads in the native engine; WebAssembly runs it in order.
+fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::meshcam::par_map(n, f);
+    #[cfg(target_arch = "wasm32")]
+    (0..n).map(f).collect()
+}
+
 fn hole_report(job: &Value, moves: &[Value]) -> Value {
     let p = &job["parameters"];
     let c = [p["holes"][0][0].as_f64().unwrap_or(0.0), p["holes"][0][1].as_f64().unwrap_or(0.0)];
@@ -526,6 +537,136 @@ fn hole_report(job: &Value, moves: &[Value]) -> Value {
 /// reaches past the target on the top face and how much of the target band it leaves. The tip
 /// clearance is how far the tip stays off the edge on the free side (0 on the edge, negative
 /// in the material); an entry that comes down on the material reports how deep into it.
+// Flank and trim passes: the cylinder of the tool between its tip and the end of the flute,
+// swept along the cut moves (tip and axis interpolated between poses), measured against the
+// ruled wall between the guides. Per pass: the wall stock left after it, how steeply it meets
+// the wall and leaves it.
+fn ruled_report(job: &Value, moves: &[Value]) -> Result<Value> {
+    type V = [f64; 3];
+    let p = &job["parameters"];
+    let guide = |key: &str| -> Result<Vec<V>> {
+        p[key].as_array().ok_or(format!("missing {key}"))?.iter()
+            .map(|q| Ok([0, 1, 2].map(|k| q[k].as_f64().unwrap_or(0.0))))
+            .collect()
+    };
+    let (low, high) = (guide("ruled_low")?, guide("ruled_high")?);
+    let r = p["dia"].as_f64().ok_or("missing dia")? / 2.0;
+    let flute = p["flute"].as_f64().ok_or("missing flute")?;
+    let allow = p.get("side").and_then(Value::as_f64).unwrap_or(0.0);
+    let stock = p.get("wall_stock").and_then(Value::as_f64).unwrap_or(0.0);
+    let sub = |a: V, b: V| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: V, b: V| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let len = |a: V| dot(a, a).sqrt();
+    let lerp = |a: V, b: V, t: f64| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+    // The wall: points and normals of the ruled strip.
+    let total: f64 = low.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+    let step = (total / 400.0).max(0.1);
+    let mut wall: Vec<(V, V)> = Vec::new();
+    for i in 0..low.len().saturating_sub(1) {
+        let n = (len(sub(low[i + 1], low[i])) / step).ceil().max(1.0) as usize;
+        for j in 0..=n {
+            if j == n && i + 2 < low.len() {
+                continue;
+            }
+            let t = j as f64 / n as f64;
+            let (a, b) = (lerp(low[i], low[i + 1], t), lerp(high[i], high[i + 1], t));
+            let along = sub(lerp(low[i + 1], high[i + 1], 0.5), lerp(low[i], high[i], 0.5));
+            let normal = cross(along, sub(b, a));
+            let m = len(normal).max(1e-12);
+            for k in 0..=12 {
+                wall.push((lerp(a, b, k as f64 / 12.0), normal.map(|x| x / m)));
+            }
+        }
+    }
+    // Tool samples along the cut moves, split into passes at each entry.
+    let mut passes: Vec<Vec<(V, V)>> = Vec::new();
+    let mut prev: Option<(V, V)> = None;
+    let pose = |m: &Value| -> Option<(V, V)> {
+        let tip = [0, 1, 2].map(|k| m["xyz"][k].as_f64().unwrap_or(0.0));
+        let axis = [0, 1, 2].map(|k| m["axis"][k].as_f64().unwrap_or(0.0));
+        (len(axis) > 0.0).then_some((tip, axis.map(|x| x / len(axis))))
+    };
+    for m in moves {
+        let kind = m["kind"].as_str().unwrap_or("");
+        let Some(q) = pose(m) else { continue };
+        if kind == "entry" {
+            passes.push(vec![prev.unwrap_or(q)]);
+        }
+        if kind == "entry" || kind == "cut" || kind == "retract" {
+            if let (Some(a), Some(pass)) = (prev, passes.last_mut()) {
+                let n = (len(sub(q.0, a.0)) / 0.05).ceil().max(1.0) as usize;
+                for j in 1..=n {
+                    let t = j as f64 / n as f64;
+                    let axis = lerp(a.1, q.1, t);
+                    pass.push((lerp(a.0, q.0, t), axis.map(|x| x / len(axis))));
+                }
+            }
+        }
+        prev = Some(q);
+    }
+    if passes.is_empty() {
+        return Err("flank pass has no cut".into());
+    }
+    // Distance from a wall point to the side of the tool (negative inside it).
+    let gap = |w: V, tool: &(V, V)| {
+        let d = sub(w, tool.0);
+        let s = dot(d, tool.1).clamp(0.0, flute);
+        len(sub(d, tool.1.map(|x| x * s))) - r
+    };
+    let mut left = vec![f64::INFINITY; wall.len()];
+    let mut after = Vec::new();
+    let (mut entry_deg, mut exit_deg, mut engage, mut previous) = (0.0f64, 0.0f64, 0.0f64, stock.max(allow));
+    for pass in &passes {
+        let reach: Vec<f64> = par_map(wall.len(), |k| Ok(pass.iter().map(|t| gap(wall[k].0, t)).fold(f64::INFINITY, f64::min)))?;
+        for (l, d) in left.iter_mut().zip(&reach) {
+            *l = l.min(*d);
+        }
+        let now = left.iter().cloned().fold(f64::NEG_INFINITY, f64::max).max(0.0);
+        engage = engage.max(previous - now);
+        previous = now;
+        after.push(now);
+        // Where the pass first and last reaches its own depth, and the wall normal there.
+        let depth = reach.iter().cloned().fold(f64::NEG_INFINITY, f64::max) + 1e-3;
+        let touching: Vec<(usize, usize)> = par_map(pass.len(), |i| {
+            let (mut best, mut at) = (f64::INFINITY, 0);
+            for (k, (w, _)) in wall.iter().enumerate() {
+                let g = gap(*w, &pass[i]);
+                if g < best {
+                    best = g;
+                    at = k;
+                }
+            }
+            Ok((if best <= depth { 1 } else { 0 }, at))
+        })?;
+        let first = touching.iter().position(|t| t.0 == 1);
+        let last = touching.iter().rposition(|t| t.0 == 1);
+        let angle = |a: usize, b: usize, k: usize| {
+            let d = sub(pass[b].0, pass[a].0);
+            let m = len(d);
+            if m < 1e-12 { 0.0 } else { (dot(d, wall[k].1).abs() / m).min(1.0).asin().to_degrees() }
+        };
+        if let Some(i) = first.filter(|&i| i > 0) {
+            entry_deg = entry_deg.max(angle(i - 1, i, touching[i].1));
+        }
+        if let Some(i) = last.filter(|&i| i + 1 < pass.len()) {
+            exit_deg = exit_deg.max(angle(i, i + 1, touching[i].1));
+        }
+    }
+    let (lo, hi) = left.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
+    Ok(json!({
+        "passes": passes.len(),
+        "allowance_mm": allow,
+        "wall_min_mm": lo + 0.0,
+        "wall_max_mm": hi + 0.0,
+        "overcut_mm": (allow - lo).max(0.0),
+        "left_after_pass_mm": after,
+        "max_engagement_mm": engage,
+        "entry_angle_deg": entry_deg,
+        "exit_angle_deg": exit_deg,
+    }))
+}
+
 fn edge_report(job: &Value, moves: &[Value]) -> Result<Value> {
     let p = &job["parameters"];
     let path: Vec<[f64; 2]> = p["path"].as_array().ok_or("missing edge path")?.iter()
@@ -685,7 +826,7 @@ fn edge_report(job: &Value, moves: &[Value]) -> Result<Value> {
         let pad = rmax + target;
         let (x0, y0, x1, y1) = (x0 - pad, y0 - pad, x1 + pad, y1 + pad);
         let (nx, ny) = (((x1 - x0) / g).ceil() as usize, ((y1 - y0) / g).ceil() as usize);
-        let rows = crate::meshcam::par_map(ny, |j| {
+        let rows = par_map(ny, |j| {
             let (mut over, mut short) = (0.0f64, 0.0f64);
             for i in 0..nx {
                 let q = [x0 + (i as f64 + 0.5) * g, y0 + (j as f64 + 0.5) * g];
