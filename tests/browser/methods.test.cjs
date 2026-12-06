@@ -10,7 +10,7 @@ h.run(async ({ cleanup }) => {
   await page.context().setOffline(true);
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
   const button = (name, exact) => page.getByRole('button', { name, exact });
-  await button('工法庫', true).click();
+  await h.menu(page, '工法庫');
   const family = page.getByLabel('工法分類');
   const operation = page.getByLabel('加工工法', { exact: true });
   const ready = async () => {

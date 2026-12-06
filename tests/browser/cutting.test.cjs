@@ -29,7 +29,7 @@ h.run(async ({ cleanup }) => {
     await text('工件材料與切削條件 · 7075-T6').click();
   };
 
-  await btn('加工工序').click();
+  await btn('工序清單').click();
   const p = h.fixture('arc.part.json');
   p.operations[0].job = h.example('face');
   Object.assign(p.operations[0].job.parameters, { width: 8, length: 20, depth: 1 });

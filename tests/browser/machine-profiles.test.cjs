@@ -19,11 +19,12 @@ h.run(async ({ cleanup }) => {
   let server = await h.serve(data);
   await page.goto(server.url);
   await expect(page.getByRole('heading', { name: 'CAD 加工工作區' })).toBeVisible();
-  await expect(page.locator('#workspace > .ws-group')).toHaveCount(3);
+  await expect(page.locator('#workspace > .ws-group')).toHaveCount(2);
+  await expect(page.locator('#workspace .ws-stage')).toHaveCount(5);
   await page.getByLabel('工序目的地').selectOption('new');
   await page.getByLabel('STEP 原生面').selectOption('Face3');
   await page.getByLabel('STEP 視角').selectOption('top');
-  await btn('加工選項').click();
+  await h.menu(page, '加工選項');
   await page.getByLabel('搜尋加工行為').fill('max_spindle_rpm');
   await expect(page.getByText('找不到符合的設定。')).toBeVisible();
   await btn('管理機台設定檔').click();
@@ -41,10 +42,12 @@ h.run(async ({ cleanup }) => {
     body: JSON.stringify({ revision: 0, profiles: [], defaultId: null }),
   })).status);
   expect(stale).toBe(409);
-  await btn('工件與模型').click();
+  await h.stage(page, '工序');
   await expect(page.getByLabel('STEP 原生面')).toHaveValues(['Face3']);
   await expect(page.getByLabel('STEP 視角')).toHaveValue('top');
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP1' })).toBeVisible();
+  await page.getByRole('button', { name: '工序清單', exact: true }).click();
   await expect(page.getByLabel('零件名稱')).toHaveValue('sloped-plate');
   const part = await download('儲存零件專案');
   expect(part.machine_profile_name).toBe(original.name);
@@ -52,14 +55,14 @@ h.run(async ({ cleanup }) => {
   expect(part.machine.max_spindle_rpm).toBe(3000);
   expect(part.operations[0].job.post).toBe('fanuc');
   expect(part.operations[0].faces).toEqual(['Face3']);
-  await btn('機台設定檔').click();
+  await h.menu(page, '機台設定檔');
   await name.fill('精修銑床');
   await page.getByLabel('主軸上限 rpm', { exact: true }).fill('2800');
   await btn('儲存機台設定檔').click();
   await expect(status).toContainText('已儲存「精修銑床」');
-  await btn('加工工序').click();
+  await btn('工序清單').click();
   expect(await download('儲存零件專案')).toEqual(part);
-  await btn('機台設定檔').click();
+  await h.menu(page, '機台設定檔');
   await btn('套用已存機台至目前零件').click();
   await expect(status).toContainText('已套用機台');
   const updated = await download('儲存零件專案');
@@ -86,7 +89,7 @@ h.run(async ({ cleanup }) => {
   rtcp.tool_library_name = 'RTCP 試驗刀庫';
   await page.evaluate((p) => openPart(p, 0, 'cad'), rtcp);
   const controller = async (machine, post, tcp, readback) => {
-    await btn('機台設定檔').click();
+    await h.menu(page, '機台設定檔');
     await btn('新增機台').click();
     await page.getByLabel('設定檔機台架構').selectOption('sim_ac');
     if (post) await page.getByLabel('機台後處理風格').selectOption(post);
@@ -99,8 +102,7 @@ h.run(async ({ cleanup }) => {
     await btn('套用已存機台至目前零件').click();
     await expect(status).toContainText(`已套用機台「${machine}」`);
     expect(await page.evaluate('partDraft.machine.tcp')).toBe(tcp);
-    await btn('工件與模型').click();
-    await page.getByRole('tab', { name: '數位雙生模擬' }).click();
+    await h.stage(page, '模擬');
     await expect(page.getByText(`已回讀控制器 RTCP · ${readback}`)).toBeVisible();
   };
   const posted = async () => {
@@ -112,7 +114,7 @@ h.run(async ({ cleanup }) => {
   await controller('三菱 RTCP 試驗機', 'mitsubishi', 'mitsubishi_m800v_type1', '三菱 M800V／M80V Type 1');
   let code = await posted();
   h.assert(code.includes('G43.4 H1 P1'), 'Mitsubishi tool length compensation');
-  await btn('加工工序').click();
+  await btn('工序清單').click();
   await page.getByText('整件刀庫', { exact: true }).click();
   await page.getByLabel('整件刀庫項目').selectOption({ index: 0 });
   const gauge = page.getByLabel('量測刀長（主軸量規面至刀尖）mm');

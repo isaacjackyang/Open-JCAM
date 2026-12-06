@@ -39,6 +39,8 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('IGES 加工工法').selectOption('mesh_radial');
   await page.getByLabel('IGES 原生面').selectOption('Face1');
   await button('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP1' })).toBeVisible(wait);
+  await page.getByRole('button', { name: '工序清單', exact: true }).click();
   await expect(page.getByLabel('零件名稱')).toHaveValue('open-cylinder', wait);
   const part = JSON.parse(await saveProject());
   h.assert(part.cad.kind === 'iges_topology' && JSON.stringify(part.operations[0].faces) === '["Face1"]', 'IGES operation');

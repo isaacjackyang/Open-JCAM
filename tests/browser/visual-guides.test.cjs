@@ -84,7 +84,7 @@ h.run(async ({ cleanup }) => {
   await dialog.getByLabel('前段長度（含導角）mm').fill('10');
   await button('儲存項目').click();
   await expect(dialog).toBeHidden();
-  await button('加工工序').click();
+  await button('工序清單').click();
   const article = page.locator('article');
   await page.getByText('整件刀庫', { exact: true }).click();
   await button('帶入裝夾刀庫的刀柄尺寸').click();

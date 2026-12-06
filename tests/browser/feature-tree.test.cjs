@@ -76,7 +76,7 @@ h.run(async ({ cleanup }) => {
   await direction.selectOption('planned');
   expect(await page.evaluate(`(${picked}) ?? null`)).toBe(null);
   // Orca-style option tabs.
-  await page.getByRole('button', { name: '加工選項', exact: true }).click();
+  await h.menu(page, '加工選項');
   const tabs = page.getByRole('tablist', { name: '選項分類' });
   await tabs.getByRole('tab', { name: '進退刀與連接' }).click();
   await expect(tabs.getByRole('tab', { name: '進退刀與連接' })).toHaveAttribute('aria-selected', 'true');

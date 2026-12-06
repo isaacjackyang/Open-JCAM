@@ -10,7 +10,7 @@ h.run(async ({ cleanup }) => {
   await page.context().setOffline(true);
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
   const button = (name) => page.getByRole('button', { name });
-  await page.getByRole('button', { name: '工法庫', exact: true }).click();
+  await h.menu(page, '工法庫');
   await page.getByLabel('工法分類').selectOption('4');
   await page.getByLabel('加工工法', { exact: true }).selectOption('surface_equidistant');
   const cl = button('下載刀位');

@@ -68,32 +68,54 @@ function problem(c){if(c?.options?.cut_direction==='both')c.options.cut_directio
 const navigation = [
   ["設定與資源", [1,13,4,3,2]],
 ];
-// One workspace, Orca style: project stages, advanced tools and settings are tabs in the title bar.
-const workspaceGroups = [
-  ["專案", [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]],
+// The header carries the project workflow, one numbered stage per step; machine resources and
+// advanced tools share one menu. Each stage opens the view for that step of the same project.
+const workflowStages = [["setup","設定"],["tools","刀具"],["cad","工序"],["simulation","模擬"],["nc","輸出"]];
+const resourceMenu = [
+  ["機台資源", [[13,"機台設定檔"],[4,"後處理與驗證"],[3,"機台 M 碼"],[2,"刀庫與刀具"],[1,"加工選項"]]],
   ["進階工具", [[9,"曲面五軸"],[6,"多軸運動"],[7,"車銑交接"],[5,"加工模擬"],[10,"工法庫"]]],
-  ["設定", [[1,"加工選項"],[13,"機台設定檔"],[4,"後處理與驗證"],[3,"機台 M 碼"],[2,"刀庫與刀具"]]],
 ];
+function currentStage() {
+  if (page === 12) return cadTwinMode ? "simulation" : "cad";
+  if (page === 11) return ({operations: "cad", stock: "simulation"})[projectStage] ?? projectStage;
+  return null;
+}
 function workspaceTabs(host) {
   host.replaceChildren();host.className="ws-bar";
-  const current=([target])=>typeof target==="string"?(target==="cad"?page===12:page===11&&projectStage===target):page===target;
-  function tab(parent,[target,title],cls){
-    const b=el("button",title,cls);b.type="button";b.setAttribute("aria-current",current([target])?"page":"false");
-    if(typeof target==="string"){b.disabled=!partDraft.operations.length&&(target==="simulation"||target==="nc");b.onclick=()=>switchProjectStage(target);}
-    else b.onclick=()=>gotoPage(target);
-    parent.append(b);return b;
-  }
-  for(const [name,items] of workspaceGroups){
-    const group=el("div",undefined,"ws-group");group.setAttribute("role","group");group.setAttribute("aria-label",name);host.append(group);
-    if(name!=="進階工具"){for(const item of items)tab(group,item,"ws-tab");continue;}
-    const more=el("details",undefined,"ws-more"),summary=el("summary",name),menu=el("div",undefined,"ws-menu");
-    more.classList.toggle("current",items.some(current));more.append(summary,menu);group.append(more);
-    for(const item of items)tab(menu,item).addEventListener("click",()=>{more.open=false;});
-    more.ontoggle=()=>{if(more.open){const r=summary.getBoundingClientRect();menu.style.left=r.left+"px";menu.style.top=r.bottom+"px";}};
-  }
+  const part=partDraft, active=currentStage();
+  const flow=el("div",undefined,"ws-group ws-flow");flow.setAttribute("role","group");flow.setAttribute("aria-label","工作流程");host.append(flow);
+  const unfinished=part.operations.some(op=>treeStatus(part,op)[0]!=="ok")||partToolpathDrafts(part).length>0;
+  const hidden=(node)=>{node.setAttribute("aria-hidden","true");return node;};
+  workflowStages.forEach(([stage,title],i)=>{
+    if(i)flow.append(hidden(el("span","›","ws-arrow")));
+    const b=el("button",undefined,"ws-stage");b.type="button";
+    b.append(hidden(el("span",String(i+1),"ws-num")),el("span",title));
+    if(stage==="tools")b.append(hidden(el("span",String(part.tools.length),"ws-count")));
+    if(stage==="cad"){
+      b.append(hidden(el("span",String(part.operations.length),"ws-count")));
+      if(unfinished){const dot=hidden(el("span",undefined,"ws-dot"));b.title="有未計算、已修改或須重選幾何的刀路";b.append(dot);}
+    }
+    b.setAttribute("aria-current",active===stage?"step":"false");
+    b.disabled=!part.operations.length&&(stage==="simulation"||stage==="nc");
+    b.onclick=()=>switchProjectStage(stage);
+    flow.append(b);
+  });
+  const group=el("div",undefined,"ws-group ws-resources");group.setAttribute("role","group");group.setAttribute("aria-label","機台資源與進階工具");host.append(group);
+  const more=el("details",undefined,"ws-more"),summary=el("summary","機台資源與工具"),menu=el("div",undefined,"ws-menu");
+  more.classList.toggle("current",page!==11&&page!==12);more.append(summary,menu);group.append(more);
+  resourceMenu.forEach(([name,items],k)=>{
+    if(k)menu.append(el("hr"));
+    menu.append(el("h4",name));
+    for(const [target,title] of items){
+      const b=el("button",title);b.type="button";b.setAttribute("aria-current",page===target?"page":"false");
+      b.onclick=()=>{more.open=false;gotoPage(target);};menu.append(b);
+    }
+  });
+  more.ontoggle=()=>{if(more.open){const r=summary.getBoundingClientRect();menu.style.left=Math.min(r.left,innerWidth-190)+"px";menu.style.top=r.bottom+"px";}};
 }
 document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".ws-more[open]"))if(!d.contains(e.target))d.open=false;});
 const navExpanded = new Map();
+let projectGuide=null;
 function gotoPage(i) {
   search="";group="";
   if(i===10){openMethod(methodKey);return;}
@@ -138,11 +160,14 @@ function render(){
   content.classList.toggle('orca-form',[0,1,2,3,4,11,13].includes(page));
   document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
-  content.replaceChildren(el("h1",page===12?"CAD 加工工作區":titles[page]));
+  const heading=el("h1",page===12?"CAD 加工工作區":titles[page]);content.replaceChildren(heading);
+  if(page===11||page===12)heading.className="sr-only";
   if(page===11||page===12){recordProjectHistory();projectToolbar(content);}
+  // Project pages place the illustrated guide in their properties column.
+  projectGuide=null;
   if(page!==1){
-    const guide=page===11?({nc:"post",simulation:"stock"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
-    content.append(settingGuide(guide));
+    const guide=page===11?({nc:"post",stock:"stock",setup:"setup",tools:"holder"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
+    if(page===11||page===12)projectGuide=settingGuide(guide);else content.append(settingGuide(guide));
   }
   if(page===13)machineManager(content);
   if(page===5)machining(content);
@@ -153,7 +178,12 @@ function render(){
   nodes.machine.disabled=nodes.operation.disabled=page===10;
   nodes.post.disabled=page===10 && !CAM_METHODS.methods[methodKey].linear_nc && config.post==='linuxcnc';
   if(page===10)methodPanel(content);
-  if(page===11){nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;const panel=el("section");content.append(panel);partPanel(panel);}
+  if(page===11){
+    nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;
+    const layout=el("div",undefined,"project-layout"),tree=el("aside",undefined,"cam-tree"),panel=el("section",undefined,"project-main");
+    content.append(layout);layout.append(tree,panel);featureTree(tree,partDraft.cad??null,true);partPanel(panel);
+    if(projectGuide)panel.append(projectGuide);
+  }
   if(page===12)cadWorkspace(content);
   if(page===0)overview(content);
   if(page===1||page===4)options(content,page===4);

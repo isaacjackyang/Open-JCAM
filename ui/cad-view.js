@@ -96,10 +96,13 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   choices(projection, {orthographic: "等角（平行投影）", perspective: "透視"}, cadProjectionMode);
   projectionLabel.append(projection);
   const canvas = el("canvas", undefined, "axis-canvas");
+  // In the workspace viewport the bitmap follows the viewport size; elsewhere it keeps 800 wide.
+  const fills = !!host.closest(".cad-stage");
   canvas.width = 800;
-  canvas.height = host.closest(".cad-stage") ? 510 : 340;
-  canvas.style.cssText =
+  canvas.height = fills ? 510 : 340;
+  canvas.style.cssText = fills ? "touch-action:none;cursor:crosshair;display:block" :
     "aspect-ratio:800/"+canvas.height+";touch-action:none;cursor:crosshair;display:block";
+  host.classList.add("cad-pick");
   canvas.setAttribute("aria-label", format + " 面與邊預覽");
   list.multiple = multi;
   list.size = 4;
@@ -195,8 +198,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     list.hidden=read.hidden=true;hint.textContent="拖曳旋轉，滾輪縮放。";
     canvas.style.cursor="grab";
   }
-  const ctx = canvas.getContext("2d"),
-    w = canvas.width,
+  const ctx = canvas.getContext("2d");
+  let w = canvas.width,
     h = canvas.height;
   const lo = [Infinity, Infinity, Infinity],
     hi = lo.map(() => -Infinity);
@@ -215,9 +218,28 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   if (!Number.isFinite(lo[0])) includePoint([0, 0, 0]);
   const center = lo.map((n, k) => (n + hi[k]) / 2),
     span = Math.max(0.001, Math.hypot(...hi.map((n, k) => n - lo[k])));
-  const depth = new Float64Array(w * h),
+  let depth = new Float64Array(w * h),
     faceAt = new Int32Array(w * h),
     edgeAt = new Int32Array(w * h);
+  function fitCanvas() {
+    if (!fills || !canvas.isConnected) return false;
+    const box = viewport.getBoundingClientRect();
+    if (box.width < 120 || box.height < 120) return false;
+    const k = Math.min(window.devicePixelRatio || 1, 1.5);
+    const nw = Math.min(1800, Math.round(box.width * k)), nh = Math.min(1200, Math.round(box.height * k));
+    if (Math.abs(nw - w) < 2 && Math.abs(nh - h) < 2) return false;
+    canvas.width = w = nw; canvas.height = h = nh;
+    depth = new Float64Array(w * h); faceAt = new Int32Array(w * h); edgeAt = new Int32Array(w * h);
+    return true;
+  }
+  fitCanvas();
+  if (fills) {
+    const observer = new ResizeObserver(() => {
+      if (!canvas.isConnected) { observer.disconnect(); return; }
+      if (fitCanvas()) draw();
+    });
+    observer.observe(viewport);
+  }
   let yaw = camera?.yaw ?? cadIsometricAngles[0],
     alt = camera?.alt ?? cadIsometricAngles[1],
     roll = camera?.roll ?? 0,

@@ -11,7 +11,7 @@ h.run(async ({ cleanup }) => {
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
   page.setDefaultTimeout(25000);
   const button = (name, exact) => page.getByRole('button', { name, exact });
-  await button('加工工序', true).click();
+  await button('工序清單', true).click();
   const run = button('驗證整件');
   const exportNc = button('回讀並匯出整件 NC');
   const program = async () => {

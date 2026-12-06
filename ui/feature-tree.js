@@ -116,7 +116,8 @@ function selectedTreeItem(part) {
   if (!draft) { treeSelection = null; return null; }
   return {kind: "draft", item: draft};
 }
-function selectTreeItem(selection) { treeSelection = selection; render(); }
+// Picking a toolpath from any project stage opens it in the operations workspace.
+function selectTreeItem(selection) { treeSelection = selection; if (page !== 12) { switchProjectStage("cad"); return; } render(); }
 // A model loaded beside a workpiece without one becomes a new milling part.
 function addToolpath(cad, matching) {
   let part = partDraft;
@@ -128,7 +129,7 @@ function addToolpath(cad, matching) {
   }
   const draft = newToolpathDraft(part, part.cad ?? null);
   treeSelection = {kind: "draft", uid: draft.uid};
-  render();
+  if (page !== 12) switchProjectStage("cad"); else render();
   note(uiText("已新增 {id}，請在右側設定工法、刀具與加工幾何。", {id: draft.id}));
 }
 function treeStatus(part, op) {
@@ -150,6 +151,13 @@ function featureTree(host, cad, matching) {
   dwg.title = "讀取 DWG 內 hyperMILL 的刀庫與工單，建立刀路草稿。曲面請另外以 IGES／STEP 匯入。";
   dwg.onclick = () => pickHyperMill(cad, matching);
   head.append(dwg);
+  // The operation list: every operation with its setup, tool and method in one table.
+  const list = el("button", "工序清單");
+  list.type = "button";
+  list.title = "以表格檢視全部工序與裝夾、刀具指派";
+  list.setAttribute("aria-pressed", String(page === 11 && projectStage === "operations"));
+  list.onclick = () => switchProjectStage("operations");
+  head.append(list);
   host.append(head);
   const auto = el("button", undefined, "tree-autopath");
   auto.type = "button";
@@ -194,29 +202,29 @@ function featureTree(host, cad, matching) {
   }
   const root = row(tree, 0, "◆", uiVerbatim(el("span", part.name, "tree-label")),
     uiBind(el("small"), "{tools} 把刀 · {operations} 道工序", () => ({tools: part.tools.length, operations: part.operations.length})),
-    !treeSelection, () => selectTreeItem(null));
+    page === 12 && !treeSelection, () => selectTreeItem(null));
   root.classList.add("tree-root");
-  row(tree, 1, "M", "機台", uiVerbatim(el("small", part.machine_profile_name || part.machine.model.toUpperCase())), false, () => gotoPage(13));
+  row(tree, 1, "M", "機台", uiVerbatim(el("small", part.machine_profile_name || part.machine.model.toUpperCase())), page === 11 && projectStage === "setup", () => switchProjectStage("setup"));
   if (part.cad) row(tree, 1, "▣", "模型", uiVerbatim(el("small", part.cad.source)), false, null);
   group("tools", 1, "T", "刀庫", uiBind(el("small"), "{tools} 把刀", () => ({tools: part.tools.length})), () => {
     for (const t of part.tools)
       row(tree, 2, "•", uiVerbatim(el("span", t.id, "tree-label")),
         uiBind(el("small"), "{role} · Ø{dia} mm · #{slot}", () => ({role: uiText(treeToolRoles[t.role] ?? t.role), dia: t.diameter_mm, slot: t.slot})),
-        false, () => switchProjectStage("operations"));
+        false, () => switchProjectStage("tools"));
   });
   for (const s of part.setups) {
     const ops = part.operations.map((op, i) => [op, i]).filter(([op]) => op.setup === s.id);
     const pending = drafts.filter(d => d.setup === s.id);
     group("setup:" + s.id, 1, "⌖", uiBind(el("span", undefined, "tree-label"), "裝夾 {id}", () => ({id: s.id})), uiBind(el("small"), "G{wcs} · {count} 條刀路", () => ({wcs: s.wcs, count: ops.length + pending.length})), () => {
       for (const [op, i] of ops) {
-        const selected = treeSelection?.kind === "op" && treeSelection.index === i;
+        const selected = page === 12 && treeSelection?.kind === "op" && treeSelection.index === i;
         row(tree, 2, String(i + 1),
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: op.id, method: uiText(treeMethodSpec(op.job.method)?.label || op.job.method)})),
           operationTitles.has(part.name + "\u0000" + op.id) ? uiVerbatim(el("small", operationTitles.get(part.name + "\u0000" + op.id))) : uiBind(el("small"), "{tool} · Ø{dia} mm", () => ({tool: op.tool, dia: part.tools.find(t => t.id === op.tool)?.diameter_mm ?? "?"})),
           selected, () => selectTreeItem({kind: "op", index: i}), treeStatus(part, op));
       }
       for (const d of pending) {
-        const selected = treeSelection?.kind === "draft" && treeSelection.uid === d.uid;
+        const selected = page === 12 && treeSelection?.kind === "draft" && treeSelection.uid === d.uid;
         row(tree, 2, "○",
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: d.id, method: uiText(treeMethodSpec(d.job.method)?.label || d.job.method)})),
           d.title ? uiVerbatim(el("small", d.title)) : d.tool ? uiBind(el("small"), "{tool} · 尚未計算", () => ({tool: d.tool})) : "尚未計算",
@@ -227,7 +235,7 @@ function featureTree(host, cad, matching) {
   }
   const tools = el("div", undefined, "tree-tools");
   host.append(tools);
-  const current = selectedTreeItem(part);
+  const current = page === 12 ? selectedTreeItem(part) : null;
   function act(label, fn, disabled) {
     const b = projectButton(tools, label, fn);
     b.disabled = !!disabled;

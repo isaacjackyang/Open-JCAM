@@ -14,6 +14,11 @@ h.run(async ({ cleanup }) => {
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
   const btn = (label) => page.getByRole('button', { name: label, exact: true });
   const save = async () => JSON.parse(await h.download(page, () => btn('儲存零件專案').click()));
+  const created = async (id) => {
+    await expect(page.getByRole('heading', { name: '刀路 ' + id })).toBeVisible();
+    await btn('工序清單').click();
+    await expect(btn(id)).toBeVisible();
+  };
   const create = async (method, records, picks, depth) => {
     await page.getByLabel('STEP 加工工法').selectOption(method);
     if (depth !== undefined) await page.getByLabel('自裝夾 Z0 量至刀尖的深度 mm').fill(String(depth));
@@ -30,7 +35,7 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('STEP 加工工法').selectOption('ream');
   await expect(page.getByText('完成孔徑取自所選圓邊', { exact: false })).toBeVisible();
   await create('ream', '原生邊', ['H1', 'H2'], 4);
-  await expect(btn('OP1')).toBeVisible();
+  await created('OP1');
   const part = await save();
   const op = part.operations[0];
   expect(op.hole_edges).toEqual(['H1', 'H2']);
@@ -41,7 +46,7 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('STEP 加工工法').selectOption('face');
   await expect(page.getByLabel('自裝夾 Z0 量至刀尖的深度 mm')).toBeHidden();
   await create('face', '原生面', ['Step']);
-  await expect(btn('OP2')).toBeVisible();
+  await created('OP2');
   const face = (await save()).operations[1];
   expect(face.faces).toEqual(['Step']);
   const p = face.job.parameters;
@@ -49,12 +54,12 @@ h.run(async ({ cleanup }) => {
 
   await btn('從 STEP 模型加入工序').click();
   await create('chamfer', '原生邊', ['L1', 'L2', 'L3']);
-  await expect(btn('OP3')).toBeVisible();
+  await created('OP3');
   expect((await save()).operations[2].boundary_edges).toEqual(['L1', 'L2', 'L3']);
 
   await btn('從 STEP 模型加入工序').click();
   await create('poly_profile', '原生邊', ['L1', 'L2', 'L3', 'L4', 'L5', 'L6'], 1);
-  await expect(btn('OP4')).toBeVisible();
+  await created('OP4');
   expect((await save()).operations[3].boundary_edges.length).toBe(6);
 
   // A sloped face cannot be faced flat; the page explains it.

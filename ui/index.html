@@ -213,10 +213,116 @@ header{flex-wrap:nowrap;gap:16px}
 .orca-advanced textarea{font-size:12px}
 @media(max-width:1250px){.cad-layout.with-tree{grid-template-columns:220px minmax(0,1fr)}.cad-layout.with-tree .cad-inspector{grid-column:1/-1;border:0;padding:0}}
 @media(max-width:800px){.cad-layout.with-tree{grid-template-columns:1fr}.cam-tree{position:static;max-height:none}.orca-row,.orca-form label:has(>input,>select,>textarea){grid-template-columns:1fr}}
+
+/* Workbench shell for a 1366×768 laptop: the page never scrolls. The header carries the
+   workflow, the project view is tree | viewport | properties, and only columns scroll. */
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{flex:none;flex-wrap:nowrap;gap:10px;padding:0 10px;min-height:46px}
+header .brand{font-size:18px;white-space:nowrap}
+header .brand small{display:none}
+header>.row{flex:none;flex-wrap:nowrap;gap:6px}
+header>.row button{padding:5px 10px;min-height:30px;white-space:nowrap}
+.language-choice{font-size:12px}
+.language-choice select{padding:3px 6px;min-height:28px;font-size:12px}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:0;max-width:none;margin:0;width:100%}
+main>.context{flex:none;margin:8px 12px 0}
+section.panel{flex:1;min-height:0;margin:0;padding:10px 12px;overflow:auto;display:block}
+section.panel>article{max-width:1180px;margin:0 auto;min-height:0}
+.statusbar{flex:none;display:flex;align-items:center;height:26px;padding:0 12px;border-top:1px solid var(--line);background:#f4f6f7}
+.statusbar .notice{margin:0;min-height:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.statusbar .notice:empty::before{content:"\00a0"}
+.progress-tray{bottom:34px}
+.sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Workflow stages and the resource menu */
+.ws-bar{margin:0;align-self:stretch;gap:0}
+.ws-flow{display:flex;align-items:stretch;gap:0;padding:0 4px}
+.ws-stage{display:flex;align-items:center;gap:7px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#c3cdd1;padding:0 12px;min-height:43px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.ws-stage .ws-num{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:50%;border:1.5px solid currentColor;font-size:11px;font-weight:700}
+.ws-stage .ws-count{font-size:11px;font-weight:600;color:#8fa0a6}
+.ws-stage .ws-dot{width:7px;height:7px;border-radius:50%;background:#ffb74d}
+.ws-stage:hover:not(:disabled){color:#fff;background:#363e42}
+.ws-stage[aria-current=step]{color:#fff;border-bottom-color:#3fd0bd;background:#363e42}
+.ws-stage[aria-current=step] .ws-num{background:#3fd0bd;border-color:#3fd0bd;color:#1d2427}
+.ws-stage:disabled{opacity:.38}
+.ws-arrow{align-self:center;color:#5d686d;font-size:12px;padding:0 1px}
+.ws-group.ws-resources{border-left:1px solid #454e52;margin-left:6px}
+.ws-menu h4{margin:6px 8px 2px;font-size:11px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
+.ws-menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+/* Project pages: a project bar, then tree | viewport | properties filling the panel */
+body[data-page="11"] section.panel,body[data-page="12"] section.panel{overflow:hidden;padding:8px 10px}
+body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article{max-width:none;height:100%;display:flex;flex-direction:column;padding:0;border:0;background:none;min-height:0}
+#content>.project-head{flex:none;margin:0 0 8px;padding:6px 10px;background:#fff}
+#content>.project-head .project-head-row{align-items:center;flex-wrap:nowrap}
+#content>.project-head .project-head-row>div:first-child{display:flex;align-items:baseline;gap:10px;min-width:0}
+#content>.project-head h2{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+#content>.project-head p{margin:0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#content>.project-head .row{flex-wrap:nowrap;gap:4px}
+#content>.project-head button{padding:3px 9px;min-height:27px;font-size:12.5px;white-space:nowrap}
+#content>.setting-guide{display:none}
+body[data-page="12"] .cad-layout,.project-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:8px}
+body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,1fr) 372px}
+.project-layout{grid-template-columns:232px minmax(0,1fr)}
+.cad-layout>.cam-tree,.project-layout>.cam-tree{position:static;max-height:none;height:100%;overflow:auto;align-self:stretch}
+.cad-layout>.cad-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.cad-layout>.cad-inspector{min-height:0;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.project-layout>.project-main{min-height:0;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 16px}
+.project-main>section{max-width:900px}
+.cad-stage>.cad-actions{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 0 4px}
+.cad-stage>.cad-actions .stage-tabs{margin:0 6px 0 0}
+.cad-stage>.cad-actions button,.cad-stage>.cad-actions select{padding:3px 9px;min-height:27px;font-size:12.5px}
+.cad-stage>.cad-actions .step-drop{display:flex;align-items:center;gap:6px;padding:2px 6px;border-style:dashed;margin-left:auto}
+.cad-stage>.cad-actions .step-drop>span{display:none}
+.cad-stage>.cad-actions .stl-unit{display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap}
+.cad-stage>.cad-actions .stl-unit select{width:auto}
+.cad-stage>h2{flex:none;font-size:13px;margin:2px 0;color:var(--muted)}
+.cad-stage>.row.actions,.cad-stage>.twin-body>.row.actions{flex:none;margin:2px 0}
+.cad-stage .cad-pick,.cad-stage>.twin-body,.cad-stage>section:has(>.cad-pick){display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+.cad-stage .cad-pick>.row.actions{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0}
+.cad-stage .cad-pick>.row.actions label{display:flex;align-items:center;gap:4px;font-size:12.5px;margin:0}
+.cad-stage .cad-pick>.row.actions select{padding:2px 6px;min-height:26px;font-size:12.5px;width:auto}
+.cad-stage .cad-frame-toggle{padding-bottom:0;align-self:center}
+.cad-stage .cad-viewport{flex:1 1 0;min-height:200px;margin-top:4px;border-radius:5px;overflow:hidden;background:#1e2b2c}
+.cad-stage .cad-viewport>canvas.axis-canvas{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.cad-stage .cad-pick>p{flex:none;margin:3px 0 0;font-size:12px;color:var(--muted)}
+.cad-stage .cad-pick>.cad-records{flex:none;height:54px;font-size:12px;margin-top:3px}
+.cad-stage .cad-measure{flex:none}
+.cad-stage>.twin-body>*:not(section){flex:none}
+.cad-stage .twin-body>.twin-controls{order:3;margin:4px 0 0}
+.cad-stage .twin-body>.twin-modes{order:2;margin:4px 0 0}
+.cad-stage .twin-body>.twin-stepper{order:4}
+.cad-stage .twin-body>.twin-toggles{order:5;margin:2px 0 0}
+.cad-stage .twin-body>.cad-pick{order:1}
+.cad-stage .calc-progress{flex:none;margin:4px 0}
+.cad-stage .calc-progress.done{padding:3px 8px}
+.cad-stage .calc-progress.done .calc-bar{display:none}
+.cad-stage .twin-body .cad-pick>p{display:none}
+.cad-stage .twin-controls{flex-wrap:wrap;gap:6px}
+.cad-stage .twin-controls .twin-modes{margin:0}
+.cad-stage .twin-controls .twin-readout{flex-basis:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cad-stage>.cad-actions .stl-unit{font-size:0;gap:0}
+.cad-stage>.cad-actions .stl-unit select{font-size:12.5px}
+.cad-stage>.cad-actions>[hidden]{display:none}
+.cad-inspector>h2:first-child{margin-top:0}
+.cad-inspector .twin-details{font-size:12.5px}
+.stage-next{display:block;width:100%;margin:10px 0 0}
+@media(max-width:1180px){body[data-page="12"] .cad-layout.with-tree{grid-template-columns:210px minmax(0,1fr) 330px}.ws-stage{padding:0 8px}.ws-stage .ws-count{display:none}}
+.stage-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:2px dashed var(--line);border-radius:6px;color:var(--muted);text-align:center;padding:20px}
+.stage-next-row{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.twin-side{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
+.twin-side>h3{margin:4px 0 6px;font-size:13px}
+.project-layout>.project-main>h2:first-child{margin-top:0}
+.project-tools{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0 12px}
+.project-tools th,.project-tools td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;white-space:nowrap}
+.project-tools th{color:var(--muted);font-weight:600}
+@media(max-width:1000px),(max-height:560px){body{overflow:auto;height:auto}main{display:block}section.panel{overflow:visible!important}
+body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article{height:auto}
+body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.project-layout{display:block}
+.cad-layout>*,.project-layout>*{margin-bottom:8px}.cad-layout>.cad-stage{height:70vh}}
 </style></head><body>
 <header><div class="brand">Open-<i>JCAM</i><small>加工工作台</small></div><div id="workspace" role="navigation" aria-label="工作區"></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟模型或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,.stl,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>
 <main><div class="context"><label>機台架構<select id="machine"></select></label><label>後處理方言<select id="post"></select></label><label>工序模式<select id="op"></select></label></div>
-<p role="status" class="notice" id="status"></p><section class="panel"><nav aria-label="工作區" id="nav"></nav><article id="content"></article></section></main>
+<section class="panel"><nav aria-label="工作區" id="nav"></nav><article id="content"></article></section><footer class="statusbar"><p role="status" class="notice" id="status"></p></footer></main>
 <dialog id="dialog"><form id="edit"><h2 id="dialogtitle"></h2><div class="grid" id="fields"></div><p class="error" role="alert" id="formerror"></p><div class="row"><button type="button" id="cancel">取消</button><button class="primary">儲存項目</button></div></form></dialog>
 <!-- BUNDLE -->
 </body></html>

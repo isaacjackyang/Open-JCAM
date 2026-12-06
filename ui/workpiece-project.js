@@ -48,11 +48,13 @@ function projectButton(parent,label,fn){
   const b=el("button",label);b.type="button";parent.append(b);
   b.onclick=async()=>{try{await fn();}catch(e){note(e.message,true);}};return b;
 }
+// Stages of the header workflow: setup, tools, cad (operations in the viewport), simulation
+// (the twin in the same viewport) and nc. "operations" is the operation list and "stock" the
+// per-cut material check; both open from inside a stage.
 function switchProjectStage(stage){
-  if (stage === "simulation" && partDraft.milling_stock) {
-    stage = "cad";
-    cadTwinMode = true;
-  }
+  // The simulation stage opens with its results in the properties column.
+  if (stage === "simulation") { stage = "cad"; cadTwinMode = true; treeSelection = null; }
+  else if (stage === "cad") cadTwinMode = false;
   if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){
     cadModel=partDraft.cad??null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;
   }
@@ -72,15 +74,9 @@ function projectToolbar(host){
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) projectButton(actions, "本機工件修訂", () => projectRevisionDialog(host, bridge.content));
-  if(page===12)projectButton(actions,"儲存工件專案",async()=>{
+  projectButton(actions,"儲存工件專案",async()=>{
     const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
   });
-  const flow=el("div",undefined,"project-flow");flow.setAttribute("role","group");flow.setAttribute("aria-label","工件流程");
-  for(const [stage,title] of [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]){
-    const b=projectButton(flow,title,()=>switchProjectStage(stage));
-    b.setAttribute("aria-current",(page===12?stage==="cad":stage===projectStage)?"step":"false");
-    b.disabled=!p.operations.length && (stage==="simulation"||stage==="nc");
-  }
 }
 
 let lastProjectRevision = {id: "", number: 0};

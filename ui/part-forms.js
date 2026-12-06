@@ -1,5 +1,5 @@
 // Edit an isolated record. References are updated together after project validation.
-function partForms(host, part, button, markDirty, machineBox) {
+function partForms(host, part, button, markDirty, machineBox, keys) {
   const roles = {
     flat: "平刀",
     ball: "球刀",
@@ -99,7 +99,7 @@ function partForms(host, part, button, markDirty, machineBox) {
       }),
     },
   ];
-  for (const spec of specs) {
+  for (const spec of specs.filter(s => !keys || keys.includes(s.key))) {
     const section = el("details");
     section.append(el("summary", spec.title),settingGuide(({tools:"holder",setups:"setup",macros:"mcode"})[spec.key]));
     (spec.key === "macros" ? machineBox : host).append(section);

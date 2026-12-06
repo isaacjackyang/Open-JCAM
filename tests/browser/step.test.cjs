@@ -49,6 +49,8 @@ h.run(async ({ cleanup }) => {
   await projection.selectOption('orthographic');
   expect(await selected('STEP 原生邊')).toEqual(['Edge10', 'Edge11']);
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP1' })).toBeVisible(wait);
+  await page.getByRole('button', { name: '工序清單', exact: true }).click();
   await expect(page.getByLabel('零件名稱')).toHaveValue('drill-plate', wait);
   await btn('驗證整件').click();
   const exportNc = btn('回讀並匯出整件 NC');
@@ -80,6 +82,8 @@ h.run(async ({ cleanup }) => {
   await top();
   await pickTop(18, 28, [22, 28], span);
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP2' })).toBeVisible({ timeout: 30000 });
+  await btn('工序清單').click();
   await expect(btn('OP2')).toBeVisible({ timeout: 30000 });
   const pocket = (await save()).operations[1];
   expect(new Set(pocket.boundary_edges)).toEqual(new Set(['Edge4', 'Edge6', 'Edge8', 'Edge9']));
@@ -97,6 +101,8 @@ h.run(async ({ cleanup }) => {
   await pickTop(16, 12, [16, 12], 41);
   await top();
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP1' })).toBeVisible(wait);
+  await page.getByRole('button', { name: '工序清單', exact: true }).click();
   await expect(page.getByLabel('零件名稱')).toHaveValue('sloped-plate', wait);
   const milled = await save();
   await btn('驗證整件').click();

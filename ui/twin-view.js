@@ -73,7 +73,8 @@ function stageTabs(stage) {
     b.onclick = () => { if (cadTwinMode !== twin) { cadTwinMode = twin; render(); } };
     tabs.append(b);
   }
-  stage.prepend(tabs);
+  // In the workspace the tabs lead the viewport toolbar.
+  (stage.querySelector(":scope>.cad-actions") ?? stage).prepend(tabs);
 }
 
 // Solids as CAD faces: {id, rgb, triangles_mm}.
@@ -263,7 +264,7 @@ async function loadTwin(part, progress, nc) {
 
 function twinPanel(stage) {
   const part = partDraft, cad = part.cad ?? null;
-  stage.append(el("h2", "數位雙生模擬"));
+  stage.append(el("h2", "數位雙生模擬", "sr-only"));
   if (!part.operations.length) { stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。")); return; }
   const progressHost = el("div");
   const body = el("section", undefined, "twin-body");
@@ -298,6 +299,7 @@ function twinPanel(stage) {
       }
     };
     tools.append(load, input);
+    const toolbar = stage.querySelector(":scope>.cad-actions");
     if (part.milling_stock) {
       const restore = el("button", "改用原始毛坯");
       restore.onclick = () => {
@@ -313,7 +315,7 @@ function twinPanel(stage) {
       };
       tools.append(restore);
     }
-    stage.append(tools);
+    if (toolbar) toolbar.append(...tools.childNodes); else stage.append(tools);
   }
   async function show(nc) {
     const current = ++run;
@@ -354,7 +356,8 @@ function twinPanel(stage) {
       }
     };
     toolbar.append(open, reset, file);
-    stage.append(toolbar);
+    const shared = stage.querySelector(":scope>.cad-actions") ?? stage.querySelector(":scope>.row.actions");
+    if (shared) shared.append(...toolbar.childNodes); else stage.append(toolbar);
   }
   stage.append(progressHost, body);
   show();
@@ -380,28 +383,33 @@ function twinScene(host, part, cad, twin) {
     return point => pose(modelToMachine(point, setup));
   };
   const poseFace = (face, map) => ({...face, triangles_mm: face.triangles_mm.map(tri => tri.map(map))});
-  if (twin.replay) host.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
-  else if (twin.replayError) host.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
+  // Readouts, interference and telemetry go to the properties column; the viewport keeps its height.
+  const column = host.closest(".cad-layout")?.querySelector(":scope>.cad-inspector");
+  column?.querySelector(":scope>.twin-side")?.remove();
+  const side = column ? el("section", undefined, "twin-side") : host;
+  if (column) { side.append(el("h3", "模擬結果")); column.insertBefore(side, column.querySelector(":scope>.stage-next-row")); }
+  if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
+  else if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
-    host.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
+    side.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
   } else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") {
-    host.append(el("p", "已回讀控制器 RTCP · 三菱 M800V／M80V Type 1", "editor-hint"));
+    side.append(el("p", "已回讀控制器 RTCP · 三菱 M800V／M80V Type 1", "editor-hint"));
   } else if (twin.replay?.readback?.tcp === "fanuc_30i_type1") {
-    host.append(el("p", "已回讀控制器 RTCP · FANUC 30i Type 1", "editor-hint"));
+    side.append(el("p", "已回讀控制器 RTCP · FANUC 30i Type 1", "editor-hint"));
   } else if (twin.replay?.readback?.tcp === "siemens_840d_traori") {
-    host.append(el("p", "已回讀控制器 RTCP · Siemens 840D sl TRAORI", "editor-hint"));
+    side.append(el("p", "已回讀控制器 RTCP · Siemens 840D sl TRAORI", "editor-hint"));
   }
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;
     if (["rotary_z", "chuck"].includes(avoided?.mode) && avoided.skipped_cut_spans > 0) {
-      host.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
+      side.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
     }
     if (avoided?.recovered_cut_spans > 0)
-      host.append(el("p", uiText("{id} 已重接並保留 {count} 個進給段。",{id,count:avoided.recovered_cut_spans}), "editor-hint"));
+      side.append(el("p", uiText("{id} 已重接並保留 {count} 個進給段。",{id,count:avoided.recovered_cut_spans}), "editor-hint"));
   }
   if (voxels) {
     const bounds = millTurn ? uiText("車銑圓柱毛坯") : part.milling_stock ? uiText("承接三維剩料") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
-    host.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
+    side.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
       voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm", "editor-hint"));
   }
   const blank = millTurn ? part.machine.turn_blank : null;
@@ -411,7 +419,7 @@ function twinScene(host, part, cad, twin) {
     const face = twinRevolve("chuck-blank", [0, 0, 0], machineAxes,
       [[h, bore], [h, r], [0, r], [0, bore], [h, bore]], [168, 180, 182], 48, false);
     turnBlank = poseFace(face, point => setupToModel(work, point));
-    if (!voxels) host.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
+    if (!voxels) side.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
   }
   const issuesAt = new Map();
   for (const hit of sim.issues) { if (!issuesAt.has(hit.sample)) issuesAt.set(hit.sample, []); issuesAt.get(hit.sample).push(hit); }
@@ -608,9 +616,9 @@ function twinScene(host, part, cad, twin) {
     };
     modes.append(b);
   }
-  host.append(modes);
   const bar = el("div", undefined, "twin-controls");
   host.append(bar);
+  bar.append(modes);
   const play = el("button", "播放", "primary"), slider = el("input"), speed = el("select"), readout = el("output", undefined, "twin-readout");
   play.type = "button";
   slider.type = "range"; slider.min = 0; slider.max = trace.length - 1; slider.value = trace.length - 1;
@@ -638,7 +646,8 @@ function twinScene(host, part, cad, twin) {
   stepButton("⏭", uiText("下一條刀路"), () => go(passes[Math.min(passes.length - 1, passOf[Number(slider.value)] + 1)].first));
   passSelect.onchange = () => go(passes[Number(passSelect.value)].first);
   stepper.append(passSelect);
-  host.append(stepper, details);
+  host.append(stepper);
+  side.append(details);
   host.tabIndex = -1;
   host.addEventListener("keydown", e => {
     if (!twinDetail || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
@@ -731,7 +740,7 @@ function twinScene(host, part, cad, twin) {
   const read = cadPicker(view, twinCad, "view", [], () => {}, cadCameras.get(cad ?? twinCad)?.(), initial);
   cadCameras.set(cad ?? twinCad, read);
   const issuesBox = el("div", undefined, "twin-issues");
-  host.append(issuesBox);
+  side.append(issuesBox);
   if (sim.issues.length) {
     issuesBox.append(el("h3", "干涉"), el("p", "紅色表示該刀位發生干涉的刀把或刀具。點選可跳到該刀位。", "editor-hint"));
     for (const hit of sim.issues.slice(0, 40)) {
@@ -780,7 +789,7 @@ function twinScene(host, part, cad, twin) {
   }) : [];
   const axisIndices = millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] :
     rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
-  const showTelemetry = telemetryPanel(host, trace, axisIndices, (q, move) => {
+  const showTelemetry = telemetryPanel(side, trace, axisIndices, (q, move) => {
     const setup = setupAt(move);
     const machinePoint = rotary ? twinFrame(part.machine, rotaryTableFrame(part), q, true)(machineTip({q})) : q;
     return setup.origin_mm.map((origin, i) => machinePoint[i] - origin);

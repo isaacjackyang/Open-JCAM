@@ -101,7 +101,8 @@ function newStockPart() {
   part.operations.push({id: 'OP1', tool: tool.id, setup: part.setups[0].id, job});
   openPart(part);
 }
-function openPart(project,index=0,stage="operations"){
+// Without a stage, a form applied on the setup or tool stage reopens that stage.
+function openPart(project,index=0,stage=page===11&&(projectStage==="setup"||projectStage==="tools")?projectStage:"operations"){
   sceneMode=false;sceneSelection=null;projectStage=stage;
   carryToolpathDrafts(partDraft,project);if(stage!=="cad")treeSelection=null;
   partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
@@ -119,8 +120,53 @@ async function appendMethodToPart(job,toolId,active){
   await nativeCall("plan",draft);
   if(active() && ticket===partTicket && partPage===page)openPart(draft,draft.operations.length-1);
 }
+// Setup and tool stages: the project's machine, stock, setups and tools as forms beside the tree.
+function projectSettings(host,part,kind){
+  const msg=el("p");msg.setAttribute("role","status");
+  function button(parent,label,fn,primary=false){
+    const b=el("button",label,primary?"primary":undefined);parent.append(b);
+    b.onclick=async()=>{try{await fn()}catch(e){if(b.isConnected){msg.textContent=e.message;note(e.message,true);}}};return b;
+  }
+  const pending=()=>{partTicket++;msg.textContent="表單有未套用的修改，請儲存或取消編輯。";};
+  const next=el("div",undefined,"stage-next-row");
+  if(kind==="setup"){
+    host.append(el("h2","機台、毛坯與裝夾"),el("p","先確認機台與後處理，再設定毛坯與各裝夾的工件座標。","editor-hint"));
+    const nameLabel=el("label","零件名稱"),title=el("input");title.value=part.name;nameLabel.append(title);host.append(nameLabel);
+    title.oninput=()=>{part.name=title.value;const head=document.querySelector(".project-head h2");if(head)head.textContent=part.name;partTicket++;};
+    const names={xyz:'XYZ 三軸銑床',xyza:'XYZ + A 四軸銑床',xyzac:'XYZ + A/C 雙轉台銑床',xyzc:'XYZC 車銑複合機'};
+    const machineBox=el("details");machineBox.open=true;machineBox.append(el("summary","零件機台與後處理"),settingGuide("machine"));host.append(machineBox);
+    machineBox.append(uiVerbatim(el("p",(part.machine_profile_name?part.machine_profile_name+" · ":"")+uiText(names[part.machine.model]))));
+    button(machineBox,"管理機台設定檔",()=>gotoPage(13));
+    const postLabel=el("label","整件後處理"),post=el("select");postLabel.append(post);machineBox.append(postLabel);
+    choices(post,{linuxcnc:"LinuxCNC",siemens:"Siemens",fanuc:"FANUC",mitsubishi:"三菱",grbl:"GRBL"},projectPost(part));
+    post.onchange=()=>{part.project_post=post.value;for(const o of part.operations)o.job.post=post.value;openPart(part,partSelected,"setup");};
+    timingSettings(machineBox,part,button);
+    const stock=boxStockForm(host,part,()=>partTicket++,()=>{});stock.section.open=true;
+    partForms(host,part,button,pending,machineBox,["setups","macros"]);
+    button(next,"下一步：刀具",()=>switchProjectStage("tools"),true);
+  }else{
+    host.append(el("h2","專案刀庫"),el("p","刀具的實際尺寸、刀柄與壽命決定刀路、碰撞檢查與換刀。","editor-hint"));
+    const roles={flat:"平刀",ball:"球刀",form:"成形刀",drill:"鑽刀",turn:"車刀",live_axial:"軸向動力刀",live_radial:"徑向動力刀"};
+    const table=el("table",undefined,"project-tools"),head=el("tr");
+    for(const t of ["刀具","刀位","刀具類型","刀徑 mm","伸出量 mm","可用壽命 min","工序"])head.append(el("th",t));table.append(head);
+    for(const tool of part.tools){
+      const row=el("tr"),uses=part.operations.filter(o=>o.tool===tool.id).map(o=>o.id).join(", ");
+      row.append(uiVerbatim(el("td",tool.id)),el("td",String(tool.slot)),el("td",roles[tool.role]??tool.role),el("td",String(tool.diameter_mm)),el("td",String(tool.stickout_mm??"")),el("td",tool.remaining_min===undefined?"—":String(tool.remaining_min)),uiVerbatim(el("td",uses||"—")));
+      table.append(row);
+    }
+    host.append(table);
+    const capacity=el("div");
+    partForms(host,part,button,pending,capacity,["tools"]);
+    host.append(capacity);
+    host.querySelector("details")?.setAttribute("open","");
+    button(next,"下一步：建立工序",()=>switchProjectStage("cad"),true);
+  }
+  host.append(msg,next);
+}
 function partPanel(host){
-  const part=partDraft;let op=part.operations[partSelected],report=null,twin=null;
+  const part=partDraft;
+  if(projectStage==="setup"||projectStage==="tools"){projectSettings(host,part,projectStage);return;}
+  let op=part.operations[partSelected],report=null,twin=null;
   const title=el('input');title.value=part.name;title.setAttribute('aria-label','零件名稱');
   const bar=el('div',undefined,'row actions'),msg=el('p');
   const names={xyz:'XYZ 三軸銑床',xyza:'XYZ + A 四軸銑床',xyzac:'XYZ + A/C 雙轉台銑床',xyzc:'XYZC 車銑複合機'};
@@ -211,8 +257,8 @@ function partPanel(host){
   simMode.onchange=()=>{materialRequest++;materialView?.dispose();materialView=null;material.replaceChildren();};
   const materialButton=button(bar,'逐刀去料與清角檢查',inspect);materialButton.id='inspect-stock';
   const plot=el('section');
-  if(projectStage==="simulation" || projectStage==="nc"){
-    const isSim=projectStage==="simulation";
+  if(projectStage==="stock" || projectStage==="nc"){
+    const isSim=projectStage==="stock";
     const stockSection=stockForm.section;
     host.replaceChildren(el("h2",isSim?"工件切削模擬":"整件 G code"),bar,msg);
     if(isSim){
@@ -260,7 +306,7 @@ function partPanel(host){
   if(part.cad){
     cadActiveSetup=op.setup;
     const cad=part.cad,mode=cadModes[op.job.method];
-    button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;page=12;render();});
+    button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{treeSelection=null;cadTwinMode=false;cadModel=cad;projectStage="cad";page=12;render();});
     if(op.job.method === "native_ball_uv") {
       button(edits, "到工作台重新準備原生面刀路", () => {
         openPart(part, partSelected, "cad");

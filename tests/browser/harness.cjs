@@ -91,6 +91,18 @@ async function newPage(browser, options = {}) {
   return page;
 }
 
+/** Clicks a header workflow stage: 設定, 刀具, 工序, 模擬 or 輸出 (or their translations). */
+function stage(page, name) {
+  return page.locator("#workspace .ws-flow").getByRole("button", { name, exact: true }).click();
+}
+
+/** Opens a page from the header menu of machine resources and advanced tools. */
+async function menu(page, name) {
+  const more = page.locator("#workspace .ws-more");
+  if (!(await more.evaluate((d) => d.open))) await more.locator("summary").click();
+  await more.getByRole("button", { name, exact: true }).click();
+}
+
 /** Clicks the control that starts a download; resolves the downloaded bytes. */
 async function download(page, click) {
   const [item] = await Promise.all([page.waitForEvent('download'), click()]);
@@ -122,5 +134,5 @@ function run(main) {
 
 module.exports = {
   ROOT, ENGINE, expect, fixture, example, readJson, sha256, tempDir, engine, serve, staticServer, launch, newPage,
-  download, file, assert, run, fs, path,
+  download, file, assert, run, fs, path, stage, menu,
 };

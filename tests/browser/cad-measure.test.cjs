@@ -75,6 +75,8 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('自裝夾 Z0 量至刀尖的深度 mm').fill('4');
   await page.getByLabel('STEP 原生邊').selectOption(['H1', 'H2']);
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP1' })).toBeVisible();
+  await btn('工序清單').click();
   await expect(btn('OP1')).toBeVisible();
   await expect(undo).toBeEnabled();
   await expect(redo).toBeDisabled();

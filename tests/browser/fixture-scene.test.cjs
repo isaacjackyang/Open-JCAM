@@ -70,9 +70,10 @@ h.run(async ({ cleanup }) => {
   await btn('套用避讓設定').click();
   await btn('預覽治具避讓刀路').click();
   await expect(page.getByText('黃色為避讓段。', { exact: false })).toContainText(/側繞 [1-9][0-9]* 段/);
-  await btn('切削模擬').click();
+  await h.stage(page, '模擬');
+  await btn('毛坯去料與清角檢查').click();
   await expect(page.locator('#material-inspection canvas').first()).toBeVisible();
-  await btn('輸出 G code').click();
+  await h.stage(page, '輸出');
   await expect(btn('回讀並匯出整件 NC')).toBeEnabled();
   const nc = String(await h.download(page, () => btn('回讀並匯出整件 NC').click()));
   h.assert(nc.includes('G1') && nc.includes('Y-11.'), 'the detour leaves the clamp');

@@ -331,18 +331,33 @@ function cadWorkFrame(cad) {
 }
 const cadSelections = new WeakMap();
 const cadCameras = new WeakMap();
+// Methods listed under their family (2.5D, holes, roughing, surfaces, multi-axis, turning).
+function groupedMethodChoices(select, keys, current) {
+  select.replaceChildren();
+  const groups = new Map();
+  for (const k of keys) {
+    const spec = CAM_METHODS.methods[k];
+    if (!groups.has(spec.family)) {
+      const g = document.createElement("optgroup");
+      g.label = CAM_METHODS.families[spec.family - 1] ?? "";
+      groups.set(spec.family, g);
+      select.append(g);
+    }
+    const o = el("option", spec.label);
+    o.value = k;
+    groups.get(spec.family).append(o);
+  }
+  select.value = keys.includes(current) ? current : keys[0];
+}
 function cadWorkspace(host) {
+  // Viewport commands sit on top of the viewport column; the page itself does not scroll.
   const toolbarMain=el("div",undefined,"row cad-actions");
-  host.append(toolbarMain);
   const managed=!!partDraft.tool_library_name;
   const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
-  noModel.onclick=()=>{try{if(managed){switchProjectStage("operations");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
+  noModel.onclick=()=>{try{if(managed){switchProjectStage("setup");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
   const stl=el("label","STL 單位"),unit=el("select");choices(unit,{mm:"毫米",inch:"英吋"},cadStlUnit);unit.setAttribute("aria-label","STL 長度單位");unit.onchange=()=>{cadStlUnit=unit.value;};stl.append(unit);stl.className="stl-unit";
-  const library=el("button","工法庫");library.onclick=()=>partDraft.machine.model==="xyzc"?openMethod("turn_face"):gotoPage(10);
-  const manage=el("button",managed?"管理機台設定檔":preferredMachine()?.name || "選擇加工機台");
-  manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
-  host.append(layout);layout.append(stage,inspector);host=inspector;
+  host.append(layout);layout.append(stage,inspector);stage.append(toolbarMain);host=inspector;
   const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
   switcher.setAttribute("aria-pressed",String(sceneMode));
   cadActiveSetup=null;
@@ -374,11 +389,18 @@ function cadWorkspace(host) {
     file.value = "";
   };
   drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
-  toolbarMain.append(drop,noModel,library,manage);
-  if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
+  toolbarMain.append(noModel,drop);
+  // Simulation keeps only the viewport tabs and its own commands; without a model, start from stock.
+  noModel.hidden=!!cadModel;
+  if(cadTwinMode&&!sceneMode)for(const b of toolbarMain.children)b.hidden=true;
+  if(treeItem){toolpathEditor(stage,inspector,treeItem);if(projectGuide)inspector.append(projectGuide);return;}
   if(cadTwinMode){
-    twinPanel(stage);stageTabs(stage);
     inspector.append(el("h2","數位雙生模擬"),el("p","在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。","editor-hint"));
+    twinPanel(stage);stageTabs(stage);
+    const next=el("div",undefined,"stage-next-row");inspector.append(next);
+    projectButton(next,"毛坯去料與清角檢查",()=>switchProjectStage("stock"));
+    projectButton(next,"下一步：輸出 NC",()=>switchProjectStage("nc")).className="primary";
+    if(projectGuide)inspector.append(projectGuide);
     return;
   }
   stageTabs(stage);
@@ -421,8 +443,11 @@ function cadWorkspace(host) {
   const cad = cadModel;
   if (!cad) {
     const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);if(managed){partDraft.cad=cadModel;partTicket++;}cadRevision++;render();};
-    stage.append(el("p","開啟模型以選取加工面或邊。"),sample);
-    if(managed)projectButton(stage,"從工法庫建立工序",()=>openMethod(partDraft.machine.model==="xyzc"?"turn_face":"slot"));
+    const empty=el("div",undefined,"stage-empty");stage.append(empty);
+    const open=el("button","開啟 STEP / IGES / STL 檔","primary");open.onclick=()=>file.click();
+    empty.append(el("p","開啟模型以選取加工面或邊，或拖入 .step、.igs、.stl。"),open,sample);
+    if(managed)projectButton(empty,"從工法庫建立工序",()=>openMethod(partDraft.machine.model==="xyzc"?"turn_face":"slot"));
+    if(projectGuide)inspector.append(projectGuide);
     return;
   }
   host.append(
@@ -453,12 +478,9 @@ function cadWorkspace(host) {
       : { new: "新建銑削零件" },
     managed?"append":matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
   );
-  choices(
+  groupedMethodChoices(
     method,
-    Object.fromEntries(
-      Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac"))
-        .map((k) => [k, CAM_METHODS.methods[k].label]),
-    ),
+    Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac")),
     cadSelections.get(cad)?.method ?? "mesh_radial",
   );
   const machineSummary=el("p");
@@ -519,6 +541,7 @@ function cadWorkspace(host) {
   stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,progressHost,status);
   if (partDraft.machine.model !== "xyzc")
     cadFeaturePanel(host, cad, {fresh: () => target.value === "new", setup: () => setup.value, managed});
+  if(projectGuide)host.append(projectGuide);
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],
@@ -671,7 +694,8 @@ function cadWorkspace(host) {
       catch (e) { progress.fail(); throw e; }
       if (create.isConnected && revision === cadRevision && version === epoch) {
         cadSelections.delete(cad);
-        openPart(part, part.operations.length - 1);
+        treeSelection = {kind: "op", index: part.operations.length - 1};
+        openPart(part, part.operations.length - 1, "cad");
         note(
           "已從 " +
             cad.source +
