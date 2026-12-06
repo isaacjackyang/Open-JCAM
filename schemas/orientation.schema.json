@@ -26,6 +26,13 @@
       "maximum": 45,
       "default": 0
     },
+    "lead_reference": {
+      "enum": [
+        "scan",
+        "travel"
+      ],
+      "default": "scan"
+    },
     "side_deg": {
       "type": "number",
       "minimum": -45,

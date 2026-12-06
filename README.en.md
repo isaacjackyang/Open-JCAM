@@ -435,6 +435,7 @@ Open "Five-axis surfacing" to work with the double-curvature test piece directly
 | Setting | Default | Behavior |
 |---|---:|---|
 | lead_deg | 0° | Lead angle in the local tangent plane, with the direction of travel as the positive pass axis; range −45 to 45° |
+| lead_reference | scan | `scan` leans along the positive pass axis, the same both ways; `travel` makes lead and side tilt follow the direction of each cut, so both ways lead. `toolpath-report` on a five-axis surface project reports the lead, side tilt and tilt achieved, the poses held by the tilt limit, axis changes while cutting, the ball's allowance and the shank and holder clearance |
 | side_deg | 0° | Side tilt about the cross product of the upward normal and the direction of travel; range −45 to 45° |
 | max_tilt_deg | 60° | Limits the total tilt of the tool axis from workpiece +Z; 0° locks a vertical ball tool; maximum 75° |
 | max_rotary_step_deg | 45° | Prevents A or C from jumping more than this between adjacent kinematic samples; range 0.01 to 180°. The start orientation is given at the first position, and positioning before the start must be planned separately |

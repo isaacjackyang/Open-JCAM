@@ -164,6 +164,10 @@ pub fn report(input: &Value) -> Result<Value> {
         Some(job) => (job, input["stock_mm"].as_f64().unwrap_or(0.5)),
         None => (input, 0.5),
     };
+    // An orientation project (a ball surface pass with tool axes): the tool axis report.
+    if job.get("surface").is_some() && job.get("pivot_mm").is_some() && job.get("method").is_none() {
+        return Ok(json!({"axis": crate::orient::axis_report(job)?}));
+    }
     let previous: Vec<&Value> = input.get("previous").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
     let plan = methods::plan(job)?;
     let moves = plan["moves"].as_array().ok_or("plan has no moves")?;
