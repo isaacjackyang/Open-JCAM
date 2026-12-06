@@ -1256,6 +1256,65 @@ def swept_collision(ctx, u, v, a, b, pivot, depth, pad):
     )
 
 
+
+
+def with_item(ctx, items, at, value):
+    out = []
+    for i in ctx.steps(len(items)):
+        out.append(value if i == at else items[i])
+    return out
+
+def swept_check(ctx, u, v, a, b, pivot, depth, pad, near):
+    # Like swept_collision, with the clearance kept: [state, gap], gap a lower bound of the
+    # distance over the segment and state 0 clear (gap > near), 1 near, 2 undecided (the
+    # bounds still overlap where subdivision stops, without a sample in contact), 3 collision.
+    m = [
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+        (a[2] + b[2]) / 2,
+        (a[3] + b[3]) / 2,
+        (a[4] + b[4]) / 2,
+    ]
+    x = rotated_box(ctx, u, m, pivot)
+    y = rotated_box(ctx, v, m, pivot)
+    margin = swept_pad(u, a, b, pivot) + swept_pad(v, a, b, pivot) + 0.000001 + pad
+    contact = True
+    fu = ctx.getv(u, "axis_factors", linear_frame(u["frame"], "moving_spindle"))
+    fv = ctx.getv(v, "axis_factors", linear_frame(v["frame"], "moving_spindle"))
+    translation2 = 0
+    bound = -1e20
+    for k in ctx.steps(3):
+        gap = max(y[0][k] - x[1][k], x[0][k] - y[1][k])
+        if gap > 0:
+            contact = False
+        linear = abs((b[k] - a[k]) * (fu[k] - fv[k])) / 2
+        translation2 = translation2 + linear * linear
+        bound = max(bound, gap - margin - linear)
+    hu = ctx.getv(u, "convex_vertices_mm", [])
+    hv = ctx.getv(v, "convex_vertices_mm", [])
+    if len(hu) > 0 or len(hv) > 0:
+        needed = margin + sqrt(translation2)
+        gap = hull_gap(
+            ctx,
+            transformed_vertices(ctx, u, m, pivot, hu),
+            transformed_vertices(ctx, v, m, pivot, hv),
+            needed + near,
+        )
+        bound = max(bound, gap - needed)
+        if gap > 0.000001:
+            contact = False
+    if bound > near:
+        return [0, bound]
+    if contact:
+        return [3, 0]
+    if depth >= 10:
+        return [1 if bound > 0 else 2, max(bound, 0)]
+    first = swept_check(ctx, u, v, a, m, pivot, depth + 1, pad, near)
+    if first[0] == 3:
+        return first
+    second = swept_check(ctx, u, v, m, b, pivot, depth + 1, pad, near)
+    return [max(first[0], second[0]), min(first[1], second[1])]
+
 def collision_coverage(ctx, part, reports):
     machine = part["machine"]
     bodies = machine["bodies"]
@@ -1355,6 +1414,12 @@ def check_twin_from(ctx, part, reports, trace, initial):
     coverage = collision_coverage(ctx, part, reports)
     bodies = resolved
     limits = machine["limits"]
+    near = ctx.getv(machine, "near_mm", -1)
+    axis_names = ["X", "Y", "Z", "A", "C"]
+    gaps = []
+    for j in ctx.steps(len(pairs)):
+        gaps.append(1e20)
+    close = []
     issues = []
     last = initial
     for i in ctx.steps(len(trace)):
@@ -1364,11 +1429,13 @@ def check_twin_from(ctx, part, reports, trace, initial):
         tcp_pad = ctx.getv(rec, "rtcp_tolerance_mm", 0)
         for k in ctx.steps(5):
             pad = max(arc_pad,tcp_pad) if k < 2 else tcp_pad if k == 2 else 0
-            require(
-                limits[k][0] + pad <= q[k] <= limits[k][1] - pad
-                and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad),
-                "machine travel exceeded",
-            )
+            inside = limits[k][0] + pad <= q[k] <= limits[k][1] - pad and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad)
+            if near >= 0 and not inside:
+                # Verification mode lists the move and the axis instead of stopping at the first.
+                issues.append({"op": rec["op"], "source": rec["source"], "sample": i, "axis": axis_names[k], "state": "overtravel"})
+                require(len(issues) <= 1000, "too many overlapping enclosures")
+            else:
+                require(inside, "machine travel exceeded")
         if rec["kind"] == "begin":
             t = ctx.lookup(part["tools"], rec["tool"])
             stick = t["stickout_mm"]
@@ -1419,20 +1486,37 @@ def check_twin_from(ctx, part, reports, trace, initial):
                 else ctx.lookup(bodies, pair[1])
             )
             margin = max(arc_pad,tcp_pad)
-            hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, margin)
-            if not hit and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
-                hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin)
-            if hit:
-                issues.append(
-                    {
-                        "op": rec["op"],
-                        "source": rec["source"],
-                        "sample": i,
-                        "pair": pair,
-                    }
-                )
-                require(len(issues) <= 1000, "too many overlapping enclosures")
+            if near >= 0:
+                verdict = swept_check(ctx, u, v, last, q, machine["pivot_mm"], 0, margin, near)
+                if verdict[0] < 3 and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
+                    back = swept_check(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin, near)
+                    verdict = [max(verdict[0], back[0]), min(verdict[1], back[1])]
+                gaps = with_item(ctx, gaps, j, min(gaps[j], verdict[1]))
+                if verdict[0] >= 2:
+                    issues.append({"op": rec["op"], "source": rec["source"], "sample": i, "pair": pair, "state": "collision" if verdict[0] == 3 else "undecided"})
+                    require(len(issues) <= 1000, "too many overlapping enclosures")
+                elif verdict[0] == 1 and len(close) < 1000:
+                    close.append({"op": rec["op"], "source": rec["source"], "sample": i, "pair": pair, "gap_mm": verdict[1]})
+            else:
+                hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, margin)
+                if not hit and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
+                    hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin)
+                if hit:
+                    issues.append(
+                        {
+                            "op": rec["op"],
+                            "source": rec["source"],
+                            "sample": i,
+                            "pair": pair,
+                        }
+                    )
+                    require(len(issues) <= 1000, "too many overlapping enclosures")
         last = q
+    if near >= 0:
+        clearance = []
+        for j in ctx.steps(len(pairs)):
+            clearance.append({"pair": pairs[j], "min_gap_mm": gaps[j]})
+        coverage = ctx.overlay(coverage, {"near_mm": near, "clearance": clearance, "near": close})
     turning = []
     blank = ctx.getv(machine, "turn_blank", {})
     if ctx.getv(blank, "axial_bins", 0) > 0:

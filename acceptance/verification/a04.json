@@ -1,0 +1,274 @@
+{
+ "basis": "A04 (SDD §12 G7): singularity, unreachable poses, rapids through material and a holder striking a fixture within a move each report the move and the reason, and a legal cut raises no holder collision. machine.near_mm switches the machine twin to verification mode: each configured pair is swept with its clearance kept (a lower bound of the distance over the move, refined by subdividing the move while the bound is below near_mm), moves are classed as collision (the bodies overlap at a sample), undecided (the bounds still overlap where subdivision stops, without a sample in contact) or near (closer than near_mm), coverage lists the least clearance of every pair and the near moves, and moves past the machine travel are listed with their axis instead of stopping the run.",
+ "cases": [
+  {
+   "id": "singularity-reject",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/singular.orient.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/ac_post",
+      "value": {
+       "singularity_policy": "reject"
+      }
+     }
+    ]
+   },
+   "error": "pose 11: cut turns C within 2 deg of the C-axis singularity",
+   "note": "A five-axis ball pass whose axis crosses the C-axis pole: with the reject policy the post names the pose and the reason."
+  },
+  {
+   "id": "singularity-report",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/singular.orient.json"
+   },
+   "expect": [
+    {
+     "path": "/readback/motion_limits/singularity_cone_deg",
+     "equals": 2.0
+    },
+    {
+     "path": "/readback/motion_limits/singular_cut_blocks",
+     "min": 1
+    }
+   ],
+   "note": "With the default policy the NC is written and its readback counts the cut blocks inside the 2 degree cone."
+  },
+  {
+   "id": "overtravel",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/verification/clamp.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/machine/bodies/0/max_mm/2",
+      "value": 10
+     },
+     {
+      "op": "set",
+      "path": "/machine/limits/0",
+      "value": [
+       -200,
+       40
+      ]
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/issues/0/state",
+     "equals": "overtravel"
+    },
+    {
+     "path": "/issues/0/axis",
+     "equals": "X"
+    },
+    {
+     "path": "/issues/0/op",
+     "equals": "drill"
+    },
+    {
+     "path": "/issues/0/source",
+     "equals": 3
+    }
+   ],
+   "note": "X travel ends at 40 mm and the second hole is at 50: in verification mode (near_mm set) every move past the limit is listed with its operation, move and axis, starting with the rapid to the second hole."
+  },
+  {
+   "id": "overtravel-stops",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/verification/clamp.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/machine/bodies/0/max_mm/2",
+      "value": 10
+     },
+     {
+      "op": "set",
+      "path": "/machine/limits/0",
+      "value": [
+       -200,
+       40
+      ]
+     },
+     {
+      "op": "remove",
+      "path": "/machine/near_mm"
+     }
+    ]
+   },
+   "error": "machine travel exceeded",
+   "note": "Without near_mm the simulation stops at the first move past the limit, as before."
+  },
+  {
+   "id": "rapid-into-stock",
+   "command": "simulate",
+   "before": [
+    {
+     "args": [
+      "import-stl",
+      "$root/examples/TEST.stl"
+     ]
+    }
+   ],
+   "input": {
+    "$file": "acceptance/inputs/verification/rapid.part.json"
+   },
+   "expect": [
+    {
+     "path": "/mesh_stock/rapid_into_stock/op",
+     "equals": "slot"
+    },
+    {
+     "path": "/mesh_stock/rapid_into_stock/sample",
+     "equals": 2
+    }
+   ],
+   "note": "The slot's rapids run 4 mm above the part, but the stock top is at 10 mm: the Z-map replay names the operation and the first sample where a rapid removes stock."
+  },
+  {
+   "id": "rapid-clear",
+   "command": "simulate",
+   "before": [
+    {
+     "args": [
+      "import-stl",
+      "$root/examples/TEST.stl"
+     ]
+    }
+   ],
+   "input": {
+    "$file": "acceptance/inputs/verification/rapid.part.json",
+    "patch": [
+     {
+      "op": "remove",
+      "path": "/inspection_stock"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/mesh_stock/rapid_into_stock",
+     "equals": null
+    }
+   ],
+   "note": "With the stock top on the part the same rapids stay in the air."
+  },
+  {
+   "id": "holder-mid-segment",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/verification/clamp.part.json"
+   },
+   "expect": [
+    {
+     "path": "/issues/0/state",
+     "equals": "collision"
+    },
+    {
+     "path": "/issues/0/pair",
+     "equals": [
+      "holder",
+      "clamp"
+     ]
+    },
+    {
+     "path": "/issues/0/source",
+     "equals": 3
+    },
+    {
+     "path": "/issues/1/pair",
+     "equals": [
+      "shank",
+      "clamp"
+     ]
+    },
+    {
+     "path": "/coverage/clearance/0/min_gap_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "A 25 mm clamp between two holes 3 mm below the holder's travel height: the rapid from one hole to the other (move 3) sweeps holder and shank through the clamp, though both ends of the move are clear."
+  },
+  {
+   "id": "legal-cut",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/verification/clamp.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/machine/bodies/0/max_mm/2",
+      "value": 10
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/issues",
+     "equals": []
+    },
+    {
+     "path": "/coverage/near/0/pair",
+     "equals": [
+      "shank",
+      "clamp"
+     ]
+    },
+    {
+     "path": "/coverage/near/0/gap_mm",
+     "near": 1.0,
+     "tol": 1e-05
+    },
+    {
+     "path": "/coverage/clearance/0/min_gap_mm",
+     "near": 7.0,
+     "tol": 1e-05
+    },
+    {
+     "path": "/coverage/clearance/1/min_gap_mm",
+     "near": 1.0,
+     "tol": 1e-05
+    }
+   ],
+   "note": "A 10 mm clamp: no collision; the shank passes 1 mm over it, within near_mm 2, and is listed as near. The holder keeps 7 mm."
+  },
+  {
+   "id": "legacy-issues",
+   "command": "simulate",
+   "input": {
+    "$file": "acceptance/inputs/verification/clamp.part.json",
+    "patch": [
+     {
+      "op": "remove",
+      "path": "/machine/near_mm"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/issues/0/pair",
+     "equals": [
+      "holder",
+      "clamp"
+     ]
+    },
+    {
+     "path": "/issues/0/source",
+     "equals": 3
+    },
+    {
+     "path": "/coverage/near_mm",
+     "exists": false
+    }
+   ],
+   "note": "Without near_mm the twin reports the same collisions in the earlier form."
+  }
+ ]
+}

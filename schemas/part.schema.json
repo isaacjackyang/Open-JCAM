@@ -775,6 +775,11 @@
           "minItems": 0,
           "maxItems": 256
         },
+        "near_mm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
         "fixture_clearance_bodies": {
           "type": "array",
           "items": {"type":"string", "minLength":1},
