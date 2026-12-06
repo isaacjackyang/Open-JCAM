@@ -2309,5 +2309,10 @@
   "讀取曲面網格": "Reading surface mesh",
   "讀取檔案": "Reading file",
   "輸出曲面網格": "Writing surface mesh",
-  "轉換 CAD 實體": "Transferring CAD solids"
+  "轉換 CAD 實體": "Transferring CAD solids",
+  "刀具避讓側": "Tool clearance side",
+  "刀尖置於稜邊": "Tip on the edge",
+  "偏向路徑左側": "Left of the path",
+  "偏向路徑右側": "Right of the path",
+  "刀尖偏移 (mm)": "Tip offset (mm)"
 }

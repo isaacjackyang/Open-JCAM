@@ -240,6 +240,9 @@ pub fn report(input: &Value) -> Result<Value> {
     if matches!(job["method"].as_str(), Some("helix_bore" | "thread_mill")) {
         out["hole"] = hole_report(job, moves);
     }
+    if matches!(job["method"].as_str(), Some("chamfer" | "deburr")) {
+        out["edge"] = edge_report(job, moves)?;
+    }
     if let (Some(z), Some((v0, want))) = (zmap, before) {
         let a = z.dx * z.dx;
         let (mut gouge, mut left, mut v1): (f64, f64, f64) = (0.0, 0.0, 0.0);
@@ -513,4 +516,196 @@ fn hole_report(job: &Value, moves: &[Value]) -> Value {
         "pilot_exit_deg": exit,
         "retract_offset_mm": retract,
     })
+}
+
+/// Chamfer measurement of an edge method. The cone (included angle from the job) cuts the top
+/// face z = 0 inside a disc of radius -z tan(angle/2) round its axis; the material lies on the
+/// side of the edge path away from `air_side` (left of the path when the tool is centred), and
+/// inside a closed path. Reports the chamfer width the cutter leaves along the straight parts
+/// of the edge, the target width (less the allowance), and for a closed edge how far the cut
+/// reaches past the target on the top face and how much of the target band it leaves. The tip
+/// clearance is how far the tip stays off the edge on the free side (0 on the edge, negative
+/// in the material); an entry that comes down on the material reports how deep into it.
+fn edge_report(job: &Value, moves: &[Value]) -> Result<Value> {
+    let p = &job["parameters"];
+    let path: Vec<[f64; 2]> = p["path"].as_array().ok_or("missing edge path")?.iter()
+        .map(|q| [q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0)]).collect();
+    let tan = (p["angle"].as_f64().ok_or("missing angle")?.to_radians() / 2.0).tan();
+    let half = (p["angle"].as_f64().unwrap().to_radians() / 2.0).cos();
+    let target = p["bevel"].as_f64().ok_or("missing bevel")? - p.get("allow").and_then(Value::as_f64).unwrap_or(0.0) / half;
+    let right = p.get("air_side").and_then(Value::as_str) == Some("right");
+    let closed = path.len() > 3 && (path[0][0] - path[path.len() - 1][0]).hypot(path[0][1] - path[path.len() - 1][1]) < 1e-9;
+    // Signed distance from the material: positive on the free side.
+    let segments: Vec<([f64; 2], [f64; 2])> = path.windows(2).map(|w| (w[0], w[1])).collect();
+    let near = |q: [f64; 2]| -> (f64, usize) {
+        let mut best = (f64::INFINITY, 0);
+        for (k, (a, b)) in segments.iter().enumerate() {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let t = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-18)).clamp(0.0, 1.0);
+            let dist = (q[0] - a[0] - t * d[0]).hypot(q[1] - a[1] - t * d[1]);
+            if dist < best.0 {
+                best = (dist, k);
+            }
+        }
+        best
+    };
+    let inside = |q: [f64; 2]| {
+        let mut odd = false;
+        for (a, b) in &segments {
+            if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) {
+                odd = !odd;
+            }
+        }
+        odd
+    };
+    let area: f64 = segments.iter().map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>() / 2.0;
+    // A closed edge whose free side faces out has its material inside.
+    let material_inside = closed && ((area > 0.0) == right || p.get("air_side").and_then(Value::as_str).unwrap_or("center") == "center");
+    let free = |q: [f64; 2]| -> f64 {
+        let (d, k) = near(q);
+        if closed {
+            return if inside(q) == material_inside { -d } else { d };
+        }
+        let (a, b) = segments[k];
+        let cross = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+        // Material on the left of the path unless the tool moves left of it.
+        let left_material = right || p.get("air_side").and_then(Value::as_str).unwrap_or("center") == "center";
+        if (cross > 0.0) == left_material { -d } else { d }
+    };
+    // Cone positions below the top face, every 0.02 mm along entry and cut moves.
+    let mut discs: Vec<[f64; 3]> = Vec::new();
+    let (mut tip, mut plunge) = (f64::INFINITY, 0.0f64);
+    let mut last: Option<P> = None;
+    for m in moves {
+        let Some(b) = point(m) else { continue };
+        let kind = m["kind"].as_str().unwrap_or("");
+        if let (Some(a), true) = (last, matches!(kind, "cut" | "entry")) {
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / 0.02).ceil().max(1.0) as usize;
+            for i in 0..=n {
+                let t = i as f64 / n as f64;
+                let q = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+                if q[2] < 0.0 {
+                    discs.push([q[0], q[1], -q[2] * tan]);
+                    tip = tip.min(free([q[0], q[1]]));
+                }
+            }
+            if kind == "entry" && b[2] < 0.0 {
+                plunge = plunge.max(-b[2] * tan - free([b[0], b[1]]));
+            }
+        }
+        last = Some(b);
+    }
+    let rmax = discs.iter().map(|d| d[2]).fold(0.0, f64::max).max(1e-3);
+    let mut cells: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    let cell = |x: f64, y: f64| ((x / rmax).floor() as i64, (y / rmax).floor() as i64);
+    for (k, d) in discs.iter().enumerate() {
+        cells.entry(cell(d[0], d[1])).or_default().push(k);
+    }
+    let around = |q: [f64; 2], reach: i64, f: &mut dyn FnMut(&[f64; 3])| {
+        let (i, j) = cell(q[0], q[1]);
+        for di in -reach..=reach {
+            for dj in -reach..=reach {
+                for &k in cells.get(&(i + di, j + dj)).map(Vec::as_slice).unwrap_or(&[]) {
+                    f(&discs[k]);
+                }
+            }
+        }
+    };
+    // Chamfer width along the straight parts: how far into the material, square to the edge,
+    // the discs reach from each edge point.
+    let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+    for (k, (a, b)) in segments.iter().enumerate() {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].hypot(d[1]);
+        let margin = 2.0 * rmax + 0.1;
+        if len <= 2.0 * margin {
+            continue;
+        }
+        let t = [d[0] / len, d[1] / len];
+        let mid = [a[0] + 0.5 * d[0], a[1] + 0.5 * d[1]];
+        let left = [-t[1], t[0]];
+        let inward = if free([mid[0] + 1e-3 * left[0], mid[1] + 1e-3 * left[1]]) < 0.0 { left } else { [t[1], -t[0]] };
+        let n = ((len - 2.0 * margin) / 0.05).ceil() as usize;
+        for i in 0..=n {
+            let s = margin + (len - 2.0 * margin) * i as f64 / n as f64;
+            let e = [a[0] + s * t[0], a[1] + s * t[1]];
+            // The cut part of the ray that starts at the edge: discs met further in, past an
+            // uncut gap, belong to another side.
+            let mut spans: Vec<(f64, f64)> = Vec::new();
+            around(e, 2, &mut |c| {
+                let w = [e[0] - c[0], e[1] - c[1]];
+                let wm = w[0] * inward[0] + w[1] * inward[1];
+                let disc = wm * wm - (w[0] * w[0] + w[1] * w[1]) + c[2] * c[2];
+                if disc >= 0.0 && -wm + disc.sqrt() > 0.0 {
+                    spans.push((-wm - disc.sqrt(), -wm + disc.sqrt()));
+                }
+            });
+            spans.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut leg = 0.0f64;
+            for (from, to) in spans {
+                if from > leg + 1e-9 {
+                    break;
+                }
+                leg = leg.max(to);
+            }
+            // Only the part of the ray nearest this side of the edge counts: past it the cut
+            // belongs to the chamfer of a neighbouring side.
+            let own = |s: f64| near([e[0] + s * inward[0], e[1] + s * inward[1]]).1 == k;
+            if leg > target && !own(leg) {
+                let (mut inn, mut out) = (0.0, leg);
+                for _ in 0..40 {
+                    let mid = 0.5 * (inn + out);
+                    if own(mid) { inn = mid } else { out = mid }
+                }
+                leg = inn.max(target.min(leg));
+            }
+            lo = lo.min(leg);
+            hi = hi.max(leg);
+        }
+    }
+    let mut out = json!({
+        "target_mm": target,
+        "chamfer_min_mm": if lo.is_finite() { lo } else { 0.0 },
+        "chamfer_max_mm": hi,
+        "tip_clearance_mm": if tip.is_finite() { tip + 0.0 } else { 0.0 },
+        "entry_in_material_mm": plunge.max(0.0),
+    });
+    if closed {
+        // The top face of the material on a grid: cut points past the target band, and points
+        // of the band left uncut.
+        let g = (target / 10.0).clamp(0.005, 0.05);
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for q in &path {
+            x0 = x0.min(q[0]);
+            y0 = y0.min(q[1]);
+            x1 = x1.max(q[0]);
+            y1 = y1.max(q[1]);
+        }
+        // Inside the edge, or round it by the cone's reach for an edge with material outside.
+        let pad = rmax + target;
+        let (x0, y0, x1, y1) = (x0 - pad, y0 - pad, x1 + pad, y1 + pad);
+        let (nx, ny) = (((x1 - x0) / g).ceil() as usize, ((y1 - y0) / g).ceil() as usize);
+        let rows = crate::meshcam::par_map(ny, |j| {
+            let (mut over, mut short) = (0.0f64, 0.0f64);
+            for i in 0..nx {
+                let q = [x0 + (i as f64 + 0.5) * g, y0 + (j as f64 + 0.5) * g];
+                let d = -free(q);
+                if d <= 0.0 {
+                    continue;
+                }
+                let mut cut = false;
+                around(q, 1, &mut |c| cut |= (q[0] - c[0]).hypot(q[1] - c[1]) <= c[2]);
+                if cut {
+                    over = over.max(d - target);
+                } else if d < target {
+                    short = short.max(target - d);
+                }
+            }
+            Ok((over, short))
+        })?;
+        out["overcut_mm"] = json!(rows.iter().map(|r| r.0).fold(0.0, f64::max));
+        out["uncut_mm"] = json!(rows.iter().map(|r| r.1).fold(0.0, f64::max));
+        out["grid_mm"] = json!(g);
+    }
+    Ok(out)
 }

@@ -118,6 +118,28 @@
       "maximum": 20,
       "default": 1
     },
+    "air_side": {
+      "title": "刀具避讓側",
+      "type": "string",
+      "enum": [
+        "center",
+        "left",
+        "right"
+      ],
+      "default": "center",
+      "x-labels": {
+        "center": "刀尖置於稜邊",
+        "left": "偏向路徑左側",
+        "right": "偏向路徑右側"
+      }
+    },
+    "tip_offset": {
+      "title": "刀尖偏移 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 50,
+      "default": 0
+    },
     "overlap_mm": {
       "title": "分區重疊 (mm)",
       "type": "number",
@@ -4726,6 +4748,12 @@
         "bevel",
         "safe"
       ],
+      "options": [
+        "air_side",
+        "tip_offset",
+        "lead",
+        "allow"
+      ],
       "routine": "edge",
       "machine": "xyz",
       "axes": "XYZ",
@@ -4741,6 +4769,12 @@
         "angle",
         "bevel",
         "safe"
+      ],
+      "options": [
+        "air_side",
+        "tip_offset",
+        "lead",
+        "allow"
       ],
       "routine": "edge",
       "machine": "xyz",
