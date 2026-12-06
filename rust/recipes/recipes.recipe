@@ -196,8 +196,43 @@ def holes(ctx, p, method):
             ctx.move("retract", x, y, p["safe"])
 
 
+def lead_arc(ctx, x, y, radius, a, z0, z1, tol, outward):
+    # Half circle on the diameter from the centre to the orbit point at angle a: it meets the
+    # counter-clockwise orbit tangentially, leaving the centre (lead-in) or returning to it.
+    h = radius / 2
+    n = max(4, ceil(pi / min(pi / 8, 2 * acos(max(0, 1 - tol / h)))))
+    ux = cos(a)
+    uy = sin(a)
+    mx = x + h * ux
+    my = y + h * uy
+    pts = []
+    for i in ctx.steps(n + 1):
+        t = pi * i / n
+        if outward:
+            pts.append([mx + h * (ux * cos(t) - uy * sin(t)), my + h * (uy * cos(t) + ux * sin(t)), z0 + (z1 - z0) * i / n])
+        else:
+            pts.append([mx - h * (ux * cos(t) - uy * sin(t)), my - h * (uy * cos(t) + ux * sin(t)), z0 + (z1 - z0) * i / n])
+    return pts
+
+
+def orbit_with_leads(ctx, x, y, radius, za, zb, turns, lead_rise, tol):
+    # Lead-in from the centre, a counter-clockwise helix from za to zb, lead-out to the centre.
+    rise = lead_rise if zb >= za else -lead_rise
+    pts = lead_arc(ctx, x, y, radius, 0, za - rise, za, tol, False)
+    orbit = circle(ctx, x, y, radius, za, zb, turns, 1, tol)
+    for j in ctx.steps(len(orbit) - 1):
+        pts.append(orbit[j + 1])
+    end = 2 * pi * turns
+    out = lead_arc(ctx, x, y, radius, end, zb, zb + rise, tol, True)
+    for j in ctx.steps(len(out) - 1):
+        pts.append(out[j + 1])
+    return pts
+
+
 def helix(ctx, p, method):
-    r = (p["hole_dia"] - p["dia"]) / 2
+    side = ctx.getv(p, "side", 0)
+    arc = ctx.getv(p, "lead", "straight") == "arc"
+    r = (p["hole_dia"] - p["dia"]) / 2 - side
     require(r > 0, "hole must exceed cutter diameter")
     for i in ctx.steps(len(p["holes"])):
         q = p["holes"][i]
@@ -208,32 +243,89 @@ def helix(ctx, p, method):
                 p["dia"] < p["pilot"] < p["hole_dia"],
                 "thread mill needs a compatible pilot hole",
             )
-            sign = 1 if p["hand"] == "right" else -1
-            pts = circle(
-                ctx, x, y, r, -p["depth"], 0, p["depth"] / p["pitch"], sign, p["chord"]
-            )
-            ctx.move("rapid", x, y, p["safe"])
-            ctx.move("entry", x, y, -p["depth"])
-            for j in ctx.steps(len(pts)):
-                pt = pts[j]
-                ctx.move("cut", pt[0], pt[1], pt[2])
-            ctx.move("cut", x, y, 0)
-            ctx.move("retract", x, y, p["safe"])
+            if arc:
+                # Climb milling: counter-clockwise, upward for a right-hand thread and
+                # downward for a left-hand one; each radial pass leads in and out at the centre.
+                require(p["depth"] > p["pitch"] / 2, "thread is shorter than its leads")
+                passes = ctx.getv(p, "radial_passes", 1)
+                touch = (p["pilot"] - p["dia"]) / 2
+                up = p["hand"] == "right"
+                za = 0
+                zb = 0
+                if up:
+                    zb = 0
+                    za = -p["depth"] + p["pitch"] / 4
+                else:
+                    za = 0
+                    zb = -p["depth"] + p["pitch"] / 4
+                turns = abs(zb - za) / p["pitch"]
+                ctx.move("rapid", x, y, p["safe"])
+                for k in ctx.steps(passes):
+                    rk = touch + (r - touch) * (k + 1) / passes
+                    pts = orbit_with_leads(ctx, x, y, rk, za, zb, turns, p["pitch"] / 4, p["chord"])
+                    ctx.move("entry" if k == 0 else "cut", x, y, pts[0][2])
+                    for j in ctx.steps(len(pts)):
+                        pt = pts[j]
+                        ctx.move("cut", pt[0], pt[1], pt[2])
+                ctx.move("retract", x, y, p["safe"])
+            else:
+                sign = 1 if p["hand"] == "right" else -1
+                pts = circle(
+                    ctx, x, y, r, -p["depth"], 0, p["depth"] / p["pitch"], sign, p["chord"]
+                )
+                ctx.move("rapid", x, y, p["safe"])
+                ctx.move("entry", x, y, -p["depth"])
+                for j in ctx.steps(len(pts)):
+                    pt = pts[j]
+                    ctx.move("cut", pt[0], pt[1], pt[2])
+                ctx.move("cut", x, y, 0)
+                ctx.move("retract", x, y, p["safe"])
         else:
+            pilot = ctx.getv(p, "pilot", 0)
             require(
-                p["hole_dia"] <= 2 * p["dia"],
+                p["hole_dia"] - 2 * side <= 2 * p["dia"]
+                or pilot >= p["hole_dia"] - 2 * side - 2 * p["dia"],
                 "helical boring would leave a centre core",
             )
             turns = ceil(p["depth"] / p["pitch"])
-            pts = circle(ctx, x, y, r, 0, -p["depth"], turns, 1, p["chord"])
-            bottom = circle(ctx, x, y, r, -p["depth"], -p["depth"], 1, 1, p["chord"])
-            for j in ctx.steps(len(bottom) - 1):
-                pts.append(bottom[j + 1])
-            stroke(ctx, pts, p["safe"])
+            if arc:
+                # Lead in on the top face, helix down, a full circle on the floor, lead out to
+                # the centre and retract there, clear of the wall.
+                ctx.move("rapid", x, y, p["safe"])
+                ctx.move("entry", x, y, 0)
+                down = circle(ctx, x, y, r, 0, -p["depth"], turns, 1, p["chord"])
+                lead = lead_arc(ctx, x, y, r, 0, 0, 0, p["chord"], False)
+                for j in ctx.steps(len(lead)):
+                    ctx.move("cut", lead[j][0], lead[j][1], lead[j][2])
+                for j in ctx.steps(len(down) - 1):
+                    ctx.move("cut", down[j + 1][0], down[j + 1][1], down[j + 1][2])
+                bottom = circle(ctx, x, y, r, -p["depth"], -p["depth"], 1, 1, p["chord"])
+                for j in ctx.steps(len(bottom) - 1):
+                    ctx.move("cut", bottom[j + 1][0], bottom[j + 1][1], bottom[j + 1][2])
+                out = lead_arc(ctx, x, y, r, 0, -p["depth"], -p["depth"], p["chord"], True)
+                for j in ctx.steps(len(out) - 1):
+                    ctx.move("cut", out[j + 1][0], out[j + 1][1], out[j + 1][2])
+                ctx.move("retract", x, y, p["safe"])
+            else:
+                pts = circle(ctx, x, y, r, 0, -p["depth"], turns, 1, p["chord"])
+                bottom = circle(ctx, x, y, r, -p["depth"], -p["depth"], 1, 1, p["chord"])
+                for j in ctx.steps(len(bottom) - 1):
+                    pts.append(bottom[j + 1])
+                stroke(ctx, pts, p["safe"])
 
 
 def tap(ctx, p, method):
     sign = 1 if p["hand"] == "right" else -1
+    # With the thread's major diameter and the drilled pilot given, the pilot must lie between
+    # the basic minor diameter D - 1.0825P (smaller and the tap cuts the bore) and the pitch
+    # diameter D - 0.6495P (larger and no flank is left), per ISO 724.
+    major = ctx.getv(p, "hole_dia", 0)
+    if major > 0:
+        pilot = ctx.getv(p, "pilot", 0)
+        require(
+            major - 1.0825 * p["pitch"] <= pilot < major - 0.6495 * p["pitch"],
+            "tap pilot hole outside the thread's minor and pitch diameters",
+        )
     for i in ctx.steps(len(p["holes"])):
         q = p["holes"][i]
         ctx.sync("rapid", q[0], q[1], p["safe"], 0)

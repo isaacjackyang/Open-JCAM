@@ -1,0 +1,270 @@
+{
+ "basis": "Hole strategies (SDD §12 G5): thread milling, helical boring and tapping. An M10 × 1.5 thread is milled with a 6 mm cutter over an 8.5 mm pilot. With lead arc the cutter rolls from the centre onto the thread on a semicircle whose diameter runs from the centre to the orbit, so it meets the pilot wall (radius 1.25 mm from the centre of a 2 mm orbit) at acos(1.25 / 2) = 51.3 degrees to the radius instead of 90; the arc is cut into chords within the chord tolerance, which shifts the measured angle by up to half a chord. The thread climbs from below for a right-hand thread and from above for a left-hand one, so both are climb milled with M3. radial_passes splits the depth of thread between the pilot and the major diameter. Helical boring with lead arc enters on the top face and leaves on the floor, retracting at the centre; side leaves a finishing allowance, and a pilot lets the hole exceed twice the cutter diameter. A tap with hole_dia set checks the pilot against the basic minor diameter D - 1.0825P and the pitch diameter D - 0.6495P (8.376 and 9.026 mm for M10 × 1.5). toolpath-report measures the finished diameter, the lowest cut, the angle at which the cutter crosses the pilot wall and how far from the centre it retracts.",
+ "cases": [
+  {
+   "id": "thread-arc",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/thread-m10.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/hole/finished_dia_mm",
+     "near": 10.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/lowest_cut_mm",
+     "near": -12.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/pilot_entry_deg",
+     "near": 51.3,
+     "tol": 6
+    },
+    {
+     "path": "/hole/pilot_exit_deg",
+     "near": 51.3,
+     "tol": 6
+    },
+    {
+     "path": "/hole/retract_offset_mm",
+     "equals": 0.0
+    },
+    {
+     "path": "/moves/retract",
+     "equals": 1
+    }
+   ],
+   "note": "Two radial passes, a semicircular lead into and out of each, one retract at the centre."
+  },
+  {
+   "id": "thread-left-hand",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/thread-m10.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/hand",
+       "value": "left"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/radial_passes",
+       "value": 1
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/hole/finished_dia_mm",
+     "near": 10.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/lowest_cut_mm",
+     "near": -12.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/pilot_entry_deg",
+     "near": 51.3,
+     "tol": 6
+    }
+   ],
+   "note": "A left-hand thread climbs from the top face down."
+  },
+  {
+   "id": "thread-straight",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/thread-m10.job.json",
+     "patch": [
+      {
+       "op": "remove",
+       "path": "/parameters/lead"
+      },
+      {
+       "op": "remove",
+       "path": "/parameters/radial_passes"
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/hole/finished_dia_mm",
+     "near": 10.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/pilot_entry_deg",
+     "near": 90.0,
+     "tol": 1e-06
+    }
+   ],
+   "note": "Without lead the earlier output is kept: the cutter enters the pilot wall radially."
+  },
+  {
+   "id": "thread-too-short",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/thread-m10.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/depth",
+      "value": 0.6
+     }
+    ]
+   },
+   "error": "thread is shorter than its leads"
+  },
+  {
+   "id": "thread-pilot",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/thread-m10.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/pilot",
+      "value": 5
+     }
+    ]
+   },
+   "error": "thread mill needs a compatible pilot hole"
+  },
+  {
+   "id": "bore-arc",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/bore-20.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/hole/finished_dia_mm",
+     "near": 19.6,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/lowest_cut_mm",
+     "near": -10.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/retract_offset_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "A 20 mm bore with an 8 mm cutter over a 6 mm pilot leaves 0.2 mm per side and retracts at the centre."
+  },
+  {
+   "id": "bore-straight",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/bore-20.job.json",
+     "patch": [
+      {
+       "op": "remove",
+       "path": "/parameters/lead"
+      },
+      {
+       "op": "remove",
+       "path": "/parameters/side"
+      },
+      {
+       "op": "remove",
+       "path": "/parameters/pilot"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/hole_dia",
+       "value": 14
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/hole/finished_dia_mm",
+     "near": 14.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/hole/retract_offset_mm",
+     "near": 3.0,
+     "tol": 1e-06
+    }
+   ],
+   "note": "The earlier stroke retracts on the wall circle."
+  },
+  {
+   "id": "bore-core",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/bore-20.job.json",
+    "patch": [
+     {
+      "op": "remove",
+      "path": "/parameters/pilot"
+     }
+    ]
+   },
+   "error": "helical boring would leave a centre core"
+  },
+  {
+   "id": "tap",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/tap-m10.job.json"
+   },
+   "expect": [
+    {
+     "path": "/method",
+     "equals": "tap"
+    }
+   ]
+  },
+  {
+   "id": "tap-pilot-small",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/tap-m10.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/pilot",
+      "value": 8.3
+     }
+    ]
+   },
+   "error": "tap pilot hole outside the thread's minor and pitch diameters"
+  },
+  {
+   "id": "tap-pilot-large",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/tap-m10.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/pilot",
+      "value": 9.1
+     }
+    ]
+   },
+   "error": "tap pilot hole outside the thread's minor and pitch diameters"
+  }
+ ]
+}

@@ -98,6 +98,26 @@
         "contour": "陡區等高、淺區平行"
       }
     },
+    "lead": {
+      "title": "進退刀方式",
+      "type": "string",
+      "enum": [
+        "straight",
+        "arc"
+      ],
+      "default": "straight",
+      "x-labels": {
+        "straight": "直線進退",
+        "arc": "圓弧切入切出"
+      }
+    },
+    "radial_passes": {
+      "title": "徑向分刀數",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 1
+    },
     "overlap_mm": {
       "title": "分區重疊 (mm)",
       "type": "number",
@@ -4948,6 +4968,14 @@
         "chord",
         "safe"
       ],
+      "options": [
+        "lead",
+        "side",
+        "pilot"
+      ],
+      "recommended": {
+        "lead": "arc"
+      },
       "routine": "helix",
       "machine": "xyz",
       "axes": "XYZ",
@@ -4972,6 +5000,14 @@
         "hand",
         "pilot"
       ],
+      "options": [
+        "lead",
+        "radial_passes"
+      ],
+      "recommended": {
+        "lead": "arc",
+        "radial_passes": 2
+      },
       "routine": "helix",
       "machine": "xyz",
       "axes": "XYZ",
@@ -4988,6 +5024,10 @@
         "pitch",
         "hand",
         "safe"
+      ],
+      "options": [
+        "hole_dia",
+        "pilot"
       ],
       "routine": "tap",
       "machine": "xyz",

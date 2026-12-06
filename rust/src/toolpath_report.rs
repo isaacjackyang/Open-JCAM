@@ -237,6 +237,9 @@ pub fn report(input: &Value) -> Result<Value> {
     #[cfg(target_arch = "wasm32")]
     let _ = previous;
     let _ = stock_mm;
+    if matches!(job["method"].as_str(), Some("helix_bore" | "thread_mill")) {
+        out["hole"] = hole_report(job, moves);
+    }
     if let (Some(z), Some((v0, want))) = (zmap, before) {
         let a = z.dx * z.dx;
         let (mut gouge, mut left, mut v1): (f64, f64, f64) = (0.0, 0.0, 0.0);
@@ -456,4 +459,58 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64, before: &[(f64, Vec<
         "corner_band_scallop_mm": band_scallop,
         "untouched_mm2": untouched as f64 * g * g,
     }))
+}
+
+/// Circular interpolation around the first hole of helical boring and thread milling: the
+/// finished diameter (largest centre distance plus the cutter), the lowest cut, the angle from
+/// the orbit tangent at which the cutter first meets the pilot wall and last leaves it, and how
+/// far from the centre the tool retracts.
+fn hole_report(job: &Value, moves: &[Value]) -> Value {
+    let p = &job["parameters"];
+    let c = [p["holes"][0][0].as_f64().unwrap_or(0.0), p["holes"][0][1].as_f64().unwrap_or(0.0)];
+    let rt = p["dia"].as_f64().unwrap_or(0.0) / 2.0;
+    let pilot = p.get("pilot").and_then(Value::as_f64).unwrap_or(0.0);
+    let contact = pilot / 2.0 - rt;
+    let (mut far, mut low, mut entry, mut exit, mut retract): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut last: Option<P> = None;
+    let rho = |q: P| (q[0] - c[0]).hypot(q[1] - c[1]);
+    for m in moves {
+        let Some(b) = point(m) else { continue };
+        if (b[0] - c[0]).hypot(b[1] - c[1]) > 4.0 * p["hole_dia"].as_f64().unwrap_or(1.0) {
+            last = Some(b);
+            continue;
+        }
+        let kind = m["kind"].as_str().unwrap_or("");
+        if kind == "retract" {
+            retract = retract.max(rho(b));
+        }
+        if let (Some(a), true) = (last, matches!(kind, "cut" | "entry")) {
+            far = far.max(rho(b));
+            low = low.min(b[2]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]);
+            if contact > 0.0 && len > 1e-9 {
+                // The angle between the move and the orbit tangent where it crosses the pilot wall.
+                let angle = |q: P| {
+                    let r = rho(q).max(1e-12);
+                    let e = [(q[0] - c[0]) / r, (q[1] - c[1]) / r];
+                    ((d[0] * e[0] + d[1] * e[1]).abs() / len).min(1.0).asin().to_degrees()
+                };
+                if rho(a) < contact && rho(b) >= contact {
+                    entry = entry.max(angle(b));
+                }
+                if rho(a) >= contact && rho(b) < contact {
+                    exit = exit.max(angle(a));
+                }
+            }
+        }
+        last = Some(b);
+    }
+    json!({
+        "finished_dia_mm": 2.0 * (far + rt),
+        "lowest_cut_mm": low,
+        "pilot_entry_deg": entry,
+        "pilot_exit_deg": exit,
+        "retract_offset_mm": retract,
+    })
 }
