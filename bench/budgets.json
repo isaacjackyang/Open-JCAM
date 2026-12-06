@@ -1,0 +1,16 @@
+{
+ "reference": {
+  "runner": "GitHub Actions ubuntu-latest",
+  "cpu": "4 vCPU",
+  "memory_gb": 16,
+  "engine": "open-jcam release build without Open CASCADE"
+ },
+ "workload": {"grid": 708, "facets": 1008194, "finish_step_mm": 1},
+ "stages": {
+  "import": {"seconds": 1000, "peak_mb": 100000},
+  "plan": {"seconds": 1000, "peak_mb": 100000},
+  "verify": {"seconds": 1000, "peak_mb": 100000},
+  "post": {"seconds": 1000, "peak_mb": 100000},
+  "replay": {"seconds": 1000, "peak_mb": 100000}
+ }
+}

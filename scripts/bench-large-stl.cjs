@@ -92,6 +92,7 @@ function stage(label, args, out, env) {
       if (code) return reject(new Error(`${label} failed: ${err.trim().split('\n').pop()}`));
       const seconds = Number(process.hrtime.bigint() - start) / 1e9;
       console.log(`${label.padEnd(10)} ${seconds.toFixed(1).padStart(8)} s   ${peak ? `${peak.toFixed(0)} MB peak` : 'n/a'}`);
+      stage.last = { seconds, peak_mb: peak || null };
       resolve(JSON.parse(fs.readFileSync(out, 'utf8')));
     });
   });
@@ -157,4 +158,5 @@ async function main() {
   return bench(args[0], step);
 }
 
-main().catch((e) => { console.error(e.message); process.exitCode = 1; });
+module.exports = { make, stage, peakMb, ENGINE };
+if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
