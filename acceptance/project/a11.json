@@ -1,0 +1,568 @@
+{
+ "basis": "A11 magazine and tool life. Pockets, capacity and offsets are the inputs; cutting minutes are the feed lengths of the arc operations (2 x 270 deg at R12 and R6 plus entries) as reserved by the planner; charged life is start minus those minutes.",
+ "cases": [
+  {
+   "id": "duplicate-pocket",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/tools/1/slot",
+      "value": 1
+     }
+    ]
+   },
+   "error": "duplicate setup, WCS, tool slot or operation: slot 1 holds T1 and T2"
+  },
+  {
+   "id": "duplicate-instance",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/tools/1/id",
+      "value": "T1"
+     }
+    ]
+   },
+   "error": "duplicate setup, WCS, tool slot or operation: tool T1 is listed twice"
+  },
+  {
+   "id": "over-capacity",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/machine/magazine_capacity",
+      "value": 5
+     }
+    ]
+   },
+   "error": "tool exceeds magazine capacity: spare occupies slots 5-6 of 5"
+  },
+  {
+   "id": "adjacent-pocket",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/tools/3/slot",
+      "value": 6
+     }
+    ]
+   },
+   "error": "overlapping physical magazine slots: T4 and spare"
+  },
+  {
+   "id": "missing-tool",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/1/tool",
+      "value": "T9"
+     }
+    ]
+   },
+   "error": "operation inner uses tool T9, which is not in the tool list"
+  },
+  {
+   "id": "incompatible-replacement",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/1/tool",
+      "value": "T3"
+     }
+    ]
+   },
+   "error": "incompatible tool role: operation inner needs a flat tool, T3 is ball"
+  },
+  {
+   "id": "no-life-no-sister",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/project/magazine.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/tools/0/remaining_min",
+      "value": 0.1
+     },
+     {
+      "op": "set",
+      "path": "/tools/4/remaining_min",
+      "value": 0.1
+     }
+    ]
+   },
+   "error": "insufficient tool life and no qualified sister tool: operation arc needs 0.646 min of T1"
+  },
+  {
+   "id": "worn-tool-swaps-to-sister",
+   "before": [
+    {
+     "args": [
+      "tool-library",
+      "$input"
+     ],
+     "input": {
+      "set": [
+       {
+        "id": "T1",
+        "remaining_min": 0.5
+       }
+      ]
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "verify-traced",
+    "$scratch/a.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/trace/tool_calls/0/operation",
+     "equals": "arc"
+    },
+    {
+     "path": "/trace/tool_calls/0/slot",
+     "equals": 5
+    },
+    {
+     "path": "/trace/tool_calls/0/offset",
+     "equals": 15
+    },
+    {
+     "path": "/trace/tool_calls/0/tool",
+     "equals": "spare"
+    },
+    {
+     "path": "/trace/tool_calls/0/stickout_mm",
+     "equals": 18
+    }
+   ]
+  },
+  {
+   "id": "replaced-tool-reads-back-measured-values",
+   "before": [
+    {
+     "args": [
+      "tool-library",
+      "$input"
+     ],
+     "input": {
+      "set": [
+       {
+        "id": "T1",
+        "remaining_min": 45,
+        "offset": 7,
+        "stickout_mm": 21,
+        "gauge_length_mm": 96.5
+       }
+      ]
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "verify-traced",
+    "$scratch/a.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/trace/tool_calls/0/slot",
+     "equals": 1
+    },
+    {
+     "path": "/trace/tool_calls/0/offset",
+     "equals": 7
+    },
+    {
+     "path": "/trace/tool_calls/0/tool",
+     "equals": "T1"
+    },
+    {
+     "path": "/trace/tool_calls/0/stickout_mm",
+     "equals": 21
+    },
+    {
+     "path": "/trace/tool_calls/0/gauge_length_mm",
+     "equals": 96.5
+    }
+   ]
+  },
+  {
+   "id": "planning-and-simulation-do-not-charge",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "command": "plan",
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "command": "simulate",
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "tool-library"
+   ],
+   "expect": [
+    {
+     "path": "/tools",
+     "len": 0
+    },
+    {
+     "path": "/runs",
+     "equals": 0
+    }
+   ]
+  },
+  {
+   "id": "run-charges-once",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "record-run",
+      "$scratch/a.ngc",
+      "--run",
+      "shift-1"
+     ]
+    },
+    {
+     "args": [
+      "record-run",
+      "$scratch/a.ngc",
+      "--run",
+      "shift-1"
+     ]
+    }
+   ],
+   "args": [
+    "tool-library"
+   ],
+   "expect": [
+    {
+     "path": "/runs",
+     "equals": 1
+    },
+    {
+     "path": "/tools/0/id",
+     "equals": "T1"
+    },
+    {
+     "path": "/tools/0/remaining_min",
+     "near": 29.35376110196153
+    },
+    {
+     "path": "/tools/1/id",
+     "equals": "T2"
+    },
+    {
+     "path": "/tools/1/remaining_min",
+     "near": 19.589380550980767
+    }
+   ]
+  },
+  {
+   "id": "repeated-run-reports-first-record",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "record-run",
+      "$scratch/a.ngc",
+      "--run",
+      "shift-1"
+     ]
+    }
+   ],
+   "args": [
+    "record-run",
+    "$scratch/a.ngc",
+    "--run",
+    "shift-1"
+   ],
+   "expect": [
+    {
+     "path": "/repeated",
+     "equals": true
+    },
+    {
+     "path": "/charged",
+     "len": 2
+    }
+   ]
+  },
+  {
+   "id": "interrupted-run-charges-what-ran",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "record-run",
+    "$scratch/a.ngc",
+    "--run",
+    "r",
+    "--operations",
+    "arc"
+   ],
+   "expect": [
+    {
+     "path": "/charged",
+     "len": 1
+    },
+    {
+     "path": "/charged/0/tool",
+     "equals": "T1"
+    },
+    {
+     "path": "/charged/0/minutes",
+     "near": 0.646238898038468
+    },
+    {
+     "path": "/charged/0/remaining_min",
+     "near": 29.35376110196153
+    }
+   ]
+  },
+  {
+   "id": "unknown-operation",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "record-run",
+    "$scratch/a.ngc",
+    "--run",
+    "r",
+    "--operations",
+    "nope"
+   ],
+   "error": "operation nope is not in revision 1"
+  },
+  {
+   "id": "run-id-of-another-program",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/b.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     },
+     "patch": [
+      {
+       "op": "set",
+       "path": "/operations/0/job/feed_mm_min",
+       "value": 200
+      }
+     ]
+    },
+    {
+     "args": [
+      "record-run",
+      "$scratch/a.ngc",
+      "--run",
+      "x"
+     ]
+    }
+   ],
+   "args": [
+    "record-run",
+    "$scratch/b.ngc",
+    "--run",
+    "x"
+   ],
+   "error": "run x is already recorded for another NC program"
+  },
+  {
+   "id": "charged-life-feeds-the-next-post",
+   "before": [
+    {
+     "args": [
+      "tool-library",
+      "$input"
+     ],
+     "input": {
+      "set": [
+       {
+        "id": "T1",
+        "remaining_min": 1.0
+       }
+      ]
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "record-run",
+      "$scratch/a.ngc",
+      "--run",
+      "first"
+     ]
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/b.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "verify-traced",
+    "$scratch/b.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/trace/revision",
+     "equals": 2
+    },
+    {
+     "path": "/trace/tool_calls/0/tool",
+     "equals": "spare"
+    },
+    {
+     "path": "/trace/tool_calls/0/offset",
+     "equals": 15
+    }
+   ],
+   "note": "1.0 min less one 0.646 min run leaves 0.354 min, below the next run's need, so the second post calls the sister in pocket 5."
+  },
+  {
+   "id": "unknown-physical-field",
+   "args": [
+    "tool-library",
+    "$input"
+   ],
+   "input": {
+    "set": [
+     {
+      "id": "T1",
+      "wear": 3
+     }
+    ]
+   },
+   "error": "unknown physical tool field wear"
+  }
+ ]
+}

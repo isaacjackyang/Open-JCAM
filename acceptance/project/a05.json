@@ -1,0 +1,386 @@
+{
+ "basis": "A05 side slot under an overhang. XYZA, A=90 deg index pockets 20 x 6 mm into the +Y face (top at y=0, z from -6 to 0), 2.8 mm deep with a 4 mm flat end mill, then 3.6 mm with a 3 mm one. Analytic volumes (L x W - (4 - pi) r^2) x depth: 326.39 and 425.05 mm3. Voxel pitch 0.4 mm with the floors on cell boundaries; 422.208 mm3 is the replay recorded here, which the resumed replay must reproduce.",
+ "cases": [
+  {
+   "id": "section-keeps-overhang",
+   "command": "stock-probe",
+   "input": {
+    "stock": {
+     "$run": {
+      "command": "replay-nc",
+      "input": {
+       "$file": "acceptance/inputs/project/side-slot.part.json"
+      },
+      "pointer": "/milling_replay/remaining"
+     }
+    },
+    "points": [
+     [
+      10,
+      -1.5,
+      5
+     ],
+     [
+      10,
+      -1.5,
+      -3
+     ],
+     [
+      10,
+      -5,
+      -3
+     ],
+     [
+      10,
+      -1.5,
+      -8
+     ],
+     [
+      10,
+      -3.0,
+      -3
+     ]
+    ]
+   },
+   "expect": [
+    {
+     "path": "/occupied",
+     "equals": [
+      true,
+      false,
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "path": "/removed_mm3",
+     "near": 425.0469,
+     "rel": 0.01
+    },
+    {
+     "path": "/removed_mm3",
+     "near": 422.208,
+     "tol": 1e-06
+    }
+   ],
+   "note": "Points: above the slot (overhang), inside it, behind its floor, below it, and between the two floors."
+  },
+  {
+   "id": "first-operation",
+   "command": "stock-probe",
+   "input": {
+    "stock": {
+     "$run": {
+      "command": "replay-nc",
+      "input": {
+       "$file": "acceptance/inputs/project/side-slot.part.json",
+       "patch": [
+        {
+         "op": "remove",
+         "path": "/operations/1"
+        }
+       ]
+      },
+      "pointer": "/milling_replay/remaining"
+     }
+    },
+    "points": [
+     [
+      10,
+      -1.5,
+      5
+     ],
+     [
+      10,
+      -1.5,
+      -3
+     ],
+     [
+      10,
+      -5,
+      -3
+     ],
+     [
+      10,
+      -1.5,
+      -8
+     ],
+     [
+      10,
+      -3.0,
+      -3
+     ]
+    ]
+   },
+   "expect": [
+    {
+     "path": "/occupied",
+     "equals": [
+      true,
+      false,
+      true,
+      true,
+      true
+     ]
+    },
+    {
+     "path": "/removed_mm3",
+     "near": 326.3858,
+     "rel": 0.01
+    }
+   ]
+  },
+  {
+   "id": "resume-from-saved-stock",
+   "command": "stock-probe",
+   "input": {
+    "stock": {
+     "$run": {
+      "command": "replay-nc",
+      "input": {
+       "$file": "acceptance/inputs/project/side-slot.part.json",
+       "patch": [
+        {
+         "op": "remove",
+         "path": "/operations/0"
+        },
+        {
+         "op": "set",
+         "path": "/milling_stock",
+         "value": {
+          "$run": {
+           "command": "replay-nc",
+           "input": {
+            "$file": "acceptance/inputs/project/side-slot.part.json",
+            "patch": [
+             {
+              "op": "remove",
+              "path": "/operations/1"
+             }
+            ]
+           },
+           "pointer": "/milling_replay/remaining"
+          }
+         }
+        }
+       ]
+      },
+      "pointer": "/milling_replay/remaining"
+     }
+    },
+    "points": [
+     [
+      10,
+      -1.5,
+      5
+     ],
+     [
+      10,
+      -1.5,
+      -3
+     ],
+     [
+      10,
+      -5,
+      -3
+     ],
+     [
+      10,
+      -1.5,
+      -8
+     ],
+     [
+      10,
+      -3.0,
+      -3
+     ]
+    ]
+   },
+   "expect": [
+    {
+     "path": "/occupied",
+     "equals": [
+      true,
+      false,
+      true,
+      true,
+      false
+     ]
+    },
+    {
+     "path": "/removed_mm3",
+     "near": 422.208,
+     "tol": 1e-06
+    }
+   ],
+   "note": "The first operation's stock is saved in the project and the second runs in a new process, as after a restart."
+  },
+  {
+   "id": "upstream-tool-change-stales-results",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$root/acceptance/inputs/project/side-slot.part.json",
+      "--nc",
+      "$scratch/a.ngc"
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc",
+    "--project",
+    "$input"
+   ],
+   "input": {
+    "$file": "acceptance/inputs/project/side-slot.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/tools/0/diameter_mm",
+      "value": 5
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/matches/0/current/stale",
+     "equals": true
+    },
+    {
+     "path": "/matches/0/current/changed_tools",
+     "equals": [
+      "T1"
+     ]
+    },
+    {
+     "path": "/matches/0/current/changed_operations",
+     "equals": [
+      "slot"
+     ]
+    },
+    {
+     "path": "/matches/0/current/stale_operations",
+     "equals": [
+      "slot",
+      "finish"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "downstream-change-keeps-upstream",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$root/acceptance/inputs/project/side-slot.part.json",
+      "--nc",
+      "$scratch/a.ngc"
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc",
+    "--project",
+    "$input"
+   ],
+   "input": {
+    "$file": "acceptance/inputs/project/side-slot.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/1/job/feed_mm_min",
+      "value": 200
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/matches/0/current/changed_operations",
+     "equals": [
+      "finish"
+     ]
+    },
+    {
+     "path": "/matches/0/current/stale_operations",
+     "equals": [
+      "finish"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "machine-change-stales-all",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$root/acceptance/inputs/project/side-slot.part.json",
+      "--nc",
+      "$scratch/a.ngc"
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc",
+    "--project",
+    "$input"
+   ],
+   "input": {
+    "$file": "acceptance/inputs/project/side-slot.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/machine/linear_rate",
+      "value": 3000
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/matches/0/current/changed",
+     "equals": [
+      "machine"
+     ]
+    },
+    {
+     "path": "/matches/0/current/stale_operations",
+     "equals": [
+      "slot",
+      "finish"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "unchanged-project-is-current",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$root/acceptance/inputs/project/side-slot.part.json",
+      "--nc",
+      "$scratch/a.ngc"
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc",
+    "--project",
+    "$root/acceptance/inputs/project/side-slot.part.json"
+   ],
+   "expect": [
+    {
+     "path": "/matches/0/current/stale",
+     "equals": false
+    }
+   ]
+  }
+ ]
+}
