@@ -26,6 +26,8 @@ struct Block {
     to: [f64; 3],
     center: [f64; 3],
     feed: f64,
+    plane: u32,
+    wcs: u32,
 }
 
 #[derive(Debug, Default)]
@@ -165,7 +167,7 @@ fn interpret(nc: &str, dialect: &str) -> Result<(Vec<Block>, Modal), String> {
         } else {
             [0.0; 3]
         };
-        blocks.push(Block { line: no, motion, from, to, center, feed: feed * scale, });
+        blocks.push(Block { line: no, motion, from, to, center, feed: feed * scale, plane: m.plane, wcs: m.wcs });
         pos = Some(to);
     }
     Ok((blocks, m))
@@ -244,22 +246,37 @@ fn planned(part: &Value) -> Vec<Expected> {
         .collect()
 }
 
-fn check(dialect: &str) {
+fn a12_part(dialect: &str) -> Value {
     let mut part: Value =
         serde_json::from_str(&std::fs::read_to_string(root().join("acceptance/inputs/verification/a12.part.json")).unwrap())
             .unwrap();
     for op in part["operations"].as_array_mut().unwrap() {
         op["job"]["post"] = dialect.into();
     }
-    let nc = ok("post", &part)["nc"].as_str().unwrap().to_string();
-    let (blocks, modal) = interpret(&nc, dialect).unwrap_or_else(|e| panic!("{dialect}: {e}"));
-    assert_eq!(modal.metric, Some(true), "{dialect}: lengths in millimetres");
-    assert!(modal.per_minute, "{dialect}: feed per minute");
-    assert_eq!(modal.wcs, part["setups"][0]["wcs"].as_u64().unwrap() as u32, "{dialect}: work offset");
+    part
+}
+
+/// The first difference between the NC and the planned trace, or none.
+fn compare(part: &Value, nc: &str, dialect: &str) -> Result<(), String> {
+    let (blocks, modal) = interpret(nc, dialect)?;
+    if modal.metric != Some(true) {
+        return Err("lengths are not in millimetres".into());
+    }
+    if !modal.per_minute {
+        return Err("feed is not per minute".into());
+    }
+    let wcs = part["setups"][0]["wcs"].as_u64().unwrap() as u32;
+    if let Some(b) = blocks.iter().find(|b| b.wcs != wcs) {
+        return Err(format!("line {}: work offset G{} differs from the setup", b.line, b.wcs));
+    }
     let arcs = blocks.iter().filter(|b| matches!(b.motion, Motion::Cw | Motion::Ccw)).count();
-    assert!(arcs >= 6, "{dialect}: the arc pocket is printed as arcs ({arcs})");
-    assert_eq!(modal.plane, 17, "{dialect}: arcs in the XY plane");
-    let expected = planned(&part);
+    if arcs < 6 {
+        return Err(format!("the arc pocket is not printed as arcs ({arcs})"));
+    }
+    if let Some(b) = blocks.iter().find(|b| matches!(b.motion, Motion::Cw | Motion::Ccw) && b.plane != 17) {
+        return Err(format!("line {}: arc in plane G{}", b.line, b.plane));
+    }
+    let expected = planned(part);
     let mut next = 0;
     for b in &blocks {
         // The planned points this block passes through, ending on one planned point.
@@ -267,31 +284,34 @@ fn check(dialect: &str) {
         while next < expected.len() && on_block(b, expected[next].point) && distance(expected[next].point, b.to) > TOL {
             next += 1;
         }
-        assert!(
-            next < expected.len() && distance(expected[next].point, b.to) < TOL,
-            "{dialect} line {}: block ends at {:?}, planned {:?}",
-            b.line,
-            b.to,
-            expected.get(next).map(|e| e.point)
-        );
+        if !(next < expected.len() && distance(expected[next].point, b.to) < TOL) {
+            return Err(format!(
+                "line {}: block ends at {:?}, planned {:?}",
+                b.line,
+                b.to,
+                expected.get(next).map(|e| e.point)
+            ));
+        }
         let row = &expected[next];
         let rapid_block = b.motion == Motion::Rapid;
-        if !(rapid_block && !matches!(row.kind.as_str(), "cut" | "entry")) {
-            assert!(
-                (b.feed - row.feed).abs() < 1e-6,
-                "{dialect} line {}: feed {} for a {} move, planned {}",
-                b.line,
-                b.feed,
-                row.kind,
-                row.feed
-            );
+        if !(rapid_block && !matches!(row.kind.as_str(), "cut" | "entry")) && (b.feed - row.feed).abs() > 1e-6 {
+            return Err(format!("line {}: feed {} for a {} move, planned {}", b.line, b.feed, row.kind, row.feed));
         }
-        for e in &expected[start..next] {
-            assert!(on_block(b, e.point), "{dialect} line {}: planned point {:?} off the block", b.line, e.point);
+        if let Some(e) = expected[start..next].iter().find(|e| !on_block(b, e.point)) {
+            return Err(format!("line {}: planned point {:?} off the block", b.line, e.point));
         }
         next += 1;
     }
-    assert_eq!(next, expected.len(), "{dialect}: the NC stops before the planned trace ends");
+    if next != expected.len() {
+        return Err(format!("the NC stops {} planned points early", expected.len() - next));
+    }
+    Ok(())
+}
+
+fn check(dialect: &str) {
+    let part = a12_part(dialect);
+    let nc = ok("post", &part)["nc"].as_str().unwrap().to_string();
+    compare(&part, &nc, dialect).unwrap_or_else(|e| panic!("{dialect}: {e}"));
 }
 
 #[test]
@@ -331,4 +351,32 @@ fn interpreter_follows_modal_state() {
     assert!(on_block(&b[2], [63.5, 12.7, 0.0]) && !on_block(&b[2], [63.5, -12.7, 0.0]), "a clockwise half circle");
     assert!(interpret("G21\nG1 X0 Y0 Z0 F1\nG81 X1 Y1 Z-1 R1\n", "fanuc").unwrap_err().contains("G81"));
     assert!(interpret("G21\nM100\n", "grbl").unwrap_err().contains("M100"));
+}
+
+/// Each kind of difference A12 names is caught: a changed position, an arc turned the other way,
+/// inch units, another plane, a wrong feed, another work offset and a missing block.
+#[test]
+fn tampered_programs_are_refused() {
+    let part = a12_part("fanuc");
+    let nc = ok("post", &part)["nc"].as_str().unwrap().to_string();
+    let first = |from: &str, to: &str| {
+        assert!(nc.contains(from), "{from} not in the program");
+        nc.replacen(from, to, 1)
+    };
+    let arc = nc.lines().find(|l| l.starts_with("G3 ")).unwrap().to_string();
+    let cases = [
+        (first("X12.0000000 Y0.0000000 Z-2.0000000", "X12.0000000 Y0.0010000 Z-2.0000000"), "block ends"),
+        // The planned points of a reversed arc are not on it, so the block ends unplanned.
+        (first(&arc, &arc.replacen("G3 ", "G2 ", 1)), "block ends"),
+        (first("G21 ", "G20 "), "millimetres"),
+        (first("G54 G17", "G54 G18"), "plane"),
+        (first("F240.0000000", "F250.0000000"), "feed 250"),
+        (first("G54 G17", "G55 G17"), "work offset"),
+        // The slot's first cut along X: the next block then starts somewhere unplanned.
+        (first("G1 X32.0000000 Y0.0000000 Z-2.0000000 F240.0000000\n", ""), "block ends"),
+    ];
+    for (tampered, reason) in cases {
+        let error = compare(&part, &tampered, "fanuc").expect_err(reason);
+        assert!(error.contains(reason), "expected '{reason}', got '{error}'");
+    }
 }
