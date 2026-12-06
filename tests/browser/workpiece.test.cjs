@@ -53,6 +53,8 @@ h.run(async ({ cleanup }) => {
   await page.getByLabel('STEP 原生面').selectOption('Face3');
   await page.getByLabel('專案刀庫刀具').selectOption('T3');
   await btn('從選取幾何建立工序').click();
+  await expect(page.getByRole('heading', { name: '刀路 OP3' })).toBeVisible({ timeout: 30000 });
+  await btn('工序清單').click();
   await expect(btn('OP3')).toBeVisible();
   const bound = JSON.parse(await save('儲存零件專案'));
   expect(bound.operations[2].faces).toEqual(['Face3']);

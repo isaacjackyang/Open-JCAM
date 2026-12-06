@@ -75,6 +75,8 @@ h.run(async ({ cleanup }) => {
   server = await h.serve(data);
   cleanup(() => server.close());
   await page.goto(server.url);
+  // A new part is planned for the default machine, whose name opens its profile.
+  await page.getByLabel('工序目的地').selectOption('new');
   await expect(btn('精修銑床')).toBeVisible();
   await btn('精修銑床').click();
   await expect(name).toHaveValue('精修銑床');

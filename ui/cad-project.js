@@ -483,7 +483,12 @@ function cadWorkspace(host) {
     Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac")),
     cadSelections.get(cad)?.method ?? "mesh_radial",
   );
-  const machineSummary=el("p");
+  // The machine the operation is planned for: the default profile for a new part, else the
+  // project's own; the name opens where it is changed.
+  const machineSummary=el("p",undefined,"machine-line"),machineName=el("button",undefined,"machine-pick"),machinePost=el("span");
+  machineName.title="選擇加工機台";
+  machineName.onclick=()=>target.value==="new"?gotoPage(13):switchProjectStage("setup");
+  machineSummary.append(el("span","工序機台"),machineName,machinePost);
   if(!managed)label("工序目的地", target);
   toolbar.append(machineSummary);
   label((cad.kind === "iges_topology" ? "IGES" : "STEP") + " 加工工法", method);
@@ -554,7 +559,7 @@ function cadWorkspace(host) {
     const p=preferredMachine();
     const post=target.value==="new" ? p?.post ?? "linuxcnc" : projectPost(partDraft);
     const model=target.value==="new" ? p?.name ?? machines.xyz.name : partDraft.machine_profile_name ?? partDraft.machine.model.toUpperCase();
-    machineSummary.textContent="工序機台 · "+model+" · "+posts[post];
+    machineName.textContent=model;machinePost.textContent=uiText(posts[post]);
   }
   showMachine();
   function ready() {

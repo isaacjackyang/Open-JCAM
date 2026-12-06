@@ -68,7 +68,7 @@ h.run(async ({ cleanup }) => {
   // Every page carries an illustrated setting guide.
   for (let i = 0; i < 14; i++) {
     await page.evaluate((n) => gotoPage(n), i);
-    const guide = page.locator('article .setting-guide').first();
+    const guide = page.locator('article .setting-guide:visible').first();
     await guide.locator('summary').click();
     await expect(guide.getByRole('img')).toBeVisible();
   }
@@ -84,6 +84,7 @@ h.run(async ({ cleanup }) => {
   await dialog.getByLabel('前段長度（含導角）mm').fill('10');
   await button('儲存項目').click();
   await expect(dialog).toBeHidden();
+  await h.stage(page, '工序');
   await button('工序清單').click();
   const article = page.locator('article');
   await page.getByText('整件刀庫', { exact: true }).click();

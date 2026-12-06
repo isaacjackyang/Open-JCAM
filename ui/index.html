@@ -259,7 +259,7 @@ body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>ar
 #content>.project-head p{margin:0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #content>.project-head .row{flex-wrap:nowrap;gap:4px}
 #content>.project-head button{padding:3px 9px;min-height:27px;font-size:12.5px;white-space:nowrap}
-#content>.setting-guide{display:none}
+body[data-page="11"] #content>.setting-guide,body[data-page="12"] #content>.setting-guide{display:none}
 body[data-page="12"] .cad-layout,.project-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:8px}
 body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,1fr) 372px}
 .project-layout{grid-template-columns:232px minmax(0,1fr)}
@@ -307,6 +307,8 @@ body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,
 .cad-inspector .twin-details{font-size:12.5px}
 .stage-next{display:block;width:100%;margin:10px 0 0}
 @media(max-width:1180px){body[data-page="12"] .cad-layout.with-tree{grid-template-columns:210px minmax(0,1fr) 330px}.ws-stage{padding:0 8px}.ws-stage .ws-count{display:none}}
+.machine-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}.machine-line>span:last-child{color:var(--muted)}
+.machine-pick{padding:3px 10px;font-weight:600;font-size:13px}
 .stage-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:2px dashed var(--line);border-radius:6px;color:var(--muted);text-align:center;padding:20px}
 .stage-next-row{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .twin-side{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
