@@ -167,16 +167,40 @@ fn main() {
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("drawing.dwg");
             return axiscam::hypermill::import_bytes(&raw, name);
         }
+        // The value after a flag such as `--nc`, if given.
+        let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str);
+        let read_json = |path: &str| -> Result<Value, String> {
+            serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        };
         if command == "post-traced" {
             // Posts a project and keeps it and its NC program in the local revision library.
             let path = args.get(2).ok_or("post-traced requires a project file")?;
-            let project: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-            return trace_store::post_traced(&project);
+            return trace_store::post_traced(&read_json(path)?, flag("--nc"));
         }
         if command == "trace-nc" {
-            // The revision and settings that produced an NC file.
+            // The revision and settings that produced an NC file; with --project, what is stale.
             let path = args.get(2).ok_or("trace-nc requires an NC file")?;
-            return trace_store::trace_nc(&std::fs::read(path).map_err(|e| e.to_string())?);
+            let current = flag("--project").map(read_json).transpose()?;
+            return trace_store::trace_nc(&std::fs::read(path).map_err(|e| e.to_string())?, current.as_ref());
+        }
+        if command == "verify-traced" {
+            // Reads an NC program back against its revision and lists the tools it calls.
+            let path = args.get(2).ok_or("verify-traced requires an NC file")?;
+            return trace_store::verify_traced(&std::fs::read(path).map_err(|e| e.to_string())?);
+        }
+        if command == "record-run" {
+            // Charges a traced NC program's cutting minutes to the physical tools after it ran.
+            let path = args.get(2).ok_or("record-run requires an NC file")?;
+            let run = flag("--run").ok_or("record-run requires --run <identifier>")?;
+            let ops = flag("--operations").map(|list| list.split(',').map(str::to_owned).collect());
+            return trace_store::record_run(&std::fs::read(path).map_err(|e| e.to_string())?, run, ops);
+        }
+        if command == "tool-library" {
+            // The physical tool table: measured life, offset, gauge length and stickout.
+            return match args.get(2) {
+                Some(path) => trace_store::update_library(&read_json(path)?),
+                None => trace_store::read_library(),
+            };
         }
         if command == "migrate" {
             // Brings a part, project or job saved by an earlier release to the current format.
