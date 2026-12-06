@@ -922,6 +922,26 @@
     "type": "object"
    },
    "name": "import_stl"
+  },
+  {
+   "description": "Check a machine commissioning record: controller identity, axis directions, measured travel, rotary centre probe points, work zero checks, OEM M codes and I/O, measured tool offsets, and dry runs and test cuts of programs from the revision library posted for this machine. Returns each item as pass, fail or missing, the measured machine profile and the tool library update; with save and no failed item, stores the record and updates the machine and tool libraries.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "record": {
+      "type": "object"
+     },
+     "save": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "record"
+    ],
+    "type": "object"
+   },
+   "name": "commission_machine"
   }
  ]
 }

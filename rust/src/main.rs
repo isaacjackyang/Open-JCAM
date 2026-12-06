@@ -12,6 +12,7 @@ mod occt;
 mod mcp_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 mod machine_library;
+mod commission;
 mod trace_store;
 #[cfg(not(target_arch = "wasm32"))]
 mod serve;
@@ -78,7 +79,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|migrate|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -201,6 +202,17 @@ fn main() {
                 Some(path) => trace_store::update_library(&read_json(path)?),
                 None => trace_store::read_library(),
             };
+        }
+        if command == "commission" {
+            // Checks a machine commissioning record (X03 measurements, dry runs and test cuts)
+            // and, with --save, keeps the measured profile and tool offsets in the libraries.
+            let path = args.get(2).ok_or("commission requires a commissioning record")?;
+            let save = match (args.get(3).map(String::as_str), args.len()) {
+                (None, 3) => false,
+                (Some("--save"), 4) => true,
+                _ => return Err("usage: open-jcam commission <record.json> [--save]".into()),
+            };
+            return commission::commission(&read_json(path)?, save);
         }
         if command == "migrate" {
             // Brings a part, project or job saved by an earlier release to the current format.

@@ -6,7 +6,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，計算核心是單一的 Rust 原�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 42 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 43 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -29,14 +29,17 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 42 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 43 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
 | 發行 | 推送版本標籤即為 Windows、Linux、macOS 打包內建 Open CASCADE 的執行檔，附授權、SHA256SUMS、Sigstore 簽章與建置來源證明；`open-jcam migrate` 遷移舊格式專案 | 作業系統程式碼簽章（Authenticode、Apple 公證）需另備憑證 |
 | 驗收 | `cargo test`（Rust 整合測試與 `acceptance/` 語言無關驗收檔）及 Node Playwright 瀏覽器測試，都直接對原生執行檔 | 舊 Python 測試與瀏覽器測試封存在 `legacy/` |
+| 實機與控制器 | 五種方言經獨立解譯器回讀（A12）；`open-jcam commission` 檢查實機量測紀錄並把量測後的機台設定檔與刀補入庫 | 取得第一台實機資料（X03），完成零點對位、空跑與試切 |
 
 「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
+
+**目前進度（2026-12-06）**　十道關卡中 G1～G5、G7～G10 已完成。G6（實機與控制器）的軟體部分已完成：方言獨立回讀與 GRBL 拒絕（A12）、實機調機紀錄的檢查與入庫（A101）。G6 剩下的部分需要第一台實機的資料（X03）：軸向與行程、旋轉中心量測、機件與夾具外形、刀補表、OEM M 碼與 I/O、零點對位，以及空跑與試切。
 
 右上角的「語言」可在繁體中文與 English 間切換。首次開啟使用繁體中文。新增翻譯與離線建置方式見[介面語言說明](docs/i18n.zh-TW.md)。
 
@@ -443,6 +446,8 @@ open-jcam post examples/crown.surface.json
 
 `open-jcam post-traced <專案> --nc <檔案>` 後處理並把專案修訂、NC 雜湊、引擎與配方版本記入本機修訂庫（資料目錄下的 `revisions.sqlite3`）。`open-jcam trace-nc <NC 檔> [--project <目前專案>]` 由 NC 查回產生它的修訂與設定，並列出上游變更後過時的工序；`open-jcam verify-traced <NC 檔>` 以該修訂回讀，列出每次換刀的刀位、補正號與實體刀具的伸出量。`open-jcam tool-library [更新檔]` 管理實體刀具的實測壽命、補正、刀長與伸出量，後處理會套用這些值並在壽命不足時改用姊妹刀；`open-jcam record-run <NC 檔> --run <識別碼>` 在實際加工後扣除壽命，同一識別碼只扣一次，規劃與模擬不扣。MCP 對應的工具為 `postprocess_traced`（可設 `store_nc`）、`trace_nc`、`verify_traced`、`record_run` 與 `tool_library`（帶 `update` 的 `set`／`remove` 即更新），NC 以 `nc` 文字或 `nc_asset_sha256` 傳入。
 
+**實機調機紀錄**　`open-jcam commission <紀錄.json> [--save]`（MCP `commission_machine`）檢查一台實機的量測紀錄，格式見 [examples/commissioning.record.json](examples/commissioning.record.json)（數值為虛擬範例）。紀錄指定機台庫中的設定檔（`profile_id`）或內嵌設定檔（`profile`），並帶控制器廠牌、型號與版本、各軸方向檢查（指令移動量與實測移動量）、實測行程、旋轉中心探測點、工件座標零點檢查、OEM M 碼與 I/O、實測刀補，以及空跑與試切。每項回報通過、失敗或缺少：控制器廠牌須與設定檔的後處理相同；軸向反向或移動量超差、停機位置落在實測行程外、旋轉中心探測點不在同一圓上、零點超差都算失敗。空跑與試切只認修訂庫中的 NC（`post-traced` 產生），且產生它的修訂必須用同一個後處理與量測後的機台設定；試切另列實測偏差與公差。全部通過才標為已調機。加 `--save` 且沒有失敗項目時，紀錄存為資產，量測後的設定檔寫入機台庫（附 `commissioning` 摘要），刀補寫入實體刀具表；量測完成後先存檔、用這份設定檔出空跑與試切程式，加工後把結果補進紀錄再檢查一次。
+
 同一排刀路往返均以正 X 或正 Y 的投影定義前進方向。局部切平面上以兩個設定角的正切作為傾斜分量，再正規化刀軸。引擎取每個 XY 刀位正下方最高三角面的上向法線，同高共享邊依輸入面順序取第一面，刀位之間以球面插值旋轉。此策略涵蓋從 +Z 可見的上表面；側壁、倒勾、原生 B-rep 面的精確接觸法線與自動避障屬後續策略。
 
 以原來球刀包絡路徑的球心 C 為基準，換向後刀尖為 C − r × 刀軸。引擎在球心直線上插入刀位，將「刀尖線性內插＋刀軸球面內插」造成的球心偏差限制在 0.0005 mm 內。每段用 r × θ² / 8 估算上界，θ 為兩端刀軸夾角的弧度值。此數值只描述理想球頭的幾何內插誤差。指定夾具時會檢查傾斜球頭、刀桿、刀柄的整段保守包圍盒；重疊時回報刀位、構件和夾具名稱，可能包含實際仍有間隙的組合。刀桿對工件、整機構件、控制器實際插補及機台精度仍待校驗；各軸速度與加速度上限由 LinuxCNC 五軸後處理處理（見下文）。單一五軸運動文件上限為 1,024 個刀位。
@@ -538,6 +543,7 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 | 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |
 | 讀寫本機工件修訂 | `project_revision` |
 | 修訂追溯與實體刀具 | `postprocess_traced`、`trace_nc`、`verify_traced`、`record_run`、`tool_library` |
+| 實機調機紀錄 | `commission_machine` |
 | 登錄資產與讀取片段 | `store_asset`、`get_asset` |
 | 提交、查詢與取消長工作 | `start_job`、`get_job`、`cancel_job` |
 

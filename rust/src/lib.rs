@@ -46,6 +46,12 @@ pub const PROGRESS_STAGES: &[&str] = &[
 pub const SCHEMA: &str = include_str!("../../schemas/project.schema.json");
 type Result<T> = std::result::Result<T, String>;
 
+/// Checks a machine description against the part schema's machine contract.
+pub fn validate_machine(machine: &Value) -> Result<()> {
+    let schema: Value = serde_json::from_str(parts::SCHEMA).map_err(|e| e.to_string())?;
+    validate(&schema["properties"]["machine"], machine, "$.machine")
+}
+
 // Validate the portable project schema. Its complete vocabulary is exercised by parity tests.
 fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
     let bad = |reason: &str| Err(format!("{at}: {reason}"));

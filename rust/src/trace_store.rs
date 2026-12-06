@@ -258,6 +258,31 @@ fn nc_hashes(raw: &[u8]) -> [String; 2] {
 }
 
 /// Library records of an NC file, newest revision first.
+/// Every library record of an NC program by its SHA-256, newest first, each with the project
+/// that produced it (equal programs can come from projects that differ only in settings the NC
+/// does not show).
+pub fn outputs(nc_sha256: &str) -> Result<Vec<Value>> {
+    let db = open()?;
+    let mut query = db
+        .prepare(
+            "SELECT o.revision, o.post, o.engine, r.project FROM outputs o JOIN revisions r ON r.number = o.revision
+             WHERE o.nc_sha256 = ?1 ORDER BY o.revision DESC, o.created_unix DESC",
+        )
+        .map_err(err)?;
+    let rows = query
+        .query_map([nc_sha256], |r| {
+            Ok(json!({
+                "nc_sha256": nc_sha256,
+                "revision": r.get::<_, i64>(0)?,
+                "post": r.get::<_, String>(1)?,
+                "engine": r.get::<_, String>(2)?,
+                "project": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or(Value::Null),
+            }))
+        })
+        .map_err(err)?;
+    rows.collect::<std::result::Result<Vec<_>, _>>().map_err(err)
+}
+
 fn outputs_for(db: &Connection, raw: &[u8]) -> Result<Vec<Value>> {
     let mut query = db
         .prepare(

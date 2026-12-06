@@ -193,6 +193,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         "Import a binary or ASCII STL from base64 or a stored asset (up to 32 MiB) in mm or inch. Small meshes return faces for picking; larger ones are cached by the native mesh engine and return a preview with the cache handle.",
         None,
     ),
+    (
+        "commission_machine",
+        "Check a machine commissioning record: controller identity, axis directions, measured travel, rotary centre probe points, work zero checks, OEM M codes and I/O, measured tool offsets, and dry runs and test cuts of programs from the revision library posted for this machine. Returns each item as pass, fail or missing, the measured machine profile and the tool library update; with save and no failed item, stores the record and updates the machine and tool libraries.",
+        None,
+    ),
 ];
 fn import_stl(args: &Value) -> Result<Value, String> {
     let inline = args.get("stl_base64").filter(|value| !value.is_null());
@@ -391,6 +396,11 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             axiscam::run("toolpath-report", &request)
         }
         "import_stl" => import_stl(args),
+        "commission_machine" => {
+            let save = args.get("save").map(|v| v.as_bool().ok_or("save must be a boolean"))
+                .transpose()?.unwrap_or(false);
+            crate::commission::commission(&args["record"], save)
+        }
         "simulate" => {
             let mut v = axiscam::run("simulate", &args["project"])?;
             if args["project"]["kind"] == "part" {
@@ -554,6 +564,11 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                             "unit":{"type":"string","enum":["mm","inch"],"default":"mm"},
                             "preview_triangles":{"type":"integer","minimum":1000,"maximum":2000000},
                         },"additionalProperties":false,
+                    }),
+                    "commission_machine" => json!({
+                        "type":"object","properties":{
+                            "record":{"type":"object"},"save":{"type":"boolean","default":false},
+                        },"required":["record"],"additionalProperties":false,
                     }),
                     "project_revision" => json!({
                         "type":"object","properties":{
