@@ -273,11 +273,20 @@ fn exclusive_conflict(p: &Program, lines: &[&str], positions: &[usize]) -> Optio
 /// leaves the posted program, if the posted line there is an action call, its completion wait
 /// or the timeout abort that keeps dependent blocks from running.
 fn action_deviation(p: &Program, lines: &[&str], positions: &[usize]) -> Option<String> {
-    let same = |got: &str, want: &str| {
-        got.eq_ignore_ascii_case(want)
-            || (want == "(abort,Open-JCAM input timeout)" && got.eq_ignore_ascii_case("(abort,AxisCAM input timeout)"))
-    };
-    let at = (0..p.lines.len()).find(|&i| lines.get(i).is_none_or(|got| !same(got, &p.lines[i])))?;
+    let at = (0..p.lines.len()).find(|&i| {
+        lines.get(i).is_none_or(|got| {
+            !(got.eq_ignore_ascii_case(&p.lines[i])
+                || (p.lines[i] == "(abort,Open-JCAM input timeout)" && got.eq_ignore_ascii_case("(abort,AxisCAM input timeout)")))
+        })
+    })?;
+    let reason = action_reason(p, lines, positions, at)?;
+    // The operation and source of the posted line, as the word readback names them.
+    let g = p.mapping.iter().find(|g| g["last_line"].as_u64().is_some_and(|last| last as usize > at))?;
+    let name = g["op"].as_str().filter(|s| !s.is_empty()).unwrap_or("program");
+    Some(format!("{reason} (operation {name}, source {})", g["source"]))
+}
+
+fn action_reason(p: &Program, lines: &[&str], positions: &[usize], at: usize) -> Option<String> {
     let no = positions.get(at).copied().unwrap_or_else(|| positions.last().map_or(1, |n| n + 1));
     let action = |code: i64| p.macros.iter().find(|m| m["code"].as_i64() == Some(code));
     let name = |m: &Value| format!("{} (M{})", m["id"].as_str().unwrap_or("?"), m["code"]);
@@ -286,7 +295,9 @@ fn action_deviation(p: &Program, lines: &[&str], positions: &[usize]) -> Option<
     let got = lines.get(at).copied();
     let want = p.lines[at].as_str();
     if let Some(expected) = m_code(want).and_then(action) {
-        let found = got.and_then(|line| m_words(line).first().copied());
+        // The line after the call in its place: the call was removed.
+        let removed = got.is_some_and(|line| p.lines.get(at + 1).is_some_and(|next| line.eq_ignore_ascii_case(next)));
+        let found = if removed { None } else { got.and_then(|line| m_words(line).first().copied()) };
         if found == expected["code"].as_i64() {
             // The right action with another argument: the word readback names it.
             return None;
@@ -307,13 +318,13 @@ fn action_deviation(p: &Program, lines: &[&str], positions: &[usize]) -> Option<
     let call_no = positions.get(call).copied().unwrap_or(call + 1);
     if want.to_ascii_uppercase().starts_with("M66 ") {
         return Some(format!(
-            "line {no}: action {} at line {call_no} is missing its completion wait {want}; blocks that depend on the signal would run without it",
+            "line {no}: the completion wait {want} of action {} at line {call_no} is missing or altered; blocks that depend on the signal would run without it",
             name(m)
         ));
     }
     if want.starts_with('o') || want.starts_with("(abort") {
         return Some(format!(
-            "line {no}: the timeout abort after the wait of action {} at line {call_no} is missing; blocks that depend on the signal would run after a timeout",
+            "line {no}: the timeout abort after the wait of action {} at line {call_no} is missing or altered; blocks that depend on the signal would run after a timeout",
             name(m)
         ));
     }

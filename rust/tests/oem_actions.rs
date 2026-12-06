@@ -6,6 +6,9 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 
+/// The operation and source the sleeve's first actions belong to, as the word readback names them.
+const SUFFIX: &str = " (operation bolt, source -1.0)";
+
 fn verify(part: &Value, nc: &str) -> Result<Value, String> {
     let data = Temp::new();
     let path = data.path().join("part.ngc");
@@ -58,7 +61,7 @@ fn one_action_maps_to_each_pairings_code() {
     // A program for one pairing is refused on the other, at the first action call.
     let e = verify(&b, &nc_a).unwrap_err();
     let first = line_of(&nc_a, "M101") + 1;
-    assert_eq!(e, format!("line {first}: M101 is not a configured machine action; action orient (M151) is expected"));
+    assert_eq!(e, format!("line {first}: M101 is not a configured machine action; action orient (M151) is expected{SUFFIX}"));
 }
 
 #[test]
@@ -70,28 +73,28 @@ fn action_deviations_name_the_action_and_line() {
     let cases: Vec<(String, String)> = vec![
         (
             edit(&nc, |l| l[orient] = "M177".into()),
-            format!("line {no}: M177 is not a configured machine action; action orient (M101) is expected"),
+            format!("line {no}: M177 is not a configured machine action; action orient (M101) is expected{SUFFIX}"),
         ),
         (
             edit(&nc, |l| l[orient] = "M105".into()),
-            format!("line {no}: action live_start (M105) where action orient (M101) is expected"),
+            format!("line {no}: action live_start (M105) where action orient (M101) is expected{SUFFIX}"),
         ),
         (
             edit(&nc, |l| l[orient] = "M8".into()),
-            format!("line {no}: M8 is a core code where action orient (M101) is expected; OEM actions cannot override core codes"),
+            format!("line {no}: M8 is a core code where action orient (M101) is expected; OEM actions cannot override core codes{SUFFIX}"),
         ),
-        (edit(&nc, |l| { l.remove(orient); }), format!("line {no}: action orient (M101) is missing")),
+        (edit(&nc, |l| { l.remove(orient); }), format!("line {no}: action orient (M101) is missing{SUFFIX}")),
         (
             edit(&nc, |l| { l.remove(orient + 1); }),
-            format!("line {}: action orient (M101) at line {call} is missing its completion wait M66 P0 L3 Q5.0000000; blocks that depend on the signal would run without it", no + 1),
+            format!("line {}: the completion wait M66 P0 L3 Q5.0000000 of action orient (M101) at line {call} is missing or altered; blocks that depend on the signal would run without it{SUFFIX}", no + 1),
         ),
         (
             edit(&nc, |l| { l.drain(orient + 2..orient + 5); }),
-            format!("line {}: the timeout abort after the wait of action orient (M101) at line {call} is missing; blocks that depend on the signal would run after a timeout", no + 2),
+            format!("line {}: the timeout abort after the wait of action orient (M101) at line {call} is missing or altered; blocks that depend on the signal would run after a timeout{SUFFIX}", no + 2),
         ),
         (
             edit(&nc, |l| l[orient + 3] = "(msg,continue)".into()),
-            format!("line {}: the timeout abort after the wait of action orient (M101) at line {call} is missing; blocks that depend on the signal would run after a timeout", no + 3),
+            format!("line {}: the timeout abort after the wait of action orient (M101) at line {call} is missing or altered; blocks that depend on the signal would run after a timeout{SUFFIX}", no + 3),
         ),
     ];
     for (tampered, expected) in cases {

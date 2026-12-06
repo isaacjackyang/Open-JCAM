@@ -581,7 +581,7 @@
    "input": {
     "$file": "acceptance/inputs/recorded/1f0abd8813e2c901.json"
    },
-   "error": "line 63: invalid machine word (operation bolt, source 1)"
+   "error": "line 63: action live_stop (M106) where action live_start (M105) is expected (operation bolt, source 1)"
   },
   {
    "id": "PartProjects.test_cad_revision_selection_and_causal_stock#4",
@@ -30083,7 +30083,7 @@
    "input": {
     "$file": "acceptance/inputs/recorded/fb89305c9e68246d.json"
    },
-   "error": "line 38: invalid machine word (operation bolt, source -1.0)"
+   "error": "line 38: action engage_c (M102) where action orient (M101) is expected (operation bolt, source -1.0)"
   },
   {
    "id": "PartProjects.test_live_tool_handoffs_and_timeout#131",
@@ -30107,7 +30107,7 @@
    "input": {
     "$file": "acceptance/inputs/recorded/256afb7a51f4fbca.json"
    },
-   "error": "line 40: invalid control block (operation bolt, source -1.0)"
+   "error": "line 40: the timeout abort after the wait of action orient (M101) at line 38 is missing or altered; blocks that depend on the signal would run after a timeout (operation bolt, source -1.0)"
   },
   {
    "id": "PartProjects.test_live_tool_handoffs_and_timeout#134",
@@ -48801,7 +48801,7 @@
    "input": {
     "$file": "acceptance/inputs/recorded/337640752186a206.json"
    },
-   "error": "line 39: invalid machine word (operation bolt, source -1.0)"
+   "error": "line 39: the completion wait M66 P0 L3 Q5.0000000 of action orient (M101) at line 38 is missing or altered; blocks that depend on the signal would run without it (operation bolt, source -1.0)"
   }
  ]
 }
