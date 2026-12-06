@@ -8,7 +8,7 @@ The design documents linked below (SDD, requirements, method tables and UI speci
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 35 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 42 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -33,7 +33,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 35 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 42 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -443,7 +443,7 @@ Open "Five-axis surfacing" to work with the double-curvature test piece directly
 
 With `machine.near_mm` set, part simulation runs in verification mode: every collision pair reports its least clearance, each move is classed as collision, undecided or near, and moves past the machine travel are listed with their axis instead of stopping the run.
 
-`open-jcam post-traced <project> --nc <file>` posts a project and records its revision, the NC hash, the engine version and the recipe library hash in the local revision library (`revisions.sqlite3` in the data directory). `open-jcam trace-nc <NC file> [--project <current project>]` finds the revision and settings behind an NC program and lists the operations made stale by later upstream changes; `open-jcam verify-traced <NC file>` reads the program back against that revision and lists each tool call with its pocket, offset and the physical tool's stickout. `open-jcam tool-library [update file]` keeps the measured life, offset, gauge length and stickout of physical tools; posting uses them and swaps to a sister tool when life runs short. `open-jcam record-run <NC file> --run <id>` charges tool life after the program has run, once per run identifier; planning and simulation never charge.
+`open-jcam post-traced <project> --nc <file>` posts a project and records its revision, the NC hash, the engine version and the recipe library hash in the local revision library (`revisions.sqlite3` in the data directory). `open-jcam trace-nc <NC file> [--project <current project>]` finds the revision and settings behind an NC program and lists the operations made stale by later upstream changes; `open-jcam verify-traced <NC file>` reads the program back against that revision and lists each tool call with its pocket, offset and the physical tool's stickout. `open-jcam tool-library [update file]` keeps the measured life, offset, gauge length and stickout of physical tools; posting uses them and swaps to a sister tool when life runs short. `open-jcam record-run <NC file> --run <id>` charges tool life after the program has run, once per run identifier; planning and simulation never charge. Over MCP the same work is done by `postprocess_traced` (with optional `store_nc`), `trace_nc`, `verify_traced`, `record_run` and `tool_library` (an `update` with `set`/`remove` changes the library); NC is passed as `nc` text or `nc_asset_sha256`.
 
 Both directions of the same row use the projection on positive X or positive Y to define the direction of travel. In the local tangent plane, the tangents of the two set angles are the tilt components, and the tool axis is then normalized. The engine takes the upward normal of the highest triangle directly below each XY position; on shared edges at the same height it takes the first face in input order, and between positions the axis rotates by spherical interpolation. This strategy covers top surfaces visible from +Z; sidewalls, undercuts, exact contact normals on native B-rep faces and automatic obstacle avoidance belong to later strategies.
 
@@ -533,12 +533,13 @@ Agents that register a command without arguments (such as Hermes) can register `
 | Machining task | MCP tools |
 | --- | --- |
 | Query capabilities, methods and project formats | `list_capabilities`, `machining_methods`, `project_schema`, `part_schema` |
-| Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
-| Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face`, `prepare_adaptive_pocket` |
+| Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `import_stl`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
+| Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face`, `prepare_adaptive_pocket`, `toolpath_report` |
 | Simulate cutting, check stock removal | `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
 | Check rotary table motion and mill-turn interlocks | `table_motion_schema`, `solve_table_motion`, `calibrate_pivot`, `millturn_schema`, `audit_millturn` |
 | Output and read back NC, simulate removal from NC | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc` |
 | Read and write local workpiece revisions | `project_revision` |
+| Revision tracing and physical tools | `postprocess_traced`, `trace_nc`, `verify_traced`, `record_run`, `tool_library` |
 | Register assets and read chunks | `store_asset`, `get_asset` |
 | Submit, query and cancel long jobs | `start_job`, `get_job`, `cancel_job` |
 
@@ -546,7 +547,7 @@ The `request` of `compare_cad_geometry` and the CLI's `compare-cad` share `previ
 
 To plan a whole part, pass the full workpiece JSON as the `project` parameter of `plan_toolpath`. For readback, give `verify_nc` the same project and the `nc` text returned by `postprocess`. The CLI provides the full material grid, while the MCP simulation tools return statistical summaries.
 
-When calling `start_job`, pass `request_id`, `command`, and either the full `project` or a specific `revision`, but not both. The command can be `plan`, `simulate`, `estimate-time`, `post`, `replay-nc` or `exact-stock`. The following parameters generate NC for revision 2 of the existing workpiece `shaft`.
+When calling `start_job`, pass `request_id`, `command`, and either the full `project` or a specific `revision`, but not both. The command can be `plan`, `simulate`, `estimate-time`, `post`, `replay-nc`, `exact-stock` or `toolpath-report`. The following parameters generate NC for revision 2 of the existing workpiece `shaft`.
 
 ```json
 {"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}

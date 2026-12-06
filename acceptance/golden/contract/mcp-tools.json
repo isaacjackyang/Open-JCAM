@@ -1,10 +1,10 @@
 {
+ "capabilities": {
+  "tools": {}
+ },
  "serverInfo": {
   "name": "Open-JCAM",
   "version": "0.10.0"
- },
- "capabilities": {
-  "tools": {}
  },
  "tools": [
   {
@@ -96,7 +96,8 @@
        "estimate-time",
        "post",
        "replay-nc",
-       "exact-stock"
+       "exact-stock",
+       "toolpath-report"
       ],
       "type": "string"
      },
@@ -680,6 +681,247 @@
     "type": "object"
    },
    "name": "solve_table_motion"
+  },
+  {
+   "description": "Post and verify like postprocess, applying measured offsets and lengths from the physical tool library, and keep the project, the NC program, the engine and recipe versions and the planned tool usage in the local revision library. The result adds a trace with the revision number and the project and NC SHA-256.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     },
+     "store_nc": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "postprocess_traced"
+  },
+  {
+   "description": "Find the library revisions, post, engine and recipes that produced an NC program. With project, also report what has changed since: geometry, operations, tools or settings.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "trace_nc"
+  },
+  {
+   "description": "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "verify_traced"
+  },
+  {
+   "description": "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. The run identifier makes a repeated call charge nothing; operations limits the charge to the named operations of an interrupted run.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "operations": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "run": {
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "run"
+    ],
+    "type": "object"
+   },
+   "name": "record_run"
+  },
+  {
+   "description": "Read the physical tool library: remaining life, offset number, gauge length and stickout of each measured tool. With update, set fields of tools by id or remove tools first.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "update": {
+      "additionalProperties": false,
+      "properties": {
+       "remove": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "set": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "gauge_length_mm": {
+           "exclusiveMinimum": 0,
+           "maximum": 3000,
+           "type": "number"
+          },
+          "id": {
+           "minLength": 1,
+           "type": "string"
+          },
+          "offset": {
+           "maximum": 999,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "remaining_min": {
+           "maximum": 100000,
+           "minimum": 0,
+           "type": "number"
+          },
+          "stickout_mm": {
+           "exclusiveMinimum": 0,
+           "maximum": 3000,
+           "type": "number"
+          }
+         },
+         "required": [
+          "id"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "tool_library"
+  },
+  {
+   "description": "Report a feature job's planned toolpath: move counts, cut and rapid length, descents and the steepest descent angle, and where it applies the stock removed, left and gouged, hole, edge or ruled-surface checks, or the ball finishing stock with previous ball operations. A surface project with tool axes returns its tool axis report.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "previous": {
+      "items": {
+       "type": "object"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     },
+     "stock_mm": {
+      "default": 0.5,
+      "minimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "toolpath_report"
+  },
+  {
+   "description": "Import a binary or ASCII STL from base64 or a stored asset (up to 32 MiB) in mm or inch. Small meshes return faces for picking; larger ones are cached by the native mesh engine and return a preview with the cache handle.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "default": "model.stl",
+      "type": "string"
+     },
+     "preview_triangles": {
+      "maximum": 2000000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "stl_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "unit": {
+      "default": "mm",
+      "enum": [
+       "mm",
+       "inch"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_stl"
   }
  ]
 }

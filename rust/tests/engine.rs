@@ -198,7 +198,7 @@ fn many_drills(count: usize, prefix: &str) -> Value {
 fn stdio_server_with_a_real_client() {
     let data = Temp::new();
     let mut s = Mcp::start(data.path());
-    assert_eq!(s.tools().len(), 35);
+    assert_eq!(s.tools().len(), 42);
     if linked_occt() {
         let file = std::fs::read(root().join("examples/sloped-plate.step")).unwrap();
         let topology = s.ok("import_step", json!({"step_base64": b64(&file), "source_name": "sloped-plate.step"}));
@@ -598,4 +598,82 @@ fn project_revisions_have_one_winner() {
     assert!(results.iter().any(|r| r.as_ref().is_err_and(|e| e.contains("REVISION_CONFLICT"))));
     assert_eq!(invoke(json!({"revision_number": 1})).unwrap()["project"], project);
     assert_eq!(invoke(json!({})).unwrap()["revision"], json!(2));
+}
+
+#[test]
+fn mcp_traces_revisions_reports_toolpaths_and_imports_stl() {
+    // The revision library, toolpath report and STL import over MCP give what the CLI gives.
+    let data = Temp::new();
+    let mut s = Mcp::start(data.path());
+    let text = std::fs::read_to_string(root().join("acceptance/inputs/project/magazine.part.json")).unwrap();
+    let project: Value = serde_json::from_str(&text).unwrap();
+    let posted = s.ok("postprocess_traced", json!({"project": project}));
+    assert_eq!(posted["trace"]["revision"], json!(1));
+    assert!(posted["readback"].is_object());
+    let nc = posted["nc"].as_str().unwrap().to_owned();
+    assert_eq!(posted["trace"]["nc_sha256"], json!(sha256_hex(nc.as_bytes())));
+    // The same project is the same revision; the stored NC asset is the same program.
+    let stored = s.ok("postprocess_traced", json!({"project": project, "store_nc": true}));
+    assert_eq!(stored["trace"]["revision"], json!(1));
+    assert!(stored.get("nc").is_none());
+    let digest = stored["nc_asset"]["sha256"].clone();
+    assert_eq!(digest, posted["trace"]["nc_sha256"]);
+    let traced = s.ok("trace_nc", json!({"nc_asset_sha256": digest}));
+    assert_eq!(traced["matches"][0]["revision"], json!(1));
+    let mut changed = project.clone();
+    changed["operations"][0]["job"]["feed_mm_min"] = json!(123);
+    let stale = s.ok("trace_nc", json!({"nc": nc, "project": changed}));
+    assert_eq!(stale["matches"][0]["current"]["stale"], json!(true));
+    let fresh = s.ok("trace_nc", json!({"nc": nc, "project": project}));
+    assert_eq!(fresh["matches"][0]["current"]["stale"], json!(false));
+    assert!(s.call("trace_nc", json!({"nc": nc, "nc_asset_sha256": digest})).unwrap_err().contains("exactly one"));
+    let verified = s.ok("verify_traced", json!({"nc": nc}));
+    assert_eq!(verified["trace"]["revision"], json!(1));
+    // A run charges once per identifier; the library shows the charge.
+    let first = s.ok("record_run", json!({"nc": nc, "run": "shift-1"}));
+    assert_eq!(first["repeated"], json!(false));
+    let again = s.ok("record_run", json!({"nc_asset_sha256": digest, "run": "shift-1"}));
+    assert_eq!(again["repeated"], json!(true));
+    assert!(s.call("record_run", json!({"nc": nc, "run": " "})).is_err());
+    let library = s.ok("tool_library", json!({}));
+    let charged = first["charged"].as_array().unwrap();
+    assert!(!charged.is_empty());
+    let tool = charged[0]["tool"].as_str().unwrap().to_owned();
+    let entry = |library: &Value| library["tools"].as_array().unwrap().iter().find(|t| t["id"] == tool.as_str()).cloned().unwrap();
+    assert!(entry(&library)["remaining_min"].is_number());
+    let updated = s.ok("tool_library", json!({"update": {"set": [{"id": tool, "gauge_length_mm": 101.5}]}}));
+    assert_eq!(entry(&updated)["gauge_length_mm"], json!(101.5));
+    assert!(s.call("tool_library", json!({"update": {"set": [{"id": tool, "colour": 1}]}})).is_err());
+    let cli_library = cli_in(&["tool-library"], None, Some(data.path()), &[]).unwrap();
+    assert_eq!(cli_library, s.ok("tool_library", json!({})));
+
+    // The toolpath report, direct and as a job.
+    let job = fixture("poly_pocket.method.json");
+    let report = s.ok("toolpath_report", json!({"project": job, "stock_mm": null}));
+    assert_eq!(report, ok("toolpath-report", &job));
+    assert!(report["cut_length_mm"].as_f64().unwrap() > 0.0);
+    let started = s.ok("start_job", json!({"request_id": "report-1", "command": "toolpath-report", "project": job}));
+    let finished = s.wait_job(started, 60);
+    assert_eq!(finished["state"], json!("completed"));
+    assert_eq!(finished["result"], report);
+    assert!(s.call("toolpath_report", json!({})).unwrap_err().contains("missing project"));
+
+    // STL: a small mesh inline and from an asset, and a large one through the mesh cache.
+    let crown = std::fs::read(root().join("examples/crown.stl")).unwrap();
+    let inline = s.ok("import_stl", json!({"stl_base64": b64(&crown), "name": "crown.stl"}));
+    let asset = s.ok("store_asset", json!({"data_base64": b64(&crown)}))["sha256"].clone();
+    assert_eq!(s.ok("import_stl", json!({"asset_sha256": asset, "name": "crown.stl"})), inline);
+    let path = root().join("examples/crown.stl");
+    assert_eq!(cli_in(&["import-stl", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap(), inline);
+    let inch = s.ok("import_stl", json!({"stl_base64": b64(&crown), "name": "crown.stl", "unit": "inch"}));
+    assert_ne!(inch, inline);
+    assert!(s.call("import_stl", json!({"stl_base64": b64(&crown), "unit": "cm"})).unwrap_err().contains("mm or inch"));
+    assert!(s.call("import_stl", json!({})).unwrap_err().contains("exactly one"));
+    let large = std::fs::read(root().join("examples/TEST.stl")).unwrap();
+    let asset = s.ok("store_asset", json!({"data_base64": b64(&large)}))["sha256"].clone();
+    let cached = s.ok("import_stl", json!({"asset_sha256": asset, "name": "TEST.stl"}));
+    assert!(cached["mesh"]["cache"].is_string(), "a large mesh is cached");
+    assert!(inline["mesh"]["cache"].is_null(), "a small mesh stays inline");
+    let path = root().join("examples/TEST.stl");
+    assert_eq!(cli_in(&["import-stl", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap(), cached);
 }

@@ -39,7 +39,14 @@ fn tool_list_matches_the_recorded_contract() {
     let actual = json!({"serverInfo": server, "capabilities": init["capabilities"], "tools": list["tools"]});
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../acceptance/golden/contract/mcp-tools.json");
     if std::env::var("ACCEPTANCE_RECORD").as_deref() == Ok("1") {
-        std::fs::write(&file, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        // One-space indentation, as the file has always been kept, so re-recording shows only
+        // what changed.
+        use serde::Serialize;
+        let mut text = Vec::new();
+        let format = serde_json::ser::PrettyFormatter::with_indent(b" ");
+        actual.serialize(&mut serde_json::Serializer::with_formatter(&mut text, format)).unwrap();
+        text.push(b'\n');
+        std::fs::write(&file, text).unwrap();
         return;
     }
     let mut golden: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();

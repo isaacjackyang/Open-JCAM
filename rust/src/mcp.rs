@@ -158,7 +158,90 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         "Resolve cutter poses to virtual XYZAC axis samples.",
         Some("motion"),
     ),
+    (
+        "postprocess_traced",
+        "Post and verify like postprocess, applying measured offsets and lengths from the physical tool library, and keep the project, the NC program, the engine and recipe versions and the planned tool usage in the local revision library. The result adds a trace with the revision number and the project and NC SHA-256.",
+        None,
+    ),
+    (
+        "trace_nc",
+        "Find the library revisions, post, engine and recipes that produced an NC program. With project, also report what has changed since: geometry, operations, tools or settings.",
+        None,
+    ),
+    (
+        "verify_traced",
+        "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state.",
+        None,
+    ),
+    (
+        "record_run",
+        "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. The run identifier makes a repeated call charge nothing; operations limits the charge to the named operations of an interrupted run.",
+        None,
+    ),
+    (
+        "tool_library",
+        "Read the physical tool library: remaining life, offset number, gauge length and stickout of each measured tool. With update, set fields of tools by id or remove tools first.",
+        None,
+    ),
+    (
+        "toolpath_report",
+        "Report a feature job's planned toolpath: move counts, cut and rapid length, descents and the steepest descent angle, and where it applies the stock removed, left and gouged, hole, edge or ruled-surface checks, or the ball finishing stock with previous ball operations. A surface project with tool axes returns its tool axis report.",
+        None,
+    ),
+    (
+        "import_stl",
+        "Import a binary or ASCII STL from base64 or a stored asset (up to 32 MiB) in mm or inch. Small meshes return faces for picking; larger ones are cached by the native mesh engine and return a preview with the cache handle.",
+        None,
+    ),
 ];
+fn import_stl(args: &Value) -> Result<Value, String> {
+    let inline = args.get("stl_base64").filter(|value| !value.is_null());
+    let asset = args.get("asset_sha256").filter(|value| !value.is_null());
+    let raw = match (inline, asset) {
+        (Some(value), None) => {
+            let text = value.as_str().ok_or("invalid STL base64")?;
+            if text.len() > 4 * (32usize << 20).div_ceil(3) {
+                return Err("STL must contain 1 byte to 32 MiB".into());
+            }
+            axiscam::stl::base64_decode(text).map_err(|_| "invalid STL base64")?
+        }
+        (None, Some(value)) => asset_store::read_asset(value.as_str().ok_or("invalid STL asset sha256")?)?,
+        _ => return Err("provide exactly one of stl_base64 or asset_sha256".into()),
+    };
+    let name = match args.get("name") {
+        None | Some(Value::Null) => "model.stl",
+        Some(name) => name.as_str().ok_or("invalid STL display name")?,
+    };
+    let mut options = axiscam::bigmesh::Options::default();
+    if let Some(unit) = args.get("unit").filter(|value| !value.is_null()) {
+        options.unit = unit.as_str().ok_or("STL unit must be mm or inch")?.to_owned();
+    }
+    if let Some(count) = args.get("preview_triangles").filter(|value| !value.is_null()) {
+        options.preview_triangles = count.as_u64().filter(|n| (1000..=2_000_000).contains(n))
+            .ok_or("preview triangles must be 1000 to 2000000")? as usize;
+    }
+    // As import-stl: small meshes keep the inline document, larger ones go to the mesh cache.
+    if raw.len() <= axiscam::stl::MAX_BYTES {
+        match axiscam::stl::import_bytes(&raw, name, &options.unit) {
+            Err(e) if e.starts_with("STL exceeds") => {}
+            other => return other,
+        }
+    }
+    let path = std::env::temp_dir().join(format!(
+        "open-jcam-mcp-{}-{}.stl",
+        std::process::id(),
+        axiscam::stl::sha256_hex(&raw)
+    ));
+    std::fs::write(&path, &raw).map_err(|e| e.to_string())?;
+    let report = axiscam::bigmesh::import_file(&path, name, &options);
+    let _ = std::fs::remove_file(&path);
+    report
+}
+
+/// The NC bytes of a request that names inline `nc` text or an `nc_asset_sha256`.
+fn nc_bytes(args: &Value) -> Result<Vec<u8>, String> {
+    asset_store::nc_text(args).map(String::into_bytes)
+}
 fn exchange_topology(name: &str, args: &Value) -> Result<Value, String> {
     let (key, file) = if name == "import_step" { ("step_base64", "model.step") } else { ("iges_base64", "model.igs") };
     let inline = args.get(key).filter(|value| !value.is_null());
@@ -262,6 +345,52 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             Ok(report)
         }
         "solve_table_motion" => axiscam::run("solve", &args["motion"]),
+        "postprocess_traced" => {
+            let project = args.get("project").filter(|v| v.is_object()).ok_or("missing project")?;
+            let store = args.get("store_nc").map(|v| v.as_bool().ok_or("store_nc must be a boolean"))
+                .transpose()?.unwrap_or(false);
+            let mut result = crate::trace_store::post_traced(project, None)?;
+            if result.get("readback").is_none() {
+                result["readback"] = axiscam::run("verify", &json!({"project":project,"nc":result["nc"]}))?;
+            }
+            if store {
+                let data = result.as_object_mut().ok_or("missing NC result")?;
+                let nc = data.remove("nc").ok_or("missing NC text")?;
+                data.insert("nc_asset".into(), asset_store::store_asset(nc.as_str().ok_or("invalid NC text")?.as_bytes())?);
+            }
+            Ok(result)
+        }
+        "trace_nc" => {
+            let current = args.get("project").filter(|v| !v.is_null());
+            crate::trace_store::trace_nc(&nc_bytes(args)?, current)
+        }
+        "verify_traced" => crate::trace_store::verify_traced(&nc_bytes(args)?),
+        "record_run" => {
+            let run = args["run"].as_str().filter(|run| !run.trim().is_empty())
+                .ok_or("record_run requires a run identifier")?;
+            let operations = match args.get("operations").filter(|v| !v.is_null()) {
+                None => None,
+                Some(list) => Some(list.as_array().ok_or("operations lists operation names")?.iter()
+                    .map(|op| op.as_str().map(str::to_owned).ok_or("operations lists operation names"))
+                    .collect::<Result<Vec<_>, _>>()?),
+            };
+            crate::trace_store::record_run(&nc_bytes(args)?, run, operations)
+        }
+        "tool_library" => match args.get("update").filter(|v| !v.is_null()) {
+            None => crate::trace_store::read_library(),
+            Some(update) => crate::trace_store::update_library(update),
+        },
+        "toolpath_report" => {
+            let mut request = args.clone();
+            if let Some(fields) = request.as_object_mut() {
+                fields.retain(|_, value| !value.is_null());
+            }
+            if !request["project"].is_object() {
+                return Err("missing project".into());
+            }
+            axiscam::run("toolpath-report", &request)
+        }
+        "import_stl" => import_stl(args),
         "simulate" => {
             let mut v = axiscam::run("simulate", &args["project"])?;
             if args["project"]["kind"] == "part" {
@@ -374,6 +503,57 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                     "cancel_job" => json!({
                         "type":"object","properties":{"job_id":{"type":"string"}},
                         "required":["job_id"],"additionalProperties":false,
+                    }),
+                    "postprocess_traced" => json!({
+                        "type":"object","properties":{"project":{"type":"object"},"store_nc":{"type":"boolean","default":false}},
+                        "required":["project"],"additionalProperties":false,
+                    }),
+                    "trace_nc" => json!({
+                        "type":"object","properties":{
+                            "nc":{"type":["string","null"]},"nc_asset_sha256":{"type":["string","null"]},
+                            "project":{"type":["object","null"]},
+                        },"additionalProperties":false,
+                    }),
+                    "verify_traced" => json!({
+                        "type":"object","properties":{
+                            "nc":{"type":["string","null"]},"nc_asset_sha256":{"type":["string","null"]},
+                        },"additionalProperties":false,
+                    }),
+                    "record_run" => json!({
+                        "type":"object","properties":{
+                            "nc":{"type":["string","null"]},"nc_asset_sha256":{"type":["string","null"]},
+                            "run":{"type":"string","minLength":1},
+                            "operations":{"type":["array","null"],"items":{"type":"string"}},
+                        },"required":["run"],"additionalProperties":false,
+                    }),
+                    "tool_library" => json!({
+                        "type":"object","properties":{"update":{"type":["object","null"],"properties":{
+                            "set":{"type":"array","items":{"type":"object","properties":{
+                                "id":{"type":"string","minLength":1},
+                                "remaining_min":{"type":"number","minimum":0,"maximum":100000},
+                                "offset":{"type":"integer","minimum":1,"maximum":999},
+                                "gauge_length_mm":{"type":"number","exclusiveMinimum":0,"maximum":3000},
+                                "stickout_mm":{"type":"number","exclusiveMinimum":0,"maximum":3000},
+                            },"required":["id"],"additionalProperties":false}},
+                            "remove":{"type":"array","items":{"type":"string"}},
+                        },"additionalProperties":false}},
+                        "additionalProperties":false,
+                    }),
+                    "toolpath_report" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},
+                            "stock_mm":{"type":["number","null"],"minimum":0,"default":0.5},
+                            "previous":{"type":["array","null"],"items":{"type":"object"}},
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "import_stl" => json!({
+                        "type":"object","properties":{
+                            "stl_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "name":{"type":"string","default":"model.stl"},
+                            "unit":{"type":"string","enum":["mm","inch"],"default":"mm"},
+                            "preview_triangles":{"type":"integer","minimum":1000,"maximum":2000000},
+                        },"additionalProperties":false,
                     }),
                     "project_revision" => json!({
                         "type":"object","properties":{
