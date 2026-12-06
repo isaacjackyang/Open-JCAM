@@ -87,7 +87,7 @@ impl Grid {
 
 /// The highest design point over each cell centre (NEG_INFINITY off the part).
 fn design_heights(ws: &meshcam::Surface, g: &Grid) -> Result<Vec<f32>> {
-    let threads = std::thread::available_parallelism().map_or(1, |v| v.get());
+    let threads = crate::meshcam::worker_threads();
     let bands = threads * 4;
     let rows = g.ny.div_ceil(bands);
     let parts = meshcam::par_map_report(Some("stock"), bands, |b| -> Result<Vec<f32>> {
@@ -219,7 +219,7 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
     }
 
     // Each band of rows applies every piece that reaches it, in program order.
-    let threads = std::thread::available_parallelism().map_or(1, |v| v.get());
+    let threads = crate::meshcam::worker_threads();
     let bands = threads * 4;
     let rows = g.ny.div_ceil(bands);
     type Band = (Vec<f32>, Vec<f64>, Option<(usize, usize)>);

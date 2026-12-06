@@ -455,6 +455,17 @@ impl Index {
 // ---- Parallel helper ----
 
 /// Map `f` over 0..n on all cores; results come back in index order.
+/// Worker threads for parallel stages: `OPEN_JCAM_THREADS` when set to a positive number, else the
+/// available parallelism. Results never depend on it; the reproducibility tests compare outputs
+/// with one thread and with several.
+pub fn worker_threads() -> usize {
+    std::env::var("OPEN_JCAM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |v| v.get()))
+}
+
 pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
     par_map_report(None, n, f)
 }
@@ -462,7 +473,7 @@ pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) 
 /// As `par_map`; with a stage, the calling thread reports how many of the n items are done
 /// while the workers run (progress reports belong to the calling thread).
 pub(crate) fn par_map_report<R: Send>(stage: Option<&str>, n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
-    let threads = std::thread::available_parallelism().map_or(1, |v| v.get()).min(n.max(1));
+    let threads = worker_threads().min(n.max(1));
     if threads <= 1 {
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
@@ -854,7 +865,7 @@ fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
     let base = number(&p["base"], "base")?;
     let drive = if s.drive < s.tris.len() { s.drive } else { 0 };
     let tris = s.tris.len();
-    let threads = std::thread::available_parallelism().map_or(1, |v| v.get());
+    let threads = worker_threads();
     let per = tris.div_ceil(threads);
     let partial = par_map(threads, |w| -> Result<(Vec<f64>, Vec<u8>)> {
         let mut top = vec![f64::NEG_INFINITY; nx * ny];
