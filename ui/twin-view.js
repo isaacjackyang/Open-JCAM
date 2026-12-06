@@ -218,11 +218,28 @@ const canReplayNC = part => {
     hasRotaryTable(part) ? millPosts : [];
   return part.operations.every(op => posts.includes(op.job.post));
 };
+// Any G-code, from an outside CAM system or edited by hand, runs on a milling machine's twin.
+const canReplayGcode = part => ["xyz", "xyza", "xyzac"].includes(part.machine.model);
+// A twin issue: a contact between two bodies, or an axis past its travel.
+const issueLabel = hit => hit.pair ? hit.pair.join(" / ") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("干涉");
 
-async function loadTwin(part, progress, nc) {
+async function loadTwin(part, progress, nc, foreign = false) {
   const cached = twinCache.get(part);
-  if (cached?.ticket === partTicket && cached.nc === nc) return cached;
+  if (cached?.ticket === partTicket && cached.nc === nc && !!cached.foreign === foreign) return cached;
   const ticket = partTicket;
+  if (foreign) {
+    // The program's own words drive the machine: no planned toolpath is compared.
+    progress.step("解譯 G-code 並模擬", 0, 1);
+    const replay = await nativeCall("replay-gcode", {project: part, nc}, p => progress.core(p));
+    let voxels = null, stockError = "";
+    try { if (replay.milling_replay) voxels = millingPlayback(part, replay.milling_replay); }
+    catch (e) { stockError = e.message; }
+    const millingError = replay.milling_replay_error;
+    stockError ||= millingStockMessages[millingError] ?? millingError ?? "";
+    const twin = {ticket, plan: replay.plan, sim: replay.simulation, stock: null, voxels, stockError, replay, replayError: "", nc, foreign: true};
+    if (ticket === partTicket) twinCache.set(part, twin);
+    return twin;
+  }
   let replay, replayError = "";
   if (canReplayNC(part)) {
     progress.step("回讀 NC 機台軌跡", 0, 3);
@@ -265,11 +282,12 @@ async function loadTwin(part, progress, nc) {
 function twinPanel(stage) {
   const part = partDraft, cad = part.cad ?? null;
   stage.append(el("h2", "數位雙生模擬", "sr-only"));
-  if (!part.operations.length) { stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。")); return; }
+  const planned = part.operations.length > 0;
+  if (!planned && !canReplayGcode(part)) { stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。")); return; }
   const progressHost = el("div");
   const body = el("section", undefined, "twin-body");
   let run = 0;
-  if (["xyz", "xyza", "xyzac"].includes(part.machine.model)) {
+  if (planned && ["xyz", "xyza", "xyzac"].includes(part.machine.model)) {
     const tools = el("div", undefined, "row actions"), input = el("input");
     input.type = "file";
     input.accept = ".json";
@@ -317,50 +335,107 @@ function twinPanel(stage) {
     }
     if (toolbar) toolbar.append(...tools.childNodes); else stage.append(tools);
   }
-  async function show(nc) {
+  async function show(nc, foreign = false) {
     const current = ++run;
     progressHost.replaceChildren();
     body.replaceChildren();
     const progress = progressPanel(progressHost);
     try {
-      const twin = await loadTwin(part, progress, nc);
+      const twin = await loadTwin(part, progress, nc, foreign);
       if (!body.isConnected || current !== run || twin.ticket !== partTicket) return;
       progress.done(uiText("已完成模擬") + " · " + twin.plan.trace.length + " " + uiText("個機台位置") + " · " + twin.sim.issues.length + " " + uiText("個干涉"));
       twinScene(body, part, cad, twin);
     } catch (e) {
       progress.fail();
-      if (body.isConnected && current === run) body.append(el("p", e.message, "error"));
+      if (body.isConnected && current === run) {
+        body.append(el("p", e.message, "error"));
+        if (nc !== undefined && !foreign && canReplayGcode(part)) {
+          // A program that is not the part's own: run its words instead of matching them.
+          const again = el("button", "改以外部 G-code 回放");
+          again.onclick = () => show(nc, true);
+          body.append(el("p", "這份 NC 與目前工件規劃的程式不一致；外部或手改的程式可以用通用解譯器回放。", "editor-hint"), again);
+        }
+      }
     }
   }
-  if (canReplayNC(part)) {
-    const toolbar = el("div", undefined, "row actions");
+  async function readNC(file, use) {
+    const selected = file.files[0];
+    if (!selected) return;
+    try {
+      if (selected.size > 16 * 1024 * 1024) throw Error(uiText("NC 檔案超過 16 MB。"));
+      const nc = await selected.text();
+      if (file.files[0] === selected && body.isConnected) await use(nc);
+    } catch (e) {
+      if (file.files[0] === selected && body.isConnected) {
+        run++;
+        progressHost.replaceChildren();
+        body.replaceChildren(el("p", e.message, "error"));
+      }
+    } finally {
+      if (file.files[0] === selected) file.value = "";
+    }
+  }
+  const toolbar = el("div", undefined, "row actions");
+  if (planned && canReplayNC(part)) {
     const file = el("input"), open = el("button", "載入並驗證 NC"), reset = el("button", "回讀目前工件的 NC");
     file.type = "file"; file.accept = ".ngc,.nc,.mpf,.tap,.txt"; file.hidden = true;
     open.onclick = () => file.click();
     reset.onclick = () => show();
-    file.onchange = async () => {
-      const selected = file.files[0];
-      if (!selected) return;
-      try {
-        if (selected.size > 16 * 1024 * 1024) throw Error(uiText("NC 檔案超過 16 MB。"));
-        const nc = await selected.text();
-        if (file.files[0] === selected && body.isConnected) await show(nc);
-      } catch (e) {
-        if (file.files[0] === selected && body.isConnected) {
-          run++;
-          progressHost.replaceChildren();
-          body.replaceChildren(el("p", e.message, "error"));
-        }
-      } finally {
-        if (file.files[0] === selected) file.value = "";
-      }
-    };
+    file.onchange = () => readNC(file, nc => show(nc));
     toolbar.append(open, reset, file);
+  }
+  if (canReplayGcode(part)) {
+    const file = el("input"), open = el("button", "載入外部 G-code");
+    file.type = "file"; file.accept = ".ngc,.nc,.mpf,.spf,.tap,.txt,.gcode,.cnc,.eia,.min,.ptp"; file.hidden = true;
+    file.setAttribute("aria-label", "外部 G-code 檔案");
+    open.title = uiText("執行外部 CAM 或手改的 G-code：回放刀路、檢查干涉並重新計算切削模擬");
+    open.onclick = () => file.click();
+    file.onchange = () => readNC(file, nc => show(nc, true));
+    toolbar.append(open, file);
+  }
+  if (toolbar.childNodes.length) {
     const shared = stage.querySelector(":scope>.cad-actions") ?? stage.querySelector(":scope>.row.actions");
     if (shared) shared.append(...toolbar.childNodes); else stage.append(toolbar);
   }
   stage.append(progressHost, body);
-  show();
+  if (planned) show();
+  else body.append(el("p", "工件還沒有已計算的刀路。可載入外部 G-code 回放並模擬切削，或先在特徵樹新增並計算刀路。", "editor-hint"));
+}
+
+// What the G-code interpreter found and passed over, by NC line; a click goes to the line.
+function gcodeFindings(box, gcode, trace, go) {
+  const firstSample = line => {
+    const i = trace.findIndex(m => m.nc_line >= line);
+    return i < 0 ? trace.length - 1 : i;
+  };
+  box.append(el("h3", "G-code 檢查"));
+  box.append(el("p", uiText("{lines} 行 · {blocks} 個單節 · 切削 {cut} mm · 快速移動 {rapid} mm · 運動 {time} s", {
+    lines: gcode.lines, blocks: gcode.blocks, cut: gcode.cut_mm.toFixed(1), rapid: gcode.rapid_mm.toFixed(1), time: gcode.motion_s.toFixed(1),
+  }), "editor-hint"));
+  const labels = {
+    rapid_into_stock: f => uiText("快速移動切入材料"),
+    spindle_stopped: f => uiText("主軸停止時切削"),
+    feed_over_limit: f => uiText("進給 {feed} mm/min 超過機台上限 {limit}", {feed: f.feed_mm_min.toFixed(0), limit: f.limit_mm_min}),
+    spindle_over_limit: f => uiText("轉速 {rpm} rpm 超過機台上限 {limit}", {rpm: f.rpm.toFixed(0), limit: f.limit_rpm}),
+  };
+  for (const f of gcode.findings.slice(0, 40)) {
+    const b = el("button", (labels[f.kind]?.(f) ?? f.kind) + " · NC " + f.line, "twin-hit");
+    b.type = "button";
+    b.onclick = () => go(f.sample ?? firstSample(f.line));
+    box.append(uiVerbatim(b));
+  }
+  if (!gcode.findings.length) box.append(el("p", "未發現快速移動切入材料、主軸停止切削或超過機台上限的進給與轉速。", "twin-ok"));
+  if (gcode.warnings.length) {
+    const list = el("details", undefined, "gcode-warnings"), summary = el("summary", uiText("未解譯或略過的指令（{count}）", {count: gcode.warnings.length}));
+    list.append(summary);
+    for (const w of gcode.warnings) {
+      const b = el("button", "NC " + w.line + " · " + w.message + (w.count > 1 ? " ×" + w.count : ""), "twin-warning");
+      b.type = "button";
+      b.onclick = () => go(firstSample(w.line));
+      list.append(uiVerbatim(b));
+    }
+    box.append(list);
+  }
 }
 
 function twinScene(host, part, cad, twin) {
@@ -368,7 +443,7 @@ function twinScene(host, part, cad, twin) {
   const tools = new Map(part.tools.map(t => [t.id, t]));
   const reports = new Map(plan.operations.map(r => [r.id, r]));
   const setupOf = id => part.setups.find(s => s.id === id) ?? part.setups[0];
-  const work = setupOf(part.operations[0].setup);
+  const work = setupOf(plan.operations[0]?.setup ?? part.operations[0]?.setup);
   const millTurn = part.machine.model === "xyzc";
   const rotary = hasRotaryTable(part) || millTurn;
   const machineAxes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -388,7 +463,8 @@ function twinScene(host, part, cad, twin) {
   column?.querySelector(":scope>.twin-side")?.remove();
   const side = column ? el("section", undefined, "twin-side") : host;
   if (column) { side.append(el("h3", "模擬結果")); column.insertBefore(side, column.querySelector(":scope>.stage-next-row")); }
-  if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
+  if (twin.foreign) side.append(el("p", "資料來源：外部 G-code · 通用解譯器 · 時間為指令運動估計", "editor-hint"));
+  else if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
     side.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
@@ -513,7 +589,7 @@ function twinScene(host, part, cad, twin) {
     const radial = tool.role === "live_radial" || (tool.role === "turn" && r?.plan.fixture_routing?.mode === "chuck");
     const axes = millTurn && radial ?
       [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
-    const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair));
+    const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair ?? []));
     const red = [235, 84, 70];
     const out = [twinRevolve("tool", tip, axes, [[0, tool.diameter_mm / 2 * (tool.role === "ball" ? 0.35 : 1)], [tool.role === "ball" ? tool.diameter_mm / 2 : 0.001, tool.diameter_mm / 2], [tool.stickout_mm, tool.diameter_mm / 2]], hits.has("shank") || hits.has("ball") || hits.has("tool") ? red : [222, 186, 102])];
     if (twinShow.holder) out.push(twinRevolve("holder", tip, axes, holderProfile(tool), hits.has("holder") ? red : [150, 158, 170]));
@@ -696,7 +772,7 @@ function twinScene(host, part, cad, twin) {
     if (m.nc_auxiliary?.length) row("NC 程式動作", m.nc_auxiliary.map(
       action => "#" + action.line + " " + action.words.map(([letter, value]) => letter + value).join(" "),
     ).join(" · "));
-    row("干涉", hits ? hits.map(h => h.pair.join(" / ")).join("、") : uiText("無"), hits ? "hit" : "ok");
+    row("干涉", hits ? hits.map(issueLabel).join("、") : uiText("無"), hits ? "hit" : "ok");
     passSelect.value = String(passOf[n]);
   }
   const toggles = el("div", undefined, "twin-toggles");
@@ -745,7 +821,7 @@ function twinScene(host, part, cad, twin) {
     issuesBox.append(el("h3", "干涉"), el("p", "紅色表示該刀位發生干涉的刀把或刀具。點選可跳到該刀位。", "editor-hint"));
     for (const hit of sim.issues.slice(0, 40)) {
       const line = trace[hit.sample]?.nc_line;
-      const b = el("button", hit.op + " · " + hit.pair.join(" / ") + " · #" + hit.sample + (line ? " · NC " + line : ""), "twin-hit");
+      const b = el("button", hit.op + " · " + issueLabel(hit) + " · #" + hit.sample + (line ? " · NC " + line : ""), "twin-hit");
       b.type = "button";
       b.onclick = () => { slider.value = hit.sample; stop(); paint(); };
       issuesBox.append(b);
@@ -753,11 +829,13 @@ function twinScene(host, part, cad, twin) {
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
+  if (twin.replay?.gcode) gcodeFindings(issuesBox, twin.replay.gcode, trace, sample => { slider.value = sample; stop(); paint(); });
   const ms = sim.mesh_stock;
+  if (sim.mesh_stock_error) issuesBox.append(el("p", uiText("無法比對設計：") + sim.mesh_stock_error, "editor-hint"));
   if (ms) {
-    // Z-map stock of a large cached STL against its full-resolution mesh.
+    // Z-map stock against the design: a large cached STL at full resolution, or the CAD faces.
     const mm = v => v.toFixed(3);
-    issuesBox.append(el("h3", "大型 STL 剩料與過切"));
+    issuesBox.append(el("h3", cad?.mesh ? "大型 STL 剩料與過切" : "Z-map 剩料與過切"));
     issuesBox.append(el("p", uiText("Z-map {nx} × {ny} 格，格距 {pitch} mm。平均殘料 {mean} mm，最大 {max} mm。", {nx: ms.grid[0], ny: ms.grid[1], pitch: mm(ms.pitch_mm), mean: mm(ms.mean_remaining_mm), max: mm(ms.max_remaining_mm)}), "editor-hint"));
     issuesBox.append(ms.gouge_cells
       ? el("p", uiText("過切 {cells} 格，最深 {depth} mm，位於 X{x} Y{y}。", {cells: ms.gouge_cells, depth: mm(ms.gouge_max_mm), x: mm(ms.gouge_worst_mm[0]), y: mm(ms.gouge_worst_mm[1])}), "twin-hit")
@@ -839,7 +917,7 @@ function twinScene(host, part, cad, twin) {
     if (twinDetail && m) showDetails(n);
     showTelemetry(n);
     const hits = issuesAt.get(n);
-    readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(h => h.pair.join("/")).join("、") : "");
+    readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(issueLabel).join("、") : "");
     if (rotary || twin.replay) {
       readout.textContent += " · " + axisIndices.map(i => "XYZAC"[i] + m.q[i].toFixed(3)).join(" ");
       if (twin.replay) readout.textContent += (m.nc_line ? " · NC " + m.nc_line : "") + " · " + m.elapsed_motion_s.toFixed(3) + " s";

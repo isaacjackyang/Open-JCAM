@@ -8,7 +8,7 @@ The design documents linked below (SDD, requirements, method tables and UI speci
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 45 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 46 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -33,7 +33,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 45 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 46 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -43,7 +43,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 
 The criterion for "industrially usable" and the ten gates (native workbench host, acceptance port, signed releases, Python removal, method coverage, real machines and controllers, full-machine collision, revision and tool traceability, performance budgets, parser robustness) are in [SDD section 12](docs/SDD.zh-TW.md#12工業化目標與路線). Until a machine and controller combination has passed real-machine measurement, dry runs and test cuts, the compatibility table marks it as virtually verified only.
 
-**Progress (2026-12-06)**　Of the ten gates, G1–G5 and G7–G10 are complete. The software side of G6 (real machines and controllers) is complete: independent dialect read-back and GRBL refusals (A12), checking and storing machine commissioning records (A101), and read-back reports for machine-specific actions (A13, see A102). The rest of G6 needs the first real machine's data (X03): axis directions and travel, rotary centre measurements, machine and fixture outlines, the tool offset table, OEM M codes and I/O, work zero alignment, and the dry run and test cut.
+**Progress (2026-12-06)**　Of the ten gates, G1–G5 and G7–G10 are complete. The software side of G6 (real machines and controllers) is complete: independent dialect read-back and GRBL refusals (A12), checking and storing machine commissioning records (A101), and read-back reports for machine-specific actions (A13, see A102). G-code from outside CAM systems or edited by hand can be replayed in the digital twin with the cutting simulation re-run (A103). The rest of G6 needs the first real machine's data (X03): axis directions and travel, rotary centre measurements, machine and fixture outlines, the tool offset table, OEM M codes and I/O, work zero alignment, and the dry run and test cut.
 
 ## Download a release
 
@@ -109,6 +109,12 @@ Open the CAD "Digital twin" for a virtual XYZ, XYZA or XYZAC milling workpiece. 
 A virtual LinuxCNC XYZC machine can use the same tab. The sleeve example shows turning and live-tool operations and the controlled C angle, and each pass's details lead to the lines with tool changes, spindle commands, M66 and other actions. Synchronized threading uses G33, and mill templates that support the cycle also replay G33.1 plunges and returns. The 3D mill-turn view and Z section show the remaining stock as the tool moves. You can change speed, play pass by pass, step one position at a time, go back or jump to a single pass's result, and cut surfaces are colored by pass. The synchronization details show signed revolutions derived from S, K and M3/M4.
 
 Run `open-jcam replay-nc examples/reclamp-thread.part.json` to see turning, live tooling, a flip and G33 stock removal. The MCP tool is `replay_rotary_nc`. For XYZC, `chuck_replay` stores the stock in `initial_rows` and the cut intervals for each NC position in `events`. After NC readback succeeds, axis values can still be replayed when the stock is missing or the per-segment computation exceeds its budget.
+
+### Replay outside G-code and re-run the cutting simulation
+
+Three-, four- and five-axis programs from an outside CAM system or edited by hand can be loaded in the "Digital twin" with "Load outside G-code" (.ngc, .nc, .mpf, .spf, .tap, .gcode, .cnc, .eia and others). A workpiece without planned toolpaths replays the program directly; a workpiece with toolpaths first compares it with a strict read-back, and offers "Replay as outside G-code" when they differ. A general interpreter executes the program block by block on the project's machine, setups (G54–G59) and tools (by pocket number): units, absolute/incremental, G17/G18/G19 arcs, drilling cycles, tool length compensation, inverse-time feed and TCP all follow the program's modal state. The replay then uses the same view to play the motion, check full-machine collisions and overtravel and re-run the voxel stock removal, and compares gouges and rest material when CAD is present. "G-code check" lists, by NC line, rapids into stock, cutting with the spindle stopped, and feeds or speeds over the machine's limits; clicking one jumps there. Skipped commands (for example G41/G42 compensation, which is not applied, or unknown M codes) are in a collapsible list. Content that cannot be replayed safely, such as macro variables, subprograms and tilted planes (G68.2/CYCLE800), is refused with its line number. Times are estimated from the commanded feeds and rapid rates without acceleration.
+
+From the command line use `open-jcam replay-gcode examples/arc.part.json --nc path/to/program.nc`; the MCP tool is `replay_gcode` (it accepts `nc_asset_sha256`, `dialect` and a starting `setup` and `tool`; by default it returns only the checks, and `include_trace` adds the per-sample motion). [Specification and acceptance](docs/SDD.zh-TW.md#v010-軟體驗收)
 
 ### Save and reuse 3D rest stock
 
@@ -542,7 +548,7 @@ Agents that register a command without arguments (such as Hermes) can register `
 | Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face`, `prepare_adaptive_pocket`, `toolpath_report` |
 | Simulate cutting, check stock removal | `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
 | Check rotary table motion and mill-turn interlocks | `table_motion_schema`, `solve_table_motion`, `calibrate_pivot`, `millturn_schema`, `audit_millturn` |
-| Output and read back NC, simulate removal from NC | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc` |
+| Output and read back NC, simulate removal from NC, replay outside G-code | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc`, `replay_gcode` |
 | Read and write local workpiece revisions, migrate old formats | `project_revision`, `migrate_project` |
 | Revision tracing and physical tools | `postprocess_traced`, `trace_nc`, `verify_traced`, `record_run`, `tool_library` |
 | Machine commissioning records | `commission_machine` |

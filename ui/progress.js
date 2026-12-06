@@ -16,7 +16,7 @@ const CALL_TITLES = {
   plan: "計算刀路", simulate: "模擬剩料與干涉", post: "產生 NC 程式", verify: "回讀驗證 NC",
   surface: "計算曲面刀路", "import-stl": "匯入 STL", "import-hypermill": "匯入 hyperMILL 圖檔",
   "stock-history": "計算逐刀剩料", "estimate-time": "估算加工時間", orient: "計算五軸刀軸",
-  volume: "計算剩料體積", solve: "求解機台座標", audit: "檢查車銑工序", "replay-nc": "回讀 NC 機台軌跡",
+  volume: "計算剩料體積", solve: "求解機台座標", audit: "檢查車銑工序", "replay-nc": "回讀 NC 機台軌跡", "replay-gcode": "回放外部 G-code",
   "cutting-data": "計算切削參數", calibrate: "套用校正資料",
 };
 function stageLabel(report) {

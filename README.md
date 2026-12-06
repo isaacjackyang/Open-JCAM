@@ -6,7 +6,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，計算核心是單一的 Rust 原�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 45 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 46 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -29,7 +29,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 45 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 46 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -39,7 +39,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 
 「工業可用」的判定與十道關卡（原生工作台主機、驗收移植、發行簽章、移除 Python、工法覆蓋、實機與控制器、整機碰撞、修訂與刀具追溯、效能預算、解析器穩健性）見 [SDD 第 12 節](docs/SDD.zh-TW.md#12工業化目標與路線)。在一個機型與控制器組合完成實機量測、空跑與試切前，相容表只標為虛擬驗收。
 
-**目前進度（2026-12-06）**　十道關卡中 G1～G5、G7～G10 已完成。G6（實機與控制器）的軟體部分已完成：方言獨立回讀與 GRBL 拒絕（A12）、實機調機紀錄的檢查與入庫（A101）、機台專用動作的回讀報告（A13，見 A102）。G6 剩下的部分需要第一台實機的資料（X03）：軸向與行程、旋轉中心量測、機件與夾具外形、刀補表、OEM M 碼與 I/O、零點對位，以及空跑與試切。
+**目前進度（2026-12-06）**　十道關卡中 G1～G5、G7～G10 已完成。G6（實機與控制器）的軟體部分已完成：方言獨立回讀與 GRBL 拒絕（A12）、實機調機紀錄的檢查與入庫（A101）、機台專用動作的回讀報告（A13，見 A102）。外部 CAM 或手改的 G-code 可在數位雙生回放並重跑切削模擬（A103）。G6 剩下的部分需要第一台實機的資料（X03）：軸向與行程、旋轉中心量測、機件與夾具外形、刀補表、OEM M 碼與 I/O、零點對位，以及空跑與試切。
 
 右上角的「語言」可在繁體中文與 English 間切換。首次開啟使用繁體中文。新增翻譯與離線建置方式見[介面語言說明](docs/i18n.zh-TW.md)。
 
@@ -107,6 +107,12 @@ CAD 畫面勾選「量測」後，點模型上的面或邊，或從「量測對�
 虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面和 Z 截面會隨刀位顯示剩料。可調速、逐條播放、一步一刀位、退回或直接看單條結果，切除面按刀路分色。同步細節顯示從 S、K、M3／M4 推算的帶方向轉數。
 
 可執行 `open-jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
+
+### 回放外部 G-code 並重跑切削模擬
+
+外部 CAM 產生或手改的三軸、四軸、五軸程式，可在「數位雙生模擬」按「載入外部 G-code」（.ngc、.nc、.mpf、.spf、.tap、.gcode、.cnc、.eia 等）。尚未規劃刀路的工件直接回放；已有刀路的工件先以逐字回讀比對，不相符時按「改以外部 G-code 回放」。通用解譯器依專案的機台、裝夾（G54～G59）與刀具（依刀位號）逐段執行：單位、絕對／增量、G17／G18／G19 圓弧、鑽孔循環、刀長補正、反時間進給與 TCP 皆依程式的模態狀態。回放後沿用同一畫面播放、檢查整機碰撞與超程、重跑體素去料，有 CAD 時另比對過切與殘料。「G-code 檢查」依 NC 行列出快速移動切入材料、主軸停止時切削、超過機台進給或轉速上限，按下即跳到該處；略過的指令（例如 G41／G42 刀補不套用、未知 M 碼）收在可展開的清單。巨集變數、副程式、傾斜面（G68.2／CYCLE800）等無法安全回放的內容會指出行號並拒絕。時間依指令進給與快速速率估計，未含加減速。
+
+命令列使用 `open-jcam replay-gcode examples/arc.part.json --nc path/to/program.nc`，MCP 使用 `replay_gcode`（可帶 `nc_asset_sha256`、`dialect`、起始 `setup` 與 `tool`；預設只回傳檢查結果，`include_trace` 另回傳逐取樣軌跡）。[規格與驗收](docs/SDD.zh-TW.md#v010-軟體驗收)
 
 ### 保存與重用三維剩料
 
@@ -540,7 +546,7 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 | 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face`、`prepare_adaptive_pocket`、`toolpath_report` |
 | 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
-| 輸出與回讀 NC、從 NC 模擬去料 | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` |
+| 輸出與回讀 NC、從 NC 模擬去料、回放外部 G-code | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc`、`replay_gcode` |
 | 讀寫本機工件修訂、遷移舊格式 | `project_revision`、`migrate_project` |
 | 修訂追溯與實體刀具 | `postprocess_traced`、`trace_nc`、`verify_traced`、`record_run`、`tool_library` |
 | 實機調機紀錄 | `commission_machine` |
