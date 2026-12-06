@@ -745,6 +745,16 @@ fn planned(job: &Value) -> Result<Value> {
         #[cfg(target_arch = "wasm32")]
         return Err("large STL meshes are machined by the desktop workbench's native engine".into());
     }
+    if method == "mesh_steep_shallow" && p["zones"] == "contour" {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cat: Value = serde_json::from_str(CATALOG).unwrap();
+            let s = crate::steep_shallow::inline_surface(&p["surface_mesh"])?;
+            return crate::steep_shallow::plan(job, &cat["methods"][method], &s);
+        }
+        #[cfg(target_arch = "wasm32")]
+        return Err("contour zoning is planned by the native engine".into());
+    }
     if method == "mesh_scallop" {
         return crate::scallop_mesh::plan(&job["parameters"]);
     }

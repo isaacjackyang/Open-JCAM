@@ -157,7 +157,12 @@ fn stock_model(job: &Value, plan: &Value) -> Result<Option<Zmap>> {
     Ok(None)
 }
 
-pub fn report(job: &Value) -> Result<Value> {
+pub fn report(input: &Value) -> Result<Value> {
+    // A project alone, or {"project": ..., "stock_mm": ...} with the stock a finishing pass meets.
+    let (job, stock_mm) = match input.get("project") {
+        Some(job) => (job, input["stock_mm"].as_f64().unwrap_or(0.5)),
+        None => (input, 0.5),
+    };
     let plan = methods::plan(job)?;
     let moves = plan["moves"].as_array().ok_or("plan has no moves")?;
     let mut counts = serde_json::Map::new();
@@ -217,6 +222,11 @@ pub fn report(job: &Value) -> Result<Value> {
         "descents": descents,
         "max_descent_deg": max_angle,
     });
+    #[cfg(not(target_arch = "wasm32"))]
+    if zmap.is_none() && job["parameters"]["surface_mesh"].is_array() && job["parameters"]["allow"].is_number() {
+        out["ball"] = ball_report(job, moves, stock_mm)?;
+    }
+    let _ = stock_mm;
     if let (Some(z), Some((v0, want))) = (zmap, before) {
         let a = z.dx * z.dx;
         let (mut gouge, mut left, mut v1): (f64, f64, f64) = (0.0, 0.0, 0.0);
@@ -242,4 +252,170 @@ pub fn report(job: &Value) -> Result<Value> {
         });
     }
     Ok(out)
+}
+
+/// Ball-end replay of a finishing plan on inline facets: a Z-map of the design (highest facet
+/// over each node) carries `stock_mm` of stock above the allowance, and the plan's cuts lower
+/// it under a ball. The surface an ideal, infinitely dense ball path would leave is the lowest
+/// ball over each node among balls resting on the facets (drop cutter at every node). Reported:
+/// the deepest cut into the allowance (gouge), the scallop above that ideal surface measured
+/// along the facet normal outside the corner band, the largest height the ball cannot reach
+/// (inside corners), the corner band within one radius of that unreachable stock with its own
+/// largest scallop, and the area outside the band where more than half the reachable stock is
+/// left.
+#[cfg(not(target_arch = "wasm32"))]
+fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
+    use crate::meshcam::{drop_ball_facet, par_map, Index};
+    let p = &job["parameters"];
+    let r = p["dia"].as_f64().ok_or("missing dia")? / 2.0;
+    let allow = p["allow"].as_f64().unwrap_or(0.0);
+    let s = crate::steep_shallow::inline_surface(&p["surface_mesh"])?;
+    let ix = Index::new(&s);
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for t in &s.tris {
+        for q in t {
+            for k in 0..2 {
+                lo[k] = lo[k].min(q[k] as f64);
+                hi[k] = hi[k].max(q[k] as f64);
+            }
+        }
+    }
+    let mut g = r / 16.0;
+    while ((hi[0] - lo[0]) / g + 1.0) * ((hi[1] - lo[1]) / g + 1.0) > 2_000_000.0 {
+        g *= 1.25;
+    }
+    let (nx, ny) = (((hi[0] - lo[0]) / g).floor() as usize + 1, ((hi[1] - lo[1]) / g).floor() as usize + 1);
+    // Design height and the facet normal's Z there; the ball tip resting on the facets.
+    let rows = par_map(ny, |j| {
+        let y = lo[1] + j as f64 * g;
+        Ok((0..nx)
+            .map(|i| {
+                let x = lo[0] + i as f64 * g;
+                let (mut z, mut nz) = (f64::NEG_INFINITY, 1.0);
+                ix.rect(x, x, y, y, |t| {
+                    let tri = s.tri(t);
+                    let (a, b, c) = (tri[0], tri[1], tri[2]);
+                    let d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                    if d.abs() < 1e-12 {
+                        return;
+                    }
+                    let u = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / d;
+                    let v = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / d;
+                    if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+                        return;
+                    }
+                    let h = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]);
+                    if h > z {
+                        let e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                        let f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                        let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+                        z = h;
+                        nz = n[2].abs() / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    }
+                });
+                let tip = drop_ball_facet(&s, &ix, x, y, r + allow).0 - r;
+                (z, nz, tip)
+            })
+            .collect::<Vec<_>>())
+    })?;
+    let cell: Vec<(f64, f64, f64)> = rows.into_iter().flatten().collect();
+    let disk: Vec<(isize, isize, f64)> = {
+        let k = (r / g).floor() as isize;
+        (-k..=k)
+            .flat_map(|dj| (-k..=k).map(move |di| (di, dj)))
+            .filter_map(|(di, dj)| {
+                let d2 = ((di * di + dj * dj) as f64) * g * g;
+                (d2 <= r * r).then(|| (di, dj, r - (r * r - d2).sqrt()))
+            })
+            .collect()
+    };
+    let stamp = |field: &mut [f64], x: f64, y: f64, tip: f64| {
+        let (ci, cj) = (((x - lo[0]) / g).round() as isize, ((y - lo[1]) / g).round() as isize);
+        // Exact distances from the true centre for the nodes of the nearest-node disk.
+        for &(di, dj, _) in &disk {
+            let (i, j) = (ci + di, cj + dj);
+            if i < 0 || j < 0 || i as usize >= nx || j as usize >= ny {
+                continue;
+            }
+            let (qx, qy) = (lo[0] + i as f64 * g - x, lo[1] + j as f64 * g - y);
+            let d2 = qx * qx + qy * qy;
+            if d2 <= r * r {
+                let n = j as usize * nx + i as usize;
+                field[n] = field[n].min(tip + r - (r * r - d2).sqrt());
+            }
+        }
+    };
+    let mut ideal = vec![f64::INFINITY; nx * ny];
+    for j in 0..ny {
+        for i in 0..nx {
+            let tip = cell[j * nx + i].2;
+            if tip.is_finite() {
+                stamp(&mut ideal, lo[0] + i as f64 * g, lo[1] + j as f64 * g, tip);
+            }
+        }
+    }
+    let mut stock: Vec<f64> = cell.iter().map(|c| if c.0.is_finite() { c.0 + allow + stock_mm } else { f64::NEG_INFINITY }).collect();
+    let mut last: Option<P> = None;
+    for m in moves {
+        let Some(b) = point(m) else { continue };
+        if let (Some(a), true) = (last, matches!(m["kind"].as_str(), Some("cut" | "entry"))) {
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]).max((b[2] - a[2]).abs()) / (g / 2.0)).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                stamp(&mut stock, a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]));
+            }
+        }
+        last = Some(b);
+    }
+    // The corner band: within one radius of stock the ball cannot reach, which rest finishing
+    // with a smaller tool takes over; there a stepover on the ball centres widens on the surface.
+    let corner_nodes: Vec<usize> = (0..nx * ny).filter(|&n| cell[n].0.is_finite() && ideal[n] - (cell[n].0 + allow) > 0.002).collect();
+    let mut band = vec![false; nx * ny];
+    for &n in &corner_nodes {
+        let (ci, cj) = ((n % nx) as isize, (n / nx) as isize);
+        for &(di, dj, _) in &disk {
+            let (i, j) = (ci + di, cj + dj);
+            if i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny {
+                band[j as usize * nx + i as usize] = true;
+            }
+        }
+    }
+    let (mut gouge, mut scallop, mut corner, mut sum, mut count, mut untouched): (f64, f64, f64, f64, usize, usize) = (0.0, 0.0, 0.0, 0.0, 0, 0);
+    let (mut band_scallop, mut band_area) = (0.0f64, 0usize);
+    for (n, c) in cell.iter().enumerate() {
+        if !c.0.is_finite() {
+            continue;
+        }
+        let limit = c.0 + allow;
+        let reach = ideal[n].max(limit);
+        gouge = gouge.max(limit - stock[n]);
+        corner = corner.max(reach - limit);
+        // Reachable stock at least half as thick as it came is counted as untouched.
+        if !band[n] && stock[n] - reach > stock_mm / 2.0 {
+            untouched += 1;
+        }
+        // Steeper than 80 degrees, the Z-map no longer resolves the surface.
+        if c.1 > 0.17 {
+            let h = (stock[n] - reach).max(0.0) * c.1;
+            if band[n] {
+                band_scallop = band_scallop.max(h);
+                band_area += 1;
+                continue;
+            }
+            scallop = scallop.max(h);
+            sum += h;
+            count += 1;
+        }
+    }
+    Ok(json!({
+        "grid_mm": g,
+        "stock_mm": stock_mm,
+        "gouge_mm": gouge.max(0.0),
+        "max_scallop_mm": scallop,
+        "mean_scallop_mm": if count > 0 { sum / count as f64 } else { 0.0 },
+        "unreachable_mm": corner,
+        "corner_band_mm2": band_area as f64 * g * g,
+        "corner_band_scallop_mm": band_scallop,
+        "untouched_mm2": untouched as f64 * g * g,
+    }))
 }

@@ -488,18 +488,18 @@ pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) 
 
 // ---- Cutter locations ----
 
-struct Moves {
-    list: Vec<Value>,
+pub(crate) struct Moves {
+    pub(crate) list: Vec<Value>,
     path: usize,
     last_kind: &'static str,
     last_xyz: P,
 }
 
 impl Moves {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Moves { list: Vec::new(), path: 0, last_kind: "", last_xyz: [f64::NAN; 3] }
     }
-    fn put(&mut self, kind: &'static str, xyz: P) -> Result<()> {
+    pub(crate) fn put(&mut self, kind: &'static str, xyz: P) -> Result<()> {
         if self.list.len() >= MAX_MOVES {
             return Err(format!("operation exceeds {MAX_MOVES} cutter locations; raise the stepover or split the faces"));
         }
@@ -547,9 +547,26 @@ fn drop_ball(s: &Surface, ix: &Index, x: f64, y: f64, reach: f64) -> f64 {
     best.get()
 }
 
+/// The highest ball centre (radius `reach`) above (x, y) and the facet that decides it.
+pub(crate) fn drop_ball_facet(s: &Surface, ix: &Index, x: f64, y: f64, reach: f64) -> (f64, usize) {
+    let best = std::cell::Cell::new((f64::NEG_INFINITY, usize::MAX));
+    let keep = |b: &[f32; 5]| reach_bound(b[4], point_gap(b, x, y), reach) > best.get().0;
+    let test = |t: usize| {
+        if reach_bound(ix.top[t], ix.gap(t, x, y), reach) > best.get().0 {
+            let z = surface::contact(x, y, &s.tri(t), reach);
+            if z > best.get().0 {
+                best.set((z, t));
+            }
+        }
+    };
+    ix.rect_pruned(x, x, y, y, keep, test);
+    ix.rect_pruned(x - reach, x + reach, y - reach, y + reach, keep, test);
+    best.get()
+}
+
 /// The recipe library's ball_chord: tip heights at both ends of a cut, lifted so the swept
 /// ball clears every facet between them.
-fn ball_chord(s: &Surface, ix: &Index, a: P, b: P, r: f64, allow: f64) -> Result<[f64; 2]> {
+pub(crate) fn ball_chord(s: &Surface, ix: &Index, a: P, b: P, r: f64, allow: f64) -> Result<[f64; 2]> {
     let reach = r + allow + 0.001;
     let z0 = drop_ball(s, ix, a[0], a[1], reach);
     let z1 = drop_ball(s, ix, b[0], b[1], reach);
@@ -1020,6 +1037,9 @@ pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
         };
         result["native_mesh"] = json!({"triangles": mesh.len(), "drive": mesh.len()});
         return Ok(result);
+    }
+    if method == "mesh_steep_shallow" && p["zones"] == "contour" {
+        return crate::steep_shallow::plan(job, spec, &s);
     }
     let mut result = json!({"method": method, "machine": spec["machine"], "coordinates": spec["axes"], "verification": "virtual_feature_geometry", "native_mesh": {"triangles": s.tris.len(), "drive": s.drive}});
     let moves = if method == "mesh_rough" {

@@ -85,6 +85,26 @@
       "maximum": 10000,
       "default": 0
     },
+    "zones": {
+      "title": "淺陡分區方式",
+      "type": "string",
+      "enum": [
+        "xy",
+        "contour"
+      ],
+      "default": "xy",
+      "x-labels": {
+        "xy": "陡區 Y 向、淺區 X 向平行",
+        "contour": "陡區等高、淺區平行"
+      }
+    },
+    "overlap_mm": {
+      "title": "分區重疊 (mm)",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0
+    },
     "islands": {
       "title": "島嶼 [左, 下, 右, 上] (mm)",
       "type": "array",
@@ -6114,6 +6134,16 @@
         "surface_step",
         "split_angle"
       ],
+      "options": [
+        "zones",
+        "overlap_mm",
+        "link_mm"
+      ],
+      "recommended": {
+        "zones": "contour",
+        "overlap_mm": 0.5,
+        "link_mm": 5
+      },
       "routine": "mesh_patterns",
       "machine": "xyz",
       "axes": "XYZ",

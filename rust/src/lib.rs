@@ -4,6 +4,8 @@ pub mod bigmesh;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod meshcam;
 #[cfg(not(target_arch = "wasm32"))]
+mod steep_shallow;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod zmap;
 mod access;
 pub mod adaptive;
