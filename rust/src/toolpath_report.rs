@@ -158,11 +158,13 @@ fn stock_model(job: &Value, plan: &Value) -> Result<Option<Zmap>> {
 }
 
 pub fn report(input: &Value) -> Result<Value> {
-    // A project alone, or {"project": ..., "stock_mm": ...} with the stock a finishing pass meets.
+    // A project alone, or {"project": ..., "stock_mm": ..., "previous": [...]} with the stock a
+    // finishing pass meets and the ball operations replayed before it.
     let (job, stock_mm) = match input.get("project") {
         Some(job) => (job, input["stock_mm"].as_f64().unwrap_or(0.5)),
         None => (input, 0.5),
     };
+    let previous: Vec<&Value> = input.get("previous").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
     let plan = methods::plan(job)?;
     let moves = plan["moves"].as_array().ok_or("plan has no moves")?;
     let mut counts = serde_json::Map::new();
@@ -224,8 +226,16 @@ pub fn report(input: &Value) -> Result<Value> {
     });
     #[cfg(not(target_arch = "wasm32"))]
     if zmap.is_none() && job["parameters"]["surface_mesh"].is_array() && job["parameters"]["allow"].is_number() {
-        out["ball"] = ball_report(job, moves, stock_mm)?;
+        let mut before = Vec::new();
+        for prev in &previous {
+            let r = prev["parameters"]["dia"].as_f64().ok_or("previous operation needs a ball diameter")? / 2.0;
+            let plan = methods::plan(prev)?;
+            before.push((r, plan["moves"].as_array().cloned().unwrap_or_default()));
+        }
+        out["ball"] = ball_report(job, moves, stock_mm, &before)?;
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = previous;
     let _ = stock_mm;
     if let (Some(z), Some((v0, want))) = (zmap, before) {
         let a = z.dx * z.dx;
@@ -264,7 +274,7 @@ pub fn report(input: &Value) -> Result<Value> {
 /// largest scallop, and the area outside the band where more than half the reachable stock is
 /// left.
 #[cfg(not(target_arch = "wasm32"))]
-fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
+fn ball_report(job: &Value, moves: &[Value], stock_mm: f64, before: &[(f64, Vec<Value>)]) -> Result<Value> {
     use crate::meshcam::{drop_ball_facet, par_map, Index};
     let p = &job["parameters"];
     let r = p["dia"].as_f64().ok_or("missing dia")? / 2.0;
@@ -280,7 +290,7 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
             }
         }
     }
-    let mut g = r / 16.0;
+    let mut g = r / 12.0;
     while ((hi[0] - lo[0]) / g + 1.0) * ((hi[1] - lo[1]) / g + 1.0) > 2_000_000.0 {
         g *= 1.25;
     }
@@ -329,6 +339,24 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
             })
             .collect()
     };
+    let stamp_r = |field: &mut [f64], x: f64, y: f64, tip: f64, r: f64| {
+        let (ci, cj) = (((x - lo[0]) / g).round() as isize, ((y - lo[1]) / g).round() as isize);
+        let k = (r / g).ceil() as isize;
+        for dj in -k..=k {
+            for di in -k..=k {
+                let (i, j) = (ci + di, cj + dj);
+                if i < 0 || j < 0 || i as usize >= nx || j as usize >= ny {
+                    continue;
+                }
+                let (qx, qy) = (lo[0] + i as f64 * g - x, lo[1] + j as f64 * g - y);
+                let d2 = qx * qx + qy * qy;
+                if d2 <= r * r {
+                    let n = j as usize * nx + i as usize;
+                    field[n] = field[n].min(tip + r - (r * r - d2).sqrt());
+                }
+            }
+        }
+    };
     let stamp = |field: &mut [f64], x: f64, y: f64, tip: f64| {
         let (ci, cj) = (((x - lo[0]) / g).round() as isize, ((y - lo[1]) / g).round() as isize);
         // Exact distances from the true centre for the nodes of the nearest-node disk.
@@ -355,17 +383,25 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
         }
     }
     let mut stock: Vec<f64> = cell.iter().map(|c| if c.0.is_finite() { c.0 + allow + stock_mm } else { f64::NEG_INFINITY }).collect();
-    let mut last: Option<P> = None;
-    for m in moves {
-        let Some(b) = point(m) else { continue };
-        if let (Some(a), true) = (last, matches!(m["kind"].as_str(), Some("cut" | "entry"))) {
-            let n = ((b[0] - a[0]).hypot(b[1] - a[1]).max((b[2] - a[2]).abs()) / (g / 2.0)).ceil().max(1.0) as usize;
-            for k in 0..=n {
-                let t = k as f64 / n as f64;
-                stamp(&mut stock, a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]));
+    // Earlier ball operations first, each with its own radius, then this one.
+    for (rb, list) in before.iter().map(|(rb, l)| (*rb, l.as_slice())).chain(std::iter::once((r, moves))) {
+        let mut last: Option<P> = None;
+        for m in list {
+            let Some(b) = point(m) else { continue };
+            if let (Some(a), true) = (last, matches!(m["kind"].as_str(), Some("cut" | "entry"))) {
+                let n = ((b[0] - a[0]).hypot(b[1] - a[1]).max((b[2] - a[2]).abs()) / (g / 2.0)).ceil().max(1.0) as usize;
+                for k in 0..=n {
+                    let t = k as f64 / n as f64;
+                    let q = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+                    if rb == r {
+                        stamp(&mut stock, q[0], q[1], q[2]);
+                    } else {
+                        stamp_r(&mut stock, q[0], q[1], q[2], rb);
+                    }
+                }
             }
+            last = Some(b);
         }
-        last = Some(b);
     }
     // The corner band: within one radius of stock the ball cannot reach, which rest finishing
     // with a smaller tool takes over; there a stepover on the ball centres widens on the surface.
@@ -381,7 +417,7 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
         }
     }
     let (mut gouge, mut scallop, mut corner, mut sum, mut count, mut untouched): (f64, f64, f64, f64, usize, usize) = (0.0, 0.0, 0.0, 0.0, 0, 0);
-    let (mut band_scallop, mut band_area) = (0.0f64, 0usize);
+    let (mut band_scallop, mut band_area, mut left_max) = (0.0f64, 0usize, 0.0f64);
     for (n, c) in cell.iter().enumerate() {
         if !c.0.is_finite() {
             continue;
@@ -389,6 +425,7 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
         let limit = c.0 + allow;
         let reach = ideal[n].max(limit);
         gouge = gouge.max(limit - stock[n]);
+        left_max = left_max.max(stock[n] - limit);
         corner = corner.max(reach - limit);
         // Reachable stock at least half as thick as it came is counted as untouched.
         if !band[n] && stock[n] - reach > stock_mm / 2.0 {
@@ -414,6 +451,7 @@ fn ball_report(job: &Value, moves: &[Value], stock_mm: f64) -> Result<Value> {
         "max_scallop_mm": scallop,
         "mean_scallop_mm": if count > 0 { sum / count as f64 } else { 0.0 },
         "unreachable_mm": corner,
+        "max_left_mm": left_max.max(0.0),
         "corner_band_mm2": band_area as f64 * g * g,
         "corner_band_scallop_mm": band_scallop,
         "untouched_mm2": untouched as f64 * g * g,

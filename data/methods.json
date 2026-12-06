@@ -4493,12 +4493,14 @@
       "type": "string",
       "enum": [
         "pencil",
-        "multi"
+        "multi",
+        "multi_pencil"
       ],
       "default": "pencil",
       "x-labels": {
         "pencil": "一刀清角",
-        "multi": "多刀清角"
+        "multi": "多刀清角",
+        "multi_pencil": "多刀加角線清角"
       }
     },
     "rest_min": {
@@ -6244,6 +6246,13 @@
         "dia": 4,
         "previous_dia": 10,
         "surface_step": 0.5
+      },
+      "options": [
+        "link_mm"
+      ],
+      "recommended": {
+        "rest_mode": "multi_pencil",
+        "link_mm": 5
       },
       "tool_role": "ball",
       "machining_region": true

@@ -1526,6 +1526,7 @@
   "斜線進刀角 (°)": "Ramp entry angle (°)",
   "不抬刀連接上限 (mm)": "Longest stay-down link (mm)",
   "淺陡分區方式": "Steep/shallow zoning",
+  "多刀加角線清角": "Multiple passes plus the corner line",
   "陡區 Y 向、淺區 X 向平行": "Parallel: Y on steep, X on shallow",
   "陡區等高、淺區平行": "Z-level on steep, parallel on shallow",
   "分區重疊 (mm)": "Zone overlap (mm)",

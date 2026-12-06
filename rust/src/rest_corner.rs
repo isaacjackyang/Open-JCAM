@@ -81,6 +81,51 @@ impl<'a> Field<'a> {
     }
 }
 
+impl Field<'_> {
+    /// A polyline through grid points as lifted chords no longer than half the radius: each
+    /// piece starts and ends at heights where the swept ball clears every facet.
+    fn lifted(&mut self, pts: &[P], r: f64) -> Result<Option<Vec<P>>> {
+        let mut out: Vec<P> = Vec::with_capacity(pts.len() * 2);
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / (r / 2.)).ceil().max(1.) as usize;
+            for k in 0..n {
+                let s = [a[0] + (b[0] - a[0]) * k as f64 / n as f64, a[1] + (b[1] - a[1]) * k as f64 / n as f64];
+                let e = [a[0] + (b[0] - a[0]) * (k + 1) as f64 / n as f64, a[1] + (b[1] - a[1]) * (k + 1) as f64 / n as f64];
+                let Some(h) = self.chord(s, e, r)? else { return Ok(None) };
+                out.push([s[0], s[1], h[0]]);
+                out.push([e[0], e[1], h[1]]);
+            }
+        }
+        Ok(Some(out))
+    }
+    /// Tip heights at both ends of a straight move, lifted until the ball swept between them
+    /// clears every facet; None off the surface.
+    fn chord(&mut self, a: [f64; 2], b: [f64; 2], r: f64) -> Result<Option<[f64; 2]>> {
+        let (Some(t0), Some(t1)) = (self.tip(a[0], a[1], r)?, self.tip(b[0], b[1], r)?) else {
+            return Ok(None);
+        };
+        let reach = r + self.allow + 0.001;
+        let (c0, c1) = (t0 + r, t1 + r);
+        let (x0, x1, y0, y1) = (a[0].min(b[0]) - reach, a[0].max(b[0]) + reach, a[1].min(b[1]) - reach, a[1].max(b[1]) + reach);
+        let mut seen = BTreeSet::new();
+        let mut lift: f64 = 0.0;
+        for bj in self.cell(y0, 1)..=self.cell(y1, 1) {
+            for bi in self.cell(x0, 0)..=self.cell(x1, 0) {
+                let Some(list) = self.bins.get(&(bi, bj)) else { continue };
+                for &n in list {
+                    let w = self.boxes[n];
+                    if w[0] > x1 || w[1] < x0 || w[2] > y1 || w[3] < y0 || !seen.insert(n) {
+                        continue;
+                    }
+                    lift = lift.max(surface::Facet::new(self.mesh[n]).swept_contact([a[0], a[1], c0], [b[0], b[1], c1], reach) - c0);
+                }
+            }
+        }
+        Ok(Some([t0 + lift, t1 + lift]))
+    }
+}
+
 fn disk(r: f64, g: f64) -> Vec<(i64, i64, f64)> {
     let n = (r / g).floor() as i64;
     let mut out = Vec::new();
@@ -257,7 +302,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
         }
     }
     let mut strokes: Vec<Vec<Node>> = Vec::new();
-    if p["rest_mode"] == "multi" {
+    if p["rest_mode"] == "multi" || p["rest_mode"] == "multi_pencil" {
         let k = ((step / g + 0.5).floor() as usize).max(1);
         for axis in 0..2 {
             let count = if axis == 0 { ny } else { nx };
@@ -291,63 +336,10 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
                 }
             }
         }
-    } else {
-        // Pencil points are crest nodes of the removal depth across X or Y.
-        let mut chosen: BTreeSet<Node> = BTreeSet::new();
-        for j in 0..ny {
-            for i in 0..nx {
-                let Some(v) = rest[j][i] else { continue };
-                for (dj, di) in [(0_usize, 1_usize), (1, 0)] {
-                    // Outside the grid counts as level ground, not as a drop.
-                    let mut lo_v = v;
-                    let mut hi_v = v;
-                    if j >= dj && i >= di {
-                        lo_v = rest[j - dj][i - di].unwrap_or(0.);
-                    }
-                    if j + dj < ny && i + di < nx {
-                        hi_v = rest[j + dj][i + di].unwrap_or(0.);
-                    }
-                    if v >= lo_v && v >= hi_v && v > lo_v.min(hi_v) + 1e-6 {
-                        chosen.insert((j, i));
-                    }
-                }
-            }
-        }
-        let offs = offsets();
-        let shift = |c: Node, o: (i64, i64)| -> Option<Node> {
-            let (j, i) = (c.0 as i64 + o.0, c.1 as i64 + o.1);
-            (j >= 0 && i >= 0).then_some((j as usize, i as usize))
-        };
-        let degree: HashMap<Node, usize> = chosen
-            .iter()
-            .map(|&c| {
-                (
-                    c,
-                    offs.iter()
-                        .filter(|&&o| shift(c, o).is_some_and(|n| chosen.contains(&n)))
-                        .count(),
-                )
-            })
-            .collect();
-        let mut left = chosen.clone();
-        while !left.is_empty() {
-            let start = *left.iter().min_by_key(|c| (degree[c], c.0, c.1)).unwrap();
-            left.remove(&start);
-            let mut chain = vec![start];
-            loop {
-                let cur = *chain.last().unwrap();
-                let next = offs
-                    .iter()
-                    .filter_map(|&o| shift(cur, o))
-                    .find(|n| left.contains(n));
-                let Some(n) = next else { break };
-                left.remove(&n);
-                chain.push(n);
-            }
-            if chain.len() >= 3 {
-                strokes.push(chain);
-            }
-        }
+    }
+    if p["rest_mode"] != "multi" {
+        // Pencil, or multi_pencil: parallel passes and the pencil line along the corner.
+        strokes.extend(pencil_strokes(&rest, nx, ny));
     }
     if strokes.is_empty() {
         return Err("no rest material above the minimum thickness".into());
@@ -374,6 +366,86 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
     }
     let safe = (top + num("safe")? + allow + 0.002).max(highest + num("safe")?);
     let mut moves = Vec::with_capacity(count);
+    if let Some(link) = p.get("link_mm").and_then(Value::as_f64) {
+        // Strokes in nearest-end order, each reversed when its far end is nearer; strokes whose
+        // ends are within the link distance join through the ball resting on the surface.
+        let mut left: Vec<Vec<P>> = paths;
+        let mut at: Option<P> = None;
+        let (mut id, mut links) = (0usize, 0usize);
+        while !left.is_empty() {
+            let here = at.unwrap_or(left[0][0]);
+            let mut best = (f64::INFINITY, 0, false);
+            for (k, path) in left.iter().enumerate() {
+                for (q, flip) in [(path[0], false), (*path.last().unwrap(), true)] {
+                    let d = (q[0] - here[0]).hypot(q[1] - here[1]);
+                    if d < best.0 - 1e-9 {
+                        best = (d, k, flip);
+                    }
+                }
+            }
+            let mut path = left.swap_remove(best.1);
+            if best.2 {
+                path.reverse();
+            }
+            // Through the grid points as lifted chords, so the swept ball clears the facets.
+            if let Some(safe_path) = field.lifted(&path, r)? {
+                path = safe_path;
+            }
+            let first = path[0];
+            let mut joined = false;
+            if let Some(a) = at {
+                if best.0 <= link {
+                    // Short pieces, each lifted so the swept ball clears the facets.
+                    let n = (best.0 / (r / 2.)).ceil().max(1.) as usize;
+                    let mut via = Vec::with_capacity(2 * n);
+                    let mut ok = true;
+                    for k in 0..n {
+                        let s = [a[0] + (first[0] - a[0]) * k as f64 / n as f64, a[1] + (first[1] - a[1]) * k as f64 / n as f64];
+                        let e = [a[0] + (first[0] - a[0]) * (k + 1) as f64 / n as f64, a[1] + (first[1] - a[1]) * (k + 1) as f64 / n as f64];
+                        match field.chord(s, e, r)? {
+                            Some(h) => {
+                                via.push([s[0], s[1], h[0].max(if k == 0 { a[2] } else { f64::NEG_INFINITY })]);
+                                via.push([e[0], e[1], h[1]]);
+                            }
+                            None => {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if ok {
+                        for q in &via {
+                            moves.push(json!({"kind":"cut","xyz":q,"path":id}));
+                        }
+                        // Back down to the stroke's own start if the link ended above it.
+                        moves.push(json!({"kind":"cut","xyz":first,"path":id}));
+                        joined = true;
+                        links += 1;
+                    }
+                }
+                if !joined {
+                    moves.push(json!({"kind":"retract","xyz":[a[0],a[1],safe],"path":id}));
+                    id += 1;
+                }
+            }
+            if !joined {
+                moves.push(json!({"kind":"rapid","xyz":[first[0],first[1],safe],"path":id}));
+                moves.push(json!({"kind":"entry","xyz":first,"path":id}));
+            }
+            for q in &path[1..] {
+                moves.push(json!({"kind":"cut","xyz":q,"path":id}));
+            }
+            at = Some(*path.last().unwrap());
+        }
+        let a = at.unwrap();
+        moves.push(json!({"kind":"retract","xyz":[a[0],a[1],safe],"path":id}));
+        return Ok(json!({
+            "method":"mesh_rest_corner","machine":"xyz","coordinates":"XYZ",
+            "verification":"mesh_ball_envelope_rest","moves":moves,
+            "rest_nodes":nodes,"max_rest_mm":deepest,"rest_passes":strokes.len(),"links":links,
+            "detection_grid_mm":g,"reference_dia_mm":p["previous_dia"]
+        }));
+    }
     for (id, path) in paths.iter().enumerate() {
         let (first, last) = (path[0], *path.last().unwrap());
         moves.push(json!({"kind":"rapid","xyz":[first[0],first[1],safe],"path":id}));
@@ -388,6 +460,68 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
         "rest_nodes":nodes,"max_rest_mm":deepest,"rest_passes":paths.len(),
         "detection_grid_mm":g,"reference_dia_mm":p["previous_dia"]
     }))
+}
+
+/// Pencil strokes: chains of crest nodes of the removal depth across X or Y.
+fn pencil_strokes(rest: &[Vec<Option<f64>>], nx: usize, ny: usize) -> Vec<Vec<Node>> {
+    let mut strokes: Vec<Vec<Node>> = Vec::new();
+    // Pencil points are crest nodes of the removal depth across X or Y.
+    let mut chosen: BTreeSet<Node> = BTreeSet::new();
+    for j in 0..ny {
+        for i in 0..nx {
+            let Some(v) = rest[j][i] else { continue };
+            for (dj, di) in [(0_usize, 1_usize), (1, 0)] {
+                // Outside the grid counts as level ground, not as a drop.
+                let mut lo_v = v;
+                let mut hi_v = v;
+                if j >= dj && i >= di {
+                    lo_v = rest[j - dj][i - di].unwrap_or(0.);
+                }
+                if j + dj < ny && i + di < nx {
+                    hi_v = rest[j + dj][i + di].unwrap_or(0.);
+                }
+                if v >= lo_v && v >= hi_v && v > lo_v.min(hi_v) + 1e-6 {
+                    chosen.insert((j, i));
+                }
+            }
+        }
+    }
+    let offs = offsets();
+    let shift = |c: Node, o: (i64, i64)| -> Option<Node> {
+        let (j, i) = (c.0 as i64 + o.0, c.1 as i64 + o.1);
+        (j >= 0 && i >= 0).then_some((j as usize, i as usize))
+    };
+    let degree: HashMap<Node, usize> = chosen
+        .iter()
+        .map(|&c| {
+            (
+                c,
+                offs.iter()
+                    .filter(|&&o| shift(c, o).is_some_and(|n| chosen.contains(&n)))
+                    .count(),
+            )
+        })
+        .collect();
+    let mut left = chosen.clone();
+    while !left.is_empty() {
+        let start = *left.iter().min_by_key(|c| (degree[c], c.0, c.1)).unwrap();
+        left.remove(&start);
+        let mut chain = vec![start];
+        loop {
+            let cur = *chain.last().unwrap();
+            let next = offs
+                .iter()
+                .filter_map(|&o| shift(cur, o))
+                .find(|n| left.contains(n));
+            let Some(n) = next else { break };
+            left.remove(&n);
+            chain.push(n);
+        }
+        if chain.len() >= 3 {
+            strokes.push(chain);
+        }
+    }
+    strokes
 }
 
 #[cfg(test)]
