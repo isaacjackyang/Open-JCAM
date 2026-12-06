@@ -95,7 +95,7 @@ fn checked_program(part: &Value) -> Result<Program> {
         methods::progress_span(0.6, 0.8, || check_enclosure(part, &p))?;
     }
     let nc = methods::progress_span(0.8, 0.95, || -> Result<Program> {
-        program(call("part_blocks", [part.clone(), p["operations"].clone(), p["trace"].clone()])?)
+        program(call("part_blocks", [part.clone(), p["operations"].clone(), p["trace"].clone()])?, &part["machine"]["macros"])
     })?;
     if tcp {
         let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
@@ -117,6 +117,8 @@ struct Program {
     is_word: Vec<bool>,
     mapping: Vec<Value>,
     trace_indices: Vec<Option<usize>>,
+    /// The machine's OEM actions (A13), to name the action a deviating line belongs to.
+    macros: Vec<Value>,
 }
 impl Program {
     fn enables_rtcp(&self) -> bool {
@@ -130,13 +132,14 @@ fn is_siemens_transformation_word(word: &str) -> bool {
     matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR")
 }
 
-fn program(groups: Value) -> Result<Program> {
+fn program(groups: Value, macros: &Value) -> Result<Program> {
     let mut p = Program {
         lines: vec![],
         words: vec![],
         is_word: vec![],
         mapping: vec![],
         trace_indices: vec![],
+        macros: macros.as_array().cloned().unwrap_or_default(),
     };
     let mut serial = 100;
     for g in groups.as_array().unwrap() {
@@ -192,12 +195,146 @@ fn program(groups: Value) -> Result<Program> {
     }
     Ok(p)
 }
+/// The M code of a block that is one M word, possibly with a P argument.
+fn m_code(line: &str) -> Option<i64> {
+    let mut words = line.split_whitespace();
+    let code = words.next()?.strip_prefix(['M', 'm'])?.parse::<f64>().ok()?;
+    if words.all(|w| w.starts_with(['P', 'p'])) && code.fract() == 0.0 {
+        Some(code as i64)
+    } else {
+        None
+    }
+}
+
+/// Every M word of a block, in order (comments in parentheses are skipped).
+fn m_words(line: &str) -> Vec<i64> {
+    let mut code = String::new();
+    let mut depth = 0;
+    for c in line.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            code.push(c);
+        }
+    }
+    let mut out = Vec::new();
+    let mut rest = code.as_str();
+    while let Some(at) = rest.find(['M', 'm']) {
+        rest = &rest[at + 1..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        if let Ok(v) = digits.parse::<f64>() {
+            if v.fract() == 0.0 {
+                out.push(v as i64);
+            }
+        }
+    }
+    out
+}
+
+/// Resources an OEM action holds that exclude others (A13, A10): while engage_c holds the C axis
+/// for positioning, the work spindle may not turn, and engage_c may not run while it turns.
+fn exclusive_conflict(p: &Program, lines: &[&str], positions: &[usize]) -> Option<String> {
+    let code = |id: &str| p.macros.iter().find(|m| m["id"] == id).and_then(|m| m["code"].as_i64());
+    let (engage, release) = (code("engage_c")?, code("release_c")?);
+    let (mut held, mut turning): (Option<usize>, Option<(i64, usize)>) = (None, None);
+    for (i, line) in lines.iter().enumerate() {
+        let no = positions[i];
+        for m in m_words(line) {
+            match m {
+                3 | 4 => {
+                    if let Some(at) = held {
+                        return Some(format!(
+                            "line {no}: M{m} turns the work spindle while action engage_c (M{engage}) at line {at} holds the C axis; the work spindle and C positioning are mutually exclusive"
+                        ));
+                    }
+                    turning = Some((m, no));
+                }
+                5 | 2 | 30 => turning = None,
+                _ if m == engage => {
+                    if let Some((s, at)) = turning {
+                        return Some(format!(
+                            "line {no}: action engage_c (M{engage}) engages the C axis while the work spindle turns (M{s} at line {at}); the work spindle and C positioning are mutually exclusive"
+                        ));
+                    }
+                    held = Some(no);
+                }
+                _ if m == release => held = None,
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+/// Names a deviation in the machine's OEM action sequence (A13): the first line where the NC
+/// leaves the posted program, if the posted line there is an action call, its completion wait
+/// or the timeout abort that keeps dependent blocks from running.
+fn action_deviation(p: &Program, lines: &[&str], positions: &[usize]) -> Option<String> {
+    let same = |got: &str, want: &str| {
+        got.eq_ignore_ascii_case(want)
+            || (want == "(abort,Open-JCAM input timeout)" && got.eq_ignore_ascii_case("(abort,AxisCAM input timeout)"))
+    };
+    let at = (0..p.lines.len()).find(|&i| lines.get(i).is_none_or(|got| !same(got, &p.lines[i])))?;
+    let no = positions.get(at).copied().unwrap_or_else(|| positions.last().map_or(1, |n| n + 1));
+    let action = |code: i64| p.macros.iter().find(|m| m["code"].as_i64() == Some(code));
+    let name = |m: &Value| format!("{} (M{})", m["id"].as_str().unwrap_or("?"), m["code"]);
+    // The action call this line belongs to: the nearest posted action call at or before it.
+    let owner = (0..=at).rev().take(5).find_map(|i| m_code(&p.lines[i]).and_then(action).map(|m| (i, m)));
+    let got = lines.get(at).copied();
+    let want = p.lines[at].as_str();
+    if let Some(expected) = m_code(want).and_then(action) {
+        let found = got.and_then(|line| m_words(line).first().copied());
+        if found == expected["code"].as_i64() {
+            // The right action with another argument: the word readback names it.
+            return None;
+        }
+        return Some(match found {
+            Some(code) if code < 100 => format!(
+                "line {no}: M{code} is a core code where action {} is expected; OEM actions cannot override core codes",
+                name(expected)
+            ),
+            Some(code) => match action(code) {
+                Some(other) => format!("line {no}: action {} where action {} is expected", name(other), name(expected)),
+                None => format!("line {no}: M{code} is not a configured machine action; action {} is expected", name(expected)),
+            },
+            None => format!("line {no}: action {} is missing", name(expected)),
+        });
+    }
+    let (call, m) = owner?;
+    let call_no = positions.get(call).copied().unwrap_or(call + 1);
+    if want.to_ascii_uppercase().starts_with("M66 ") {
+        return Some(format!(
+            "line {no}: action {} at line {call_no} is missing its completion wait {want}; blocks that depend on the signal would run without it",
+            name(m)
+        ));
+    }
+    if want.starts_with('o') || want.starts_with("(abort") {
+        return Some(format!(
+            "line {no}: the timeout abort after the wait of action {} at line {call_no} is missing; blocks that depend on the signal would run after a timeout",
+            name(m)
+        ));
+    }
+    None
+}
+
 fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Result<Value> {
     let lines: Vec<_> = nc
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
+    let numbered: Vec<_> = nc
+        .lines()
+        .enumerate()
+        .filter(|(_, s)| !s.trim().is_empty())
+        .map(|(i, _)| i + 1)
+        .collect();
+    if let Some(reason) = exclusive_conflict(p, &lines, &numbered).or_else(|| action_deviation(p, &lines, &numbered)) {
+        return Err(reason);
+    }
     if lines.len() != p.lines.len() {
         return Err("part NC length mismatch".into());
     }
@@ -297,7 +434,7 @@ pub fn verify(part: &Value, nc: &str) -> Result<Value> {
 fn read_motion(part: &Value, plan: &Value, nc: Option<&str>, verify_access: bool) -> Result<(Value, Value)> {
     let p = program(call(
         "part_blocks", [part.clone(), plan["operations"].clone(), plan["trace"].clone()],
-    )?)?;
+    )?, &part["machine"]["macros"])?;
     read_program_motion(part, plan, &p, nc, verify_access)
 }
 fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>,
