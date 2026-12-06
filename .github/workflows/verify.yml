@@ -114,6 +114,37 @@ jobs:
           npx playwright install --with-deps chromium
           node tests/browser/run.cjs
 
+  # Performance budgets (SDD §12 G9) on the reference runner: time and peak memory of import,
+  # planning, whole-part verification, posting with read-back and NC replay on one million facets
+  # (bench/budgets.json), and the workbench playback frame rate. Over budget fails the run.
+  budgets:
+    name: Performance budgets (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the native engine
+        run: |
+          rustup default stable
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+      - name: Stage times and memory on the one-million-facet workload
+        run: node scripts/bench.cjs --json "$RUNNER_TEMP/budgets.json"
+      - name: Workbench playback frame rate
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          OPEN_JCAM_BUDGETS=enforce node tests/browser/run.cjs playback-budget
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: budgets
+          path: ${{ runner.temp }}/budgets.json
+          if-no-files-found: ignore
+          retention-days: 30
+
   # The packed release on a fresh runner that never built it: the M1 chain from the unpacked files
   # alone, with no network on Linux and Python shadowed, then the workbench in Chromium.
   release-check:

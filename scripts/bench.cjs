@@ -90,9 +90,9 @@ async function main() {
     if (stock.gouge_cells !== 0) throw new Error('the reference toolpath gouges the design');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
+    const json = option(args, '--json');
+    if (json) fs.writeFileSync(json, JSON.stringify({ reference: budgets.reference, workload: budgets.workload, measured }, null, 2));
   }
-  const json = option(args, '--json');
-  if (json) fs.writeFileSync(json, JSON.stringify({ reference: budgets.reference, workload: budgets.workload, measured }, null, 2));
   let over = 0;
   console.log('\nstage       seconds (budget)     peak MB (budget)');
   for (const [name, limit] of Object.entries(budgets.stages)) {
