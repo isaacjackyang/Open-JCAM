@@ -48,7 +48,8 @@ h.run(async ({ cleanup }) => {
       page.waitForResponse((r) => r.url().endsWith('/prepare-native-face'), { timeout: SEARCH }),
       calculate.click(),
     ]);
-    h.assert(reply.ok(), await reply.text());
+    // The host streams its progress, so the body is only read when the request failed.
+    if (!reply.ok()) throw new Error(await reply.text().catch(() => `HTTP ${reply.status()}`));
     await page.waitForFunction("partDraft.operations.length || document.querySelector('.editor-feedback').textContent", null, { timeout: SEARCH });
     h.assert(await page.evaluate('partDraft.operations.length') === 1, await feedback.innerText().catch(() => ''));
   };

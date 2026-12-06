@@ -99,7 +99,8 @@ h.run(async ({ cleanup }) => {
     page.waitForResponse((reply) => reply.url().endsWith('/prepare-native-face'), { timeout: 60000 }),
     replace(reissued, '沿用 1 組幾何，0 組待重選'),
   ]);
-  h.assert(prepared.ok(), await prepared.text());
+  // The host streams its progress, so the body is only read when the request failed.
+  if (!prepared.ok()) throw new Error(await prepared.text().catch(() => `HTTP ${prepared.status()}`));
   h.assert(await page.evaluate('partDraft.operations[0].job.parameters.native_source.sha256 === partDraft.cad.sha256'), 'native source follows the revision');
   // The prepared job lands just after the response; poll until the part plans.
   await expect.poll(() => page.evaluate("nativeCall('plan',partDraft).then(r=>r.trace.length,e=>e.message)"),
