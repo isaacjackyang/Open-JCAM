@@ -10,7 +10,8 @@
 //! and row spacing step·cos(split) keep the distance between neighbouring passes, measured on
 //! the surface of their own zone, within the surface stepover. Every cut, link included, is a
 //! chord lifted so the swept ball clears all loaded facets by the allowance.
-use crate::meshcam::{ball_chord, drop_ball_facet, par_map, Index, Moves, Surface};
+use crate::meshcam::{ball_chord, drop_ball_facet, par_map_report, Index, Moves, Surface};
+use crate::methods::{progress_span, report_part};
 use crate::Result;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -296,13 +297,16 @@ pub fn plan(job: &Value, spec: &Value, s: &Surface) -> Result<Value> {
         g *= 1.25;
     }
     let (nx, ny) = (((x1 - x0) / g).ceil() as usize + 1, ((y1 - y0) / g).ceil() as usize + 1);
-    let rows = par_map(ny, |j| {
-        Ok((0..nx)
-            .map(|i| {
-                let (z, t) = drop_ball_facet(s, &ix, x0 + i as f64 * g, y0 + j as f64 * g, reach);
-                (if z.is_finite() { z - r } else { f64::NEG_INFINITY }, t < s.drive)
-            })
-            .collect::<Vec<_>>())
+    // Shares of the plan: the tip-height grid, the steep contours, the shallow rows.
+    let rows = progress_span(0.0, 0.6, || {
+        par_map_report(Some("mesh"), ny, |j| {
+            Ok((0..nx)
+                .map(|i| {
+                    let (z, t) = drop_ball_facet(s, &ix, x0 + i as f64 * g, y0 + j as f64 * g, reach);
+                    (if z.is_finite() { z - r } else { f64::NEG_INFINITY }, t < s.drive)
+                })
+                .collect::<Vec<_>>())
+        })
     })?;
     let h: Vec<f64> = rows.iter().flatten().map(|v| v.0).collect();
     let drive: Vec<bool> = rows.iter().flatten().map(|v| v.1 && v.0.is_finite()).collect();
@@ -357,6 +361,7 @@ pub fn plan(job: &Value, spec: &Value, s: &Surface) -> Result<Value> {
         let dz = step * split.to_radians().sin();
         let n = ((zmax - zmin) / dz).ceil().max(1.0) as usize;
         for k in 0..=n {
+            report_part("mesh", 0.6, 0.9, k as f64 / n as f64);
             let z = (zmax - (zmax - zmin) * k as f64 / n as f64).clamp(zmin + 1e-6, zmax - 1e-6);
             let mut lines = contours(&gr, z, &|x, y| drop_ball_facet(s, &ix, x, y, reach).0 - r);
             if lines.is_empty() {
@@ -403,6 +408,7 @@ pub fn plan(job: &Value, spec: &Value, s: &Surface) -> Result<Value> {
         let (ya, yb) = (y0 + jlo as f64 * g, y0 + jhi as f64 * g);
         let n = ((yb - ya) / dy).ceil().max(0.0) as usize;
         for k in 0..=n {
+            report_part("mesh", 0.9, 1.0, k as f64 / n.max(1) as f64);
             let y = if n == 0 { ya } else { ya + (yb - ya) * k as f64 / n as f64 };
             let before = runs.len();
             let mut open: Option<f64> = None;

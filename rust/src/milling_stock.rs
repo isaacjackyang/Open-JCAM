@@ -203,7 +203,11 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
     let mut events = Vec::new();
     let mut visits = 0usize;
     let mut samples = 0usize;
+    let moves = trace.as_array().unwrap().len();
     for (i, pair) in trace.as_array().unwrap().windows(2).enumerate() {
+        if i % 256 == 0 {
+            crate::methods::report_progress("stock", i as f64, moves as f64);
+        }
         let move_ = &pair[1];
         if num(&move_["nc_line"]) == 0. || !matches!(move_["kind"].as_str(), Some("entry" | "cut"))
         {

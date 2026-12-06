@@ -285,7 +285,7 @@ async function readWorkbenchCad(file,solid=0,asset){
     if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
     const headers = {'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)};
     if (asset) headers['Content-Type'] = 'application/vnd.open-jcam.asset-sha256';
-    const res=await fetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers,body:asset ?? file});
+    const res=await streamFetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers,body:asset ?? file},"讀取 CAD 曲面");
     imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=solid?file.name.replace(/\.[^.]+$/,"")+"-Solid"+solid+".step":file.name;
   }else imported=JSON.parse(await file.text());
   return imported;

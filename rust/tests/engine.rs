@@ -319,7 +319,8 @@ fn stdio_server_with_a_real_client() {
     let job = s.wait_job(job, 20);
     assert_eq!(job["state"], json!("completed"), "{}", short(&job));
     assert_eq!(job["source_revision"], pinned);
-    assert_eq!(job["progress"], json!({"stage": "postprocess", "done": 1, "total": 1}));
+    // The last report of a post: the NC program is done, readback still to come.
+    assert_eq!(job["progress"], json!({"stage": "postprocess", "done": 1, "total": 1, "fraction": 0.95}));
     let mapping = job["result"]["readback"]["source_map"].as_array().unwrap();
     assert!(mapping.iter().any(|e| e["op"] == indexed["operations"][0]["id"]));
     assert!(!mapping.iter().any(|e| e["op"] == "changed-id"));

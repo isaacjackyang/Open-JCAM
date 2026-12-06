@@ -36,6 +36,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
+/// Progress stage names in the order the browser build numbers them (see browser::execute);
+/// scripts/build-editor.cjs hands the same list to the page. The last one is "other".
+pub const PROGRESS_STAGES: &[&str] = &[
+    "operation", "trace", "fixtures", "mesh", "read", "faces", "edges", "preview", "weld", "write", "facets",
+    "audit", "chuck-stock", "milling-stock", "postprocess", "readback", "stock", "surface", "simulate",
+    "sample", "compare", "boolean", "cad-read", "cad-transfer", "cad-mesh", "cad-faces", "plan", "other",
+];
 pub const SCHEMA: &str = include_str!("../../schemas/project.schema.json");
 type Result<T> = std::result::Result<T, String>;
 
@@ -373,7 +380,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "exact-stock-descriptor" {
         let part = input.get("project").unwrap_or(input);
-        let plan = parts::motion_plan(part)?;
+        let plan = methods::progress_span(0.0, 0.9, || parts::motion_plan(part))?;
         let mut d = methods::workflow(
             "exact_geometry",
             &[
@@ -619,19 +626,15 @@ mod browser {
     }
     #[link(wasm_import_module = "env")]
     extern "C" {
-        fn progress(stage: u32, done: f64, total: f64);
+        fn progress(stage: u32, done: f64, total: f64, fraction: f64);
     }
     #[no_mangle]
     pub extern "C" fn execute() -> usize {
-        super::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
-            let code = match stage {
-                "operation" => 0,
-                "trace" => 1,
-                "fixtures" => 2,
-                _ => 3,
-            };
+        super::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64, fraction: f64| {
+            // The page names stage i by super::PROGRESS_STAGES[i]; the last one is "other".
+            let code = super::PROGRESS_STAGES.iter().position(|s| *s == stage).unwrap_or(super::PROGRESS_STAGES.len() - 1);
             // SAFETY: the page supplies env.progress as a plain numeric callback.
-            unsafe { progress(code, done, total) }
+            unsafe { progress(code as u32, done, total, fraction) }
         })));
         let result = INPUT.with_borrow(|buf| -> Result<Value, String> {
             let request: Value = serde_json::from_slice(buf).map_err(|e| e.to_string())?;
@@ -663,7 +666,7 @@ mod progress_tests {
     fn plan_reports_operations_then_trace() {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        crate::methods::set_progress(Some(Box::new(move |stage: &str, done: f64, total: f64| {
+        crate::methods::set_progress(Some(Box::new(move |stage: &str, done: f64, total: f64, _fraction: f64| {
             sink.borrow_mut().push((stage.to_owned(), done, total))
         })));
         let part: serde_json::Value = serde_json::from_str(include_str!("../../examples/sloped-plate.part.json")).unwrap();

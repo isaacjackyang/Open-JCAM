@@ -84,12 +84,12 @@ fn prepare_native_face(request: &Value) -> Result<Value, String> {
 }
 
 pub fn exact_stock(request: &Value) -> Result<Value, String> {
-    let mut descriptor = axiscam::run("exact-stock-descriptor", request)?;
+    let mut descriptor = axiscam::methods::progress_span(0.0, 0.3, || axiscam::run("exact-stock-descriptor", request))?;
     if let Some(exchange) = axiscam::asset_store::exchange_asset(&descriptor["cad"])? {
         descriptor["cad"]["exchange_base64"] = Value::String(exchange);
     }
     #[cfg(feature = "occt")]
-    return crate::exact::run(&descriptor);
+    return axiscam::methods::progress_span(0.3, 1.0, || crate::exact::run(&descriptor));
     #[cfg(not(feature = "occt"))]
     Err(NO_OCCT.into())
 }

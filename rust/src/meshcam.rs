@@ -456,11 +456,28 @@ impl Index {
 
 /// Map `f` over 0..n on all cores; results come back in index order.
 pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
+    par_map_report(None, n, f)
+}
+
+/// As `par_map`; with a stage, the calling thread reports how many of the n items are done
+/// while the workers run (progress reports belong to the calling thread).
+pub(crate) fn par_map_report<R: Send>(stage: Option<&str>, n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
     let threads = std::thread::available_parallelism().map_or(1, |v| v.get()).min(n.max(1));
     if threads <= 1 {
-        return (0..n).map(f).collect();
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            if let Some(stage) = stage.filter(|_| i % 16 == 0) {
+                report_progress(stage, i as f64, n as f64);
+            }
+            out.push(f(i)?);
+        }
+        if let Some(stage) = stage {
+            report_progress(stage, n as f64, n as f64);
+        }
+        return Ok(out);
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let finished = std::sync::atomic::AtomicUsize::new(0);
     let parts: Vec<Result<Vec<(usize, R)>>> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
@@ -472,10 +489,23 @@ pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) 
                             return Ok(out);
                         }
                         out.push((i, f(i)?));
+                        finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 })
             })
             .collect();
+        if let Some(stage) = stage {
+            let mut last = usize::MAX;
+            while !workers.iter().all(|w| w.is_finished()) {
+                let done = finished.load(std::sync::atomic::Ordering::Relaxed);
+                if done != last {
+                    report_progress(stage, done as f64, n as f64);
+                    last = done;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            report_progress(stage, n as f64, n as f64);
+        }
         workers.into_iter().map(|w| w.join().unwrap_or_else(|_| Err("native worker failed".into()))).collect()
     });
     let mut all = Vec::with_capacity(n);

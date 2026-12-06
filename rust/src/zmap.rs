@@ -90,7 +90,7 @@ fn design_heights(ws: &meshcam::Surface, g: &Grid) -> Result<Vec<f32>> {
     let threads = std::thread::available_parallelism().map_or(1, |v| v.get());
     let bands = threads * 4;
     let rows = g.ny.div_ceil(bands);
-    let parts = meshcam::par_map(bands, |b| -> Result<Vec<f32>> {
+    let parts = meshcam::par_map_report(Some("stock"), bands, |b| -> Result<Vec<f32>> {
         let (r0, r1) = (b * rows, ((b + 1) * rows).min(g.ny));
         let mut out = vec![f32::NEG_INFINITY; (r1.saturating_sub(r0)) * g.nx];
         if r0 >= r1 {
@@ -200,7 +200,7 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
         nx: (((hi[0] + reach - x0) / pitch).ceil() as usize).max(1),
         ny: (((hi[1] + reach - y0) / pitch).ceil() as usize).max(1),
     };
-    let design = design_heights(&ws, &g)?;
+    let design = crate::methods::progress_span(0.0, 0.35, || design_heights(&ws, &g))?;
 
     // Split every traced move of the simulated operations into pieces at most a cell long.
     let mut pieces = Vec::new();
@@ -223,7 +223,7 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
     let bands = threads * 4;
     let rows = g.ny.div_ceil(bands);
     type Band = (Vec<f32>, Vec<f64>, Option<(usize, usize)>);
-    let done = meshcam::par_map(bands, |b| -> Result<Band> {
+    let done = crate::methods::progress_span(0.35, 1.0, || meshcam::par_map_report(Some("stock"), bands, |b| -> Result<Band> {
         let (r0, r1) = (b * rows, ((b + 1) * rows).min(g.ny));
         let mut z = vec![top as f32; r1.saturating_sub(r0) * g.nx];
         let mut removed = vec![0.0f64; ops.len()];
@@ -273,7 +273,7 @@ pub fn verify(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Val
             }
         }
         Ok((z, removed, rapid))
-    })?;
+    }))?;
     let mut stock = Vec::with_capacity(g.nx * g.ny);
     let mut removed = vec![0.0; ops.len()];
     let mut rapid: Option<(usize, usize)> = None;

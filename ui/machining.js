@@ -28,10 +28,8 @@ async function desktopCall(command, project, onProgress) {
   const take = line => {
     if (!line.trim()) return;
     const msg = JSON.parse(line);
-    if (msg.progress) {
-      const known = ["operation", "trace", "fixtures"].includes(msg.progress.stage);
-      onProgress?.({...msg.progress, stage: known ? msg.progress.stage : "other"});
-    } else result = msg;
+    if (msg.progress) onProgress?.(msg.progress);
+    else result = msg;
   };
   for (;;) {
     const {value, done} = await reader.read();
@@ -45,11 +43,16 @@ async function desktopCall(command, project, onProgress) {
   if (result.error) throw Error(result.error);
   return result.value;
 }
+// Every engine call reports its progress: to the caller's panel when it passes onProgress,
+// otherwise to a row in the floating progress tray.
 function nativeCall(command, project, onProgress) {
+  return withProgress(CALL_TITLES[command] ?? "計算中", onProgress, report => engineCall(command, project, report), command);
+}
+function engineCall(command, project, onProgress) {
   if (usesMeshCache(project) && !command.startsWith("import-")) return desktopCall(command, project, onProgress);
   if (!worker) {
-    const source = `let modulePromise,current=0;const stages=["operation","trace","fixtures","other"];
-      const imports={env:{progress:(s,done,total)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total}})}};
+    const source = `let modulePromise,current=0;const stages=${JSON.stringify(CAM_PROGRESS_STAGES)};
+      const imports={env:{progress:(s,done,total,fraction)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total,fraction}})}};
       onmessage=async({data:{id,command,project}})=>{try{
       modulePromise??=WebAssembly.instantiate(Uint8Array.from(atob('${CAM_WASM}'),c=>c.charCodeAt(0)),imports);
       const e=(await modulePromise).instance.exports,b=new TextEncoder().encode(JSON.stringify({command,project})),p=e.reserve(b.length);current=id;

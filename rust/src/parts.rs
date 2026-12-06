@@ -42,7 +42,7 @@ fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
 }
 pub fn estimate_time(part: &Value) -> Result<Value> {
-    let p = plan(part)?;
+    let p = methods::progress_span(0.0, 0.85, || plan(part))?;
     let groups = call(
         "part_blocks",
         [part.clone(), p["operations"].clone(), p["trace"].clone()],
@@ -68,11 +68,11 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {
-    let plan = motion_plan(part)?;
+    let plan = methods::progress_span(0.0, 0.5, || motion_plan(part))?;
     #[allow(unused_mut)]
-    let mut report = twin(part, &plan)?;
+    let mut report = methods::progress_span(0.5, 0.65, || twin(part, &plan))?;
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+    if let Some(stock) = methods::progress_span(0.65, 1.0, || crate::zmap::verify(part, &plan["operations"], &plan["trace"]))? {
         report["mesh_stock"] = stock;
     }
     Ok(report)
@@ -89,15 +89,14 @@ pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
     Ok(planned)
 }
 fn checked_program(part: &Value) -> Result<Program> {
-    let mut p = plan(part)?;
+    let mut p = methods::progress_span(0.0, 0.6, || plan(part))?;
     let tcp = controller_tcp(part);
     if !tcp {
-        check_enclosure(part, &p)?;
+        methods::progress_span(0.6, 0.8, || check_enclosure(part, &p))?;
     }
-    let nc = program(call(
-        "part_blocks",
-        [part.clone(), p["operations"].clone(), p["trace"].clone()],
-    )?)?;
+    let nc = methods::progress_span(0.8, 0.95, || -> Result<Program> {
+        program(call("part_blocks", [part.clone(), p["operations"].clone(), p["trace"].clone()])?)
+    })?;
     if tcp {
         let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
         p["trace"] = trace;
@@ -287,8 +286,8 @@ pub fn post(part: &Value) -> Result<Value> {
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
     if controller_tcp(part) {
-        let mut planned = plan(part)?;
-        let (verification, trace) = read_motion(part, &planned, Some(nc), true)?;
+        let mut planned = methods::progress_span(0.0, 0.6, || plan(part))?;
+        let (verification, trace) = methods::progress_span(0.6, 0.8, || read_motion(part, &planned, Some(nc), true))?;
         planned["trace"] = trace;
         check_enclosure(part, &planned)?;
         return Ok(verification);
@@ -336,7 +335,7 @@ pub(crate) fn milling_stock_before(part: &Value, reports: Value, conservative: b
 }
 
 pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
-    let mut plan = plan(part)?;
+    let mut plan = methods::progress_span(0.0, 0.4, || plan(part))?;
     let posts: &[&str] = match part["machine"]["model"].as_str() {
         Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
         Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
@@ -348,21 +347,23 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     {
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
-    let (simulation, verification) = if controller_tcp(part) {
-        let (verification, trace) = read_motion(part, &plan, nc, true)?;
-        plan["trace"] = trace;
-        (check_enclosure(part, &plan)?, verification)
-    } else {
-        let simulation = check_enclosure(part, &plan)?;
-        let (verification, trace) = read_motion(part, &plan, nc, true)?;
-        plan["trace"] = trace;
-        (simulation, verification)
-    };
+    let (simulation, verification) = methods::progress_span(0.4, 0.6, || -> Result<(Value, Value)> {
+        Ok(if controller_tcp(part) {
+            let (verification, trace) = read_motion(part, &plan, nc, true)?;
+            plan["trace"] = trace;
+            (check_enclosure(part, &plan)?, verification)
+        } else {
+            let simulation = check_enclosure(part, &plan)?;
+            let (verification, trace) = read_motion(part, &plan, nc, true)?;
+            plan["trace"] = trace;
+            (simulation, verification)
+        })
+    })?;
     #[allow(unused_mut)]
     let mut simulation = simulation;
     // A large cached mesh: Z-map stock of the read-back NC against the full design.
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(stock) = crate::zmap::verify(part, &plan["operations"], &plan["trace"])? {
+    if let Some(stock) = methods::progress_span(0.6, 0.8, || crate::zmap::verify(part, &plan["operations"], &plan["trace"]))? {
         simulation["mesh_stock"] = stock;
     }
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
@@ -370,7 +371,8 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
     if part["machine"]["model"] == "xyzc" && !part["machine"]["turn_blank"].is_null() {
         methods::report_progress("chuck-stock", 0., 1.);
-        match crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
+        let replay = methods::progress_span(0.8, 1.0, || crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]));
+        match replay {
             Ok(Some(stock)) => result["chuck_replay"] = stock,
             Ok(None) => (),
             Err(error) => result["chuck_replay_error"] = json!(error),
@@ -382,7 +384,8 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
             || part["operations"].as_array().unwrap().iter().any(|op| op["voxel_rest_source"] == "in_process")))
     {
         methods::report_progress("milling-stock", 0., 1.);
-        match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"], false) {
+        let replay = methods::progress_span(0.8, 1.0, || crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"], false));
+        match replay {
             Ok(stock) => result["milling_replay"] = stock,
             Err(error) => result["milling_replay_error"] = json!(error),
         }

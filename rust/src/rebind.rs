@@ -180,6 +180,9 @@ fn matches(source: &[Shape], target: &[Shape], ids: Option<&Value>, face: bool) 
     }
     let mut groups: HashMap<String, Vec<Candidate>> = HashMap::new();
     for (i, shape) in target.iter().enumerate() {
+        if i % 16 == 0 {
+            axiscam::methods::report_progress("compare", i as f64, target.len() as f64);
+        }
         if let Some(attr) = attributes(shape, face)? {
             if attr.measure > 0.0 {
                 groups.entry(attr.kind).or_default().push(Candidate {
@@ -242,12 +245,13 @@ pub fn compare(descriptor: &Value) -> R<Value> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let folder = Scratch(std::env::temp_dir().join(format!("open-jcam-rebind-{}-{stamp}", std::process::id())));
     std::fs::create_dir_all(&folder.0).map_err(|e| e.to_string())?;
-    let previous = read(descriptor.get("previous"), &folder.0, "previous")?;
-    let current = read(descriptor.get("current"), &folder.0, "current")?;
+    use axiscam::methods::{progress_span, report_progress};
+    report_progress("cad-read", 0.0, 1.0);
+    let previous = progress_span(0.0, 0.3, || read(descriptor.get("previous"), &folder.0, "previous"))?;
+    let current = progress_span(0.3, 0.6, || read(descriptor.get("current"), &folder.0, "current"))?;
     let empty = json!([]);
     let ids = |key: &str| descriptor.get(key).or(Some(&empty));
-    Ok(json!({
-        "faces": matches(&previous.faces()?, &current.faces()?, ids("faces"), true)?,
-        "edges": matches(&previous.edges()?, &current.edges()?, ids("edges"), false)?,
-    }))
+    let faces = progress_span(0.6, 0.9, || matches(&previous.faces()?, &current.faces()?, ids("faces"), true))?;
+    let edges = progress_span(0.9, 1.0, || matches(&previous.edges()?, &current.edges()?, ids("edges"), false))?;
+    Ok(json!({"faces": faces, "edges": edges}))
 }

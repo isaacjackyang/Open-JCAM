@@ -235,6 +235,9 @@ fn simulate_stock(
             })
             .collect();
         for (i, pair) in trace.windows(2).enumerate() {
+            if i % 256 == 0 {
+                methods::report_progress("stock", i as f64, trace.len() as f64);
+            }
             let (previous, next) = (&pair[0], &pair[1]);
             if num(&next["nc_line"]) == 0.
                 || !matches!(next["kind"].as_str(), Some("entry" | "cut"))

@@ -43,11 +43,14 @@ function progressPanel(host) {
       box.classList.add("done");
     },
     fail() { finished = true; cancelAnimationFrame(timer); box.remove(); },
-    // Stage report from a core: {stage, done, total}.
-    core({stage: name, done, total}) {
-      const share = name === "operation" ? 0.05 + 0.85 * done / Math.max(1, total) : name === "trace" ? 0.92 : name === "fixtures" ? 0.96 : reported ?? 0;
-      reported = Math.max(reported ?? 0, Math.min(0.99, share));
-      label.textContent = baseLabel + " · " + (name === "operation" ? uiText("工序 {done}/{total}", {done: Math.min(done + 1, total), total}) : name === "trace" ? uiText("組合機台軌跡") : name === "fixtures" ? uiText("檢查治具遮蔽") : "");
+    // Stage report from a core: {stage, done, total, fraction}; fraction is the share of the
+    // call done, which fills this panel stage.
+    core(p) {
+      const {stage: name, done, total} = p;
+      const fallback = name === "operation" ? 0.05 + 0.85 * done / Math.max(1, total) : name === "trace" ? 0.92 : name === "fixtures" ? 0.96 : reported ?? 0;
+      const share = typeof p.fraction === "number" ? reportedShare(reported, p) : Math.max(reported ?? 0, fallback);
+      reported = Math.min(0.99, share);
+      label.textContent = baseLabel + " · " + (name === "operation" ? uiText("工序 {done}/{total}", {done: Math.min(done + 1, total), total}) : stageLabel(p));
     },
   };
 }

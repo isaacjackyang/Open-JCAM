@@ -8,7 +8,7 @@
 //! The full mesh is cached as a compact binary file keyed by the file digest and unit; the
 //! topology document carries per-face statistics and a decimated preview for display and
 //! picking, so projects stay small while machining reads the cached mesh.
-use crate::{methods::report_progress, project_store, stl::Sha256, Result};
+use crate::{methods::{progress_span, report_progress}, project_store, stl::Sha256, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
@@ -927,8 +927,11 @@ fn bounds_of(points: impl Iterator<Item = [f64; 3]>) -> [[f64; 3]; 2] {
 /// Build the topology document of an already segmented mesh.
 pub fn document(m: &Mesh, source: &str, sha256: &str, options: &Options, extra: Value) -> Value {
     let inc = Incidence::new(m);
-    report_progress("edges", 0.0, 1.0);
-    let runs = edge_runs(m, &inc);
+    // Edge runs take about the first third; the preview reports below then fill the rest.
+    let runs = progress_span(0.0, 0.3, || {
+        report_progress("edges", 0.0, 1.0);
+        edge_runs(m, &inc)
+    });
     drop(inc);
     let nf = m.faces as usize;
     let mut face_tris: Vec<Vec<u32>> = vec![Vec::new(); nf];
@@ -1003,18 +1006,22 @@ pub fn import_file(path: &Path, source: &str, options: &Options) -> Result<Value
     if source.is_empty() || source.chars().count() > 255 {
         return Err("invalid STL display name".into());
     }
-    let read = read(path, &options.unit)?;
+    // Shares of the import: reading and welding, face regions, the cache file, the preview.
+    let read = progress_span(0.0, 0.45, || read(path, &options.unit))?;
     let mut mesh = read.mesh;
-    report_progress("weld", mesh.vertices.len() as f64, mesh.triangles.len() as f64);
-    let inc = Incidence::new(&mesh);
-    let seg = segment(&mut mesh, &inc);
-    drop(inc);
+    report_progress("weld", 1.0, 1.0);
+    let seg = progress_span(0.45, 0.7, || {
+        let inc = Incidence::new(&mesh);
+        segment(&mut mesh, &inc)
+    });
     if options.cache {
-        report_progress("write", 0.0, 1.0);
-        write_cache(&mesh, &cache_key(&read.sha256, &options.unit))?;
+        progress_span(0.7, 0.8, || {
+            report_progress("write", 0.0, 1.0);
+            write_cache(&mesh, &cache_key(&read.sha256, &options.unit))
+        })?;
     }
     let extra = json!({"bytes": read.bytes, "facets": read.facets, "dropped_degenerate": read.dropped, "merged_regions": seg.merged_regions});
-    Ok(document(&mesh, source, &read.sha256, options, extra))
+    Ok(progress_span(0.8, 1.0, || document(&mesh, source, &read.sha256, options, extra)))
 }
 
 // ---- STEP and IGES tessellations ----
@@ -1111,7 +1118,7 @@ fn read_facets(path: &Path, faces: usize) -> Result<(Mesh, String)> {
 /// with their triangles keep them (`exact_faces` when all do); the others get a decimated
 /// preview, except planar faces, which keep their exact triangles for face milling and pocket
 /// recognition. The B-rep edges, holes and surface types stay as the reader exported them.
-pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Result<Value> {
+pub fn attach_cad_mesh(cad: Value, facets: &Path, options: &Options) -> Result<Value> {
     let records = cad["faces"].as_array().filter(|f| !f.is_empty()).ok_or("CAD topology has no faces")?;
     for (i, f) in records.iter().enumerate() {
         if f["id"].as_str() != Some(format!("Face{}", i + 1).as_str()) {
@@ -1122,18 +1129,25 @@ pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Resu
     let planar: Vec<bool> = records.iter().map(|f| f["surface"].as_str() == Some("Part::GeomPlane")).collect();
     let inline: Vec<bool> = records.iter().map(|f| f["triangles_mm"].as_array().is_some_and(|t| !t.is_empty())).collect();
     let exact = inline.iter().all(|&k| k);
-    let (m, digest) = read_facets(facets, nf)?;
+    let (m, digest) = progress_span(0.0, 0.5, || read_facets(facets, nf))?;
     let key = cache_key(&digest, "mm");
     if options.cache {
-        report_progress("write", 0.0, 1.0);
-        write_cache(&m, &key)?;
+        progress_span(0.5, 0.6, || {
+            report_progress("write", 0.0, 1.0);
+            write_cache(&m, &key)
+        })?;
     }
+    progress_span(0.6, 1.0, || cad_preview(cad, &m, key, nf, &planar, &inline, exact, options))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cad_preview(mut cad: Value, m: &Mesh, key: String, nf: usize, planar: &[bool], inline: &[bool], exact: bool, options: &Options) -> Result<Value> {
     let mut face_tris: Vec<Vec<u32>> = vec![Vec::new(); nf];
     for (t, &f) in m.face_of.iter().enumerate() {
         face_tris[f as usize].push(t as u32);
     }
     report_progress("preview", 0.0, nf as f64);
-    let areas: Vec<f64> = face_tris.iter().map(|ts| ts.iter().map(|&t| area(&m, t as usize)).sum()).collect();
+    let areas: Vec<f64> = face_tris.iter().map(|ts| ts.iter().map(|&t| area(m, t as usize)).sum()).collect();
     let total: f64 = areas.iter().sum::<f64>().max(1e-12);
     let bounds = m.bounds();
     let origin = bounds[0];
@@ -1145,13 +1159,13 @@ pub fn attach_cad_mesh(mut cad: Value, facets: &Path, options: &Options) -> Resu
         let tris = &face_tris[f];
         let budget = ((options.preview_triangles as f64 * areas[f] / total).round() as usize).clamp(floor, FACE_PREVIEW_LIMIT);
         let budget = if planar[f] && tris.len() <= FACE_PREVIEW_LIMIT { tris.len().max(budget) } else { budget };
-        let mesh = &m;
+        let mesh = m;
         let box_ = bounds_of(tris.iter().flat_map(|&t| (0..3).map(move |k| mesh.corner(t as usize, k))));
         let o = record.as_object_mut().ok_or("invalid CAD face")?;
         if inline[f] {
             preview_count += o["triangles_mm"].as_array().map_or(0, |t| t.len());
         } else {
-            let preview = face_preview(&m, tris, areas[f], budget, origin);
+            let preview = face_preview(m, tris, areas[f], budget, origin);
             preview_count += preview.len();
             o.insert("triangles_mm".into(), json!(preview));
         }

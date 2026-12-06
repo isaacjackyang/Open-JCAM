@@ -11,17 +11,76 @@ pub const CATALOG: &str = include_str!("../../data/methods.json");
 const PROGRAM: &str = include_str!(concat!(env!("OUT_DIR"), "/recipes.json"));
 // Planning stages reported by the recipes as progress(stage, done, total). The CLI writes
 // them to stderr and the browser build forwards them to the page; both are optional.
-type ProgressSink = Box<dyn Fn(&str, f64, f64)>;
-thread_local! {static PROGRESS: std::cell::RefCell<Option<ProgressSink>> = const { std::cell::RefCell::new(None) };}
-pub fn set_progress(sink: Option<ProgressSink>) {
-    PROGRESS.with_borrow_mut(|p| *p = sink);
+// Each report also carries the share of the whole call that is done (0 to 1): a step that
+// knows its part of the call runs inside `progress_span(lo, hi, ..)`, which maps the reports
+// made inside onto that part of the bar. Within a span an `operation` report i of n gives
+// operation i the slice [i/n, (i+1)/n] of the first 90 %, and the reports made while it runs
+// fill that slice; `trace` and `fixtures` fill the last 10 %. The share never goes back.
+type ProgressSink = Box<dyn Fn(&str, f64, f64, f64)>;
+struct Track {
+    sink: Option<ProgressSink>,
+    spans: Vec<(f64, f64)>,
+    unit: Option<(f64, f64)>,
+    last: f64,
 }
-pub(crate) fn report_progress(stage: &str, done: f64, total: f64) {
-    PROGRESS.with_borrow(|p| {
-        if let Some(sink) = p {
-            sink(stage, done, total)
-        }
+thread_local! {static PROGRESS: std::cell::RefCell<Track> = const { std::cell::RefCell::new(Track {sink: None, spans: Vec::new(), unit: None, last: 0.0}) };}
+pub fn set_progress(sink: Option<ProgressSink>) {
+    PROGRESS.with_borrow_mut(|p| *p = Track {sink, spans: Vec::new(), unit: None, last: 0.0});
+}
+fn share(done: f64, total: f64) -> f64 {
+    if total > 0.0 && done.is_finite() { (done / total).clamp(0.0, 1.0) } else { 0.0 }
+}
+pub fn report_progress(stage: &str, done: f64, total: f64) {
+    let fraction = PROGRESS.with_borrow_mut(|p| {
+        p.sink.as_ref()?;
+        let (a, b) = p.spans.last().copied().unwrap_or((0.0, 1.0));
+        let at = |lo: f64, hi: f64, f: f64| a + (b - a) * (lo + (hi - lo) * f);
+        let f = share(done, total);
+        let overall = match stage {
+            "operation" => {
+                let n = total.max(1.0);
+                p.unit = (done < total).then(|| (at(0.0, 0.9, done / n), at(0.0, 0.9, (done + 1.0) / n)));
+                at(0.0, 0.9, f)
+            }
+            "trace" => { p.unit = None; at(0.9, 0.97, f) }
+            "fixtures" => { p.unit = None; at(0.97, 1.0, f) }
+            _ => match p.unit {
+                Some((u0, u1)) => u0 + (u1 - u0) * f,
+                None => at(0.0, 1.0, f),
+            },
+        };
+        p.last = p.last.max(overall);
+        Some(p.last)
     });
+    if let Some(fraction) = fraction {
+        PROGRESS.with_borrow(|p| {
+            if let Some(sink) = &p.sink {
+                sink(stage, done, total, fraction)
+            }
+        });
+    }
+}
+/// Reports the fraction `f` of a step that fills [lo, hi] of the enclosing span.
+pub fn report_part(stage: &str, lo: f64, hi: f64, f: f64) {
+    report_progress(stage, lo + (hi - lo) * f.clamp(0.0, 1.0), 1.0);
+}
+/// Runs `work` as the part [lo, hi] of the enclosing span (the whole call at the top).
+pub fn progress_span<T>(lo: f64, hi: f64, work: impl FnOnce() -> T) -> T {
+    let saved = PROGRESS.with_borrow_mut(|p| {
+        let (a, b) = match p.unit { Some(u) => u, None => p.spans.last().copied().unwrap_or((0.0, 1.0)) };
+        p.spans.push((a + (b - a) * lo, a + (b - a) * hi));
+        p.unit.take()
+    });
+    let out = work();
+    PROGRESS.with_borrow_mut(|p| {
+        if let Some((_, hi)) = p.spans.pop() {
+            if p.sink.is_some() {
+                p.last = p.last.max(hi);
+            }
+        }
+        p.unit = saved;
+    });
+    out
 }
 const MAX_MOVES: usize = 40000;
 fn projected_outline(tris: &Value) -> Result<Value> {

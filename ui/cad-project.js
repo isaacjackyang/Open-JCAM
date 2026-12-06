@@ -281,7 +281,7 @@ async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = f
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && part.machine.model === "xyzac") request.machine_travel = nativeMachineTravel(part.machine, setup);
   if (Array.isArray(p.native_source.fixture_bounds_mm)) request.fixture_bounds_mm = nativeSceneBounds(part,setup);
-  const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
+  const response = await streamFetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)}, "準備原生面刀路");
   const result = await response.json();
   if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
@@ -305,7 +305,7 @@ async function refreshNativeMachineTravel(part, fixturesOnly = false) {
 async function stlCad(file, unit) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) {
-    const res = await fetch("/stl", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Unit": unit, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file});
+    const res = await streamFetch("/stl", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Unit": unit, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file}, "匯入 STL");
     const imported = await res.json();
     if (!res.ok) throw Error(imported.error || "STL 匯入失敗");
     return imported;

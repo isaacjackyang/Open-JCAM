@@ -16,6 +16,9 @@
 #include <Interface_Static.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
+#include <Message_ProgressIndicator.hxx>
+#include <Message_ProgressScope.hxx>
+#include <IMeshTools_Parameters.hxx>
 #include <Poly_Triangulation.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -43,6 +46,35 @@
 #include <vector>
 
 namespace {
+
+// Progress of an import, reported to the engine as the share of the whole import done: reading
+// the file, transferring it to shapes, discretizing edges, meshing faces and writing facets.
+void (*progress_sink)(const char*, double, double) = nullptr;
+struct Phase {
+    const char* stage;
+    double lo, hi;
+};
+const Phase READ{"cad-read", 0.0, 0.25}, TRANSFER{"cad-transfer", 0.25, 0.45}, EDGES{"edges", 0.45, 0.55},
+    MESH{"cad-mesh", 0.55, 0.85}, FACES{"cad-faces", 0.85, 1.0};
+void report(const Phase& p, double f) {
+    if (progress_sink) progress_sink(p.stage, p.lo + (p.hi - p.lo) * std::min(1.0, std::max(0.0, f)), 1.0);
+}
+// Forwards an Open CASCADE progress scope as one phase, at most once per percent.
+class PhaseIndicator : public Message_ProgressIndicator {
+public:
+    explicit PhaseIndicator(const Phase& p) : phase(p) {}
+protected:
+    void Show(const Message_ProgressScope&, const Standard_Boolean force) override {
+        double at = GetPosition();
+        if (force || at - shown >= 0.01) {
+            shown = at;
+            report(phase, at);
+        }
+    }
+private:
+    const Phase& phase;
+    double shown = -1.0;
+};
 
 // Facets a project carries inline; a larger tessellation goes to the native mesh cache only.
 const std::size_t INLINE_FACETS = 60000;
@@ -156,15 +188,19 @@ struct Sink {
 
 TopoDS_Shape read_shape(const char* path, bool iges) {
     Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_Printer));
+    report(READ, 0.0);
+    Handle(PhaseIndicator) transfer = new PhaseIndicator(TRANSFER);
     if (iges) {
         IGESControl_Reader r;
         if (r.ReadFile(path) != IFSelect_RetDone) throw std::runtime_error("Open CASCADE could not read this IGES file");
-        r.TransferRoots();
+        report(READ, 1.0);
+        r.TransferRoots(transfer->Start());
         return r.OneShape();
     }
     STEPControl_Reader r;
     if (r.ReadFile(path) != IFSelect_RetDone) throw std::runtime_error("Open CASCADE could not read this STEP file");
-    r.TransferRoots();
+    report(READ, 1.0);
+    r.TransferRoots(transfer->Start());
     return r.OneShape();
 }
 
@@ -182,6 +218,7 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
     std::vector<bool> kept(edges.Extent() + 1, false);
     bool first = true;
     for (int i = 1; i <= edges.Extent(); ++i) {
+        if (i % 64 == 1) report(EDGES, double(i - 1) / edges.Extent());
         const TopoDS_Edge& e = TopoDS::Edge(edges(i));
         if (BRep_Tool::Degenerated(e)) continue;
         kept[i] = true;
@@ -217,7 +254,13 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
     out += "],\"faces\":[";
 
     // As FreeCAD's Face.tessellate: an incremental mesh with a 0.1 rad angular deflection.
-    BRepMesh_IncrementalMesh mesh(shape, deflection, Standard_False, 0.1, Standard_False);
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = deflection;
+    parameters.Angle = 0.1;
+    parameters.Relative = Standard_False;
+    parameters.InParallel = Standard_False;
+    Handle(PhaseIndicator) meshing = new PhaseIndicator(MESH);
+    BRepMesh_IncrementalMesh mesh(shape, parameters, meshing->Start());
     Sink sink;
     if (facets_out) {
         sink.f = std::fopen(facets_out, "wb");
@@ -227,6 +270,7 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
     bool large = false;
     std::vector<std::string> records;
     for (int i = 1; i <= faces.Extent(); ++i) {
+        if (i % 16 == 1) report(FACES, double(i - 1) / faces.Extent());
         const TopoDS_Face& f = TopoDS::Face(faces(i));
         TopLoc_Location loc;
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
@@ -331,6 +375,9 @@ std::string error(const std::string& message) { return "{\"error\":" + quote(mes
 extern "C" char* ojc_occt_version() { return give(OCC_VERSION_COMPLETE); }
 
 extern "C" void ojc_free(char* p) { std::free(p); }
+
+// Sets (or clears, with null) the import progress callback: stage, share done, 1.
+extern "C" void ojc_set_progress(void (*sink)(const char*, double, double)) { progress_sink = sink; }
 
 // Read a STEP or IGES file and return its topology: faces with surface types, edge ids and
 // (within the inline limits) triangles, discretized edges with hole circles, solids and

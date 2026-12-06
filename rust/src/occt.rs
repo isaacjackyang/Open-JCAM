@@ -16,6 +16,16 @@ extern "C" {
         facets_out: *const c_char,
     ) -> *mut c_char;
     fn ojc_free(p: *mut c_char);
+    fn ojc_set_progress(sink: Option<extern "C" fn(*const c_char, f64, f64)>);
+}
+
+/// Forwards the bridge's import progress to the engine's progress reports.
+extern "C" fn import_progress(stage: *const c_char, done: f64, total: f64) {
+    if stage.is_null() {
+        return;
+    }
+    let stage = unsafe { CStr::from_ptr(stage) }.to_string_lossy();
+    axiscam::methods::report_progress(&stage, done, total);
 }
 
 /// The largest STEP or IGES file a project carries.
@@ -93,16 +103,14 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
     std::fs::write(&source, data).map_err(|e| e.to_string())?;
     let component = folder.0.join("component.step");
     let facets = folder.0.join("facets.bin");
-    let raw = unsafe {
-        ojc_import(
-            c_path(&source)?.as_ptr(),
-            iges as i32,
-            deflection,
-            solid as i32,
-            c_path(&component)?.as_ptr(),
-            c_path(&facets)?.as_ptr(),
-        )
-    };
+    // The Open CASCADE read and tessellation take the first 60 % of the import, the mesh cache
+    // and preview the rest.
+    unsafe { ojc_set_progress(Some(import_progress)) };
+    let (source, component_c, facets_c) = (c_path(&source)?, c_path(&component)?, c_path(&facets)?);
+    let raw = axiscam::methods::progress_span(0.0, 0.6, || unsafe {
+        ojc_import(source.as_ptr(), iges as i32, deflection, solid as i32, component_c.as_ptr(), facets_c.as_ptr())
+    });
+    unsafe { ojc_set_progress(None) };
     let mut report = take(raw)?;
     let (bytes, kind, source_name) = if solid > 0 {
         let bytes = std::fs::read(&component).map_err(|e| e.to_string())?;
@@ -121,5 +129,5 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
     if solid > 0 || include_original {
         report["exchange_base64"] = json!(axiscam::asset_store::encode(&bytes));
     }
-    axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default())
+    axiscam::methods::progress_span(0.6, 1.0, || axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default()))
 }

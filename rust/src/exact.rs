@@ -952,7 +952,10 @@ fn run_inner(d: &Value) -> R<Value> {
     let mut error: f64 = 0.0;
     let mut subdivisions: i64 = 0;
     let mut visited: HashSet<String> = HashSet::new();
-    for Trimmed { row: seg, fraction, margin } in trim_segments(&desc, step, sweep_mm)? {
+    let trimmed = trim_segments(&desc, step, sweep_mm)?;
+    let count = trimmed.len();
+    for (k, Trimmed { row: seg, fraction, margin }) in trimmed.into_iter().enumerate() {
+        axiscam::methods::report_progress("boolean", k as f64, count as f64);
         let tool = desc.tool(seg.n)?;
         let r = num(&tool["radius_mm"], "tool radius")?;
         let h = num(&tool["flute_mm"], "flute length")?;

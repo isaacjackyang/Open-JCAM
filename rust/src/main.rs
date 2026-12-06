@@ -68,9 +68,10 @@ fn main() {
         finish(0);
     }
     if std::env::var("AXISCAM_PROGRESS").as_deref() == Ok("1") || args.iter().any(|a| a == "--progress") {
-        axiscam::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
+        axiscam::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64, fraction: f64| {
             let n = |v: f64| if v.fract() == 0.0 { serde_json::json!(v as i64) } else { serde_json::json!(v) };
-            eprintln!("{}", serde_json::json!({"progress":{"stage":stage,"done":n(done),"total":n(total)}}));
+            let fraction = (fraction * 1000.0).round() / 1000.0;
+            eprintln!("{}", serde_json::json!({"progress":{"stage":stage,"done":n(done),"total":n(total),"fraction":fraction}}));
         })));
     }
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();

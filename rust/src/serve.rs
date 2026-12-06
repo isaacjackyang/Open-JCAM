@@ -110,13 +110,86 @@ fn last_line(stderr: &str) -> String {
     stderr.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("native engine failed").to_owned()
 }
 
-/// Runs one engine command in a child process and returns its JSON output.
+thread_local! {
+    /// Where a streamed request sends the engine's progress lines (see `streamed`).
+    static EMIT: std::cell::RefCell<Option<Box<dyn Fn(&str)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs one engine command in a child process and returns its JSON output. Its progress lines
+/// go to the streamed request this thread is answering, if any.
 fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
-    let out = Command::new(engine()?).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(last_line(&String::from_utf8_lossy(&out.stderr)));
+    let folder = Scratch::new("run")?;
+    let result = folder.0.join("result.json");
+    let mut child = Command::new(engine()?)
+        .args(args)
+        .arg("--progress")
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(&result).map_err(|e| e.to_string())?)
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut errors = String::new();
+    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
+        let line = String::from_utf8_lossy(line.map_err(|e| e.to_string())?.as_bytes()).trim().to_owned();
+        if line.starts_with("{\"progress\"") {
+            EMIT.with_borrow(|emit| if let Some(emit) = emit { emit(&line) });
+        } else {
+            errors.push_str(&line);
+            errors.push('\n');
+        }
     }
-    Ok(out.stdout)
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(last_line(&errors));
+    }
+    std::fs::read(&result).map_err(|e| e.to_string())
+}
+
+/// The requests a page may ask to stream: progress lines, then the result or the error.
+const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/prepare-native-face"];
+
+/// Answers a request as JSON lines: the engine's progress lines as they come, then
+/// {"value": result} or {"error": message, "status": code}. The response starts with the first
+/// line, after the request body has been read.
+fn streamed(stream: &TcpStream, request: &Request, reader: &mut BufReader<TcpStream>) -> std::io::Result<()> {
+    struct Lines {
+        out: TcpStream,
+        started: bool,
+    }
+    impl Lines {
+        fn line(&mut self, text: &[u8]) -> std::io::Result<()> {
+            if !self.started {
+                self.started = true;
+                write!(
+                    self.out,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+                )?;
+            }
+            self.out.write_all(text)?;
+            self.out.write_all(b"\n")?;
+            self.out.flush()
+        }
+    }
+    let sink = Arc::new(Mutex::new(Lines { out: stream.try_clone()?, started: false }));
+    let lines = sink.clone();
+    EMIT.with_borrow_mut(|emit| {
+        *emit = Some(Box::new(move |line: &str| {
+            let _ = lines.lock().unwrap().line(line.as_bytes());
+        }))
+    });
+    let result = post(request, reader);
+    EMIT.with_borrow_mut(|emit| *emit = None);
+    let mut out = sink.lock().unwrap();
+    match result {
+        Ok(body) => out.line(&[b"{\"value\":", body.trim_ascii(), b"}"].concat()),
+        Err(failure) => {
+            let (status, message) = match failure {
+                Failure::Conflict(m) => (409, m),
+                Failure::Invalid(m) => (422, m),
+            };
+            out.line(json!({"error": message, "status": status}).to_string().as_bytes())
+        }
+    }
 }
 
 /// Runs a command whose input is one JSON document.
@@ -429,6 +502,9 @@ fn handle(host: &Host, stream: TcpStream) -> std::io::Result<()> {
             }
             if request.path == "/native" {
                 return native(&mut stream, &request, &mut reader);
+            }
+            if request.header("X-AxisCAM-Progress") == Some("1") && STREAMED.contains(&request.path.as_str()) {
+                return streamed(&stream, &request, &mut reader);
             }
             match post(&request, &mut reader) {
                 Ok(body) => send(&mut stream, 200, "application/json", &body),

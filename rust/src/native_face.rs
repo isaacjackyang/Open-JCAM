@@ -3,6 +3,7 @@
 //! helpers, and `axiscam/ac_kinematics.py`'s virtual-table travel.
 
 use crate::brep::{Kind, Shape, V};
+use axiscam::methods::{progress_span, report_progress};
 use serde_json::{json, Map, Value};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -654,6 +655,7 @@ fn radial_rows(face: &Shape, frame: &Frame, o: &Options, tool_offset: f64) -> R<
     let mut contacts = Vec::new();
     let mut concave: Option<bool> = None;
     for j in 0..=rows {
+        report_progress("sample", j as f64, rows as f64 + 1.0);
         let v = v0 + (v1 - v0) * j as f64 / rows as f64;
         let order: Vec<usize> = if j % 2 == 0 { (0..=columns).collect() } else { (0..=columns).rev().collect() };
         let mut row = Vec::new();
@@ -765,6 +767,7 @@ fn trimmed_spline_rows(shape: &Shape, index: usize, frame: &Frame, o: &Options, 
     };
     let mut rows = Vec::new();
     for i in 0..row_count {
+        report_progress("sample", i as f64, row_count as f64);
         let y = b[1] + yl * (i as f64 + 0.5) / row_count as f64;
         let plane = Shape::plane(xl + 2.0, zl + 2.0, [b[0] - 1.0, y, b[2] - 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0])?;
         let mut sections = Vec::new();
@@ -1507,7 +1510,8 @@ fn check_cavity_access(model: &Shape, rows: Vec<Vec<Contact>>, o: &Options, clea
     };
     let allowance = cavity.allowance;
     if !search {
-        for row in &rows {
+        for (k, row) in rows.iter().enumerate() {
+            report_progress("sample", k as f64, rows.len() as f64);
             let poses: Vec<Pose> = row.iter().map(|c| (add(c.point, mul(c.normal, allowance)), c.normal)).collect();
             cavity.check_row(&poses)?;
         }
@@ -1519,6 +1523,7 @@ fn check_cavity_access(model: &Shape, rows: Vec<Vec<Contact>>, o: &Options, clea
     let mut previous: Option<V> = None;
     let count = rows.len();
     for (index, row) in rows.iter().enumerate() {
+        report_progress("sample", index as f64, count as f64);
         let i = index + 1;
         cavity.last_row = i == count;
         let normals: Vec<V> = row.iter().map(|c| c.normal).collect();
@@ -1696,6 +1701,11 @@ fn rows_json(rows: &[Vec<Contact>]) -> Value {
     Value::Array(rows.iter().map(|row| Value::Array(row.iter().map(Contact::json).collect())).collect())
 }
 
+/// Whether the cavity or axis search may follow the contact rows (it takes most of the time).
+fn concave_possible(o: &Options) -> bool {
+    o.axis_search || o.tool.is_some()
+}
+
 fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
     let index: usize = o.face[4..].parse().map_err(|_| Fail::Value("choose a Face ID from the native import".into()))?;
     let faces = shape.faces()?;
@@ -1730,7 +1740,9 @@ fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
     let mut report = Map::new();
     report.insert("surface_type".into(), json!(kind));
     let mut concave = false;
-    let mut contacts = match kind.as_str() {
+    // Shares of the preparation: contact rows, then the cavity and axis search, then rest checks.
+    let rows_share = if concave_possible(o) { 0.35 } else { 0.9 };
+    let mut contacts = progress_span(0.0, rows_share, || -> R<Vec<Vec<Contact>>> { Ok(match kind.as_str() {
         "Part::GeomBSplineSurface" | "Part::GeomBezierSurface" => trimmed_spline_rows(shape, index, &frame, o, clearance, false)?,
         "Part::GeomPlane" | "Part::GeomCone" | "Part::GeomToroid" => {
             // Planes, cones and tori keep their true trims: scan them like spline faces and
@@ -1745,7 +1757,7 @@ fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
             concave = c;
             rows
         }
-    };
+    }) })?;
     let mut model = None;
     if concave || o.axis_search || o.rest_axial {
         let mut placed = frame.in_setup(shape)?;
@@ -1765,7 +1777,7 @@ fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
             return value("concave native finishing requires the selected tool assembly");
         };
         clearance += tool.holder_diameter / 2.0;
-        let access = check_cavity_access(model.as_ref().unwrap(), contacts, o, clearance)?;
+        let access = progress_span(rows_share, 0.9, || check_cavity_access(model.as_ref().unwrap(), contacts, o, clearance))?;
         contacts = access.rows;
         report.insert("cavity_tool".into(), o.tool_json.clone().unwrap());
         report.insert("cavity_bounds_mm".into(), corner_bounds(&corners));
@@ -1785,7 +1797,8 @@ fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
         }
     }
     if o.rest_axial {
-        report.insert("rest_axial".into(), rest_axial_clearance(model.as_ref().unwrap(), &contacts, o, &corners)?);
+        let rest = progress_span(0.9, 1.0, || rest_axial_clearance(model.as_ref().unwrap(), &contacts, o, &corners))?;
+        report.insert("rest_axial".into(), rest);
     }
     report.insert("native_contact_rows".into(), rows_json(&contacts));
     report.insert("native_clearance_z".into(), json!(clearance));
@@ -1818,8 +1831,9 @@ pub fn sample(data: &[u8], request: &Value) -> Result<Value, String> {
     std::fs::create_dir_all(&folder.0).map_err(|e| e.to_string())?;
     let path = folder.0.join(if iges { "model.igs" } else { "model.step" });
     std::fs::write(&path, data).map_err(|e| e.to_string())?;
-    let shape = Shape::read(&path, iges)?;
-    let mut report = match sample_face(&shape, &o) {
+    report_progress("cad-read", 0.0, 1.0);
+    let shape = progress_span(0.0, 0.1, || Shape::read(&path, iges))?;
+    let mut report = match progress_span(0.1, 1.0, || sample_face(&shape, &o)) {
         Ok(report) => report,
         Err(Fail::Value(message) | Fail::Blocked(message)) => return Err(message),
     };

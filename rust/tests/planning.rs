@@ -11,11 +11,22 @@ fn stages(stderr: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The stage reports of a command, after checking that each carries the share of the call
+/// done, rising from 0 to 1; returned without the share and without the fine-grained `stock`
+/// reports of a stock replay.
 fn progress(args: &[&str], env: &[(&str, &str)]) -> Vec<Value> {
     let out = std::process::Command::new(engine()).args(args).envs(env.iter().copied()).current_dir(root()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice::<Value>(&out.stdout).unwrap();
-    stages(&String::from_utf8_lossy(&out.stderr))
+    let mut seen = stages(&String::from_utf8_lossy(&out.stderr));
+    let mut last = 0.0;
+    for report in &mut seen {
+        let share = report.as_object_mut().unwrap().remove("fraction").and_then(|f| f.as_f64()).expect("share done");
+        assert!((0.0..=1.0).contains(&share) && share >= last, "{args:?}: share {share} after {last}");
+        last = share;
+    }
+    seen.retain(|r| r["stage"] != "stock");
+    seen
 }
 
 fn stage(name: &str, done: u64, total: u64) -> Value {

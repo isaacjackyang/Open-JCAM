@@ -72,6 +72,9 @@ const script = [
   "const CAM_SCHEMA = " + JSON.stringify(schema) + ";",
   "const CAM_MOTION=" + read("examples/five-axis.motion.json") + ";",
   read("ui/dxf.js"),
+  // The progress stage names, numbered as the WebAssembly core reports them.
+  "const CAM_PROGRESS_STAGES=" + JSON.stringify(JSON.parse("[" + /PROGRESS_STAGES: &\[&str\] = &\[([^\]]*)\]/.exec(read("rust/src/lib.rs"))[1].replace(/,\s*$/, "") + "]")) + ";",
+  read("ui/progress.js"),
   read("ui/machining.js"),
   read("ui/axes.js"),
   "const CAM_TURN=" +

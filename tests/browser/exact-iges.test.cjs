@@ -119,7 +119,8 @@ h.run(async ({ cleanup }) => {
     page.waitForResponse((r) => r.url().endsWith('/exact-stock') && (r.request().postDataJSON()?.step || 0) > 0, wait),
     button('下一條刀路').click(),
   ]);
-  const envelope = (await finished.json()).rotary_sweep;
+  // The host streams progress lines, then the result.
+  const envelope = JSON.parse((await finished.text()).trim().split('\n').at(-1)).value.rotary_sweep;
   const [low, high] = envelope.removed_mm3_range;
   h.assert(low > 13 && low < high && high < 15 && envelope.error_mm <= 0.08, JSON.stringify(envelope));
   await expect(inspection).toContainText(`切除範圍 ${low.toFixed(4)}–${high.toFixed(4)} mm³`);

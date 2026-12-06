@@ -91,7 +91,7 @@ impl Grid {
 }
 pub fn history(request: &Value) -> Result<Value> {
     let part = request.get("project").unwrap_or(request);
-    let plan = parts::plan(part)?;
+    let plan = methods::progress_span(0.0, 0.5, || parts::plan(part))?;
     let mut descriptor = methods::workflow(
         "stock_geometry",
         &[
@@ -170,7 +170,11 @@ pub fn history(request: &Value) -> Result<Value> {
     let mut frames = Vec::new();
     let mut contacts = Vec::new();
     let mut updates = 0;
-    for (step, n, owner, a, b, cutting) in d.segments {
+    let segments = d.segments.len();
+    for (k, (step, n, owner, a, b, cutting)) in d.segments.into_iter().enumerate() {
+        if k % 256 == 0 {
+            methods::report_part("stock", 0.5, 1.0, k as f64 / segments.max(1) as f64);
+        }
         if a[2].min(b[2]) >= hi[2] {
             continue;
         }

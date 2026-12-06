@@ -137,6 +137,8 @@ header{flex-wrap:nowrap;gap:16px}
 .calc-fill.indeterminate{width:30%!important;animation:calc-slide 1.1s ease-in-out infinite}
 @keyframes calc-slide{0%{margin-left:-30%}100%{margin-left:100%}}
 .calc-progress.done{background:#eef8f4}.calc-progress.done .calc-label{color:#00695c}
+.progress-tray{position:fixed;right:16px;bottom:16px;z-index:1000;width:min(380px,calc(100vw - 32px));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.progress-tray .tray-row{margin:0;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.16);pointer-events:auto}
 .twin-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}.twin-controls input[type=range]{flex:1;min-width:200px;accent-color:var(--accent)}
 .twin-readout{font:12px ui-monospace,Consolas,monospace;color:var(--ink)}.twin-readout.hit{color:#c0392b;font-weight:700}
 .twin-toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin:2px 0 4px}.twin-toggles label{display:flex;align-items:center;gap:5px;flex:none;white-space:nowrap;font-weight:600}.twin-toggles input{min-height:0}
