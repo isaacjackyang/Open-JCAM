@@ -1,0 +1,55 @@
+# Long fuzz runs (SDD §12 G10). The verify workflow runs the robustness tests at their default
+# 150 mutations from a fixed seed; this one runs many more from a new seed each night. A failing
+# input is kept as an artifact, and OPEN_JCAM_FUZZ_SEED with the printed seed reproduces the run.
+name: fuzz
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: Mutations per fuzz test
+        default: "20000"
+      seed:
+        description: Seed (empty for the run number)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  robustness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OPEN_JCAM_FUZZ_ITERATIONS: ${{ inputs.iterations || '20000' }}
+      OPEN_JCAM_FUZZ_SEED: ${{ inputs.seed || github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      # The STEP and IGES reader is fuzzed when the verify workflow's Open CASCADE build is cached;
+      # building it here would take most of an hour.
+      - name: Restore the Open CASCADE build
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: rust/target/release/OCCT
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
+      - name: Fuzz the importers, the project reader and the CLI
+        shell: bash
+        run: |
+          rustup default stable
+          features=()
+          if [ "${{ steps.occt.outputs.cache-hit }}" = true ]; then features=(--features occt)
+          else echo "::notice::No cached Open CASCADE build: the STEP and IGES reader is not fuzzed in this run."; fi
+          echo "seed $OPEN_JCAM_FUZZ_SEED, $OPEN_JCAM_FUZZ_ITERATIONS mutations per test"
+          cargo test --release --locked "${features[@]}" --manifest-path rust/Cargo.toml --test robustness
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: Keep the failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures-${{ env.OPEN_JCAM_FUZZ_SEED }}
+          path: ${{ runner.temp }}/open-jcam-fuzz-*
+          if-no-files-found: ignore
