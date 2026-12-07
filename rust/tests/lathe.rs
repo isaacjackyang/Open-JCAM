@@ -304,3 +304,151 @@ fn profiles_and_tools_are_checked() {
     let schema = cli_in(&["lathe-schema"], None, None, &[]).unwrap();
     assert_eq!(schema["properties"]["kind"]["const"], json!("lathe"));
 }
+
+fn with_controller(mut job: Value, controller: &str) -> Value {
+    job["machine"]["controller"] = json!(controller);
+    job
+}
+
+fn posted(job: &Value) -> String {
+    ok("post", job)["nc"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn both_posts_read_back_onto_the_plan() {
+    let base = fixture("lathe-shaft.lathe.json");
+    let cam = sim(&base);
+    for (controller, step) in [("linuxcnc", 1e-4), ("fanuc", 1e-3)] {
+        let job = with_controller(base.clone(), controller);
+        let nc = posted(&job);
+        let v = ok("verify", &job);
+        let r = &v["readback"];
+        assert_eq!(r["matches_plan"], json!(true), "{controller}: {}", r["differences"]);
+        // Rounding X (a diameter) and Z to the increment moves an endpoint at most
+        // sqrt(0.5² + 0.25²) = 0.56 increments.
+        assert!(num(&r["deviation_mm"]) <= 0.56 * step, "{controller}: {}", r["deviation_mm"]);
+        assert!(r["warnings"].as_array().unwrap().is_empty(), "{}", r["warnings"]);
+        assert_eq!(r["sections"].as_array().unwrap().len(), 4);
+        // Same moves, same time.
+        assert!(rel(num(&v["minutes"]["nc"]), num(&v["minutes"]["plan"])) < 1e-9);
+        // The replay of the NC cuts the drawing to within the controller's increment.
+        let cmp = &v["simulation"]["compare"];
+        assert!(num(&cmp["overcut_mm"]) <= step, "{controller}: {cmp}");
+        assert!(num(&cmp["left_mm"]) <= step, "{controller}: {cmp}");
+        assert!(rel(num(&cmp["part_mm3"]), num(&cam["simulation"]["compare"]["part_mm3"])) < 2e-5, "{controller}: {cmp}");
+        assert!(v["simulation"]["collisions"].as_array().unwrap().is_empty());
+        // Every coordinate carries its decimal point.
+        for line in nc.lines().filter(|l| !l.starts_with('(') && !l.starts_with('O') && !l.starts_with('N')) {
+            for word in line.split_whitespace() {
+                if word.len() > 1 && "XZIKR".contains(&word[..1]) {
+                    assert!(word.contains('.'), "{controller}: {word} in {line}");
+                }
+            }
+        }
+        match controller {
+            "linuxcnc" => {
+                for want in ["G7 G18 G21 G40 G80 G90 G95 G54", "T1 M6 G43", "T2 M6 G43", "G96 D3000 S180 M3", "G96 D3000 S240 M3", "M30"] {
+                    assert!(nc.lines().any(|l| l == want), "{want}");
+                }
+                let arcs: Vec<&str> = nc.lines().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).collect();
+                assert!(!arcs.is_empty() && arcs.iter().all(|l| l.contains(" R") && !l.contains(" I")), "arcs by radius: {arcs:?}");
+            }
+            _ => {
+                for want in ["O1001 (STEPPED SHAFT)", "G18 G21 G40 G80 G99", "T0101", "T0202", "T0303", "G50 S3000", "G96 S180 M3", "N2 (ROUGH ROUGH T1)", "M1", "M30"] {
+                    assert!(nc.lines().any(|l| l == want), "{want}");
+                }
+                let arcs: Vec<&str> = nc.lines().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).collect();
+                assert!(!arcs.is_empty() && arcs.iter().all(|l| l.contains(" I") && l.contains(" K") && !l.contains(" R")), "arcs by centre: {arcs:?}");
+            }
+        }
+        // The finishing pass programs the imaginary tip: nose centre less 0.4 mm in Z and X.
+        assert!(nc.lines().any(|l| l.starts_with("G1 X20. Z-19.4") || l == "X20. Z-19.4"), "{controller}");
+    }
+}
+
+#[test]
+fn threads_and_bores_read_back_in_both_dialects() {
+    for controller in ["linuxcnc", "fanuc"] {
+        let job = with_controller(thread_job(-23.25), controller);
+        let nc = posted(&job);
+        assert!(nc.lines().any(|l| l == "G97 S600 M3"));
+        match controller {
+            "linuxcnc" => assert!(nc.contains("G33 X19.") && nc.contains(" K1.5")),
+            _ => assert!(nc.contains("G32 X19.") && nc.contains(" F1.5")),
+        }
+        let v = ok("verify", &job);
+        assert_eq!(v["readback"]["matches_plan"], json!(true), "{}", v["readback"]["differences"]);
+        let cam = sim(&job);
+        let removed = num(&v["simulation"]["operations"][0]["removed_mm3"]);
+        assert!(rel(removed, num(&sim_op(&cam, "thread")["removed_mm3"])) < 1e-3, "{controller}: {removed}");
+        let job = with_controller(bore_job(10.0, 7.0), controller);
+        let v = ok("verify", &job);
+        assert_eq!(v["readback"]["matches_plan"], json!(true), "{}", v["readback"]["differences"]);
+        let tools: Vec<&str> = v["readback"]["sections"].as_array().unwrap().iter().map(|s| s["tool"].as_str().unwrap()).collect();
+        assert_eq!(tools, ["T1", "T5", "T6", "T6"]);
+        let cmp = &v["simulation"]["compare"];
+        assert!(num(&cmp["overcut_mm"]) <= 1e-3 && num(&cmp["left_mm"]) <= 1e-3, "{controller}: {cmp}");
+        assert!(v["simulation"]["collisions"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_hand_edited_line_is_found_and_its_overcut_replayed() {
+    let job = with_controller(fixture("lathe-shaft.lathe.json"), "linuxcnc");
+    let nc = posted(&job);
+    let (k, line) = nc.lines().enumerate().find(|(_, l)| l.contains("X20. Z-19.4")).unwrap();
+    let edited = nc.replacen(line, &line.replace("X20. Z-19.4", "X19.9 Z-19.4"), 1);
+    let v = ok("verify", &json!({"project": job, "nc": edited}));
+    let r = &v["readback"];
+    assert_eq!(r["matches_plan"], json!(false));
+    let first = &r["differences"][0];
+    assert_eq!(first["line"], json!(k + 1), "{first}");
+    assert_eq!(first["operation"], json!("finish"));
+    assert!((num(&first["deviation_mm"]) - 0.05).abs() < 1e-3, "{first}");
+    // The tip ran 0.05 mm deeper in radius at z -19.4: the replay shows the overcut there.
+    let cmp = &v["simulation"]["compare"];
+    let over = num(&cmp["overcut_mm"]);
+    assert!(over > 0.045 && over < 0.0505, "{cmp}");
+    assert!((num(&cmp["overcut_at"][0]) + 19.4).abs() < 0.5, "{cmp}");
+}
+
+#[test]
+fn what_the_replay_cannot_model_is_refused_with_its_line() {
+    let job = with_controller(fixture("lathe-shaft.lathe.json"), "fanuc");
+    let nc = posted(&job);
+    // Swap a whole block, not its first mention (the tool list in the header names T0101 too).
+    let swap = |from: &str, to: &str| {
+        let k = nc.lines().position(|l| l == from).unwrap_or_else(|| panic!("{from}"));
+        nc.lines().enumerate().map(|(i, l)| if i == k { to } else { l }).collect::<Vec<_>>().join("\n")
+    };
+    let check = |text: String, want: &str| {
+        let e = fails("verify", &json!({"project": job.clone(), "nc": text}));
+        assert!(e.contains(want) && e.starts_with("line "), "{want}: {e}");
+    };
+    check(swap("G18 G21 G40 G80 G99", "G18 G21 G41 G80 G99"), "nose radius compensation");
+    check(swap("G18 G21 G40 G80 G99", "G18 G20 G40 G80 G99"), "inch");
+    check(swap("G18 G21 G40 G80 G99", "G18 G21 G40 G80 G98"), "feed per minute");
+    check(swap("T0101", "T0909"), "station 9");
+    check(swap("T0101", "G28 U0. W0.\nT0101"), "machine-coordinate");
+    check(swap("G50 S3000", "G71 U2. R0.5"), "canned cycle");
+    check(swap("G50 S3000", "G50 X100. Z50."), "coordinate system");
+    check(swap("G96 S200 M3", "G96 S200"), "spindle stopped");
+    // The other dialect's words are not this controller's.
+    let linux = posted(&with_controller(fixture("lathe-shaft.lathe.json"), "linuxcnc"));
+    let e = fails("verify", &json!({"project": job.clone(), "nc": linux}));
+    assert!(e.contains("G7") || e.contains("G43"), "{e}");
+}
+
+#[test]
+fn turret_stations_are_assigned_and_kept_apart() {
+    let mut job = bore_job(10.0, 7.0);
+    let plan = ok("plan", &job);
+    let stations: Vec<u64> = plan["tools"].as_array().unwrap().iter().map(|t| t["station"].as_u64().unwrap()).collect();
+    assert_eq!(stations, [1, 2, 3]);
+    job["tools"][0]["station"] = json!(2);
+    let plan = ok("plan", &job);
+    let stations: Vec<u64> = plan["tools"].as_array().unwrap().iter().map(|t| t["station"].as_u64().unwrap()).collect();
+    assert_eq!(stations, [2, 1, 3]);
+    job["tools"][2]["station"] = json!(2);
+    assert!(fails("plan", &job).contains("share turret station 2"));
+}

@@ -3,7 +3,9 @@
 //! schemas/lathe.schema.json and docs/SDD.zh-TW.md (車床模式).
 
 pub mod geom;
+pub mod nc;
 pub mod paths;
+pub mod post;
 pub mod sim;
 pub mod tools;
 
@@ -122,11 +124,24 @@ impl Job {
                 return Err(format!("the {what} profile starts in front of the finished face z 0"));
             }
         }
-        let mut tools = Vec::new();
-        for t in project["tools"].as_array().into_iter().flatten() {
-            let tool = Tool::from_json(t)?;
-            if tools.iter().any(|o: &Tool| o.id == tool.id) {
+        let mut tools: Vec<Tool> = Vec::new();
+        let list: Vec<&Value> = project["tools"].as_array().into_iter().flatten().collect();
+        let given: Vec<u32> = list.iter().filter_map(|t| t["station"].as_u64()).map(|n| n as u32).collect();
+        let mut free = (1u32..).filter(|n| !given.contains(n));
+        for t in list {
+            let mut tool = Tool::from_json(t)?;
+            if t.get("station").is_none() {
+                // The next turret station no tool claims.
+                tool.station = free.next().unwrap();
+                if t.get("offset").is_none() {
+                    tool.offset = tool.station;
+                }
+            }
+            if tools.iter().any(|o| o.id == tool.id) {
                 return Err(format!("duplicate tool id {}", tool.id));
+            }
+            if let Some(o) = tools.iter().find(|o| o.station == tool.station) {
+                return Err(format!("tools {} and {} share turret station {}", o.id, tool.id, tool.station));
             }
             tools.push(tool);
         }
@@ -265,9 +280,28 @@ fn compare(stock: &Stock, part: &Part) -> Value {
     let f_id = |z: f64| if part.id.is_empty() || z < id_lo || z > id_hi { part.bore_r } else { -idf.at(z) };
     let lo = if part.od.is_empty() { id_lo } else { od_lo };
     let hi = if part.od.is_empty() { id_hi } else { od_hi };
+    // The drawn boundary, closed by the front and back faces (and the stock's outside or bore
+    // where no profile is drawn): overcut and stock left are measured as distances from it, normal
+    // to the surface whatever its slope.
+    let mut boundary: Vec<Seg> = part.od.iter().chain(part.id.iter()).copied().collect();
+    for z in [lo, hi] {
+        boundary.push(Seg::Line { a: [z, f_id(z)], b: [z, f_od(z)] });
+    }
+    if part.od.is_empty() {
+        boundary.push(Seg::Line { a: [hi, part.stock_r], b: [lo, part.stock_r] });
+    }
+    if part.id.is_empty() && part.bore_r > 0.0 {
+        boundary.push(Seg::Line { a: [hi, part.bore_r], b: [lo, part.bore_r] });
+    }
+    let depth = |q: P| boundary.iter().map(|e| nc::distance(q, e)).fold(f64::INFINITY, f64::min);
     let mut over = (0.0f64, [0.0, 0.0]);
     let mut left = (0.0f64, [0.0, 0.0]);
     let mut left_vol = 0.0;
+    // The deeper end of an interval along a column (z fixed) or a row (x fixed).
+    let deeper = |a: P, b: P| {
+        let (da, db) = (depth(a), depth(b));
+        if da >= db { (da, a) } else { (db, b) }
+    };
     for j in 0..stock.cols.len() {
         let z = stock.z(j);
         if z < lo {
@@ -287,8 +321,9 @@ fn compare(stock: &Stock, part: &Part) -> Value {
                 }).collect();
             }
             for [u, v] in gaps {
-                if v - u > over.0 {
-                    over = (v - u, [z, v]);
+                let (dd, at) = deeper([z, u], [z, v]);
+                if dd > over.0 {
+                    over = (dd, at);
                 }
             }
         }
@@ -300,8 +335,9 @@ fn compare(stock: &Stock, part: &Part) -> Value {
             for [u, v] in parts {
                 if v > u {
                     left_vol += std::f64::consts::PI * (v * v - u * u) * stock.h;
-                    if v - u > left.0 {
-                        left = (v - u, [z, v]);
+                    let (dd, at) = deeper([z, u], [z, v]);
+                    if dd > left.0 {
+                        left = (dd, at);
                     }
                 }
             }
@@ -327,22 +363,25 @@ fn compare(stock: &Stock, part: &Part) -> Value {
             if w[1] - w[0] < 1e-12 || !inside(0.5 * (w[0] + w[1])) {
                 continue;
             }
-            // Target span [w0, w1] must be all material.
-            let covered: f64 = stock.rows[i].iter().map(|&[s, e]| (e.min(w[1]) - s.max(w[0])).max(0.0)).sum();
-            let missing = (w[1] - w[0]) - covered;
-            if missing > over.0 + 1e-12 && missing > 1e-9 {
-                // Locate the deepest single gap.
-                let mut at = w[0];
-                let mut gap = 0.0;
-                let mut cur = w[0];
-                for &[s, e] in &stock.rows[i] {
-                    if e <= w[0] || s >= w[1] { continue; }
-                    if s.max(w[0]) - cur > gap { gap = s.max(w[0]) - cur; at = cur; }
-                    cur = e.min(w[1]);
+            // Target span [w0, w1] must be all material: each gap in it is an overcut.
+            let mut cur = w[0];
+            let mut gaps = Vec::new();
+            for &[s, e] in &stock.rows[i] {
+                if e <= w[0] || s >= w[1] {
+                    continue;
                 }
-                if w[1] - cur > gap { gap = w[1] - cur; at = cur; }
-                if gap > over.0 {
-                    over = (gap, [at, x]);
+                if s > cur + 1e-9 {
+                    gaps.push([cur, s]);
+                }
+                cur = cur.max(e.min(w[1]));
+            }
+            if w[1] > cur + 1e-9 {
+                gaps.push([cur, w[1]]);
+            }
+            for [u, v] in gaps {
+                let (dd, at) = deeper([u, x], [v, x]);
+                if dd > over.0 {
+                    over = (dd, at);
                 }
             }
         }
@@ -435,12 +474,18 @@ fn crossings(s: &Seg, x: f64) -> Vec<f64> {
     }
 }
 
-/// Plans every operation and replays it on the stock: material removed, collisions of holders
-/// and jaws, rapid moves through material, and how the result compares with the drawing.
-pub fn simulate(project: &Value) -> R<Value> {
-    let job = Job::parse(project)?;
-    let (ops, _) = plan_all(&job)?;
-    let mut out = report(&job, &ops);
+/// One tool's moves to replay: an operation of the plan, or a tool call read back from NC.
+pub struct Pass<'a> {
+    pub id: Value,
+    pub tool: &'a Tool,
+    pub moves: &'a [Move],
+    /// The NC line of each move, for moves read back from NC.
+    pub lines: Option<&'a [usize]>,
+}
+
+/// Replays the passes on the stock: material removed, collisions of holders and jaws, rapid
+/// moves through material, and how the result compares with the drawing.
+pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
     let p = &job.part;
     let size = (p.stock_r).max(p.front - p.back);
     // By default cells a little under size / 8000 that put the stock's far end and the finished
@@ -456,21 +501,28 @@ pub fn simulate(project: &Value) -> R<Value> {
     let mut all_hits = Vec::new();
     let jaw_lo = [p.chuck_z - job.chuck_len, p.stock_r];
     let jaw_hi = [p.chuck_z, job.chuck_r];
-    for (k, o) in ops.iter().enumerate() {
-        crate::methods::report_progress("simulate", k as f64, ops.len() as f64);
+    for (k, o) in passes.iter().enumerate() {
+        crate::methods::report_progress("simulate", k as f64, passes.len() as f64);
         let mut removed = 0.0;
         let mut hits: Vec<Value> = Vec::new();
         let mut count = 0usize;
-        for (mi, m) in o.plan.moves.iter().enumerate() {
+        for (mi, m) in o.moves.iter().enumerate() {
             let (steps, sag) = pieces(m, tol);
             sweep_error = sweep_error.max(sag);
+            let event = |kind: &str, b: P| {
+                let mut e = json!({"operation": o.id, "move": mi, "kind": kind, "at": [sim::round6(b[0]), sim::round6(b[1] * 2.0)]});
+                if let Some(lines) = o.lines {
+                    e["line"] = json!(lines[mi]);
+                }
+                e
+            };
             for &(a, b) in &steps {
                 for shape in &o.tool.shapes {
                     let region = Region::swept(shape, a, b);
                     if region.touches_rect(jaw_lo, jaw_hi, 0.0) {
                         count += 1;
                         if hits.len() < 50 {
-                            hits.push(json!({"operation": o.op["id"], "move": mi, "kind": "chuck", "at": [sim::round6(b[0]), sim::round6(b[1] * 2.0)]}));
+                            hits.push(event("chuck", b));
                         }
                     }
                     if shape.cutting {
@@ -479,7 +531,9 @@ pub fn simulate(project: &Value) -> R<Value> {
                         if m.kind == MoveKind::Rapid && len > 1e-6 {
                             count += 1;
                             if hits.len() < 50 {
-                                hits.push(json!({"operation": o.op["id"], "move": mi, "kind": "rapid", "area_mm2": sim::round6(len * stock.h / 2.0), "at": [sim::round6(b[0]), sim::round6(b[1] * 2.0)]}));
+                                let mut e = event("rapid", b);
+                                e["area_mm2"] = json!(sim::round6(len * stock.h / 2.0));
+                                hits.push(e);
                             }
                         }
                     } else {
@@ -487,7 +541,9 @@ pub fn simulate(project: &Value) -> R<Value> {
                         if len > 1e-6 {
                             count += 1;
                             if hits.len() < 50 {
-                                hits.push(json!({"operation": o.op["id"], "move": mi, "kind": "holder", "area_mm2": sim::round6(len * stock.h / 2.0), "at": [sim::round6(b[0]), sim::round6(b[1] * 2.0)]}));
+                                let mut e = event("holder", b);
+                                e["area_mm2"] = json!(sim::round6(len * stock.h / 2.0));
+                                hits.push(e);
                             }
                         }
                     }
@@ -495,12 +551,12 @@ pub fn simulate(project: &Value) -> R<Value> {
             }
         }
         all_hits.extend(hits.iter().cloned());
-        stages.push(json!({"operation": o.op["id"], "section": stock.section(1500).into_iter().map(|(z, iv)| json!([sim::round6(z), iv])).collect::<Vec<_>>()}));
-        sims.push(json!({"id": o.op["id"], "removed_mm3": sim::round6(removed), "collisions": count, "events": hits}));
+        stages.push(json!({"operation": o.id, "section": stock.section(1500).into_iter().map(|(z, iv)| json!([sim::round6(z), iv])).collect::<Vec<_>>()}));
+        sims.push(json!({"id": o.id, "removed_mm3": sim::round6(removed), "collisions": count, "events": hits}));
     }
     let left = stock.volume();
     let cmp = compare(&stock, p);
-    out["simulation"] = json!({
+    Ok(json!({
         "cell_mm": h,
         "sweep_error_mm": sweep_error,
         "stock_mm3": sim::round6(start),
@@ -511,14 +567,160 @@ pub fn simulate(project: &Value) -> R<Value> {
         "collisions": all_hits,
         "compare": cmp,
         "stages": stages,
-    });
+    }))
+}
+
+fn passes_of<'a>(ops: &'a [OpResult<'a>]) -> Vec<Pass<'a>> {
+    ops.iter().map(|o| Pass { id: o.op["id"].clone(), tool: o.tool, moves: &o.plan.moves, lines: None }).collect()
+}
+
+/// Plans every operation and replays it on the stock.
+pub fn simulate(project: &Value) -> R<Value> {
+    let job = Job::parse(project)?;
+    let (ops, _) = plan_all(&job)?;
+    let mut out = report(&job, &ops);
+    out["simulation"] = replay(&job, project, &passes_of(&ops))?;
     Ok(out)
+}
+
+fn dialect(job: &Job) -> R<post::Dialect> {
+    post::Dialect::parse(job.machine["controller"].as_str().unwrap_or("linuxcnc"))
+}
+
+/// The NC program for the machine's controller.
+pub fn post_nc(project: &Value) -> R<Value> {
+    let job = Job::parse(project)?;
+    let (ops, _) = plan_all(&job)?;
+    post::post(&job, &ops, dialect(&job)?)
+}
+
+/// Where a read-back tool call departs from the planned operation: each NC move's end must lie
+/// on the planned moves in order (arcs may be split), within `tol`.
+fn match_moves(cam: &[Move], nc: &[Move], lines: &[usize], tol: f64) -> (f64, Vec<Value>) {
+    let mut worst: f64 = 0.0;
+    let mut diffs = Vec::new();
+    let mut j = 0;
+    let usable = |m: &Move| m.seg.length() > 2.0 * tol;
+    for (i, m) in nc.iter().enumerate() {
+        let q = m.seg.end();
+        while j < cam.len() && !usable(&cam[j]) {
+            j += 1;
+        }
+        if j >= cam.len() {
+            diffs.push(json!({"line": lines[i], "reason": "beyond the planned moves", "at": [sim::round6(q[0]), sim::round6(q[1] * 2.0)]}));
+            continue;
+        }
+        let end = dist(q, cam[j].seg.end());
+        let kind_ok = m.kind == cam[j].kind && (m.kind == MoveKind::Rapid || (m.feed - cam[j].feed).abs() < 1e-9);
+        if end <= tol {
+            worst = worst.max(end);
+            if !kind_ok {
+                diffs.push(json!({"line": lines[i], "move": j, "reason": "different move kind or feed"}));
+            }
+            j += 1;
+            continue;
+        }
+        let on = nc::distance(q, &cam[j].seg);
+        if on <= tol && kind_ok {
+            worst = worst.max(on);
+            continue;
+        }
+        // Resynchronise on a later planned move ending here.
+        if let Some(k) = (j + 1..cam.len().min(j + 40)).find(|&k| dist(q, cam[k].seg.end()) <= tol) {
+            diffs.push(json!({"line": lines[i], "move": j, "reason": "planned moves skipped", "skipped": k - j}));
+            j = k + 1;
+            continue;
+        }
+        worst = worst.max(end.min(on));
+        diffs.push(json!({"line": lines[i], "move": j, "reason": "off the planned path", "deviation_mm": sim::round6(end.min(on)), "at": [sim::round6(q[0]), sim::round6(q[1] * 2.0)]}));
+    }
+    while j < cam.len() && !usable(&cam[j]) {
+        j += 1;
+    }
+    if j < cam.len() {
+        diffs.push(json!({"move": j, "reason": "planned moves missing from the NC", "missing": cam.len() - j}));
+    }
+    (worst, diffs)
+}
+
+/// Posts the job (or takes the given NC), reads it back as the controller would, replays the
+/// read-back moves on the stock and compares them with the plan.
+pub fn verify(input: &Value) -> R<Value> {
+    let project = input.get("project").filter(|p| p.is_object()).unwrap_or(input);
+    let job = Job::parse(project)?;
+    let (ops, cam_minutes) = plan_all(&job)?;
+    let d = dialect(&job)?;
+    let (text, posted) = match input.get("nc").and_then(Value::as_str) {
+        Some(t) => (t.to_string(), false),
+        None => (post::post(&job, &ops, d)?["nc"].as_str().unwrap().to_string(), true),
+    };
+    let back = nc::read(&job, &text, d)?;
+    let tol = 1.5 * 10f64.powi(-(d.digits() as i32)) + 1e-6;
+    let mut sections = Vec::new();
+    let mut worst: f64 = 0.0;
+    let mut diffs: Vec<Value> = Vec::new();
+    let mut nc_minutes = 0.0;
+    for (k, s) in back.sections.iter().enumerate() {
+        let tool = &job.tools[s.tool];
+        let minutes: f64 = s.moves.iter().map(|m| paths::minutes(m, job.part.max_rpm, job.rapid, tool.tip)).sum();
+        nc_minutes += minutes;
+        let mut entry = json!({"tool": tool.id, "station": tool.station, "line": s.line, "moves": s.moves.len(), "minutes": sim::round6(minutes)});
+        match ops.get(k) {
+            Some(o) if o.tool.id == tool.id => {
+                let (w, mut d) = match_moves(&o.plan.moves, &s.moves, &s.lines, tol);
+                worst = worst.max(w);
+                entry["operation"] = o.op["id"].clone();
+                entry["deviation_mm"] = json!(sim::round6(w));
+                for x in d.iter_mut() {
+                    x["operation"] = o.op["id"].clone();
+                }
+                diffs.extend(d);
+            }
+            Some(o) => diffs.push(json!({"line": s.line, "reason": format!("tool {} where operation {} uses {}", tool.id, o.op["id"].as_str().unwrap_or("?"), o.tool.id)})),
+            None => diffs.push(json!({"line": s.line, "reason": "a tool call beyond the planned operations"})),
+        }
+        sections.push(entry);
+    }
+    if back.sections.len() < ops.len() {
+        diffs.push(json!({"reason": "planned operations missing from the NC", "missing": ops.len() - back.sections.len()}));
+    }
+    let passes: Vec<Pass> = back
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(k, s)| Pass {
+            id: ops.get(k).filter(|o| o.tool.id == job.tools[s.tool].id).map(|o| o.op["id"].clone()).unwrap_or_else(|| json!(format!("line {}", s.line))),
+            tool: &job.tools[s.tool],
+            moves: &s.moves,
+            lines: Some(&s.lines),
+        })
+        .collect();
+    let simulation = replay(&job, project, &passes)?;
+    Ok(json!({
+        "kind": "lathe",
+        "post": d.name(),
+        "posted": posted,
+        "nc_lines": text.lines().count(),
+        "readback": {
+            "sections": sections,
+            "warnings": back.warnings,
+            "tolerance_mm": tol,
+            "deviation_mm": sim::round6(worst),
+            "matches_plan": diffs.is_empty(),
+            "differences": diffs.iter().take(50).cloned().collect::<Vec<_>>(),
+            "difference_count": diffs.len(),
+        },
+        "minutes": {"plan": sim::round6(cam_minutes), "nc": sim::round6(nc_minutes)},
+        "simulation": simulation,
+    }))
 }
 
 pub fn run(command: &str, project: &Value) -> R<Value> {
     match command {
         "plan" => plan(project),
         "simulate" => simulate(project),
+        "post" => post_nc(project),
+        "verify" | "replay-gcode" | "replay-nc" | "simulate-nc" => verify(project),
         "lathe-schema" => Ok(serde_json::from_str(SCHEMA).unwrap()),
         _ => Err(format!("{command} is not available for lathe projects")),
     }
