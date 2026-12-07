@@ -199,6 +199,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     (
+        "import_surface_project",
+        "Convert an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset, into a standalone ball finishing surface project (ball_parallel) of at most 20000 facets, with the stock top and bottom at the model's highest and lowest points and the other settings from the crown example or a given template. STEP and IGES are tessellated at the chord tolerance.",
+        None,
+    ),
+    (
         "import_hypermill",
         "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
         None,
@@ -437,6 +442,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             axiscam::run("toolpath-report", &request)
         }
         "import_stl" => import_stl(args),
+        "import_surface_project" => crate::surface_import::mcp(args),
         "import_hypermill" => {
             let inline = args.get("dwg_base64").filter(|value| !value.is_null());
             let asset = args.get("asset_sha256").filter(|value| !value.is_null());
@@ -635,6 +641,16 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                             "unit":{"type":"string","enum":["mm","inch"],"default":"mm"},
                             "preview_triangles":{"type":"integer","minimum":1000,"maximum":2000000},
                         },"additionalProperties":false,
+                    }),
+                    "import_surface_project" => json!({
+                        "type":"object","properties":{
+                            "format":{"type":"string","enum":["stl","step","iges"]},
+                            "data_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "unit":{"type":["string","null"],"enum":["mm","inch",null]},
+                            "deflection_mm":{"type":"number","minimum":0.001,"maximum":1000,"default":0.05},
+                            "template":{"type":["object","null"]},
+                        },"required":["format"],"additionalProperties":false,
                     }),
                     "import_hypermill" => json!({
                         "type":"object","properties":{

@@ -8,7 +8,7 @@ The design documents linked below (SDD, requirements, method tables and UI speci
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 46 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 47 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -33,7 +33,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 46 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 47 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -429,7 +429,7 @@ After running `npm run build`, you can open `dist/Open-JCAM-Setup.html` directly
 
 **Geometric scope**　The ball tool approaches from +Z. Contact heights are found from faces, edges and vertices, and the ball envelope between adjacent positions is checked with swept triangles in relative motion. Before output, 0.001 mm of ball radius margin is reserved for metric NC coordinate rounding. Sharp ridges can lift a whole pass; "Maximum within-segment lift correction" and the rest-material map help decide whether to reduce the position spacing. Surface verification is based on the imported triangle mesh; STEP tessellation error, machine accuracy and collisions with the spindle head and table components must be assessed separately. Input is limited to 20,000 faces, toolpaths to 30,000 positions, and the computation also checks the regional workload.
 
-**STEP**　Drag STEP/IGES surfaces into the workbench, where the linked Open CASCADE reads them. The old script `import_surface.py`, which converted STEP or STL into a standalone surface project, is archived in `legacy/scripts/`; the native engine has no equivalent command yet, and `examples/crown.surface.json` is a ready surface project.
+**STEP**　Drag STEP/IGES surfaces into the workbench, where the linked Open CASCADE reads them. To turn an STL, STEP or IGES model into a standalone surface project (replacing the archived `legacy/scripts/import_surface.py`), run `open-jcam import-surface <model> [--out <file>] [--stl-unit mm|inch] [--deflection-mm 0.05] [--template <surface project>]` or call the MCP tool `import_surface_project`. STL carries no unit, so `--stl-unit` is required; STEP and IGES are tessellated at the chord tolerance, and a model past the 20000 facets a surface project holds needs a coarser one. The machining settings come from `examples/crown.surface.json` or the given template, and the stock top and bottom from the model's highest and lowest points.
 
 ```sh
 open-jcam surface examples/crown.surface.json

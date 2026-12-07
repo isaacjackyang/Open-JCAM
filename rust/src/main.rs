@@ -18,6 +18,7 @@ mod trace_store;
 mod serve;
 mod retained_jobs;
 mod step;
+mod surface_import;
 use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
@@ -84,7 +85,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -138,6 +139,10 @@ fn main() {
             };
             let cad: Value = serde_json::from_str(&std::fs::read_to_string(cad).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             return axiscam::bigmesh::attach_cad_mesh(cad, std::path::Path::new(facets), &axiscam::bigmesh::Options::default());
+        }
+        if command == "import-surface" {
+            // An STL, STEP or IGES model as a standalone ball finishing surface project.
+            return surface_import::command(&args[2..]);
         }
         if command == "import-stl" {
             let path = args.get(2).ok_or("import-stl requires an STL file")?;

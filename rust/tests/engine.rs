@@ -198,7 +198,7 @@ fn many_drills(count: usize, prefix: &str) -> Value {
 fn stdio_server_with_a_real_client() {
     let data = Temp::new();
     let mut s = Mcp::start(data.path());
-    assert_eq!(s.tools().len(), 46);
+    assert_eq!(s.tools().len(), 47);
     if linked_occt() {
         let file = std::fs::read(root().join("examples/sloped-plate.step")).unwrap();
         let topology = s.ok("import_step", json!({"step_base64": b64(&file), "source_name": "sloped-plate.step"}));

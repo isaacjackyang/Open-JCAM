@@ -2,10 +2,41 @@ use crate::{validate, Move, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 pub const SCHEMA: &str = include_str!("../../schemas/surface.schema.json");
+/// The settings a converted model starts from unless a template is given.
+pub const TEMPLATE: &str = include_str!("../../examples/crown.surface.json");
+/// The most facets a surface project holds (`triangles_mm` in the schema).
+pub const MAX_FACETS: usize = 20_000;
 type P = [f64; 3];
 type Tri = [P; 3];
 const EPS: f64 = 1e-10;
 const MAX_PAIRS: usize = 2_000_000;
+
+/// A standalone surface project for a mesh in mm: the template's settings (by default
+/// `examples/crown.surface.json`) with the mesh, the stock top at the model's highest point and
+/// the stock bottom at its lowest. The result is checked against the surface schema.
+pub fn project(triangles: Vec<Tri>, template: Option<&Value>) -> Result<Value> {
+    if triangles.is_empty() {
+        return Err("the model has no facets".into());
+    }
+    if triangles.len() > MAX_FACETS {
+        return Err(format!("the model has {} facets; a surface project holds {MAX_FACETS}", triangles.len()));
+    }
+    if triangles.iter().flatten().flatten().any(|k| !k.is_finite() || k.abs() > 10_000.0) {
+        return Err("model coordinates must lie within ±10000 mm".into());
+    }
+    let z = triangles.iter().flatten().map(|p| p[2]);
+    let (bottom, top) = z.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+    let mut job = match template {
+        Some(t) => t.clone(),
+        None => serde_json::from_str(TEMPLATE).map_err(|e| e.to_string())?,
+    };
+    let fields = job.as_object_mut().ok_or("the surface template must be a JSON object")?;
+    fields.insert("triangles_mm".into(), json!(triangles));
+    fields.insert("stock_top_mm".into(), json!(top));
+    fields.insert("stock_bottom_mm".into(), json!(bottom));
+    validate(&serde_json::from_str(SCHEMA).unwrap(), &job, "$").map_err(|e| format!("the surface template is not valid: {e}"))?;
+    Ok(job)
+}
 
 #[derive(Deserialize)]
 struct Input {

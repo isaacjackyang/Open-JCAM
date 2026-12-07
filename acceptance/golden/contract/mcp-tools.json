@@ -982,6 +982,62 @@
    "name": "import_stl"
   },
   {
+   "description": "Convert an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset, into a standalone ball finishing surface project (ball_parallel) of at most 20000 facets, with the stock top and bottom at the model's highest and lowest points and the other settings from the crown example or a given template. STEP and IGES are tessellated at the chord tolerance.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "data_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "deflection_mm": {
+      "default": 0.05,
+      "maximum": 1000,
+      "minimum": 0.001,
+      "type": "number"
+     },
+     "format": {
+      "enum": [
+       "stl",
+       "step",
+       "iges"
+      ],
+      "type": "string"
+     },
+     "template": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "unit": {
+      "enum": [
+       "mm",
+       "inch",
+       null
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "format"
+    ],
+    "type": "object"
+   },
+   "name": "import_surface_project"
+  },
+  {
    "description": "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
    "inputSchema": {
     "additionalProperties": false,

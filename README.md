@@ -6,7 +6,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，計算核心是單一的 Rust 原�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 46 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 47 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -29,7 +29,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 46 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 47 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -427,7 +427,7 @@ Agent 可呼叫 machining_methods 取得欄位單位、預設值、適用機型�
 
 **幾何範圍**　球刀由 +Z 接近。以面、邊與頂點求接觸高度，再用相對運動的掃掠三角面檢查相鄰刀位間的球頭包絡。輸出前預留 0.001 mm 的球半徑裕量供公制 NC 座標取位。尖稜可能使整段刀路上移；「最大段內抬刀修正」與剩料圖可用來判斷是否縮小刀位間距。曲面驗證以匯入的三角網格為基準，STEP 三角化誤差、實機精度、主軸頭與工作台構件的干涉仍須另行評估。輸入上限為 20,000 個面，刀路上限 30,000 個刀位，運算亦檢查區域工作量。
 
-**STEP**　STEP／IGES 曲面請直接拖入工作台，由內建 Open CASCADE 讀取。把 STEP 或 STL 轉成獨立曲面專案的舊腳本 `import_surface.py` 已封存在 `legacy/scripts/`，原生引擎尚無對應命令；`examples/crown.surface.json` 是現成的曲面專案範例。
+**STEP**　STEP／IGES 曲面請直接拖入工作台，由內建 Open CASCADE 讀取。要把 STL、STEP 或 IGES 轉成獨立曲面專案（取代封存的 `legacy/scripts/import_surface.py`），用 `open-jcam import-surface <模型> [--out <檔案>] [--stl-unit mm|inch] [--deflection-mm 0.05] [--template <曲面專案>]`，或 MCP `import_surface_project`。STL 沒有單位，必須指定 `--stl-unit`；STEP／IGES 依弦差離散，超過曲面專案的 20000 面時請放寬弦差。加工參數取自 `examples/crown.surface.json` 或指定的範本，毛坯頂面與底面取模型最高與最低點。
 
 ```sh
 open-jcam surface examples/crown.surface.json
