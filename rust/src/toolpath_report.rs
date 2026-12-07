@@ -81,7 +81,7 @@ fn stock_model(job: &Value, plan: &Value) -> Result<Option<Zmap>> {
     let r = num("dia") / 2.0;
     let side = num("side");
     let floor = num("floor");
-    if matches!(method, "zrough" | "semi" | "rest_rough" | "rest_flat" | "mesh_rough") {
+    if matches!(method, "zrough" | "semi" | "rest_rough" | "rest_flat" | "mesh_rough" | "mesh_adaptive") {
         let grid = plan.get("target_grid").unwrap_or(&p["top"]);
         let g: Vec<Vec<f64>> = serde_json::from_value(grid.clone()).map_err(|_| "invalid target grid")?;
         let c = num("cell");
@@ -112,7 +112,8 @@ fn stock_model(job: &Value, plan: &Value) -> Result<Option<Zmap>> {
                         }
                     }
                 }
-                z.limit[j * nx + i] = lim;
+                // A cell left at the stock top keeps no allowance above the stock.
+                z.limit[j * nx + i] = lim.min(z.stock[j * nx + i]);
             }
         }
         return Ok(Some(z));

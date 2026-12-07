@@ -59,7 +59,7 @@ const voxelRestErrors = {
   "voxel rest exceeds cutter location budget; increase the rest spacing": "體素清角超出刀位上限，請增大道距。",
 };
 function stockSourceOptions(part, end) {
-  const grids = ["mesh_rough", "zrough", "semi", "rest_flat", "rest_rough"];
+  const grids = ["mesh_rough", "mesh_adaptive", "zrough", "semi", "rest_flat", "rest_rough"];
   return {"":"專案參數", ...Object.fromEntries(part.operations.slice(0, end)
     .filter(op => !op.voxel_rest && grids.includes(op.job.method)).map(op => [op.id, op.id]))};
 }
@@ -879,7 +879,7 @@ async function computeToolpath(current, ticket, progress) {
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
-    if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
+    if (key === "mesh_rough" || key === "mesh_adaptive" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;

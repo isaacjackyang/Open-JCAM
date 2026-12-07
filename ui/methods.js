@@ -102,7 +102,7 @@ function methodPanel(host) {
   family.onchange=()=>openMethod(members(Number(family.value))[0][0]);
   method.onchange=()=>openMethod(method.value);
   bar.append(family,method);host.append(bar,el('p',spec.scope));
-  if(key==='mesh_rough'){
+  if(key==='mesh_rough'||key==='mesh_adaptive'){
     const pick=el('input');pick.type='file';pick.accept='.stl';pick.setAttribute('aria-label','開粗工件 STL');
     const units=el('select');units.setAttribute('aria-label','開粗模型長度單位');choices(units,{mm:'毫米',inch:'英吋'},'mm');
     const box=el('div',undefined,'row');box.append(el('label','匯入開粗工件 STL'),units,pick);host.append(box);
@@ -128,7 +128,7 @@ function methodPanel(host) {
     cutSettings=el('div',undefined,'grid');host.append(cutSettings);
   }
   const run=el('button','計算工法刀路','primary'),save=el('button','儲存工法專案'),loc=el('button','下載刀位'),post=el('button','回讀並匯出工法 NC');
-  const gridStock=['mesh_rough','zrough','semi','rest_rough','rest_flat'].includes(key),stock=el('button','計算工序剩料'),rest=el('button','用較小刀清除剩料');
+  const gridStock=['mesh_rough','mesh_adaptive','zrough','semi','rest_rough','rest_flat'].includes(key),stock=el('button','計算工序剩料'),rest=el('button','用較小刀清除剩料');
   const actions=el('div',undefined,'row actions');actions.append(run,save,loc,post);if(gridStock)actions.append(stock,rest);
   if(partDraft.scene_objects?.some(o=>o.role==="fixture")){
     post.hidden=true;

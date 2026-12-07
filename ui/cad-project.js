@@ -5,6 +5,7 @@ const cadModes = {
   mesh_steep_shallow: "faces",
   mesh_rest_corner: "faces",
   mesh_rough: "faces",
+  mesh_adaptive: "faces",
   surface_equidistant: "faces",
   mesh_scallop: "faces",
   native_ball_uv: "faces",
@@ -156,7 +157,7 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
       }
     p.pattern_center = a.map((n, i) => (n + b[i]) / 2);
   }
-  if (key === "mesh_rough") {
+  if (key === "mesh_rough" || key === "mesh_adaptive") {
     const min = [Infinity, Infinity, Infinity],
       max = min.map(() => -Infinity);
     for (const f of cad.faces)
@@ -689,7 +690,7 @@ function cadWorkspace(host) {
       const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };
       bindCad(op, mode, ids, cad);
       // On a large cached STL the unselected faces are check surfaces for finishing too.
-      if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
+      if (key === "mesh_rough" || key === "mesh_adaptive" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
       if (rings.length) op.island_edges = structuredClone(rings);
       part.operations.push(op);
       status.textContent = "";

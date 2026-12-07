@@ -1,0 +1,397 @@
+{
+ "basis": "Method mesh_adaptive (XYZ), adaptive roughing of a mesh's target heightfield (SDD A105), with its catalog example and a closed cavity. The method schema is checked against a golden and posted NC must read back through the engine's verifier.",
+ "cases": [
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive.job.json"
+   },
+   "expect": [
+    {
+     "path": "/method",
+     "equals": "mesh_adaptive"
+    },
+    {
+     "path": "/cut_direction",
+     "equals": "climb"
+    },
+    {
+     "path": "/moves",
+     "len_min": 1000
+    },
+    {
+     "path": "/moves/*/xyz/2",
+     "min": -5.0,
+     "max": 4.0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/adaptive/levels",
+     "equals": 7
+    },
+    {
+     "path": "/adaptive/planned_levels",
+     "equals": 7
+    },
+    {
+     "path": "/adaptive/level_reports/*/z_mm",
+     "count": 7
+    },
+    {
+     "path": "/adaptive/level_reports/0/removable_area_mm2",
+     "near": 1200.0,
+     "tol": 2.0
+    },
+    {
+     "path": "/adaptive/straight_cut_engagement_deg",
+     "near": 60.0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/adaptive/max_engagement_deg",
+     "max": 75.0
+    },
+    {
+     "path": "/adaptive/max_plunge_area_mm2",
+     "max": 0.0,
+     "tol": 1e-12
+    },
+    {
+     "path": "/adaptive/entries_through_uncut_stock",
+     "equals": 0
+    },
+    {
+     "path": "/adaptive/skipped_regions",
+     "equals": 0
+    },
+    {
+     "path": "/adaptive/max_uncleared_area_mm2",
+     "max": 0.5
+    },
+    {
+     "path": "/adaptive/min_wall_stock_mm",
+     "min": 0.0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/adaptive/warnings",
+     "len": 0
+    }
+   ],
+   "note": "The paths come from the adaptive planner on every platform, whose decisions may follow a last-bit difference in a library function, so the plan is checked against the analytic bounds and its own replay instead of a golden: a straight cut at the 1 mm stepover with a 4 mm cutter has a contact angle of acos(1 - 1/2) = 60 degrees, and the planner allows 1.25 times that; the open stock is entered beside it in the air, so no step plunges into material."
+  },
+  {
+   "id": "report",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive.job.json"
+   },
+   "expect": [
+    {
+     "path": "/stock/gouge_mm",
+     "max": 0.0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/stock/vertical_plunge_mm",
+     "equals": 0.0
+    },
+    {
+     "path": "/stock/to_remove_mm3",
+     "near": 5262.5,
+     "tol": 0.01
+    },
+    {
+     "path": "/stock/left_mm3",
+     "max": 5.0
+    }
+   ],
+   "note": "Same target heightfield as mesh_rough's example (5262.5 mm³ to remove on the report's 0.25 mm grid), which leaves 95.6 mm³ between its raster passes."
+  },
+  {
+   "id": "cavity",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive-cavity.job.json"
+   },
+   "expect": [
+    {
+     "path": "/adaptive/levels",
+     "equals": 3
+    },
+    {
+     "path": "/adaptive/regions",
+     "equals": 3
+    },
+    {
+     "path": "/adaptive/runs",
+     "equals": 3
+    },
+    {
+     "path": "/adaptive/level_reports/*/z_mm",
+     "count": 3
+    },
+    {
+     "path": "/adaptive/level_reports/*/removable_area_mm2",
+     "near": 108.36,
+     "tol": 1.5
+    },
+    {
+     "path": "/adaptive/level_reports/*/unreachable_area_mm2",
+     "near": 3.434,
+     "tol": 0.5
+    },
+    {
+     "path": "/adaptive/level_reports/*/uncleared_area_mm2",
+     "max": 0.05
+    },
+    {
+     "path": "/adaptive/max_plunge_area_mm2",
+     "max": 0.0,
+     "tol": 1e-12
+    },
+    {
+     "path": "/adaptive/min_wall_stock_mm",
+     "min": 0.2,
+     "tol": 1e-09
+    },
+    {
+     "path": "/adaptive/entries_through_uncut_stock",
+     "equals": 0
+    },
+    {
+     "path": "/adaptive/skipped_regions",
+     "equals": 0
+    }
+   ],
+   "note": "A 30 x 20 mm plate whose top stays, with a 14 x 10 mm cavity 6 mm deep, on 0.5 mm cells: the cells touching the top faces keep Z0, so the cavity clears 13 x 9 mm, and with 0.2 mm side stock 12.6 x 8.6 = 108.36 mm² a level. Its four corners hold 4 x 2²(1 - pi/4) = 3.434 mm² the 4 mm cutter cannot reach. The ring of air around the plate reaches no material and gets no motion: one helix-entered region a level, at Z-2, Z-4 and Z-5.9 (floor allowance 0.1)."
+  },
+  {
+   "id": "cavity-report",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive-cavity.job.json"
+   },
+   "expect": [
+    {
+     "path": "/stock/gouge_mm",
+     "max": 0.0,
+     "tol": 1e-09
+    },
+    {
+     "path": "/stock/vertical_plunge_mm",
+     "equals": 0.0
+    },
+    {
+     "path": "/moves/rapid",
+     "equals": 3
+    }
+   ]
+  },
+  {
+   "id": "schema",
+   "command": "method-schema",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive.job.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/mesh_adaptive.schema.json"
+    }
+   ]
+  },
+  {
+   "id": "stepover-too-large",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/step",
+      "value": 4
+     }
+    ]
+   },
+   "error": "adaptive roughing needs a stepover below the cutter diameter"
+  },
+  {
+   "id": "post-verify",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/mesh_adaptive.job.json"
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/mesh_adaptive.job.json"
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-siemens",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "siemens"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "siemens"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-fanuc",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "fanuc"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "fanuc"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-mitsubishi",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "mitsubishi"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "mitsubishi"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  },
+  {
+   "id": "post-verify-grbl",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/post",
+       "value": "grbl"
+      }
+     ]
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/mesh_adaptive.job.json",
+       "patch": [
+        {
+         "op": "set",
+         "path": "/post",
+         "value": "grbl"
+        }
+       ]
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  }
+ ]
+}

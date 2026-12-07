@@ -164,7 +164,7 @@ pub fn schema(method: &str) -> Result<Value> {
     }
     let mut props = cat["common"].clone();
     props["method"] = json!({"const":method});
-    if method == "mesh_rough" {
+    if method == "mesh_rough" || method == "mesh_adaptive" {
         fields["cad_drive_count"] = json!({"type":"integer","minimum":1,"maximum":20000});
     }
     if method == "face" {
@@ -828,6 +828,15 @@ fn planned(job: &Value) -> Result<Value> {
         }
         #[cfg(target_arch = "wasm32")]
         return Err("large STL meshes are machined by the desktop workbench's native engine".into());
+    }
+    if method == "mesh_adaptive" {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cat: Value = serde_json::from_str(CATALOG).unwrap();
+            return crate::mesh_adaptive::plan_inline(job, &cat["methods"][method]);
+        }
+        #[cfg(target_arch = "wasm32")]
+        return Err("adaptive mesh roughing is planned by the native engine".into());
     }
     if method == "mesh_steep_shallow" && p["zones"] == "contour" {
         #[cfg(not(target_arch = "wasm32"))]

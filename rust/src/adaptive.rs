@@ -181,8 +181,7 @@ struct Walls {
 }
 
 impl Walls {
-    fn new(rings: &[Vec<P>], g: f64) -> Walls {
-        let segs: Vec<(P, P)> = rings.iter().flat_map(|r| (0..r.len()).map(move |k| (r[k], r[(k + 1) % r.len()]))).collect();
+    fn new(segs: Vec<(P, P)>, g: f64) -> Walls {
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for &(a, _) in &segs {
             for k in 0..2 {
@@ -216,9 +215,15 @@ impl Walls {
 
     /// Distance from p to the nearest wall and the nearest wall point, searched up to `cap`.
     fn nearest(&self, p: P, cap: f64) -> (f64, P) {
+        let (d, q, _) = self.nearest_wall(p, cap);
+        (d, q)
+    }
+
+    /// As `nearest`, with the index of the nearest wall segment.
+    fn nearest_wall(&self, p: P, cap: f64) -> (f64, P, usize) {
         let ci = ((p[0] - self.origin[0]) / self.g).floor() as i64;
         let cj = ((p[1] - self.origin[1]) / self.g).floor() as i64;
-        let (mut best, mut at) = (f64::INFINITY, p);
+        let (mut best, mut at, mut wall) = (f64::INFINITY, p, usize::MAX);
         let reach = self.nx.max(self.ny) as i64 + 2 + ci.unsigned_abs().max(cj.unsigned_abs()) as i64;
         for k in 0..=reach {
             for j in cj - k..=cj + k {
@@ -236,6 +241,7 @@ impl Walls {
                             if d < best {
                                 best = d;
                                 at = q;
+                                wall = s as usize;
                             }
                         }
                     }
@@ -247,7 +253,7 @@ impl Walls {
                 break;
             }
         }
-        (best, at)
+        (best, at, wall)
     }
 
     /// Least distance from segment ab to the walls, searched up to `cap`.
@@ -586,10 +592,94 @@ fn simplify(p: &[P], eps: f64) -> Vec<P> {
     p.iter().zip(keep).filter(|(_, k)| *k).map(|(q, _)| *q).collect()
 }
 
-struct Region {
-    center: P,
-    start: P,
-    runs: Vec<Vec<P>>,
+/// A connected tool-centre region: its entry (a helix of radius |start - center| about
+/// `center`, or a plunge in open air where `start == center`) and its passes.
+pub(crate) struct Region {
+    pub center: P,
+    pub start: P,
+    pub runs: Vec<Vec<P>>,
+}
+
+/// The cutter and limits of one planning run.
+pub(crate) struct Cutter {
+    pub dia: f64,
+    pub step: f64,
+    pub tol: f64,
+    pub side: f64,
+    pub max_nodes: usize,
+    pub max_regions: usize,
+}
+
+/// The walls around the removable material and the box the planning grid covers.
+pub(crate) struct Pocket {
+    pub segs: Vec<(P, P)>,
+    pub lo: P,
+    pub hi: P,
+    /// Open stock: removable material lies only in this box. Tool positions that reach no
+    /// material are open air beside the stock, where a region is entered without a helix.
+    pub stock: Option<(P, P)>,
+    /// The first `outer` segments only close the grid around open stock; no wall pass follows them.
+    pub outer: usize,
+}
+
+/// The regions planned (or checked) and the replay report.
+pub(crate) struct Planned {
+    pub regions: Vec<Region>,
+    pub report: Value,
+    /// For open stock: where the replayed motion left no material.
+    pub cleared: Option<Cleared>,
+}
+
+/// Grid nodes with no removable material left after the replay, as bits.
+pub(crate) struct Cleared {
+    x0: f64,
+    y0: f64,
+    h: f64,
+    nx: usize,
+    ny: usize,
+    bits: Vec<u64>,
+}
+
+impl Cleared {
+    fn new(f: &Field, cleared: &[bool]) -> Cleared {
+        let mut bits = vec![0u64; f.material.len().div_ceil(64)];
+        for (n, (&m, &c)) in f.material.iter().zip(cleared).enumerate() {
+            if !m || c {
+                bits[n / 64] |= 1 << (n % 64);
+            }
+        }
+        Cleared { x0: f.x0, y0: f.y0, h: f.h, nx: f.nx, ny: f.ny, bits }
+    }
+    /// The grid step in mm.
+    pub fn step(&self) -> f64 {
+        self.h
+    }
+    /// Whether no material is left within `radius` of p, ignoring the two-node fragments a
+    /// grid replay leaves next to the swept edge; outside the grid there is none.
+    pub fn disk_clear(&self, p: P, radius: f64) -> bool {
+        let rr = radius - 2.0 * self.h;
+        if rr <= 0.0 {
+            return true;
+        }
+        let i0 = ((p[0] - rr - self.x0) / self.h).ceil().max(0.0) as usize;
+        let j0 = ((p[1] - rr - self.y0) / self.h).ceil().max(0.0) as usize;
+        let i1 = ((p[0] + rr - self.x0) / self.h).floor();
+        let j1 = ((p[1] + rr - self.y0) / self.h).floor();
+        if i1 < 0.0 || j1 < 0.0 {
+            return true;
+        }
+        let (i1, j1) = ((i1 as usize).min(self.nx - 1), (j1 as usize).min(self.ny - 1));
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let q = [self.x0 + i as f64 * self.h, self.y0 + j as f64 * self.h];
+                let n = j * self.nx + i;
+                if dist(q, p) <= rr && self.bits[n / 64] & (1 << (n % 64)) == 0 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
 }
 
 struct Planner<'a> {
@@ -1031,23 +1121,50 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         }
     }
     validate(&rings)?;
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &rings[0] {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let segs: Vec<(P, P)> = rings.iter().flat_map(|r| (0..r.len()).map(move |k| (r[k], r[(k + 1) % r.len()]))).collect();
+    let given = source.get("prepared").or_else(|| source.pointer("/project/parameters/prepared"));
+    let cutter = Cutter { dia, step, tol, side, max_nodes: MAX_NODES, max_regions: 128 };
+    let planned = plan(&Pocket { segs, lo, hi, stock: None, outer: 0 }, &cutter, given)?;
+    if planned.regions.is_empty() {
+        return Err("no reachable region for selected cutter".into());
+    }
+    let regions_json: Vec<Value> = planned.regions.iter().map(|g| json!({"center": g.center, "start": g.start, "runs": g.runs})).collect();
+    let project = json!({
+        "version": 1,
+        "method": "adaptive_pocket",
+        "post": source.get("post").cloned().unwrap_or(json!("linuxcnc")),
+        "feed_mm_min": number(source, "feed_mm_min", Some(240.0))?,
+        "entry_feed_mm_min": number(source, "entry_feed_mm_min", Some(80.0))?,
+        "spindle_rpm": source.get("spindle_rpm").cloned().unwrap_or(json!(3000)),
+        "parameters": {
+            "prepared": {"diameter": dia, "regions": regions_json},
+            "depth": depth,
+            "down": down,
+            "safe": safe,
+        },
+    });
+    Ok(json!({"project": project, "report": planned.report}))
+}
 
+/// Plans engagement-limited clearing inside the walls of `pocket`, or, given prepared regions,
+/// only checks and replays them.
+pub(crate) fn plan(pocket: &Pocket, cutter: &Cutter, given: Option<&Value>) -> Result<Planned, String> {
+    let Cutter { dia, step, tol, side, max_nodes, max_regions } = *cutter;
+    let (lo, hi) = (pocket.lo, pocket.hi);
     let r = dia / 2.0;
     // Grid step: the tolerance, at most an eighth of the radial step; coarser for large pockets,
     // where the walls stay exact and only the front spacing is resolved less finely.
-    let span = {
-        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for p in &rings[0] {
-            for k in 0..2 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
-            }
-        }
-        [hi[0] - lo[0], hi[1] - lo[1]]
-    };
-    let h = tol.min(step / 8.0).max(((span[0] + 4.0 * tol) * (span[1] + 4.0 * tol) / (MAX_NODES as f64 * 0.98)).sqrt());
+    let span = [hi[0] - lo[0], hi[1] - lo[1]];
+    let h = tol.min(step / 8.0).max(((span[0] + 4.0 * tol) * (span[1] + 4.0 * tol) / (max_nodes as f64 * 0.98)).sqrt());
     if h > step / 5.0 {
-        return Err(format!("pocket is too large for a {step} mm radial step on a {MAX_NODES}-node grid; raise radial_step_mm"));
+        return Err(format!("pocket is too large for a {step} mm radial step on a {max_nodes}-node grid; raise radial_step_mm"));
     }
     let simplify_eps = tol / 8.0;
     let margin = 0.001f64.min(tol / 20.0);
@@ -1059,25 +1176,18 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         profile: r + side + margin + simplify_eps,
         simplify: simplify_eps,
     };
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for p in &rings[0] {
-        for k in 0..2 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
     let nx = ((hi[0] - lo[0]) / h).ceil() as usize + 3;
     let ny = ((hi[1] - lo[1]) / h).ceil() as usize + 3;
-    if nx.saturating_mul(ny) > MAX_NODES {
+    if nx.saturating_mul(ny) > max_nodes {
         return Err(format!(
-            "pocket needs {} grid nodes at {:.4} mm; raise tolerance_mm or radial_step_mm (limit {MAX_NODES})",
+            "pocket needs {} grid nodes at {:.4} mm; raise tolerance_mm or radial_step_mm (limit {max_nodes})",
             nx.saturating_mul(ny),
             h
         ));
     }
     let (x0, y0) = (lo[0] - h, lo[1] - h);
     let n_nodes = nx * ny;
-    let walls = Walls::new(&rings, (s.region * 2.0).max((hi[0] - lo[0]).max(hi[1] - lo[1]) / 512.0));
+    let walls = Walls::new(pocket.segs.clone(), (s.region * 2.0).max((hi[0] - lo[0]).max(hi[1] - lo[1]) / 512.0));
 
     // Inside the pocket and outside the islands, row by row.
     let mut inside = vec![false; n_nodes];
@@ -1133,10 +1243,14 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         }
     }
     // Removable material lies beyond the side stock; nodes near that offset get the exact distance.
+    let in_stock = |n: usize| {
+        let q = [x0 + (n % nx) as f64 * h, y0 + (n / nx) as f64 * h];
+        pocket.stock.is_none_or(|(a, b)| (a[0]..=b[0]).contains(&q[0]) && (a[1]..=b[1]).contains(&q[1]))
+    };
     let material: Vec<bool> = (0..n_nodes)
         .map(|n| {
             let c = clear[n] as f64;
-            if !inside[n] || c < side - 1.5 * h {
+            if !inside[n] || c < side - 1.5 * h || !in_stock(n) {
                 return false;
             }
             if c > side + 1.5 * h {
@@ -1146,6 +1260,13 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         })
         .collect();
     let mut field = Field { x0, y0, h, nx, ny, material, clear, label: vec![-1; n_nodes] };
+    // In open stock, the distance from each node to the material, in nodes.
+    let air: Option<Vec<f32>> = pocket.stock.map(|_| edt(&field.material, nx, ny));
+    let air_at = |p: P| -> f64 {
+        let Some(d) = &air else { return 0.0 };
+        let (i, j) = (((p[0] - x0) / h).round().clamp(0.0, (nx - 1) as f64) as usize, ((p[1] - y0) / h).round().clamp(0.0, (ny - 1) as f64) as usize);
+        d[j * nx + i] as f64 * h
+    };
 
     // Tool-centre regions, four-connected.
     let mut comps: Vec<Vec<usize>> = Vec::new();
@@ -1181,8 +1302,8 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         }
         comps.push(nodes);
     }
-    if comps.len() > 128 {
-        return Err("pocket splits into more than 128 regions for this cutter".into());
+    if comps.len() > max_regions {
+        return Err(format!("pocket splits into more than {max_regions} regions for this cutter"));
     }
 
     // Wall passes: level lines of the clearance at the profile offset, projected onto it exactly.
@@ -1231,6 +1352,14 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         if turn < 0.0 {
             pts.reverse();
         }
+        // A pass along the box around open stock, or anywhere out of reach of the material,
+        // would only cut air.
+        if pocket.outer > 0 && pts.iter().all(|&p| walls.nearest_wall(p, s.profile * 4.0 + 1.0).2 < pocket.outer) {
+            continue;
+        }
+        if air.is_some() && pts.iter().all(|&p| air_at(p) > r + 2.0 * h) {
+            continue;
+        }
         let mut touched: Vec<i32> = Vec::new();
         for p in &pts {
             let (ci, cj) = (((p[0] - x0) / h).round() as i64, ((p[1] - y0) / h).round() as i64);
@@ -1253,7 +1382,7 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
 
     // Plan each region, or check paths prepared elsewhere against this pocket.
     let mut regions: Vec<Region> = Vec::new();
-    if let Some(given) = source.get("prepared").or_else(|| source.pointer("/project/parameters/prepared")) {
+    if let Some(given) = given {
         let pt = |v: &Value| -> Result<P, String> {
             let a = v.as_array().filter(|a| a.len() == 2).ok_or("invalid prepared point")?;
             Ok([a[0].as_f64().ok_or("invalid prepared point")?, a[1].as_f64().ok_or("invalid prepared point")?])
@@ -1271,8 +1400,24 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
     let checking = !regions.is_empty();
     let mut skipped: Vec<Value> = Vec::new();
     let mut entered: Vec<bool> = vec![false; comps.len()];
+    // In open stock, regions that reach no material get no motion.
+    let empty: Vec<bool> = comps.iter().map(|nodes| air.as_ref().is_some_and(|d| nodes.iter().all(|&n| d[n] as f64 * h > r - h))).collect();
     let mut entries: Vec<Option<(P, f64)>> = vec![None; comps.len()];
+    // In open stock a region with tool positions that reach no material starts at the one
+    // nearest the material, in the air beside the stock, without a helix.
     for (k, nodes) in comps.iter().enumerate() {
+        if empty[k] {
+            entered[k] = true;
+            continue;
+        }
+        if let Some(d) = &air {
+            let free = nodes.iter().copied().filter(|&n| d[n] as f64 * h >= r + 1.5 * h);
+            if let Some(best) = free.min_by(|&a, &b| d[a].total_cmp(&d[b]).then(a.cmp(&b))) {
+                entered[k] = true;
+                entries[k] = Some((field.pos(best), 0.0));
+                continue;
+            }
+        }
         let &best = nodes.iter().max_by(|&&a, &&b| field.clear[a].total_cmp(&field.clear[b])).unwrap();
         let center = field.pos(best);
         let c = walls.nearest(center, f64::INFINITY).0;
@@ -1304,9 +1449,8 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
     for (k, _) in comps.iter().enumerate() {
         let Some((center, rh)) = entries[k].filter(|_| !checking) else { continue };
         let comp = k as i32;
-        // Material this region can reach.
-        let near = edt(&field.label.iter().map(|&l| l == comp).collect::<Vec<_>>(), nx, ny);
-        planner.target = (0..n_nodes).map(|n| field.material[n] && (near[n] as f64) * h <= r - h).collect();
+        // Material this region can reach, found within the region's box grown by the radius.
+        planner.target = reachable(&field, &comps[k], comp, r);
         let start = [center[0] + rh, center[1]];
         planner.live.sweep(center, center, rh + r);
         let mut links = Links::new(&field, comp, cell, reach);
@@ -1362,7 +1506,7 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         }
         // Wall passes, each placed in the last entered region it touches.
         for (pts, touched) in &loops {
-            if touched.iter().filter(|&&t| entered[t as usize]).max() != Some(&comp) {
+            if touched.iter().filter(|&&t| entered[t as usize] && !empty[t as usize]).max() != Some(&comp) {
                 continue;
             }
             if touched.iter().any(|&t| !entered[t as usize]) {
@@ -1430,7 +1574,8 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         regions.push(Region { center, start, runs });
     }
     if regions.is_empty() {
-        return Err("no reachable region for selected cutter".into());
+        let cleared = pocket.stock.map(|_| Cleared::new(&field, &vec![false; n_nodes]));
+        return Ok(Planned { regions, report: json!({"regions": 0}), cleared });
     }
 
     // The returned paths against the exact walls.
@@ -1450,28 +1595,47 @@ pub fn prepare(source: &Value) -> Result<Value, String> {
         return Err(format!("internal check failed: a path comes {:.6} mm from a wall", min_clear - r));
     }
 
-    let report = replay(&field, &s, &regions, step, skipped, warnings, min_clear - r, h);
-    let regions_json: Vec<Value> = regions.iter().map(|g| json!({"center": g.center, "start": g.start, "runs": g.runs})).collect();
-    let project = json!({
-        "version": 1,
-        "method": "adaptive_pocket",
-        "post": source.get("post").cloned().unwrap_or(json!("linuxcnc")),
-        "feed_mm_min": number(source, "feed_mm_min", Some(240.0))?,
-        "entry_feed_mm_min": number(source, "entry_feed_mm_min", Some(80.0))?,
-        "spindle_rpm": source.get("spindle_rpm").cloned().unwrap_or(json!(3000)),
-        "parameters": {
-            "prepared": {"diameter": dia, "regions": regions_json},
-            "depth": depth,
-            "down": down,
-            "safe": safe,
-        },
-    });
-    Ok(json!({"project": project, "report": report}))
+    let (report, swept) = replay(&field, &s, &regions, step, skipped, warnings, min_clear - r, h);
+    let cleared = pocket.stock.map(|_| Cleared::new(&field, &swept));
+    Ok(Planned { regions, report, cleared })
+}
+
+/// Material nodes within one radius (less a node) of tool-centre region `comp`, whose nodes
+/// are `nodes`: the distance transform runs only over the region's box grown by the radius.
+fn reachable(f: &Field, nodes: &[usize], comp: i32, r: f64) -> Vec<bool> {
+    let (nx, ny, h) = (f.nx, f.ny, f.h);
+    let grow = (r / h).ceil() as usize + 2;
+    let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0, usize::MAX, 0);
+    for &n in nodes {
+        let (i, j) = (n % nx, n / nx);
+        i0 = i0.min(i);
+        i1 = i1.max(i);
+        j0 = j0.min(j);
+        j1 = j1.max(j);
+    }
+    let (i0, j0) = (i0.saturating_sub(grow), j0.saturating_sub(grow));
+    let (i1, j1) = ((i1 + grow).min(nx - 1), (j1 + grow).min(ny - 1));
+    let (bw, bh) = (i1 - i0 + 1, j1 - j0 + 1);
+    let mut sites = vec![false; bw * bh];
+    for j in 0..bh {
+        for i in 0..bw {
+            sites[j * bw + i] = f.label[(j + j0) * nx + i + i0] == comp;
+        }
+    }
+    let near = edt(&sites, bw, bh);
+    let mut target = vec![false; nx * ny];
+    for j in 0..bh {
+        for i in 0..bw {
+            let n = (j + j0) * nx + i + i0;
+            target[n] = f.material[n] && (near[j * bw + i] as f64) * h <= r - h;
+        }
+    }
+    target
 }
 
 /// Replays the prepared motion as the recipe runs it on a fresh material grid.
 #[allow(clippy::too_many_arguments)]
-fn replay(f: &Field, s: &Settings, regions: &[Region], step: f64, skipped: Vec<Value>, warnings: Vec<String>, wall_stock: f64, h: f64) -> Value {
+fn replay(f: &Field, s: &Settings, regions: &[Region], step: f64, skipped: Vec<Value>, warnings: Vec<String>, wall_stock: f64, h: f64) -> (Value, Vec<bool>) {
     let r = s.r;
     let h2 = h * h;
     let mut m = Material::new(f, r);
@@ -1541,7 +1705,7 @@ fn replay(f: &Field, s: &Settings, regions: &[Region], step: f64, skipped: Vec<V
             uncleared += h2;
         }
     }
-    json!({
+    let report = json!({
         "regions": regions.len(),
         "runs": runs,
         "points": points,
@@ -1558,7 +1722,8 @@ fn replay(f: &Field, s: &Settings, regions: &[Region], step: f64, skipped: Vec<V
         "unreachable_area_mm2": (unreachable * 1e4).round() / 1e4,
         "skipped_regions": skipped,
         "warnings": warnings,
-    })
+    });
+    (report, m.cleared)
 }
 
 #[cfg(test)]

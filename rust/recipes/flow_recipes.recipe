@@ -179,6 +179,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
         elif len(faces) > 0:
             require(
                 method == "mesh_rough"
+                or method == "mesh_adaptive"
                 or method == "mesh_scallop"
                 or method == "mesh_radial"
                 or method == "mesh_spiral"
@@ -198,7 +199,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                     "limit_to_faces": ctx.getv(op, "limit_to_faces", False),
                     "placement": cad_placement(ctx, cad),
                 }
-                if method == "mesh_rough":
+                if method == "mesh_rough" or method == "mesh_adaptive":
                     p = ctx.overlay(p, {"mesh": handle, "mesh_origin": [0, 0, 0]})
                 else:
                     p = ctx.overlay(p, {"surface_mesh": handle})
@@ -216,7 +217,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                                 local_point(tri[2], setup),
                             ]
                         )
-                if method == "mesh_rough":
+                if method == "mesh_rough" or method == "mesh_adaptive":
                     count = len(mesh)
                     if ctx.getv(op, "limit_to_faces", False):
                         records = cad["faces"]
@@ -891,6 +892,7 @@ def prepare_part(ctx, part):
         target = []
         if (
             method == "mesh_rough"
+            or method == "mesh_adaptive"
             or method == "zrough"
             or method == "semi"
             or method == "rest_flat"

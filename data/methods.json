@@ -6065,6 +6065,33 @@
       "tool_role": "flat",
       "machining_region": true
     },
+    "mesh_adaptive": {
+      "family": 3,
+      "label": "三角網格三維自適應開粗",
+      "fields": [
+        "mesh",
+        "mesh_origin",
+        "nx",
+        "ny",
+        "base",
+        "cell",
+        "dia",
+        "step",
+        "down",
+        "side",
+        "floor",
+        "safe"
+      ],
+      "defaults": {
+        "step": 1
+      },
+      "routine": "mesh_adaptive",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "原生引擎專用。方料左下角為 XY 原點，頂面 Z=0，目標高度場與網格分層開粗相同。每層把高於該層的格子當成牆、方料當成開放毛坯，以自適應刀路限制每步新切面積與接觸角；跨距須小於刀徑。可從方料外側在空中下刀的區域直接下刀，封閉區域以 3° 螺旋自上一層下刀，上方殘料未清時從更高處起螺旋。報告列出各層接觸角、插刀面積、壁面留量與未清面積。",
+      "tool_role": "flat"
+    },
     "surface_equidistant": {
       "family": 4,
       "label": "沿面等距精加工",
@@ -6592,6 +6619,7 @@
       "trochoid",
       "plunge_mill",
       "adaptive_pocket",
+      "mesh_adaptive",
       "xy_arc"
     ]
   }

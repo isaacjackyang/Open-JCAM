@@ -153,6 +153,7 @@
       "live_radial_slot",
       "live_radial_flat",
       "mesh_rough",
+      "mesh_adaptive",
       "surface_equidistant",
       "mesh_scallop",
       "adaptive_pocket",
@@ -168,7 +169,8 @@
       "rest_rough",
       "semi",
       "rest_flat",
-      "mesh_rough"
+      "mesh_rough",
+      "mesh_adaptive"
     ],
     "live_tool_nc": false
   },
