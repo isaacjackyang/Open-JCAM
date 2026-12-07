@@ -249,6 +249,9 @@ fn main() {
         if command == "materials" || command == "methods" || command == "part-schema" {
             return axiscam::run(command, &Value::Null);
         }
+        if command == "lathe-schema" {
+            return axiscam::lathe::run(command, &Value::Null);
+        }
         let text = if let Some(path) = args.get(2) {
             std::fs::read_to_string(path).map_err(|e| e.to_string())?
         } else {

@@ -15,6 +15,7 @@ mod feature_nc;
 mod direction;
 mod feature_stock;
 mod gcode;
+pub mod lathe;
 mod fixture;
 mod geodesic;
 pub mod hypermill;
@@ -445,6 +446,12 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "stock-history" {
         return stock_history::history(input);
+    }
+    if input["kind"] == "lathe" {
+        return lathe::run(command, input);
+    }
+    if input.get("project").is_some_and(|p| p["kind"] == "lathe") {
+        return lathe::run(command, input);
     }
     if input["kind"] == "part" {
         return match command {
