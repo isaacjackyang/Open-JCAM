@@ -12,6 +12,11 @@ extern "C" {
     fn ojc_cylinder(r: f64, h: f64, p: *const f64, d: *const f64, angle: f64) -> u64;
     fn ojc_cone(r1: f64, r2: f64, h: f64, p: *const f64, d: *const f64, angle: f64) -> u64;
     fn ojc_sphere(r: f64, p: *const f64) -> u64;
+    fn ojc_revolve(id: u64, c: *const f64, axis: *const f64, deg: f64) -> u64;
+    fn ojc_torus_face(
+        center: *const f64, axis: *const f64, xdir: *const f64, major: f64, minor: f64, uv: *const f64, counts: *const i32,
+        pieces: i32,
+    ) -> u64;
     fn ojc_arc3(a: *const f64, b: *const f64, c: *const f64) -> u64;
     fn ojc_line(a: *const f64, b: *const f64) -> u64;
     fn ojc_circle(r: f64, c: *const f64, n: *const f64) -> u64;
@@ -22,10 +27,12 @@ extern "C" {
     fn ojc_solid_from_faces(faces: *const u64, n: i32) -> u64;
     fn ojc_solid_from_shell(shell: u64) -> u64;
     fn ojc_reversed(id: u64) -> u64;
+    fn ojc_nurbs(id: u64) -> u64;
     fn ojc_translated(id: u64, v: *const f64) -> u64;
     fn ojc_rotated(id: u64, c: *const f64, axis: *const f64, deg: f64) -> u64;
     fn ojc_transformed(id: u64, m: *const f64) -> u64;
     fn ojc_cut(stock: u64, tools: *const u64, n: i32) -> u64;
+    fn ojc_cut_fuzzy(stock: u64, tools: *const u64, n: i32, fuzzy: f64) -> u64;
     fn ojc_fuse(parts: *const u64, n: i32) -> u64;
     fn ojc_common(a: u64, b: u64) -> u64;
     fn ojc_volume(id: u64) -> f64;
@@ -133,6 +140,33 @@ impl Shape {
     pub fn sphere(r: f64, p: V) -> Result<Shape> {
         wrap(unsafe { ojc_sphere(r, p.as_ptr()) })
     }
+    /// The face on the torus about `axis` through `center` (u measured from `xdir`) over the
+    /// parameter rectangle u0..u1, v0..v1.
+    pub fn torus_patch(center: V, axis: V, xdir: V, major: f64, minor: f64, range: [f64; 4]) -> Result<Shape> {
+        wrap(unsafe {
+            ojc_torus_face(center.as_ptr(), axis.as_ptr(), xdir.as_ptr(), major, minor, range.as_ptr(), std::ptr::null(), 0)
+        })
+    }
+    /// The face on that torus bounded by a counterclockwise loop in (u, v): each piece runs from
+    /// its first point to the first point of the next, straight for two points and interpolated
+    /// through more.
+    pub fn torus_face(center: V, axis: V, xdir: V, major: f64, minor: f64, pieces: &[Vec<[f64; 2]>]) -> Result<Shape> {
+        let counts: Vec<i32> = pieces.iter().map(|p| p.len() as i32 + 1).collect();
+        let mut uv = Vec::new();
+        for p in pieces {
+            for q in p {
+                uv.extend_from_slice(q);
+            }
+            // The closing point is read from the next piece.
+            uv.extend_from_slice(&[0.0, 0.0]);
+        }
+        // The C++ side takes each piece's own points plus a placeholder for its end.
+        wrap(unsafe {
+            ojc_torus_face(
+                center.as_ptr(), axis.as_ptr(), xdir.as_ptr(), major, minor, uv.as_ptr(), counts.as_ptr(), counts.len() as i32,
+            )
+        })
+    }
     /// Part.Arc(a, b, c).toShape().
     pub fn arc3(a: V, b: V, c: V) -> Result<Shape> {
         wrap(unsafe { ojc_arc3(a.as_ptr(), b.as_ptr(), c.as_ptr()) })
@@ -184,8 +218,16 @@ impl Shape {
         wrap(unsafe { ojc_fuse(v.as_ptr(), v.len() as i32) })
     }
 
+    /// Revolved about the axis through `c` by `deg`: an edge into a face, a face into a solid.
+    pub fn revolve(&self, c: V, axis: V, deg: f64) -> Result<Shape> {
+        wrap(unsafe { ojc_revolve(self.0, c.as_ptr(), axis.as_ptr(), deg) })
+    }
     pub fn extrude(&self, v: V) -> Result<Shape> {
         wrap(unsafe { ojc_extrude(self.0, v.as_ptr()) })
+    }
+    /// Its curves and surfaces converted to NURBS.
+    pub fn nurbs(&self) -> Result<Shape> {
+        wrap(unsafe { ojc_nurbs(self.0) })
     }
     pub fn reversed(&self) -> Result<Shape> {
         wrap(unsafe { ojc_reversed(self.0) })
@@ -203,6 +245,11 @@ impl Shape {
     pub fn cut(&self, tools: &[&Shape]) -> Result<Shape> {
         let v = ids(tools);
         wrap(unsafe { ojc_cut(self.0, v.as_ptr(), v.len() as i32) })
+    }
+    /// The cut with geometry within `fuzzy` counted as touching.
+    pub fn cut_fuzzy(&self, tools: &[&Shape], fuzzy: f64) -> Result<Shape> {
+        let v = ids(tools);
+        wrap(unsafe { ojc_cut_fuzzy(self.0, v.as_ptr(), v.len() as i32, fuzzy) })
     }
     pub fn common(&self, other: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_common(self.0, other.0) })

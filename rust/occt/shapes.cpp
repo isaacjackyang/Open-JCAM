@@ -18,6 +18,7 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -28,6 +29,13 @@
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <GCE2d_MakeSegment.hxx>
+#include <Geom2dAPI_Interpolate.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
+#include <Geom_ToroidalSurface.hxx>
+#include <TColgp_HArray1OfPnt2d.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -153,9 +161,20 @@ TopAbs_ShapeEnum kind(int k) {
     }
 }
 
+// The fixed Gauss rule integrates analytic faces exactly but samples spline faces too coarsely
+// (a bull-nose ramp's swept silhouette); those shapes are integrated adaptively instead.
+bool has_spline_face(const TopoDS_Shape& s) {
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+        GeomAbs_SurfaceType t = BRepAdaptor_Surface(TopoDS::Face(e.Current()), Standard_False).GetType();
+        if (t == GeomAbs_BSplineSurface || t == GeomAbs_BezierSurface) return true;
+    }
+    return false;
+}
+
 double signed_volume(const TopoDS_Shape& s) {
     GProp_GProps g;
-    BRepGProp::VolumeProperties(s, g);
+    if (has_spline_face(s)) BRepGProp::VolumeProperties(s, g, 1e-9);
+    else BRepGProp::VolumeProperties(s, g);
     return g.Mass();
 }
 
@@ -268,6 +287,88 @@ std::uint64_t ojc_extrude(std::uint64_t id, const double* v) {
     });
 }
 
+// A shape revolved about an axis, as Part's revolve: an edge sweeps a face, a face a solid.
+std::uint64_t ojc_revolve(std::uint64_t id, const double* c, const double* axis, double deg) {
+    return guarded([&] {
+        BRepPrimAPI_MakeRevol revol(get(id), gp_Ax1(pnt(c), dir(axis)), deg * kPi / 180.0, Standard_True);
+        if (!revol.IsDone()) throw std::runtime_error("cannot revolve the shape");
+        return revol.Shape();
+    });
+}
+
+// A face on the torus about `axis` through `center`, its u measured from `xdir`. With no pieces
+// `uv` holds the parameter rectangle u0, u1, v0, v1. Otherwise the face is bounded by a closed
+// loop in (u, v): piece i has counts[i] points, a straight segment for two and an interpolated
+// curve for more; the pieces run counterclockwise and each ends where the next begins.
+std::uint64_t ojc_torus_face(const double* center, const double* axis, const double* xdir, double major, double minor,
+                             const double* uv, const int* counts, int pieces) {
+    return guarded([&] {
+        Handle(Geom_ToroidalSurface) torus =
+            new Geom_ToroidalSurface(gp_Ax3(pnt(center), dir(axis), dir(xdir)), major, minor);
+        if (pieces == 0) {
+            BRepBuilderAPI_MakeFace f(torus, uv[0], uv[1], uv[2], uv[3], 1e-7);
+            if (!f.IsDone()) throw std::runtime_error("cannot build a torus face");
+            return TopoDS_Shape(f.Face());
+        }
+        std::vector<TopoDS_Vertex> corners;
+        std::vector<int> start;
+        int at = 0;
+        for (int i = 0; i < pieces; ++i) {
+            if (counts[i] < 2) throw std::runtime_error("a boundary piece needs two points");
+            start.push_back(at);
+            corners.push_back(BRepBuilderAPI_MakeVertex(torus->Value(uv[2 * at], uv[2 * at + 1])).Vertex());
+            at += counts[i];
+        }
+        BRepBuilderAPI_MakeWire wire;
+        for (int i = 0; i < pieces; ++i) {
+            const double* q = uv + 2 * start[i];
+            int n = counts[i];
+            // The piece ends on the first point of the next one.
+            const double* end = uv + 2 * start[(i + 1) % pieces];
+            TopoDS_Vertex v0 = corners[i], v1 = corners[(i + 1) % pieces];
+            TopoDS_Edge edge;
+            bool along_v = n == 2 && std::abs(q[0] - end[0]) < 1e-15;
+            bool along_u = n == 2 && std::abs(q[1] - end[1]) < 1e-15;
+            if (along_u || along_v) {
+                // An iso line: its exact circle, with the parameter line as its curve on the torus.
+                double a = along_v ? q[1] : q[0], b = along_v ? end[1] : end[0];
+                Handle(Geom_Curve) circle = along_v ? torus->UIso(q[0]) : torus->VIso(q[1]);
+                Handle(Geom2d_Line) line = along_v ? new Geom2d_Line(gp_Pnt2d(q[0], 0.0), gp_Dir2d(0.0, 1.0))
+                                                   : new Geom2d_Line(gp_Pnt2d(0.0, q[1]), gp_Dir2d(1.0, 0.0));
+                bool reverse = a > b;
+                BRepBuilderAPI_MakeEdge make(circle, reverse ? v1 : v0, reverse ? v0 : v1, std::min(a, b), std::max(a, b));
+                if (!make.IsDone()) throw std::runtime_error("cannot build an iso edge on the torus");
+                edge = make.Edge();
+                BRep_Builder().UpdateEdge(edge, line, torus, TopLoc_Location(), 1e-7);
+                if (reverse) edge.Reverse();
+            } else {
+                Handle(Geom2d_Curve) curve;
+                if (n == 2) {
+                    curve = GCE2d_MakeSegment(gp_Pnt2d(q[0], q[1]), gp_Pnt2d(end[0], end[1])).Value();
+                } else {
+                    Handle(TColgp_HArray1OfPnt2d) points = new TColgp_HArray1OfPnt2d(1, n);
+                    for (int k = 0; k + 1 < n; ++k) points->SetValue(k + 1, gp_Pnt2d(q[2 * k], q[2 * k + 1]));
+                    points->SetValue(n, gp_Pnt2d(end[0], end[1]));
+                    Geom2dAPI_Interpolate fit(points, Standard_False, 1e-12);
+                    fit.Perform();
+                    if (!fit.IsDone()) throw std::runtime_error("cannot interpolate a boundary curve");
+                    curve = fit.Curve();
+                }
+                BRepBuilderAPI_MakeEdge make(curve, torus, v0, v1, curve->FirstParameter(), curve->LastParameter());
+                if (!make.IsDone()) throw std::runtime_error("cannot build a boundary edge on the torus");
+                edge = make.Edge();
+                BRepLib::BuildCurve3d(edge, 1e-7);
+            }
+            wire.Add(edge);
+            if (!wire.IsDone()) throw std::runtime_error("boundary pieces do not meet");
+        }
+        TopoDS_Wire w = wire.Wire();
+        BRepBuilderAPI_MakeFace f(torus, w, Standard_True);
+        if (!f.IsDone()) throw std::runtime_error("cannot build a bounded torus face");
+        return TopoDS_Shape(f.Face());
+    });
+}
+
 // A closed solid from faces: sewn into a shell, then oriented outward.
 std::uint64_t ojc_solid_from_faces(const std::uint64_t* faces, int n) {
     return guarded([&] {
@@ -292,6 +393,16 @@ std::uint64_t ojc_solid_from_shell(std::uint64_t shell) {
         TopoDS_Solid solid = make.Solid();
         BRepLib::OrientClosedSolid(solid);
         return TopoDS_Shape(solid);
+    });
+}
+
+// The shape with its curves and surfaces as NURBS, as Part's toNurbs. Mass integration then
+// takes as many points as the spline has spans, where a swept spline otherwise gets a fixed few.
+std::uint64_t ojc_nurbs(std::uint64_t id) {
+    return guarded([&] {
+        BRepBuilderAPI_NurbsConvert convert(get(id), Standard_True);
+        if (!convert.IsDone()) throw std::runtime_error("cannot convert the shape to NURBS");
+        return convert.Shape();
     });
 }
 
@@ -328,6 +439,21 @@ std::uint64_t ojc_cut(std::uint64_t stock, const std::uint64_t* tools, int n) {
     return guarded([&] {
         BRepAlgoAPI_Cut cut;
         configure(cut);
+        cut.SetArguments(occ_list({get(stock)}));
+        cut.SetTools(occ_list(list(tools, n)));
+        cut.Build();
+        if (!cut.IsDone()) throw std::runtime_error("Boolean cut failed");
+        return cut.Shape();
+    });
+}
+
+// The cut with a fuzzy tolerance: geometry within `fuzzy` counts as touching, which resolves
+// operands that graze each other (a swept band along an earlier cutter surface).
+std::uint64_t ojc_cut_fuzzy(std::uint64_t stock, const std::uint64_t* tools, int n, double fuzzy) {
+    return guarded([&] {
+        BRepAlgoAPI_Cut cut;
+        configure(cut);
+        cut.SetFuzzyValue(fuzzy);
         cut.SetArguments(occ_list({get(stock)}));
         cut.SetTools(occ_list(list(tools, n)));
         cut.Build();

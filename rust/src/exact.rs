@@ -13,6 +13,10 @@ const ORIGIN: V = [0.0; 3];
 const EPS: f64 = 1e-8;
 // Ball moves shorter than the 0.001 mm NC resolution are swept as one slightly larger ball.
 const BALL_SHORT_MM: f64 = 1e-3;
+// Fuzzy Boolean tolerance for operands that graze each other.
+const FUZZY_MM: f64 = 1e-6;
+// Outward offsets tried, smallest first, when a corner-radius sweep is tangent to the stock.
+const TANGENCY_OFFSET_MM: [f64; 3] = [1e-5, 3e-5, 1e-4];
 
 fn add(a: V, b: V) -> V {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -282,10 +286,357 @@ fn tapered_sweep(a: V, b: V, tip_radius: f64, end_radius: f64, height: f64) -> R
     Ok(solids)
 }
 
+fn ball_sweep(a: V, b: V, r: f64, h: f64) -> R<Vec<Shape>> {
+    if h < 2.0 * r {
+        return Err("ball sweep requires effective flute length at least the ball diameter".into());
+    }
+    let d = sub(b, a);
+    let u = add(a, mul(Z, r));
+    let v = add(b, mul(Z, r));
+    if length(d) < BALL_SHORT_MM {
+        // Two ball spheres a fraction of a micron apart make Booleans fail. Below the NC
+        // resolution one ball and shank, larger by the move length, cover the sweep.
+        let low = if u[2] <= v[2] { u } else { v };
+        let grown = r + length(d);
+        return Ok(vec![Shape::sphere(grown, low)?, Shape::cylinder(grown, h - r + d[2].abs(), low, Z)?]);
+    }
+    let mut solids = flat_sweep(u, v, r, h - r)?;
+    solids.push(Shape::sphere(r, u)?);
+    solids.push(Shape::sphere(r, v)?);
+    solids.push(Shape::cylinder(r, length(d), u, d)?);
+    Ok(solids)
+}
+
+/// A flat end mill whose bottom edge is rounded to the corner radius `rc` (a bull-nose
+/// cutter), its tip centre at `a`: the side profile revolved about the tool axis.
+fn bull_nose(a: V, r: f64, rc: f64, h: f64) -> R<Shape> {
+    let p = |x: f64, z: f64| [a[0] + x, a[1], a[2] + z];
+    let m = r - rc;
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let mut edges = Vec::new();
+    // A full-radius corner (a ball end) has no flat bottom.
+    if m > 1e-9 {
+        edges.push(Shape::line(p(0.0, 0.0), p(m, 0.0))?);
+    }
+    edges.push(Shape::arc3(p(m, 0.0), p(m + rc * s, rc - rc * s), p(r, rc))?);
+    edges.push(Shape::line(p(r, rc), p(r, h))?);
+    edges.push(Shape::line(p(r, h), p(0.0, h))?);
+    edges.push(Shape::line(p(0.0, h), p(0.0, 0.0))?);
+    let refs: Vec<&Shape> = edges.iter().collect();
+    let mut solid = Shape::face(&Shape::wire(&refs)?)?.revolve(a, Z, 360.0)?;
+    if solid.signed_volume()? < 0.0 {
+        solid = solid.reversed()?;
+    }
+    Ok(solid)
+}
+
+fn bull_nose_volume(r: f64, rc: f64, h: f64) -> f64 {
+    let m = r - rc;
+    PI * r * r * (h - rc) + PI * m * m * rc + 2.0 * PI * (m + 4.0 * rc / (3.0 * PI)) * PI * rc * rc / 4.0
+}
+
+/// The silhouette of the corner torus on a ramp: tan v = -k cos u for u from pi/2 to 3pi/2, in
+/// the torus parameters below (u about the axis from the frame's x direction, v down from the
+/// equator). Leading and trailing faces of the move meet along it. Samples follow its 3D
+/// length and crowd where it turns, which a shallow ramp does sharply beside the tool.
+fn silhouette(k: f64, major: f64, minor: f64) -> Vec<[f64; 2]> {
+    let v_of = |u: f64| (-k * u.cos()).max(0.0).atan();
+    let n = 4000;
+    let mut us: Vec<f64> =
+        (0..=n).map(|i| PI / 2.0 + PI / 2.0 * (1.0 - (PI / 2.0 * i as f64 / n as f64).cos())).collect();
+    let top = k.atan();
+    for j in 1..n {
+        let v = top * j as f64 / n as f64;
+        us.push((-(v.tan() / k)).clamp(-1.0, 1.0).acos());
+    }
+    us.retain(|u| (PI / 2.0..=PI).contains(u));
+    us.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    us.dedup_by(|x, y| (*x - *y).abs() < 1e-15);
+    let point = |u: f64| {
+        let v = v_of(u);
+        let w = major + minor * v.cos();
+        [w * u.cos(), w * u.sin(), -minor * v.sin()]
+    };
+    let pts: Vec<V> = us.iter().map(|&u| point(u)).collect();
+    let total: f64 = pts.windows(2).map(|w| length(sub(w[1], w[0]))).sum();
+    let mut measure = vec![0.0];
+    for i in 1..pts.len() {
+        let step = length(sub(pts[i], pts[i - 1]));
+        let mut turn = 0.0;
+        if i >= 2 {
+            let (p, q) = (sub(pts[i - 1], pts[i - 2]), sub(pts[i], pts[i - 1]));
+            let (lp, lq) = (length(p), length(q));
+            if lp > 0.0 && lq > 0.0 {
+                turn = (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / (lp * lq);
+                turn = turn.clamp(-1.0, 1.0).acos();
+            }
+        }
+        measure.push(measure[i - 1] + step / (total / 48.0) + turn / 0.05);
+    }
+    let last = *measure.last().unwrap();
+    let count = (last.ceil() as usize).clamp(8, 400);
+    let mut half = Vec::with_capacity(count + 1);
+    let mut j = 0;
+    for i in 0..=count {
+        let t = last * i as f64 / count as f64;
+        while j + 2 < measure.len() && measure[j + 1] < t {
+            j += 1;
+        }
+        let span = measure[j + 1] - measure[j];
+        let f = if span > 0.0 { ((t - measure[j]) / span).clamp(0.0, 1.0) } else { 0.0 };
+        let u = if i == 0 { PI / 2.0 } else if i == count { PI } else { us[j] + f * (us[j + 1] - us[j]) };
+        half.push([u, v_of(u)]);
+    }
+    let mut out = half.clone();
+    out.extend(half.iter().rev().skip(1).map(|&[u, v]| [2.0 * PI - u, v]));
+    out
+}
+
+/// Half of ∮|n·d| dA over the bull-nose cutter: its shadow along the unit direction with
+/// horizontal part `t` and vertical part `dz`, so a straight sweep adds this times its length.
+fn bull_shadow(r: f64, rc: f64, h: f64, t: f64, dz: f64) -> f64 {
+    let m = r - rc;
+    // Around the corner torus at height v, the integral of |t cos v cos u - dz sin v| over u.
+    let ring = |v: f64| {
+        let (alpha, beta) = (t * v.cos(), -dz * v.sin());
+        if beta.abs() >= alpha {
+            2.0 * PI * beta.abs()
+        } else {
+            let u0 = (-beta / alpha).acos();
+            4.0 * alpha * u0.sin() + 4.0 * beta * u0 - 2.0 * PI * beta
+        }
+    };
+    let steps = 2000;
+    let dv = PI / 2.0 / steps as f64;
+    let mut torus = 0.0;
+    for i in 0..=steps {
+        let v = i as f64 * dv;
+        let weight = if i == 0 || i == steps { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
+        torus += weight * ring(v) * (m + rc * v.cos()) * rc;
+    }
+    torus *= dv / 3.0;
+    0.5 * (PI * m * m * dz.abs() + PI * r * r * dz.abs() + 4.0 * r * (h - rc) * t + torus)
+}
+
+/// The sweep of a bull-nose cutter along a ramp as one closed solid: the faces of the cutter
+/// at the upper end that trail the move, those at the lower end that lead it, and the band its
+/// silhouette sweeps between them. As separate overlapping solids the band would meet the
+/// cutter tangent along the silhouette, a contact Boolean operations do not resolve.
+fn bull_ramp(a: V, b: V, r: f64, rc: f64, h: f64) -> R<Shape> {
+    // The sweep is the same either way along the move; go down it.
+    let (a, b) = if b[2] > a[2] { (b, a) } else { (a, b) };
+    let d = sub(b, a);
+    let travel = d[0].hypot(d[1]);
+    let k = travel / -d[2];
+    let m = r - rc;
+    let n = [d[0] / travel, d[1] / travel, 0.0];
+    let back = mul(n, -1.0);
+    let side = [-n[1], n[0], 0.0];
+    let down = [0.0, 0.0, -1.0];
+    let (q, q3) = (PI / 2.0, 1.5 * PI);
+    let top = add(a, mul(Z, h));
+    let shoulder = add(a, mul(Z, rc));
+    let rise = mul(Z, h - rc);
+    // Half circles from -side to +side, through the front or the back.
+    let half = |c: V, radius: f64, through: V| Shape::arc3(sub(c, mul(side, radius)), add(c, mul(through, radius)), add(c, mul(side, radius)));
+    let disk = |c: V, radius: f64| -> R<Shape> {
+        let rear = Shape::arc3(add(c, mul(side, radius)), add(c, mul(back, radius)), sub(c, mul(side, radius)))?;
+        Shape::face(&Shape::wire(&[&half(c, radius, n)?, &rear])?)
+    };
+    // The corner torus in the frame behind the move: u from its x direction (+n), v down from
+    // the equator. Its silhouette tan v = -k cos u runs behind the tool from side to side.
+    let curve = silhouette(k, m, rc);
+    let mut upper = curve.clone();
+    upper.reverse();
+    upper.pop();
+    let mut lower = curve;
+    lower.pop();
+    let trailing_torus = Shape::torus_face(shoulder, down, n, m, rc, &[vec![[q, 0.0]], upper])?;
+    let leading_torus = Shape::torus_face(shoulder, down, n, m, rc, &[lower, vec![[q3, 0.0]], vec![[q3, q]], vec![[q, q]]])?;
+    let edge = trailing_torus
+        .edges()?
+        .into_iter()
+        .find(|e| e.curve_type() != "Part::GeomCircle")
+        .ok_or("bull-nose ramp has no silhouette edge")?;
+    let faces = [
+        // Trailing at the upper end.
+        disk(top, r)?,
+        Shape::arc3(add(shoulder, mul(side, r)), add(shoulder, mul(back, r)), sub(shoulder, mul(side, r)))?.extrude(rise)?,
+        trailing_torus,
+        // Swept by the silhouette.
+        half(top, r, n)?.extrude(d)?,
+        Shape::line(add(shoulder, mul(side, r)), add(top, mul(side, r)))?.extrude(d)?,
+        Shape::line(sub(shoulder, mul(side, r)), sub(top, mul(side, r)))?.extrude(d)?,
+        // A spline band integrates its mass correctly only as a spline surface.
+        edge.extrude(d)?.nurbs()?,
+        // Leading at the lower end.
+        disk(a, m)?.translated(d)?,
+        half(shoulder, r, n)?.extrude(rise)?.translated(d)?,
+        Shape::torus_patch(shoulder, down, back, m, rc, [q, q3, 0.0, q])?.translated(d)?,
+        leading_torus.translated(d)?,
+    ];
+    let refs: Vec<&Shape> = faces.iter().collect();
+    let mut solid = Shape::solid_from_faces(&refs)?;
+    if solid.signed_volume()? < 0.0 {
+        solid = solid.reversed()?;
+    }
+    let length = length(d);
+    let expected = bull_nose_volume(r, rc, h) + length * bull_shadow(r, rc, h, travel / length, d[2] / length);
+    let found = solid.signed_volume()?;
+    if !solid.is_closed() || !solid.is_valid() || (found - expected).abs() > (expected * 1e-6).max(1e-6) {
+        return Err(format!("invalid bull-nose ramp sweep ({found} mm3 against {expected})"));
+    }
+    Ok(solid)
+}
+
+/// The convex sweep of a bull-nose cutter from `a` to `b`. A level move is the cutter at `a`
+/// plus each leading face extruded along the move, the front half of the corner torus among
+/// them; a plunge adds a cylinder; a ramp is one closed solid.
+fn bull_sweep(a: V, b: V, r: f64, rc: f64, h: f64) -> R<Vec<Shape>> {
+    let d = sub(b, a);
+    let travel = d[0].hypot(d[1]);
+    let confusion = 1e-7;
+    let m = r - rc;
+    if travel < confusion {
+        let low = if a[2] <= b[2] { a } else { b };
+        return Ok(vec![bull_nose(low, r, rc, h)?, Shape::cylinder(r, h - rc + d[2].abs(), add(low, mul(Z, rc)), Z)?]);
+    }
+    if d[2].abs() > confusion {
+        return match bull_ramp(a, b, r, rc, h) {
+            Ok(solid) => Ok(vec![solid]),
+            // Below the NC resolution a ramp is covered by a level move and a plunge.
+            Err(_) if travel.min(d[2].abs()) < 1e-3 => {
+                let (high, low) = if a[2] >= b[2] { (a, b) } else { (b, a) };
+                let corner = [low[0], low[1], high[2]];
+                let mut solids = bull_sweep(high, corner, r, rc, h)?;
+                solids.extend(bull_sweep(corner, low, r, rc, h)?);
+                Ok(solids)
+            }
+            Err(e) => Err(e),
+        };
+    }
+    let n = [d[0] / travel, d[1] / travel, 0.0];
+    let side = [-n[1], n[0], 0.0];
+    let shoulder = add(a, mul(Z, rc));
+    let flank = Shape::arc3(sub(shoulder, mul(side, r)), add(shoulder, mul(n, r)), add(shoulder, mul(side, r)))?
+        .extrude(mul(Z, h - rc))?;
+    // The corner torus: centre on the axis at the shoulder, axis down so v runs from the equator
+    // (v = 0) to the bottom circle (v = pi/2), u measured from the direction behind the move.
+    let front = Shape::torus_patch(shoulder, [0.0, 0.0, -1.0], mul(n, -1.0), m, rc, [PI / 2.0, 1.5 * PI, 0.0, PI / 2.0])?;
+    let mut prism = front.extrude(d)?;
+    if prism.signed_volume()? < 0.0 {
+        prism = prism.reversed()?;
+    }
+    Ok(vec![bull_nose(a, r, rc, h)?, flank.extrude(d)?, prism])
+}
+
+/// A bull-nose cutter along an arc about `center` at constant height: the cutter's section in
+/// a plane through the centre, revolved through the arc, with the cutter at both ends.
+fn bull_arc_sweep(a: V, b: V, center: &[f64], r: f64, rc: f64, h: f64) -> R<Vec<Shape>> {
+    let c = [center[0], center[1], a[2]];
+    let (u, v) = (sub(a, c), sub(b, c));
+    let angle = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).to_degrees();
+    if angle.abs() < 1e-9 {
+        return Ok(vec![bull_nose(a, r, rc, h)?]);
+    }
+    let rho = length(u);
+    let e = mul(u, 1.0 / rho);
+    let p = |x: f64, z: f64| add(c, add(mul(e, x), mul(Z, z)));
+    let m = r - rc;
+    // Just inside the cutter radius the corner leaves a needle of stock at the arc centre, its
+    // flank steeper than 80 degrees; just outside, a hole thinner than the kernel resolves. The
+    // Boolean kernel does not cut either reliably.
+    if (rho > r + EPS && rho - r < 1e-4) || (rho <= r + EPS && rho - m > rc * 10f64.to_radians().cos()) {
+        return Err("exact stock cannot sweep a corner-radius cutter along an arc whose radius is this close to the cutter radius; use voxel or height-grid replay".into());
+    }
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let mut edges = vec![
+        Shape::arc3(p(rho + m, 0.0), p(rho + m + rc * s, rc - rc * s), p(rho + r, rc))?,
+        Shape::line(p(rho + r, rc), p(rho + r, h))?,
+    ];
+    if rho > r + EPS {
+        edges.push(Shape::line(p(rho + r, h), p(rho - r, h))?);
+        edges.push(Shape::line(p(rho - r, h), p(rho - r, rc))?);
+        edges.push(Shape::arc3(p(rho - r, rc), p(rho - m - rc * s, rc - rc * s), p(rho - m, 0.0))?);
+        if m > 1e-9 {
+            edges.push(Shape::line(p(rho - m, 0.0), p(rho + m, 0.0))?);
+        }
+    } else if rho - m <= 1e-7 {
+        // The section reaches the arc centre at every height.
+        edges.push(Shape::line(p(rho + r, h), p(0.0, h))?);
+        edges.push(Shape::line(p(0.0, h), p(0.0, 0.0))?);
+        edges.push(Shape::line(p(0.0, 0.0), p(rho + m, 0.0))?);
+    } else {
+        // Above the height where the inner corner arc crosses the centre the section reaches it.
+        let w = rho - m;
+        let lift = rc - (rc * rc - w * w).max(0.0).sqrt();
+        let start = (w / rc).clamp(-1.0, 1.0).acos();
+        let mid = 0.5 * (start + PI / 2.0);
+        edges.push(Shape::line(p(rho + r, h), p(0.0, h))?);
+        edges.push(Shape::line(p(0.0, h), p(0.0, lift))?);
+        edges.push(Shape::arc3(p(0.0, lift), p(w - rc * mid.cos(), rc - rc * mid.sin()), p(w, 0.0))?);
+        if m > 1e-9 {
+            edges.push(Shape::line(p(w, 0.0), p(rho + m, 0.0))?);
+        }
+    }
+    let refs: Vec<&Shape> = edges.iter().collect();
+    let mut swept = Shape::face(&Shape::wire(&refs)?)?.revolve(c, Z, angle)?;
+    if swept.signed_volume()? < 0.0 {
+        swept = swept.reversed()?;
+    }
+    // Pappus: the revolved section's moment about the centre times the angle.
+    let moment = |x_in: &dyn Fn(f64) -> f64, lo: f64, hi: f64| {
+        let steps = 400;
+        let dp = (hi - lo) / steps as f64;
+        let mut sum = 0.0;
+        for i in 0..=steps {
+            let p = lo + i as f64 * dp;
+            let s = rc * p.sin();
+            let (outer, inner) = (rho + m + s, x_in(s));
+            let weight = if i == 0 || i == steps { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
+            sum += weight * 0.5 * (outer * outer - inner * inner) * rc * p.sin();
+        }
+        sum * dp / 3.0
+    };
+    let inner = |s: f64| (rho - m - s).max(0.0);
+    let reach = ((rho - m) / rc).clamp(0.0, 1.0).asin();
+    let upper = (rho + r).powi(2) - (rho - r).max(0.0).powi(2);
+    let expected = angle.abs().to_radians()
+        * (0.5 * (h - rc) * upper + moment(&inner, 0.0, reach) + moment(&inner, reach, PI / 2.0));
+    let found = swept.volume()?;
+    if !swept.is_valid() || (found - expected).abs() > (expected * 1e-7).max(1e-7) {
+        return Err(format!("invalid bull-nose arc sweep ({found} mm3 against {expected})"));
+    }
+    Ok(vec![swept, bull_nose(a, r, rc, h)?, bull_nose(b, r, rc, h)?])
+}
+
+fn corner_radius(tool: &Value, r: f64) -> f64 {
+    if tool["shape"] == "flat" {
+        tool.get("corner_radius_mm").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, r)
+    } else {
+        0.0
+    }
+}
+
 fn cutter(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<Shape>> {
     let r = num(&tool["radius_mm"], "tool radius")?;
     let h = num(&tool["flute_mm"], "flute length")?;
     let d = sub(b, a);
+    let rc = corner_radius(tool, r);
+    if rc > EPS {
+        let rc = if rc >= r - 1e-6 { r } else { rc };
+        if rc == r && !arc {
+            // A corner as large as the radius is a ball end.
+            return ball_sweep(a, b, r, h);
+        }
+        if h <= rc + EPS {
+            return Err("bull-nose sweep requires a flute length above the corner radius".into());
+        }
+        if arc {
+            return bull_arc_sweep(a, b, &floats(&tool["arc_center"])?, r, rc, h);
+        }
+        return bull_sweep(a, b, r, rc, h);
+    }
     if arc {
         return arc_sweep(a, b, &floats(&tool["arc_center"])?, r, h);
     }
@@ -308,25 +659,7 @@ fn cutter(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<Shape>> {
             }
             return Ok(solids);
         }
-        "ball" => {
-            if h < 2.0 * r {
-                return Err("ball sweep requires effective flute length at least the ball diameter".into());
-            }
-            let u = add(a, mul(Z, r));
-            let v = add(b, mul(Z, r));
-            if length(d) < BALL_SHORT_MM {
-                // Two ball spheres a fraction of a micron apart make Booleans fail. Below the NC
-                // resolution one ball and shank, larger by the move length, cover the sweep.
-                let low = if u[2] <= v[2] { u } else { v };
-                let grown = r + length(d);
-                return Ok(vec![Shape::sphere(grown, low)?, Shape::cylinder(grown, h - r + d[2].abs(), low, Z)?]);
-            }
-            let mut solids = flat_sweep(u, v, r, h - r)?;
-            solids.push(Shape::sphere(r, u)?);
-            solids.push(Shape::sphere(r, v)?);
-            solids.push(Shape::cylinder(r, length(d), u, d)?);
-            return Ok(solids);
-        }
+        "ball" => return ball_sweep(a, b, r, h),
         _ => {}
     }
     if d[0].hypot(d[1]) > EPS {
@@ -847,34 +1180,113 @@ fn rotary_sweeps(
     Ok(Rotary { inner, outer, error, count: completed, allowance: allowance.max(0.0) })
 }
 
-fn checked_cut(stock: &Shape, tools: &[&Shape], before: f64, volume_tolerance: f64) -> Option<Shape> {
-    let result = stock.cut(tools).ok()?;
+fn checked_cut(
+    stock: &Shape, tools: &[&Shape], before: f64, volume_tolerance: f64, fuzzy: Option<f64>, probe: &[V],
+) -> Option<Shape> {
+    let result = match fuzzy {
+        Some(f) => stock.cut_fuzzy(tools, f),
+        None => stock.cut(tools),
+    }
+    .ok()?;
     let after = result.volume().ok()?;
     // A difference removes at most the tools' combined volume. Coincident seams (a cutter
     // starting tangent to an earlier cut's wall) can make OCCT drop the whole stock instead; that
     // result counts as failed, so the caller retries the operands or cuts the blank afresh.
     let reach: f64 = tools.iter().map(|t| t.volume().unwrap_or(f64::INFINITY)).sum();
-    (result.is_valid() && after <= before + volume_tolerance && before - after <= reach + volume_tolerance).then_some(result)
+    (result.is_valid()
+        && after <= before + volume_tolerance
+        && before - after <= reach + volume_tolerance
+        && cleared(&result, probe))
+    .then_some(result)
+}
+
+/// Whether no probe point, each well inside the tools, is left inside the stock: a grazing
+/// contact can make the kernel return the stock nearly unchanged without any other sign.
+fn cleared(stock: &Shape, probe: &[V]) -> bool {
+    probe.iter().all(|p| stock.is_inside(*p, 1e-6, false) == Ok(false))
+}
+
+/// Points well inside a corner-radius cutter's sweep, on the axis and at 70% of the radius,
+/// from just above the tip up the flutes, at five places along the move; empty for other
+/// cutters.
+fn sweep_probe(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<V>> {
+    let r = num(&tool["radius_mm"], "tool radius")?;
+    let h = num(&tool["flute_mm"], "flute length")?;
+    let rc = corner_radius(tool, r);
+    if rc <= EPS {
+        return Ok(Vec::new());
+    }
+    let at = |t: f64| -> R<V> {
+        if arc {
+            let c = floats(&tool["arc_center"])?;
+            let (u, v) = ([a[0] - c[0], a[1] - c[1]], [b[0] - c[0], b[1] - c[1]]);
+            let angle = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]) * t;
+            let (sn, cs) = angle.sin_cos();
+            Ok([c[0] + u[0] * cs - u[1] * sn, c[1] + u[0] * sn + u[1] * cs, a[2]])
+        } else {
+            Ok(add(a, mul(sub(b, a), t)))
+        }
+    };
+    let m = r - rc;
+    let low = 0.4 * rc;
+    let reach = m + (rc * rc - (rc - low) * (rc - low)).sqrt();
+    // Just above the tip, so that a shallow cut is probed too.
+    let skim = 1e-3_f64.min(0.1 * rc);
+    let mut out = Vec::new();
+    for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        let p = at(t)?;
+        for z in [skim, 0.5 * rc, 0.5 * (rc + h)] {
+            out.push(add(p, mul(Z, z)));
+        }
+        for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+            out.push(add(p, [0.7 * m * dx, 0.7 * m * dy, skim]));
+            out.push(add(p, [0.7 * reach * dx, 0.7 * reach * dy, low]));
+            out.push(add(p, [0.7 * r * dx, 0.7 * r * dy, rc]));
+        }
+    }
+    Ok(out)
 }
 
 /// The stock minus the tools, or None when no valid Boolean result was found.
-fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_tolerance: f64) -> Option<Shared> {
+fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_tolerance: f64, probe: &[V]) -> Option<Shared> {
     if tools.is_empty() {
         return Some(stock.clone());
     }
     let refs: Vec<&Shape> = tools.iter().map(|t| &**t).collect();
-    let result = checked_cut(stock, &refs, before, volume_tolerance);
-    if result.is_some() || tools.len() == 1 {
-        return result.map(Rc::new);
+    // A swept band grazing an earlier cutter surface along a curve (a bull-nose ramp after a
+    // plunge) defeats the exact intersection; a fuzzy cut within the kernel's linear tolerance
+    // is the last resort.
+    for fuzzy in [None, Some(FUZZY_MM)] {
+        if let Some(result) = checked_cut(stock, &refs, before, volume_tolerance, fuzzy, probe) {
+            return Some(Rc::new(result));
+        }
+        if tools.len() == 1 {
+            continue;
+        }
+        // The difference by a union also equals the sequence of differences. Retry one operand
+        // at a time if their mutual seams made the batch fail.
+        let mut current = stock.clone();
+        let mut done = true;
+        for tool in tools {
+            let Some(before) = current.volume().ok() else {
+                done = false;
+                break;
+            };
+            // Probe points belong to the whole batch; only the last operand's result is checked.
+            let last = std::ptr::eq(tool, tools.last().unwrap());
+            match checked_cut(&current, &[&**tool], before, volume_tolerance, fuzzy, if last { probe } else { &[] }) {
+                Some(next) => current = Rc::new(next),
+                None => {
+                    done = false;
+                    break;
+                }
+            }
+        }
+        if done {
+            return Some(current);
+        }
     }
-    // The difference by a union also equals the sequence of differences. Retry one operand
-    // at a time if their mutual seams made the batch fail.
-    let mut stock = stock.clone();
-    for tool in tools {
-        let before = stock.volume().ok()?;
-        stock = Rc::new(checked_cut(&stock, &[&**tool], before, volume_tolerance)?);
-    }
-    Some(stock)
+    None
 }
 
 fn shared(shapes: Vec<Shape>) -> Vec<Shared> {
@@ -947,6 +1359,7 @@ fn run_inner(d: &Value) -> R<Value> {
     let mut owners: Vec<i64> = vec![-1; stock.count(Kind::Face)];
     let mut contacts: Vec<Value> = Vec::new();
     let mut prior_sweeps: Vec<Shared> = Vec::new();
+    let mut tangency_offset: f64 = 0.0;
     let mut outer_batches: Vec<Vec<Shared>> = Vec::new();
     let mut shell_volume = 0.0;
     let mut error: f64 = 0.0;
@@ -961,8 +1374,9 @@ fn run_inner(d: &Value) -> R<Value> {
         let h = num(&tool["flute_mm"], "flute length")?;
         let rotary = seg.a.len() == 5;
         let before = volume(&stock)?;
-        let tools: Vec<Shared>;
+        let mut tools: Vec<Shared>;
         let mut next_stock;
+        let mut probe: Vec<V> = Vec::new();
         if rotary {
             let axes = &d["rotary_axes"][seg.n as usize];
             let sweep = |extra: f64| {
@@ -970,7 +1384,7 @@ fn run_inner(d: &Value) -> R<Value> {
             };
             let mut found = sweep(0.0)?;
             let mut inner = shared(std::mem::take(&mut found.inner));
-            next_stock = incremental_cut(&stock, &inner, before, volume_tolerance);
+            next_stock = incremental_cut(&stock, &inner, before, volume_tolerance, &[]);
             if next_stock.is_none() && found.error + 1e-7 < sweep_mm {
                 // Move the two envelopes away from coincident seams while staying within the
                 // requested spatial error budget.
@@ -978,7 +1392,7 @@ fn run_inner(d: &Value) -> R<Value> {
                 for share in [0.25, 0.5, 0.9] {
                     found = sweep(spare * share)?;
                     inner = shared(std::mem::take(&mut found.inner));
-                    next_stock = incremental_cut(&stock, &inner, before, volume_tolerance);
+                    next_stock = incremental_cut(&stock, &inner, before, volume_tolerance, &[]);
                     if next_stock.is_some() {
                         break;
                     }
@@ -1005,18 +1419,52 @@ fn run_inner(d: &Value) -> R<Value> {
             ends.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
             let key = json!([
                 tool["shape"], r, h, tool["angle_deg"], tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
-                tool.get("sections"), if arc { tool["arc_center"].clone() } else { json!([]) }, frame, ends
+                tool.get("sections"), corner_radius(tool, r), if arc { tool["arc_center"].clone() } else { json!([]) }, frame, ends
             ])
             .to_string();
             if !visited.insert(key) {
                 continue;
             }
-            let mut solids = cutter(v3(a), v3(b), tool, arc)?;
-            if let Some(m) = matrix {
-                solids = solids.iter().map(|s| s.transformed(&m.flat())).collect::<R<_>>()?;
-            }
+            let place = |mut solids: Vec<Shape>, mut points: Vec<V>| -> R<(Vec<Shape>, Vec<V>)> {
+                if let Some(m) = &matrix {
+                    let f = m.flat();
+                    solids = solids.iter().map(|s| s.transformed(&f)).collect::<R<_>>()?;
+                    for p in &mut points {
+                        *p = [
+                            f[0] * p[0] + f[1] * p[1] + f[2] * p[2] + f[3],
+                            f[4] * p[0] + f[5] * p[1] + f[6] * p[2] + f[7],
+                            f[8] * p[0] + f[9] * p[1] + f[10] * p[2] + f[11],
+                        ];
+                    }
+                }
+                Ok((solids, points))
+            };
+            let (solids, points) = place(cutter(v3(a), v3(b), tool, arc)?, sweep_probe(v3(a), v3(b), tool, arc)?)?;
             tools = shared(solids);
-            next_stock = incremental_cut(&stock, &tools, before, volume_tolerance);
+            probe = points;
+            next_stock = incremental_cut(&stock, &tools, before, volume_tolerance, &probe);
+            let rc = corner_radius(tool, r);
+            if next_stock.is_none() && rc > EPS && rc < r - 1e-6 {
+                // A corner-radius sweep starting on the torus an earlier sweep left is tangent to
+                // it along a curve, which the exact intersection cannot split. The offset solid
+                // of the cutter, a fraction of a micrometre larger, moves off that surface.
+                for grow in TANGENCY_OFFSET_MM {
+                    let mut wider = tool.clone();
+                    wider["radius_mm"] = json!(r + grow);
+                    wider["corner_radius_mm"] = json!(rc + grow);
+                    wider["flute_mm"] = json!(h + 2.0 * grow);
+                    let down = |p: &[f64]| add(v3(p), mul(Z, -grow));
+                    let Ok(solids) = cutter(down(a), down(b), &wider, arc) else { continue };
+                    let (solids, _) = place(solids, Vec::new())?;
+                    let wider = shared(solids);
+                    next_stock = incremental_cut(&stock, &wider, before, volume_tolerance, &probe);
+                    if next_stock.is_some() {
+                        tools = wider;
+                        tangency_offset = tangency_offset.max(grow);
+                        break;
+                    }
+                }
+            }
         }
         if tools.is_empty() {
             continue;
@@ -1027,7 +1475,14 @@ fn run_inner(d: &Value) -> R<Value> {
                 // Coincident seams can invalidate an incremental cut. Splitting the original
                 // blank against all sweeps gives the same set difference.
                 let all: Vec<&Shape> = prior_sweeps.iter().chain(&tools).map(|t| &**t).collect();
-                Rc::new(blank.cut(&all).map_err(|e| format!("{e} at trace step {}", seg.idx))?)
+                let recut = blank.cut(&all).map_err(|e| format!("{e} at trace step {}", seg.idx))?;
+                if !cleared(&recut, &probe) {
+                    return Err(format!(
+                        "the Boolean kernel did not cut the corner-radius cutter's sweep at trace step {}; use voxel or height-grid replay",
+                        seg.idx as i64
+                    ));
+                }
+                Rc::new(recut)
             }
         };
         if !next.is_valid() {
@@ -1066,7 +1521,12 @@ fn run_inner(d: &Value) -> R<Value> {
             if old.is_none() {
                 // A cut may trim an older face without changing its supporting surface.
                 if let Some(bounds) = f.bounds() {
-                    let area = f.area()?;
+                    // A sliver left where a cut grazed an earlier face may have no computable
+                    // area; it keeps the current operation's colour.
+                    let Ok(area) = f.area() else {
+                        next_owners.push(owner);
+                        continue;
+                    };
                     for (i, box_) in &colored {
                         if box_.is_some_and(|b| intersect(&b, &bounds))
                             && f.common(&previous[*i]).and_then(|c| c.area()).is_ok_and(|a| a >= area * (1.0 - 1e-7))
@@ -1117,6 +1577,10 @@ fn run_inner(d: &Value) -> R<Value> {
     result.insert("target_status".into(), json!(state));
     result.insert("display_mm".into(), d["display_mm"].clone());
     result.insert("faces".into(), json!(faces));
+    if tangency_offset > 0.0 {
+        // The largest outward offset any sweep needed: the stock is exact to this distance.
+        result.insert("tangency_offset_mm".into(), json!(tangency_offset));
+    }
     let mut bound_stock = stock.clone();
     let mut extra_volume = 0.0;
     if subdivisions > 0 || desc.rows.iter().any(|r| r.a.len() == 5) {
@@ -1128,7 +1592,7 @@ fn run_inner(d: &Value) -> R<Value> {
             for batch in &outer_batches {
                 let Some(current) = candidate.as_ref() else { break };
                 let before = volume(current)?;
-                candidate = incremental_cut(current, batch, before, volume_tolerance);
+                candidate = incremental_cut(current, batch, before, volume_tolerance, &[]);
                 if candidate.as_ref().is_none_or(|s| solids_of(s) == 0) {
                     break;
                 }
