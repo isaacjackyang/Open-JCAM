@@ -819,7 +819,7 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 - 通孔管件（Ø40 × 40、Ø20 通孔含 1 mm 倒角）：判定通孔、內外輪廓相符，加入 Ø19 鑽頭與 d14 搪孔刀，工序為端面、粗車、精車、鑽孔、粗搪、精搪、切斷，鑽頭在切斷後仍為全直徑且在卡爪之前；模擬無碰撞、殘料 1e-3 mm 內。
 - 盲孔杯件（Ø36、Ø22 沉孔 10 mm、Ø12 孔 10 mm 加 118° 鑽尖，主軸沿 y）：開口端為正面（雖為較大端），選 Ø12 鑽頭、鑽尖落在圖面鑽尖、精搪停在 z −10；模擬無碰撞。
 - 倒勾槽拒絕並指出 z −10；方塊回報繞軸頂點過少；STL 未給單位、錯誤的軸名皆拒絕。
-- 內建 Open CASCADE 時：`examples/lathe-shaft.step`（由同一輪廓迴轉產生）的輪廓與圖面相差 1e-9，bulge 為精確值，模擬圖面體積相差 1e-9；STEP 給 STL 單位時拒絕。原生引擎單元測試把階梯軸頭尾反轉並平移後寫成 STEP 再讀回，輪廓、長度、最大直徑、正面方向與端面中心皆正確。
+- 內建 Open CASCADE 時：`examples/lathe-shaft.step`（由同一輪廓迴轉產生）的輪廓與圖面相差 1e-9，bulge 為精確值，模擬圖面體積相差 1e-9；STEP 給 STL 單位時拒絕。原生引擎單元測試把階梯軸實體頭尾反轉並平移後擷取，輪廓、長度、最大直徑、正面方向與端面中心皆正確。
 - MCP：`import_lathe` 由 base64 STL 建立工作，接著 `plan_toolpath`、`simulate`、FANUC `postprocess`（含回讀）、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc` 皆讀回與刀路一致；`lathe_schema` 與 `open-jcam lathe-schema` 相同。
 
 [匯入測試](../rust/tests/lathe_import.rs)

@@ -74,8 +74,13 @@ pub fn profile_bytes(data: &[u8], name: &str, format: Format, unit: Option<&str>
 
 #[cfg(feature = "occt")]
 fn cad_profile(path: &Path, iges: bool, o: &Options, source: Value) -> Result<Value> {
-    let shape = crate::brep::Shape::read(path, iges)?;
-    let (axis, elements, warnings) = meridian(&shape, o.axis)?;
+    shape_profile(&crate::brep::Shape::read(path, iges)?, o, source)
+}
+
+/// The profile document of a solid.
+#[cfg(feature = "occt")]
+fn shape_profile(shape: &crate::brep::Shape, o: &Options, source: Value) -> Result<Value> {
+    let (axis, elements, warnings) = meridian(shape, o.axis)?;
     let mut out = extract::outline(&elements, o.front, NODE_TOL)?;
     out.warnings.splice(0..0, warnings);
     Ok(extract::report(&out, &axis, source, NODE_TOL, 6))
@@ -338,14 +343,13 @@ mod tests {
     }
 
     #[test]
-    fn a_step_shaft_gives_back_its_drawn_profile() {
-        let folder = scratch().unwrap();
-        let file = folder.0.join("shaft.step");
-        // Turned end for end and moved off the origin: the front is still found.
+    fn a_solid_shaft_gives_back_its_drawn_profile() {
+        // Turned end for end and moved off the origin: the front is still found. (Reading the
+        // STEP file is covered by the lathe_import tests; writing one in a test process can crash
+        // Open CASCADE's exchange session at exit.)
         let part = shaft().rotated([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 180.0).unwrap().translated([5.0, -3.0, 20.0]).unwrap();
-        part.write_step(&file).unwrap();
         let o = Options { axis: None, front: Front::Auto, tolerance: 0.002 };
-        let p = profile_path(&file, "shaft.step", Format::Step, None, &o).unwrap();
+        let p = shape_profile(&part, &o, json!({"name": "shaft", "format": "step"})).unwrap();
         let job: Value = serde_json::from_str(extract::TEMPLATE).unwrap();
         assert_eq!(p["bore"], "none");
         assert_eq!(p["length_mm"], json!(50.0));
