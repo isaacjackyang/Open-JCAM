@@ -2,7 +2,7 @@
 //! of `axiscam.step_import.sample_native`, `axiscam/step_reader.py`'s `sample_face` and its
 //! helpers, and `axiscam/ac_kinematics.py`'s virtual-table travel.
 
-use crate::brep::{Kind, Shape, V};
+use crate::brep::{Classifier, DistanceTo, Kind, Shape, V};
 use axiscam::methods::{progress_span, report_progress};
 use serde_json::{json, Map, Value};
 use std::cmp::Ordering;
@@ -1009,8 +1009,10 @@ enum Phase {
 
 struct Cavity<'a> {
     o: &'a Options,
-    model: &'a Shape,
-    solids: Vec<Shape>,
+    /// One classifier per solid of the model, loaded once for every clearance query.
+    solids: Vec<Classifier>,
+    /// Distances to the model, which keep its sub-shapes and boxes between queries.
+    to_model: DistanceTo,
     r: f64,
     end: f64,
     tool: ToolAssembly,
@@ -1064,7 +1066,7 @@ impl Cavity<'_> {
                 return Ok(0.0);
             }
         }
-        Ok(region.distance(self.model)? - flattening)
+        Ok(self.to_model.from(&region)? - flattening)
     }
 
     fn has_gap(&mut self, points: [V; 3], required: f64) -> R<bool> {
@@ -1504,8 +1506,8 @@ fn check_cavity_access(model: &Shape, rows: Vec<Vec<Contact>>, o: &Options, clea
     }
     let mut cavity = Cavity {
         o,
-        model,
-        solids: model.subshapes(Kind::Solid)?,
+        solids: model.subshapes(Kind::Solid)?.iter().map(Shape::classifier).collect::<Result<_, _>>()?,
+        to_model: model.distance_to()?,
         r,
         end: tool.stickout,
         tool,
@@ -1662,7 +1664,8 @@ fn rest_axial_clearance(model: &Shape, rows: &[Vec<Contact>], o: &Options, corne
     let allowance = o.allow + o.chord + o.nc_margin;
     let margin = o.nc_margin + 1e-7;
     let holder = tool.holder_diameter / 2.0;
-    let solids = model.subshapes(Kind::Solid)?;
+    let solids = model.subshapes(Kind::Solid)?.iter().map(Shape::classifier).collect::<Result<Vec<_>, _>>()?;
+    let to_model = model.distance_to()?;
     let bounds = corner_bounds(corners);
     let bands = [(r, r), (tool.stickout, holder)];
     // Sample longer jobs across their full length while capping the OCCT work.
@@ -1690,7 +1693,7 @@ fn rest_axial_clearance(model: &Shape, rows: &[Vec<Contact>], o: &Options, corne
                         break;
                     }
                 }
-                if inside || Shape::line(a, b)?.distance(model)? < radius + margin {
+                if inside || to_model.from(&Shape::line(a, b)?)? < radius + margin {
                     ok = false;
                     break;
                 }

@@ -856,6 +856,32 @@ int ojc_is_inside_many(std::uint64_t id, const double* p, int n, double toleranc
     }, -1.0));
 }
 
+// A solid classifier built once for many is_inside queries, as ojc_is_inside_many keeps it for
+// one batch: loading it explores every face of the solid, which costs far more than a query
+// (and most on Windows, where those allocations are slow). Null on error; one thread at a time.
+void* ojc_classifier(std::uint64_t id) {
+    try {
+        return new BRepClass3d_SolidClassifier(get(id));
+    } catch (const Standard_Failure& e) {
+        last_error = std::string("Open CASCADE: ") + (e.GetMessageString() ? e.GetMessageString() : "failure");
+    } catch (const std::exception& e) {
+        last_error = e.what();
+    } catch (...) {
+        last_error = "Open CASCADE failed";
+    }
+    return nullptr;
+}
+
+int ojc_classify(void* classifier, const double* p, double tolerance, int check_face) {
+    return static_cast<int>(guarded_value([&] {
+        auto* c = static_cast<BRepClass3d_SolidClassifier*>(classifier);
+        c->Perform(pnt(p), tolerance);
+        return (c->State() == TopAbs_IN || (check_face && c->IsOnAFace())) ? 1.0 : 0.0;
+    }, -1.0));
+}
+
+void ojc_classifier_free(void* classifier) { delete static_cast<BRepClass3d_SolidClassifier*>(classifier); }
+
 // Whether the surface parameter (u, v) lies inside or on the trimming boundary of a face.
 int ojc_face_contains(std::uint64_t id, double u, double v, double tolerance) {
     return static_cast<int>(guarded_value([&] {
@@ -863,6 +889,37 @@ int ojc_face_contains(std::uint64_t id, double u, double v, double tolerance) {
         return (c.State() == TopAbs_IN || c.State() == TopAbs_ON) ? 1.0 : 0.0;
     }, -1.0));
 }
+
+// Distances from many shapes to one fixed shape: the fixed shape's sub-shape maps and bounding
+// boxes are built at the first query and kept, where ojc_distance rebuilds them each call.
+// Null on error; one thread at a time.
+void* ojc_distance_to(std::uint64_t to) {
+    try {
+        auto* d = new BRepExtrema_DistShapeShape();
+        d->LoadS2(get(to));
+        return d;
+    } catch (const Standard_Failure& e) {
+        last_error = std::string("Open CASCADE: ") + (e.GetMessageString() ? e.GetMessageString() : "failure");
+    } catch (const std::exception& e) {
+        last_error = e.what();
+    } catch (...) {
+        last_error = "Open CASCADE failed";
+    }
+    return nullptr;
+}
+
+// The same value as ojc_distance(from, to); -1 on error.
+double ojc_distance_from(void* query, std::uint64_t from) {
+    return guarded_value([&] {
+        auto* d = static_cast<BRepExtrema_DistShapeShape*>(query);
+        d->LoadS1(get(from));
+        d->Perform();
+        if (!d->IsDone()) throw std::runtime_error("BRepExtrema_DistShapeShape failed");
+        return d->Value();
+    }, -1.0);
+}
+
+void ojc_distance_free(void* query) { delete static_cast<BRepExtrema_DistShapeShape*>(query); }
 
 // The minimum distance between two shapes, as FreeCAD's distToShape()[0]; -1 on error.
 double ojc_distance(std::uint64_t a, std::uint64_t b) {

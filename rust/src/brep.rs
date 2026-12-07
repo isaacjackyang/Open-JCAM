@@ -69,6 +69,12 @@ extern "C" {
     fn ojc_child(id: u64, i: i32) -> u64;
     fn ojc_is_inside(id: u64, p: *const f64, tolerance: f64, check_face: i32) -> i32;
     fn ojc_is_inside_many(id: u64, p: *const f64, n: i32, tolerance: f64, check_face: i32, out: *mut i32) -> i32;
+    fn ojc_classifier(id: u64) -> *mut std::ffi::c_void;
+    fn ojc_classify(classifier: *mut std::ffi::c_void, p: *const f64, tolerance: f64, check_face: i32) -> i32;
+    fn ojc_classifier_free(classifier: *mut std::ffi::c_void);
+    fn ojc_distance_to(to: u64) -> *mut std::ffi::c_void;
+    fn ojc_distance_from(query: *mut std::ffi::c_void, from: u64) -> f64;
+    fn ojc_distance_free(query: *mut std::ffi::c_void);
     fn ojc_distance(a: u64, b: u64) -> f64;
     fn ojc_face_contains(id: u64, u: f64, v: f64, tolerance: f64) -> i32;
     fn ojc_edge_range(id: u64, out: *mut f64) -> i32;
@@ -106,6 +112,39 @@ pub struct Shape(u64);
 impl Drop for Shape {
     fn drop(&mut self) {
         unsafe { ojc_release(self.0) }
+    }
+}
+
+/// A solid classifier that keeps its explored faces between queries (not shared across threads).
+pub struct Classifier(*mut std::ffi::c_void);
+
+impl Drop for Classifier {
+    fn drop(&mut self) {
+        unsafe { ojc_classifier_free(self.0) }
+    }
+}
+
+impl Classifier {
+    /// The same answer as Shape::is_inside on the solid it was built from.
+    pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
+        Ok(status(unsafe { ojc_classify(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
+    }
+}
+
+/// Distances to one fixed shape (not shared across threads).
+pub struct DistanceTo(*mut std::ffi::c_void);
+
+impl Drop for DistanceTo {
+    fn drop(&mut self) {
+        unsafe { ojc_distance_free(self.0) }
+    }
+}
+
+impl DistanceTo {
+    /// The same value as from.distance(fixed shape).
+    pub fn from(&self, from: &Shape) -> Result<f64> {
+        let d = unsafe { ojc_distance_from(self.0, from.0) };
+        if d < 0.0 { Err(error()) } else { Ok(d) }
     }
 }
 
@@ -386,6 +425,11 @@ impl Shape {
     pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
         Ok(status(unsafe { ojc_is_inside(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
     }
+    /// A classifier loaded once, for is_inside queries spread over a computation.
+    pub fn classifier(&self) -> Result<Classifier> {
+        let c = unsafe { ojc_classifier(self.0) };
+        if c.is_null() { Err(error()) } else { Ok(Classifier(c)) }
+    }
     /// is_inside for each point, with one classifier for the whole batch.
     pub fn inside_many(&self, points: &[V], tolerance: f64, check_face: bool) -> Result<Vec<bool>> {
         if points.is_empty() {
@@ -401,6 +445,11 @@ impl Shape {
     /// Whether the surface parameter (u, v) of a face lies inside or on its trimming boundary.
     pub fn face_contains(&self, u: f64, v: f64, tolerance: f64) -> Result<bool> {
         Ok(status(unsafe { ojc_face_contains(self.0, u, v, tolerance) })? == 1)
+    }
+    /// Distances from many shapes to this one, keeping this shape's prepared data between them.
+    pub fn distance_to(&self) -> Result<DistanceTo> {
+        let d = unsafe { ojc_distance_to(self.0) };
+        if d.is_null() { Err(error()) } else { Ok(DistanceTo(d)) }
     }
     /// FreeCAD's distToShape(other)[0].
     pub fn distance(&self, other: &Shape) -> Result<f64> {
