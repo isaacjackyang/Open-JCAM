@@ -250,8 +250,27 @@ section.panel>article{max-width:1180px;margin:0 auto;min-height:0}
 .ws-menu h4{margin:6px 8px 2px;font-size:11px;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
 .ws-menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
 /* Project pages: a project bar, then tree | viewport | properties filling the panel */
-body[data-page="11"] section.panel,body[data-page="12"] section.panel{overflow:hidden;padding:8px 10px}
-body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article{max-width:none;height:100%;display:flex;flex-direction:column;padding:0;border:0;background:none;min-height:0}
+body[data-page="11"] section.panel,body[data-page="12"] section.panel,body[data-page="14"] section.panel{overflow:hidden;padding:8px 10px}
+body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article,body[data-page="14"] section.panel>article{max-width:none;height:100%;display:flex;flex-direction:column;padding:0;border:0;background:none;min-height:0}
+/* Lathe: section view, playback and results | operations, tools, stock and NC */
+.lathe-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:8px}
+.lathe-stage{display:flex;flex-direction:column;min-height:0;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.lathe-view{position:relative;flex:1;min-height:240px;background:#1e2b2c;border-radius:6px;overflow:hidden}
+.lathe-view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.lathe-hint{position:absolute;right:8px;bottom:6px;color:#9fb0b4;font-size:11px;pointer-events:none}
+.lathe-track{flex:none;margin:6px 0 2px;flex-wrap:nowrap}.lathe-track button{padding:3px 10px;min-height:27px;font-size:12.5px}
+.lathe-track output{min-width:0;flex:none;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.lathe-stats{flex:none;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:4px 0}.lathe-stats .tile{padding:5px 8px;font-size:12px}.lathe-stats strong{font-size:13px}
+.lathe-notes{flex:none;margin:2px 0;padding-left:18px;font-size:12px;color:#7a3b1d;max-height:96px;overflow:auto}
+.lathe-inspector{min-height:0;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.lathe-tabs{display:flex;gap:4px;margin:0 0 8px;flex-wrap:wrap}.lathe-tabs button{padding:3px 10px;min-height:27px;font-size:12.5px}.lathe-tabs button[aria-pressed=true]{background:#deeadc;border-color:#356a49;font-weight:700}
+.lathe-list{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}.lathe-row{display:flex;gap:2px}.lathe-row button{padding:2px 7px;min-height:26px;font-size:12.5px}
+.lathe-row .lathe-pick{flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.lathe-pick[aria-current=true]{background:#deeadc;border-color:#356a49;font-weight:700}
+.lathe-add{margin:4px 0 8px;flex-wrap:wrap}.lathe-add button,.lathe-add select{padding:3px 9px;min-height:27px;font-size:12.5px;width:auto}
+.lathe-form{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}.lathe-form label{font-size:12px;font-weight:600;min-width:0}.lathe-form input,.lathe-form select{min-height:28px;padding:3px 6px;margin-top:2px;font-size:12.5px}
+.lathe-subhead{font-size:13px;margin:10px 0 4px}.lathe-caption{font-size:12px}
+.lathe-profile,.lathe-nc{font:12px/1.4 monospace;margin:4px 0;resize:vertical}
+.lathe-check{border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:6px 0;font-size:12.5px}.lathe-check.ok{background:#eef7e6}.lathe-check.bad{background:#fbece8}.lathe-check p{margin:2px 0;font-size:12px}
 #content>.project-head{flex:none;margin:0 0 8px;padding:6px 10px;background:#fff}
 #content>.project-head .project-head-row{align-items:center;flex-wrap:nowrap}
 #content>.project-head .project-head-row>div:first-child{display:flex;align-items:baseline;gap:10px;min-width:0}
@@ -319,8 +338,8 @@ body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,
 .project-tools th{color:var(--muted);font-weight:600}
 @media(max-width:1000px),(max-height:560px){body{overflow:auto;height:auto}main{display:block}section.panel{overflow:visible!important}
 @media(max-width:1000px){header{flex-wrap:wrap;padding:4px 10px}header>.row{flex-wrap:wrap}.ws-bar{order:3;flex-basis:100%;overflow-x:auto}#content>.project-head .project-head-row,#content>.project-head .row{flex-wrap:wrap}fieldset{min-width:0}}
-body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article{height:auto}
-body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.project-layout{display:block}
+body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article,body[data-page="14"] section.panel>article{height:auto}
+body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.project-layout,.lathe-layout{display:block}.lathe-view{height:55vh}
 .cad-layout>*,.project-layout>*{margin-bottom:8px}.cad-layout>.cad-stage{height:70vh}}
 </style></head><body>
 <header><div class="brand">Open-<i>JCAM</i><small>加工工作台</small></div><div id="workspace" role="navigation" aria-label="工作區"></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟模型或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,.stl,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>

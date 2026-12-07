@@ -2,7 +2,7 @@ const byId = id => document.getElementById(id);
 const S = CAM_SCHEMA, machines = S['x-machines'], posts = S['x-posts'], modes = S['x-operations'];
 const fields = S.properties.options.properties;
 const nodes = {machine:byId('machine'),post:byId('post'),operation:byId('op')};
-const titles = ['裝夾概覽','加工選項','刀庫與刀具','機台 M 碼','後處理與驗證','加工模擬','多軸運動','車銑交接','曲面精加工','曲面五軸','工法庫','零件專案','STEP / IGES 模型','機台設定檔'];
+const titles = ['裝夾概覽','加工選項','刀庫與刀具','機台 M 碼','後處理與驗證','加工模擬','多軸運動','車銑交接','曲面精加工','曲面五軸','工法庫','零件專案','STEP / IGES 模型','機台設定檔','車床'];
 const fieldNames = {holder_diameter_mm:'刀柄外徑 mm',holder_length_mm:'刀柄長度 mm',holder_chamfer_mm:'刀柄前端導角軸向長度 mm',holder_chamfer_angle_deg:'導角與刀軸夾角 °',id:'刀具實例 ID',type:'刀具類型',slot:'實體刀位',diameter_mm:'刀徑／刀桿外徑 (mm)',overhang_mm:'伸出量 (mm)',offset:'補正號',remaining_min:'剩餘壽命 (min)',sister:'姊妹刀群組',action:'動作識別碼（英文小寫）',code:'機台 M 碼',purpose:'用途',phase:'允許的起始狀態',completion:'完成條件',signal:'完成信號名稱',mutex:'互斥資源群組'};
 const words = {endmill:'平刀',ballmill:'球刀',drill:'鑽頭',turn_insert:'車刀片組件',live_axial:'軸向動力刀',live_radial:'徑向動力刀',idle:'待機',turning:'主軸車削',c_indexed:'C 軸定位完成',c_interp:'C 軸伺服插補',milling:'銑削',controller_ack:'控制器確認',signal:'等待具名信號'};
 let page=8, group='', search='', editing=null;
@@ -73,7 +73,7 @@ const navigation = [
 const workflowStages = [["setup","設定"],["tools","刀具"],["cad","工序"],["simulation","模擬"],["nc","輸出"]];
 const resourceMenu = [
   ["機台資源", [[13,"機台設定檔"],[4,"後處理與驗證"],[3,"機台 M 碼"],[2,"刀庫與刀具"],[1,"加工選項"]]],
-  ["進階工具", [[9,"曲面五軸"],[6,"多軸運動"],[7,"車銑交接"],[5,"加工模擬"],[10,"工法庫"]]],
+  ["進階工具", [[14,"車床"],[9,"曲面五軸"],[6,"多軸運動"],[7,"車銑交接"],[5,"加工模擬"],[10,"工法庫"]]],
 ];
 function currentStage() {
   if (page === 12) return cadTwinMode ? "simulation" : "cad";
@@ -161,11 +161,11 @@ function render(){
   document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
   const heading=el("h1",page===12?"CAD 加工工作區":titles[page]);content.replaceChildren(heading);
-  if(page===11||page===12)heading.className="sr-only";
+  if(page>=11&&page!==13)heading.className="sr-only";
   if(page===11||page===12){recordProjectHistory();projectToolbar(content);}
   // Project pages place the illustrated guide in their properties column.
   projectGuide=null;
-  if(page!==1){
+  if(page!==1&&page!==14){
     const guide=page===11?({nc:"post",stock:"stock",setup:"setup",tools:"holder"}[projectStage]??pageGuideKeys[page]):pageGuideKeys[page];
     if(page===11||page===12)projectGuide=settingGuide(guide);else content.append(settingGuide(guide));
   }
@@ -185,6 +185,7 @@ function render(){
     if(projectGuide)panel.append(projectGuide);
   }
   if(page===12)cadWorkspace(content);
+  if(page===14){nodes.machine.disabled=nodes.operation.disabled=nodes.post.disabled=true;lathePanel(content);}
   if(page===0)overview(content);
   if(page===1||page===4)options(content,page===4);
   if(page===2||page===3)records(content,page===2?'tools':'m_codes');
@@ -327,6 +328,7 @@ async function importWorkbenchFile(file,projectOnly=false,placement,asset){const
   if(seq!==importSequence)return;
   if(projectOnly && imported?.kind!=="part")throw Error("請選擇 .part.json 工件專案檔。");
   const isProject=Object.hasOwn(imported,'stock_mm');
+  if(imported.kind==="lathe"){openLathe(imported,file.name);note('已開啟車床工作 '+file.name);return;}
   if(imported.kind==="machine_profile"){profileDraft=structuredClone(checkProfile(imported));page=13;render();note("請確認內容後儲存機台設定檔。");return;}
   if(imported.kind==='part'){
     if(projectOnly){
