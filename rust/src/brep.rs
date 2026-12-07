@@ -66,6 +66,7 @@ extern "C" {
     fn ojc_child_count(id: u64) -> i32;
     fn ojc_child(id: u64, i: i32) -> u64;
     fn ojc_is_inside(id: u64, p: *const f64, tolerance: f64, check_face: i32) -> i32;
+    fn ojc_is_inside_many(id: u64, p: *const f64, n: i32, tolerance: f64, check_face: i32, out: *mut i32) -> i32;
     fn ojc_distance(a: u64, b: u64) -> f64;
     fn ojc_face_contains(id: u64, u: f64, v: f64, tolerance: f64) -> i32;
     fn ojc_edge_range(id: u64, out: *mut f64) -> i32;
@@ -376,6 +377,18 @@ impl Shape {
     /// FreeCAD's isInside(p, tolerance, check_face).
     pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
         Ok(status(unsafe { ojc_is_inside(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
+    }
+    /// is_inside for each point, with one classifier for the whole batch.
+    pub fn inside_many(&self, points: &[V], tolerance: f64, check_face: bool) -> Result<Vec<bool>> {
+        if points.is_empty() {
+            return Ok(Vec::new());
+        }
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        let mut out = vec![0i32; points.len()];
+        status(unsafe {
+            ojc_is_inside_many(self.0, flat.as_ptr(), points.len() as i32, tolerance, check_face as i32, out.as_mut_ptr())
+        })?;
+        Ok(out.into_iter().map(|v| v == 1).collect())
     }
     /// Whether the surface parameter (u, v) of a face lies inside or on its trimming boundary.
     pub fn face_contains(&self, u: f64, v: f64, tolerance: f64) -> Result<bool> {

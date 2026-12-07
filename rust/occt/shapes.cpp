@@ -832,6 +832,18 @@ int ojc_is_inside(std::uint64_t id, const double* p, double tolerance, int check
     }, -1.0));
 }
 
+// is_inside for n points against one solid, loading the classifier once: out[i] is 1 or 0.
+int ojc_is_inside_many(std::uint64_t id, const double* p, int n, double tolerance, int check_face, int* out) {
+    return static_cast<int>(guarded_value([&] {
+        BRepClass3d_SolidClassifier c(get(id));
+        for (int i = 0; i < n; ++i) {
+            c.Perform(pnt(p + 3 * i), tolerance);
+            out[i] = (c.State() == TopAbs_IN || (check_face && c.IsOnAFace())) ? 1 : 0;
+        }
+        return 1.0;
+    }, -1.0));
+}
+
 // Whether the surface parameter (u, v) lies inside or on the trimming boundary of a face.
 int ojc_face_contains(std::uint64_t id, double u, double v, double tolerance) {
     return static_cast<int>(guarded_value([&] {

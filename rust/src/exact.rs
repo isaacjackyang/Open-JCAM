@@ -15,7 +15,12 @@ const EPS: f64 = 1e-8;
 const BALL_SHORT_MM: f64 = 1e-3;
 // Fuzzy Boolean tolerance for operands that graze each other.
 const FUZZY_MM: f64 = 1e-6;
-// Outward offsets tried, smallest first, when a corner-radius sweep is tangent to the stock.
+// Boolean attempts in order: exact, then fuzzy within the kernel's linear tolerance.
+const EXACT: [Option<f64>; 2] = [None, Some(FUZZY_MM)];
+// The last resort when no exact attempt or outward offset gives a verified result: fuzzy
+// Booleans that treat surfaces this close as coincident. The largest used is reported.
+const LOOSE: [Option<f64>; 2] = [Some(1e-5), Some(1e-4)];
+// Outward offsets tried, smallest first, when a sweep is tangent to the stock.
 const TANGENCY_OFFSET_MM: [f64; 3] = [1e-5, 3e-5, 1e-4];
 
 fn add(a: V, b: V) -> V {
@@ -333,6 +338,18 @@ fn bull_nose(a: V, r: f64, rc: f64, h: f64) -> R<Shape> {
 fn bull_nose_volume(r: f64, rc: f64, h: f64) -> f64 {
     let m = r - rc;
     PI * r * r * (h - rc) + PI * m * m * rc + 2.0 * PI * (m + 4.0 * rc / (3.0 * PI)) * PI * rc * rc / 4.0
+}
+
+/// The volume a bull-nose cutter sweeps along a straight move: the cutter plus its shadow
+/// along the move times the length, as for any convex body.
+fn bull_sweep_volume(a: V, b: V, r: f64, rc: f64, h: f64) -> f64 {
+    if r <= EPS || h <= EPS {
+        return 0.0;
+    }
+    let d = sub(b, a);
+    let len = length(d);
+    let shadow = if len > EPS { len * bull_shadow(r, rc, h, d[0].hypot(d[1]) / len, d[2] / len) } else { 0.0 };
+    bull_nose_volume(r, rc, h) + shadow
 }
 
 /// The silhouette of the corner torus on a ramp: tan v = -k cos u for u from pi/2 to 3pi/2, in
@@ -1054,9 +1071,15 @@ fn rotary_sweeps(
 ) -> R<Rotary> {
     let r = num(&tool["radius_mm"], "tool radius")?;
     let h = num(&tool["flute_mm"], "flute length")?;
-    let ball = tool["shape"] == "ball";
+    let rc = corner_radius(tool, r);
+    // A corner as large as the radius is a ball end.
+    let ball = tool["shape"] == "ball" || (rc > EPS && rc >= r - 1e-6);
+    let bull = rc > EPS && !ball;
     if ball && h < 2.0 * r {
         return Err("ball sweep requires effective flute length at least the ball diameter".into());
+    }
+    if bull && h <= rc + EPS {
+        return Err("bull-nose sweep requires a flute length above the corner radius".into());
     }
     let mut height = if ball { h - r } else { h };
     let pivot = v3(&floats(&axes["pivot_mm"])?);
@@ -1091,7 +1114,8 @@ fn rotary_sweeps(
         if clipped <= 0.0 {
             return Ok(Rotary { inner: vec![], outer: vec![], error: 0.0, count: 0, allowance: 0.0 });
         }
-        height = height.min(clipped);
+        // A bull-nose keeps its whole corner and a little cylinder above it.
+        height = height.min(if bull { clipped.max(rc + 2.0 * tolerance) } else { clipped });
     }
     let offset = if ball { mul(Z, r) } else { ORIGIN };
     let arm = [a, b].iter().map(|q| length(sub(add(v3(q), offset), pivot))).fold(f64::NEG_INFINITY, f64::max);
@@ -1140,6 +1164,17 @@ fn rotary_sweeps(
             let v = add(local.linear(sub(p1, pivot)), pivot);
             let placement = Mat { r: rotation.r, t: sub(pivot, rotation.linear(pivot)) };
             let matrix = base.then(&placement).flat();
+            if bull {
+                let (sweeps, shell) = bull_envelopes(u, v, r, rc, height, error)?;
+                allowance += shell;
+                for (solids, found) in [&mut inner, &mut outer].into_iter().zip(sweeps) {
+                    for s in found {
+                        solids.push(s.transformed(&matrix)?);
+                    }
+                }
+                p0 = p1;
+                continue;
+            }
             allowance += cylinder_sweep_volume(u, v, r + error, height + 2.0 * error);
             allowance -= cylinder_sweep_volume(u, v, r - error, height - 2.0 * error);
             for (solids, pad) in [(&mut inner, -error), (&mut outer, error)] {
@@ -1180,8 +1215,38 @@ fn rotary_sweeps(
     Ok(Rotary { inner, outer, error, count: completed, allowance: allowance.max(0.0) })
 }
 
+/// The sweeps of a bull-nose cutter (radius `r`, corner `rc`, height `h`, tip from `u` to `v`)
+/// offset inward and outward by `e`, and the volume between them. Every point of the actual
+/// cutter lies within `e` of the straight sweep, so the outer offset, a bull-nose of radius
+/// r + e and corner rc + e from e below the tip, covers it, and the inner offset lies in it.
+/// Inward the corner shrinks to rc - e; once that is under a micrometre the inner body is
+/// taken as the cylinder of the offset by max(e, rc), which the corner no longer rounds.
+fn bull_envelopes(u: V, v: V, r: f64, rc: f64, h: f64, e: f64) -> R<([Vec<Shape>; 2], f64)> {
+    let outer = bull_sweep(sub(u, mul(Z, e)), sub(v, mul(Z, e)), r + e, rc + e, h + 2.0 * e)?;
+    let outer_volume = bull_sweep_volume(u, v, r + e, rc + e, h + 2.0 * e);
+    let mut inner = Vec::new();
+    let mut inner_volume = 0.0;
+    if rc - e >= 1e-3 {
+        let (ri, rci, hi) = (r - e, rc - e, h - 2.0 * e);
+        if hi > rci + EPS {
+            let shift = mul(Z, e);
+            inner = bull_sweep(add(u, shift), add(v, shift), ri, rci, hi)?;
+            inner_volume = bull_sweep_volume(u, v, ri, rci, hi);
+        }
+    } else {
+        let g = e.max(rc);
+        let (ri, hi) = (r - g, h - 2.0 * g);
+        if ri > EPS && hi > EPS {
+            let shift = mul(Z, g);
+            inner = vec![closed_flat_sweep(add(u, shift), add(v, shift), ri, hi)?];
+            inner_volume = cylinder_sweep_volume(u, v, ri, hi);
+        }
+    }
+    Ok(([inner, outer], (outer_volume - inner_volume).max(0.0)))
+}
+
 fn checked_cut(
-    stock: &Shape, tools: &[&Shape], before: f64, volume_tolerance: f64, fuzzy: Option<f64>, probe: &[V],
+    stock: &Shape, tools: &[&Shape], before: f64, volume_tolerance: f64, fuzzy: Option<f64>, probe: &[V], witness: &[V],
 ) -> Option<Shape> {
     let result = match fuzzy {
         Some(f) => stock.cut_fuzzy(tools, f),
@@ -1196,8 +1261,56 @@ fn checked_cut(
     (result.is_valid()
         && after <= before + volume_tolerance
         && before - after <= reach + volume_tolerance
-        && cleared(&result, probe))
+        && cleared(&result, probe)
+        && kept(&result, &uncovered(tools, witness)))
     .then_some(result)
+}
+
+/// The material points of a stock: a grid inside the blank, each dropped once a sweep covers
+/// it or comes within `WITNESS_MM` of it. The rest lie inside the stock away from its faces.
+fn witness_grid(lo: V, hi: V) -> Vec<V> {
+    let n = 4;
+    let mut out = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            for k in 0..n {
+                let f = |a: usize, axis: usize| lo[axis] + (hi[axis] - lo[axis]) * (a as f64 + 0.5) / n as f64;
+                out.push([f(i, 0), f(j, 1), f(k, 2)]);
+            }
+        }
+    }
+    out
+}
+
+const WITNESS_MM: f64 = 1e-4;
+
+/// The points no tool covers or comes within `WITNESS_MM` of. Each tool classifies only the
+/// points inside its box, all with one classifier.
+fn uncovered(tools: &[&Shape], points: &[V]) -> Vec<V> {
+    let mut alive = vec![true; points.len()];
+    for t in tools {
+        let b = t.bounds();
+        let near: Vec<usize> = (0..points.len())
+            .filter(|&k| {
+                alive[k] && b.is_none_or(|b| (0..3).all(|i| points[k][i] >= b[i] - WITNESS_MM && points[k][i] <= b[i + 3] + WITNESS_MM))
+            })
+            .collect();
+        let batch: Vec<V> = near.iter().map(|&k| points[k]).collect();
+        // A failed classification counts as covered: the point no longer witnesses anything.
+        let inside = t.inside_many(&batch, WITNESS_MM, true).unwrap_or_else(|_| vec![true; batch.len()]);
+        for (k, covered) in near.into_iter().zip(inside) {
+            alive[k] &= !covered;
+        }
+    }
+    points.iter().zip(alive).filter(|(_, a)| *a).map(|(p, _)| *p).collect()
+}
+
+/// Whether every point is still inside the stock: a Boolean that drops material no tool
+/// reaches, as coincident seams can make OCCT do, fails this.
+fn kept(stock: &Shape, points: &[V]) -> bool {
+    let Some(b) = stock.bounds() else { return points.is_empty() };
+    points.iter().all(|p| (0..3).all(|i| p[i] >= b[i] && p[i] <= b[i + 3]))
+        && stock.inside_many(points, 1e-6, false).is_ok_and(|inside| inside.into_iter().all(|v| v))
 }
 
 /// Whether no probe point, each well inside the tools, is left inside the stock: a grazing
@@ -1248,17 +1361,20 @@ fn sweep_probe(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<V>> {
 }
 
 /// The stock minus the tools, or None when no valid Boolean result was found.
-fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_tolerance: f64, probe: &[V]) -> Option<Shared> {
+fn incremental_cut(
+    stock: &Shared, tools: &[Shared], before: f64, volume_tolerance: f64, probe: &[V], witness: &[V],
+    levels: &[Option<f64>],
+) -> Option<(Shared, f64)> {
     if tools.is_empty() {
-        return Some(stock.clone());
+        return Some((stock.clone(), 0.0));
     }
     let refs: Vec<&Shape> = tools.iter().map(|t| &**t).collect();
     // A swept band grazing an earlier cutter surface along a curve (a bull-nose ramp after a
     // plunge) defeats the exact intersection; a fuzzy cut within the kernel's linear tolerance
     // is the last resort.
-    for fuzzy in [None, Some(FUZZY_MM)] {
-        if let Some(result) = checked_cut(stock, &refs, before, volume_tolerance, fuzzy, probe) {
-            return Some(Rc::new(result));
+    for &fuzzy in levels {
+        if let Some(result) = checked_cut(stock, &refs, before, volume_tolerance, fuzzy, probe, witness) {
+            return Some((Rc::new(result), fuzzy.unwrap_or(0.0)));
         }
         if tools.len() == 1 {
             continue;
@@ -1266,6 +1382,7 @@ fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_toleran
         // The difference by a union also equals the sequence of differences. Retry one operand
         // at a time if their mutual seams made the batch fail.
         let mut current = stock.clone();
+        let mut alive = witness.to_vec();
         let mut done = true;
         for tool in tools {
             let Some(before) = current.volume().ok() else {
@@ -1274,8 +1391,11 @@ fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_toleran
             };
             // Probe points belong to the whole batch; only the last operand's result is checked.
             let last = std::ptr::eq(tool, tools.last().unwrap());
-            match checked_cut(&current, &[&**tool], before, volume_tolerance, fuzzy, if last { probe } else { &[] }) {
-                Some(next) => current = Rc::new(next),
+            match checked_cut(&current, &[&**tool], before, volume_tolerance, fuzzy, if last { probe } else { &[] }, &alive) {
+                Some(next) => {
+                    current = Rc::new(next);
+                    alive = uncovered(&[&**tool], &alive);
+                }
                 None => {
                     done = false;
                     break;
@@ -1283,7 +1403,7 @@ fn incremental_cut(stock: &Shared, tools: &[Shared], before: f64, volume_toleran
             }
         }
         if done {
-            return Some(current);
+            return Some((current, fuzzy.unwrap_or(0.0)));
         }
     }
     None
@@ -1356,10 +1476,12 @@ fn run_inner(d: &Value) -> R<Value> {
     let blank_volume = volume(&blank)?;
     let volume_tolerance = (blank_volume * 1e-8).max(1e-8);
     let mut stock = blank.clone();
+    let mut witness = witness_grid(lo, hi);
     let mut owners: Vec<i64> = vec![-1; stock.count(Kind::Face)];
     let mut contacts: Vec<Value> = Vec::new();
     let mut prior_sweeps: Vec<Shared> = Vec::new();
     let mut tangency_offset: f64 = 0.0;
+    let mut fuzzy_used: f64 = 0.0;
     let mut outer_batches: Vec<Vec<Shared>> = Vec::new();
     let mut shell_volume = 0.0;
     let mut error: f64 = 0.0;
@@ -1375,7 +1497,7 @@ fn run_inner(d: &Value) -> R<Value> {
         let rotary = seg.a.len() == 5;
         let before = volume(&stock)?;
         let mut tools: Vec<Shared>;
-        let mut next_stock;
+        let next_stock;
         let mut probe: Vec<V> = Vec::new();
         if rotary {
             let axes = &d["rotary_axes"][seg.n as usize];
@@ -1384,20 +1506,29 @@ fn run_inner(d: &Value) -> R<Value> {
             };
             let mut found = sweep(0.0)?;
             let mut inner = shared(std::mem::take(&mut found.inner));
-            next_stock = incremental_cut(&stock, &inner, before, volume_tolerance, &[]);
-            if next_stock.is_none() && found.error + 1e-7 < sweep_mm {
+            let mut cut = incremental_cut(&stock, &inner, before, volume_tolerance, &[], &witness, &EXACT);
+            if cut.is_none() && found.error + 1e-7 < sweep_mm {
                 // Move the two envelopes away from coincident seams while staying within the
                 // requested spatial error budget.
                 let spare = sweep_mm - found.error;
                 for share in [0.25, 0.5, 0.9] {
                     found = sweep(spare * share)?;
                     inner = shared(std::mem::take(&mut found.inner));
-                    next_stock = incremental_cut(&stock, &inner, before, volume_tolerance, &[]);
-                    if next_stock.is_some() {
+                    cut = incremental_cut(&stock, &inner, before, volume_tolerance, &[], &witness, &EXACT);
+                    if cut.is_some() {
                         break;
                     }
                 }
             }
+            if cut.is_none() {
+                found = sweep(0.0)?;
+                inner = shared(std::mem::take(&mut found.inner));
+                cut = incremental_cut(&stock, &inner, before, volume_tolerance, &[], &witness, &LOOSE);
+            }
+            next_stock = cut.map(|(s, f)| {
+                fuzzy_used = fuzzy_used.max(f);
+                s
+            });
             if !found.outer.is_empty() {
                 outer_batches.push(shared(std::mem::take(&mut found.outer)));
                 shell_volume += found.allowance + volume_tolerance;
@@ -1442,29 +1573,51 @@ fn run_inner(d: &Value) -> R<Value> {
             let (solids, points) = place(cutter(v3(a), v3(b), tool, arc)?, sweep_probe(v3(a), v3(b), tool, arc)?)?;
             tools = shared(solids);
             probe = points;
-            next_stock = incremental_cut(&stock, &tools, before, volume_tolerance, &probe);
+            let mut cut = incremental_cut(&stock, &tools, before, volume_tolerance, &probe, &witness, &EXACT);
             let rc = corner_radius(tool, r);
-            if next_stock.is_none() && rc > EPS && rc < r - 1e-6 {
-                // A corner-radius sweep starting on the torus an earlier sweep left is tangent to
-                // it along a curve, which the exact intersection cannot split. The offset solid
-                // of the cutter, a fraction of a micrometre larger, moves off that surface.
+            let offsets = matches!(tool["shape"].as_str(), Some("flat" | "ball")) && !arc;
+            let mut wider_tools: Vec<(f64, Vec<Shared>)> = Vec::new();
+            if cut.is_none() && offsets {
+                // A sweep starting on the surface an earlier sweep left, such as a corner-radius
+                // sweep on the torus of a plunge or a ball on the sphere a collinear move ended
+                // with, is tangent to or coincides with it, which the exact intersection cannot
+                // split. The offset solid of the cutter, a fraction of a micrometre larger,
+                // moves off that surface.
                 for grow in TANGENCY_OFFSET_MM {
                     let mut wider = tool.clone();
                     wider["radius_mm"] = json!(r + grow);
-                    wider["corner_radius_mm"] = json!(rc + grow);
+                    if rc > EPS {
+                        wider["corner_radius_mm"] = json!(rc + grow);
+                    }
                     wider["flute_mm"] = json!(h + 2.0 * grow);
                     let down = |p: &[f64]| add(v3(p), mul(Z, -grow));
                     let Ok(solids) = cutter(down(a), down(b), &wider, arc) else { continue };
                     let (solids, _) = place(solids, Vec::new())?;
                     let wider = shared(solids);
-                    next_stock = incremental_cut(&stock, &wider, before, volume_tolerance, &probe);
-                    if next_stock.is_some() {
+                    cut = incremental_cut(&stock, &wider, before, volume_tolerance, &probe, &witness, &EXACT);
+                    if cut.is_some() {
                         tools = wider;
+                        tangency_offset = tangency_offset.max(grow);
+                        break;
+                    }
+                    wider_tools.push((grow, wider));
+                }
+            }
+            if cut.is_none() {
+                // The cutter itself first, then its offsets, with fuzzy Booleans.
+                for (grow, candidate) in std::iter::once((0.0, tools.clone())).chain(wider_tools) {
+                    cut = incremental_cut(&stock, &candidate, before, volume_tolerance, &probe, &witness, &LOOSE);
+                    if cut.is_some() {
+                        tools = candidate;
                         tangency_offset = tangency_offset.max(grow);
                         break;
                     }
                 }
             }
+            next_stock = cut.map(|(s, f)| {
+                fuzzy_used = fuzzy_used.max(f);
+                s
+            });
         }
         if tools.is_empty() {
             continue;
@@ -1482,6 +1635,13 @@ fn run_inner(d: &Value) -> R<Value> {
                         seg.idx as i64
                     ));
                 }
+                let refs: Vec<&Shape> = tools.iter().map(|t| &**t).collect();
+                if !kept(&recut, &uncovered(&refs, &witness)) {
+                    return Err(format!(
+                        "the Boolean kernel removed stock outside the cutter's sweep at trace step {}; use voxel or height-grid replay",
+                        seg.idx as i64
+                    ));
+                }
                 Rc::new(recut)
             }
         };
@@ -1492,6 +1652,8 @@ fn run_inner(d: &Value) -> R<Value> {
         if removed < -volume_tolerance {
             return Err(format!("Boolean increased stock at trace step {}", seg.idx as i64));
         }
+        let refs: Vec<&Shape> = tools.iter().map(|t| &**t).collect();
+        witness = uncovered(&refs, &witness);
         // Re-cutting an existing boundary can change OCCT mass integration slightly. Keep the
         // previous stock if the reported change is negative.
         if removed <= 1e-10 {
@@ -1592,7 +1754,12 @@ fn run_inner(d: &Value) -> R<Value> {
             for batch in &outer_batches {
                 let Some(current) = candidate.as_ref() else { break };
                 let before = volume(current)?;
-                candidate = incremental_cut(current, batch, before, volume_tolerance, &[]);
+                candidate = incremental_cut(current, batch, before, volume_tolerance, &[], &[], &EXACT)
+                    .or_else(|| incremental_cut(current, batch, before, volume_tolerance, &[], &[], &LOOSE))
+                    .map(|(s, f)| {
+                        fuzzy_used = fuzzy_used.max(f);
+                        s
+                    });
                 if candidate.as_ref().is_none_or(|s| solids_of(s) == 0) {
                     break;
                 }
@@ -1614,6 +1781,10 @@ fn run_inner(d: &Value) -> R<Value> {
         result.insert("rotary_sweep".into(), json!({"tolerance_mm": sweep_mm, "error_mm": error,
             "removed_mm3_range": [lower, lower.max(upper)], "subdivisions": subdivisions,
             "bounds_method": bounds_method}));
+    }
+    if fuzzy_used > FUZZY_MM {
+        // Surfaces this close were treated as coincident: the stock is exact to this distance.
+        result.insert("boolean_fuzzy_mm".into(), json!(fuzzy_used));
     }
     if step == 0.0 {
         // The viewer needs the sequence only once, including air cuts and repeats.
