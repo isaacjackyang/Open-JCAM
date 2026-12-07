@@ -8,7 +8,7 @@ The design documents linked below (SDD, requirements, method tables and UI speci
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 47 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 49 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -33,7 +33,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 47 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 49 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |

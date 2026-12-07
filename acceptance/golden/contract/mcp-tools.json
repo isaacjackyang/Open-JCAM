@@ -1038,6 +1038,96 @@
    "name": "import_surface_project"
   },
   {
+   "description": "Find the revolved profile of a turned part in an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset: its spindle axis (or the one along x, y or z), the front face, the outside and bore chains as lathe profile points [z, diameter, bulge] with exact lines and arcs from STEP or IGES and lines and arcs fitted to an STL section, and a lathe job (kind lathe) around it with stock, chuck, tools and operations from the shaft example or a given template. Plan, simulate, post and verify the job with plan_toolpath, simulate, postprocess and verify_nc.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "axis": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "x",
+       "y",
+       "z"
+      ],
+      "type": "string"
+     },
+     "data_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "format": {
+      "enum": [
+       "stl",
+       "step",
+       "iges"
+      ],
+      "type": "string"
+     },
+     "front": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "+",
+       "-"
+      ],
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "template": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "tolerance_mm": {
+      "default": 0.002,
+      "maximum": 1,
+      "minimum": 0.0001,
+      "type": "number"
+     },
+     "unit": {
+      "enum": [
+       "mm",
+       "inch",
+       null
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "format"
+    ],
+    "type": "object"
+   },
+   "name": "import_lathe"
+  },
+  {
+   "description": "Get the two-axis XZ lathe job schema (kind lathe): stock, chuck, revolved profile, inserts, holders, drills and turning operations.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "lathe_schema"
+  },
+  {
    "description": "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
    "inputSchema": {
     "additionalProperties": false,

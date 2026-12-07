@@ -61,6 +61,7 @@ extern "C" {
     fn ojc_vertex(p: *const f64) -> u64;
     fn ojc_plane(length: f64, width: f64, p: *const f64, d: *const f64, xd: *const f64) -> u64;
     fn ojc_compound(ids: *const u64, n: i32) -> u64;
+    fn ojc_write_step(id: u64, path: *const c_char) -> i32;
     fn ojc_section(a: u64, b: u64) -> u64;
     fn ojc_shape_type(id: u64) -> i32;
     fn ojc_child_count(id: u64) -> i32;
@@ -362,6 +363,11 @@ impl Shape {
     pub fn compound(parts: &[&Shape]) -> Result<Shape> {
         let ids: Vec<u64> = parts.iter().map(|s| s.0).collect();
         wrap(unsafe { ojc_compound(ids.as_ptr(), ids.len() as i32) })
+    }
+    /// The shape as a STEP file.
+    pub fn write_step(&self, path: &std::path::Path) -> Result<()> {
+        let c = CString::new(path.to_str().ok_or("path is not UTF-8")?).map_err(|e| e.to_string())?;
+        status(unsafe { ojc_write_step(self.0, c.as_ptr()) }).map(|_| ())
     }
     pub fn section(&self, other: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_section(self.0, other.0) })

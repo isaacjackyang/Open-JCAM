@@ -25,7 +25,7 @@ const NATIVE_COMMANDS: &[&str] = &[
 ];
 const POSTS: &[&str] = &[
     "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision",
-    "/prepare-native-face", "/compare-cad",
+    "/prepare-native-face", "/compare-cad", "/lathe",
 ];
 
 struct Host {
@@ -146,7 +146,7 @@ fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
 }
 
 /// The requests a page may ask to stream: progress lines, then the result or the error.
-const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/prepare-native-face"];
+const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/prepare-native-face", "/lathe"];
 
 /// Answers a request as JSON lines: the engine's progress lines as they come, then
 /// {"value": result} or {"error": message, "status": code}. The response starts with the first
@@ -340,6 +340,48 @@ fn import_cad(request: &Request, data: Vec<u8>) -> Result<Vec<u8>, Failure> {
     }
 }
 
+/// A turned part's profile and lathe job from a STEP, IGES or STL model (`import-lathe`). The
+/// model is the body or a stored asset; the name, STL unit, axis, front and fitting tolerance
+/// come in headers.
+fn import_lathe(request: &Request, data: Vec<u8>) -> Result<Vec<u8>, Failure> {
+    let mut data = data;
+    if request.header("Content-Type") == Some("application/vnd.open-jcam.asset-sha256") {
+        let text = String::from_utf8(data).map_err(|_| "invalid asset reference")?;
+        data = axiscam::asset_store::read_asset(&text)?;
+    }
+    let name = percent_decode(request.header("X-AxisCAM-Name").unwrap_or("model.step"));
+    let lower = name.to_ascii_lowercase();
+    let ext = ["stl", "step", "stp", "igs", "iges"]
+        .into_iter()
+        .find(|e| lower.ends_with(&format!(".{e}")))
+        .ok_or("choose an STL, STEP or IGES model")?;
+    let pick = |header: &str, allowed: &[&'static str]| -> Result<&'static str, Failure> {
+        let text = request.header(header).unwrap_or("auto");
+        allowed.iter().copied().find(|a| *a == text).ok_or_else(|| Failure::Invalid(format!("invalid {header}: {text}")))
+    };
+    let axis = pick("X-AxisCAM-Axis", &["auto", "x", "y", "z"])?;
+    let front = pick("X-AxisCAM-Front", &["auto", "+", "-"])?;
+    let tolerance: f64 = request.header("X-AxisCAM-Tolerance").unwrap_or("0.002").parse().map_err(|_| "invalid fitting tolerance")?;
+    let folder = Scratch::new("lathe")?;
+    let file = folder.0.join(format!("model.{ext}"));
+    std::fs::write(&file, &data).map_err(|e| e.to_string())?;
+    let tolerance = tolerance.to_string();
+    let mut args: Vec<&std::ffi::OsStr> = vec![
+        "import-lathe".as_ref(), file.as_os_str(), "--axis".as_ref(), axis.as_ref(),
+        "--front".as_ref(), front.as_ref(), "--tolerance-mm".as_ref(), tolerance.as_ref(),
+    ];
+    let unit;
+    if ext == "stl" {
+        unit = pick("X-AxisCAM-Unit", &["mm", "inch"])?;
+        args.extend::<[&std::ffi::OsStr; 2]>(["--stl-unit".as_ref(), unit.as_ref()]);
+    }
+    let mut built = parse(&run(&args)?)?;
+    // The job and profile carry the uploaded name, not the scratch file's.
+    built["project"]["name"] = json!(axiscam::lathe::extract::stem(&name));
+    built["profile"]["source"]["name"] = json!(name);
+    Ok(built.to_string().into_bytes())
+}
+
 fn prepare_native_face(data: &[u8]) -> Result<Vec<u8>, Failure> {
     let mut request = parse(data)?;
     let map = request.as_object_mut().ok_or("Expected native face options")?;
@@ -385,6 +427,7 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         "/exact-stock" => Ok(run_json("exact-stock", &parse(&data)?)?),
         "/compare-cad" => Ok(run_json("compare-cad", &parse(&data)?)?),
         "/prepare-native-face" => prepare_native_face(&data),
+        "/lathe" => import_lathe(request, data),
         _ => import_cad(request, data),
     }
 }

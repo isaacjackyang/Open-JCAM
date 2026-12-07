@@ -3,6 +3,7 @@
 //! schemas/lathe.schema.json and docs/SDD.zh-TW.md (車床模式).
 
 pub mod geom;
+pub mod extract;
 pub mod nc;
 pub mod paths;
 pub mod post;

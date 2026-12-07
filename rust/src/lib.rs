@@ -385,6 +385,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     if command == "import-stl" {
         return stl::import(input);
     }
+    if command == "import-lathe" {
+        return lathe::extract::import(input);
+    }
     if command == "import-hypermill" {
         return hypermill::import(input);
     }

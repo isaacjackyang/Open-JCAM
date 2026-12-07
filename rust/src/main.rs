@@ -19,6 +19,7 @@ mod serve;
 mod retained_jobs;
 mod step;
 mod surface_import;
+mod lathe_cad;
 use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
@@ -139,6 +140,10 @@ fn main() {
             };
             let cad: Value = serde_json::from_str(&std::fs::read_to_string(cad).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             return axiscam::bigmesh::attach_cad_mesh(cad, std::path::Path::new(facets), &axiscam::bigmesh::Options::default());
+        }
+        if command == "lathe-profile" || command == "import-lathe" {
+            // A turned part's revolved profile from an STL, STEP or IGES model, and a lathe job.
+            return lathe_cad::command(command, &args[2..]);
         }
         if command == "import-surface" {
             // An STL, STEP or IGES model as a standalone ball finishing surface project.

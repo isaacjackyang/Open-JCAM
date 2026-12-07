@@ -62,6 +62,8 @@
 #include <GC_MakeCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <STEPControl_Writer.hxx>
+#include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Reader.hxx>
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
@@ -776,6 +778,16 @@ std::uint64_t ojc_plane(double length, double width, const double* p, const doub
         gp_Pln plane(gp_Ax3(pnt(p), dir(d), dir(xd)));
         return BRepBuilderAPI_MakeFace(plane, 0, length, 0, width).Shape();
     });
+}
+
+// Write a shape as a STEP AP214 file.
+int ojc_write_step(std::uint64_t id, const char* path) {
+    return static_cast<int>(guarded_value([&] {
+        STEPControl_Writer w;
+        if (w.Transfer(get(id), STEPControl_AsIs) != IFSelect_RetDone || w.Write(path) != IFSelect_RetDone)
+            throw std::runtime_error("cannot write the STEP file");
+        return 1.0;
+    }, -1.0));
 }
 
 std::uint64_t ojc_compound(const std::uint64_t* ids, int n) {

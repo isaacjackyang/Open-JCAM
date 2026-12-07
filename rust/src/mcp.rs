@@ -204,6 +204,16 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     (
+        "import_lathe",
+        "Find the revolved profile of a turned part in an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset: its spindle axis (or the one along x, y or z), the front face, the outside and bore chains as lathe profile points [z, diameter, bulge] with exact lines and arcs from STEP or IGES and lines and arcs fitted to an STL section, and a lathe job (kind lathe) around it with stock, chuck, tools and operations from the shaft example or a given template. Plan, simulate, post and verify the job with plan_toolpath, simulate, postprocess and verify_nc.",
+        None,
+    ),
+    (
+        "lathe_schema",
+        "Get the two-axis XZ lathe job schema (kind lathe): stock, chuck, revolved profile, inserts, holders, drills and turning operations.",
+        None,
+    ),
+    (
         "import_hypermill",
         "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
         None,
@@ -385,6 +395,10 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             };
             let request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
             let mut report = axiscam::run(command, &request)?;
+            if args["project"]["kind"] == "lathe" {
+                // The lathe readback carries its own replayed simulation.
+                return Ok(report);
+            }
             if name == "simulate_nc_stock" {
                 let cells = report.as_object_mut().unwrap().remove("removed").unwrap();
                 report["removed_cells"] = json!(cells.as_array().unwrap().len());
@@ -443,6 +457,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         }
         "import_stl" => import_stl(args),
         "import_surface_project" => crate::surface_import::mcp(args),
+        "import_lathe" => crate::lathe_cad::mcp(args),
+        "lathe_schema" => Ok(serde_json::from_str(axiscam::lathe::SCHEMA).unwrap()),
         "import_hypermill" => {
             let inline = args.get("dwg_base64").filter(|value| !value.is_null());
             let asset = args.get("asset_sha256").filter(|value| !value.is_null());
@@ -471,7 +487,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         }
         "simulate" => {
             let mut v = axiscam::run("simulate", &args["project"])?;
-            if args["project"]["kind"] == "part" {
+            if args["project"]["kind"] == "part" || args["project"]["kind"] == "lathe" {
                 return Ok(v);
             }
             if args["project"].get("method").is_some() {
@@ -649,6 +665,19 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                             "asset_sha256":{"type":["string","null"]},
                             "unit":{"type":["string","null"],"enum":["mm","inch",null]},
                             "deflection_mm":{"type":"number","minimum":0.001,"maximum":1000,"default":0.05},
+                            "template":{"type":["object","null"]},
+                        },"required":["format"],"additionalProperties":false,
+                    }),
+                    "import_lathe" => json!({
+                        "type":"object","properties":{
+                            "format":{"type":"string","enum":["stl","step","iges"]},
+                            "data_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "name":{"type":["string","null"]},
+                            "unit":{"type":["string","null"],"enum":["mm","inch",null]},
+                            "axis":{"type":"string","enum":["auto","x","y","z"],"default":"auto"},
+                            "front":{"type":"string","enum":["auto","+","-"],"default":"auto"},
+                            "tolerance_mm":{"type":"number","minimum":0.0001,"maximum":1,"default":0.002},
                             "template":{"type":["object","null"]},
                         },"required":["format"],"additionalProperties":false,
                     }),
