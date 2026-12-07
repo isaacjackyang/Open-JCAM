@@ -626,11 +626,13 @@ pub(crate) struct Pocket {
 pub(crate) struct Planned {
     pub regions: Vec<Region>,
     pub report: Value,
-    /// For open stock: where the replayed motion left no material.
+    /// For open stock: where the replayed motion left no material (mesh roughing, native only).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub cleared: Option<Cleared>,
 }
 
 /// Grid nodes with no removable material left after the replay, as bits.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct Cleared {
     x0: f64,
     y0: f64,
@@ -640,6 +642,7 @@ pub(crate) struct Cleared {
     bits: Vec<u64>,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl Cleared {
     fn new(f: &Field, cleared: &[bool]) -> Cleared {
         let mut bits = vec![0u64; f.material.len().div_ceil(64)];
