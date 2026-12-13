@@ -3,7 +3,7 @@
 from math import ceil, hypot
 
 from .fixtures import envelope_corners, scene_fixture_corners
-from .flow_recipes import add_axis, check_twin_from, linear_frame, rotated_box, swept_collision, swept_pad, transformed_vertices
+from .flow_recipes import turning_model, add_axis, check_twin_from, linear_frame, rotated_box, swept_collision, swept_pad, transformed_vertices
 from .holder import holder_sections
 from .recipes import require
 from .regions import dot3, local_point
@@ -43,7 +43,7 @@ def rotary_envelopes(ctx, part, setup, tool):
     machine = part["machine"]
     pivot = machine["pivot_mm"]
     model = machine["model"]
-    frame = "chuck_c" if model == "xyzc" else "table_a" if model == "xyza" else "table_ac" if model == "xyzac" else "table"
+    frame = "chuck_c" if turning_model(model) else "table_a" if model == "xyza" else "table_ac" if model == "xyzac" else "table"
     layout = ctx.getv(machine,"layout","moving_spindle")
     scene = ctx.getv(part,"scene_objects",[])
     cfg = ctx.getv(part,"fixture_avoidance",{})
@@ -471,7 +471,7 @@ def route_fixture_chain(ctx, part, reports, trace):
             rows.append(trace[start])
             start = start+1
         mode = rep["plan"]["coordinates"]
-        if part["machine"]["model"] == "xyzc":
+        if turning_model(part["machine"]["model"]):
             setup = ctx.lookup(part["setups"],rep["setup"])
             tool = ctx.lookup(part["tools"],rep["tool"])
             routed = chuck_fixture_route(ctx,part,setup,rep,rotary_envelopes(ctx,part,setup,tool),rows)
@@ -519,11 +519,11 @@ def verify_rotary_fixture_nc(ctx, part, reports, trace):
             envelopes = None
             rep = ctx.lookup(reports,row["op"])
             mode = rep["plan"]["coordinates"]
-            if part["machine"]["model"] == "xyzc" or rotary_fixture_mode(mode):
+            if turning_model(part["machine"]["model"]) or rotary_fixture_mode(mode):
                 setup = ctx.lookup(part["setups"],rep["setup"])
                 tool = ctx.lookup(part["tools"],rep["tool"])
                 envelopes = rotary_envelopes(ctx,part,setup,tool)
-                if part["machine"]["model"] == "xyzc":
+                if turning_model(part["machine"]["model"]):
                     spin = chuck_spinning_envelopes(ctx,envelopes)
                     require(not rotary_fixture_hit(ctx,spin,row["q"],row["q"]),"NC readback park enters chuck fixture clearance")
                     if mode != "XYZC":

@@ -11,6 +11,10 @@ from .links import apply_links
 from .regions import clip_region,clip_z_range,dot3,local_point,step_ring
 from .stock_transfer import resample_stock_grid
 
+def turning_model(model):
+    return model == "xz" or model == "xzc" or model == "xyzc"
+
+
 def check_native_binding(ctx, part, op, setup, p):
     cad = ctx.getv(part, "cad", {})
     source = p["native_source"]
@@ -582,18 +586,23 @@ def prepare_part(ctx, part):
         "duplicate machine macro action or code",
     )
     require(
-        machine["model"] == "xyzc" or ctx.getv(machine, "turn_blank", None) == None,
-        "turning blank needs an XYZC machine",
+        turning_model(machine["model"]) or ctx.getv(machine, "turn_blank", None) == None,
+        "turning blank needs a lathe",
     )
     model = machine["model"]
+    blank = ctx.getv(machine, "turn_blank", {})
+    grip = ctx.getv(blank, "grip_mm", 0)
+    if ctx.getv(blank, "radius_mm", 0) > 0:
+        require(blank["bore_mm"] < blank["radius_mm"] and grip < blank["length_mm"], "invalid turning blank or grip")
     architecture = ctx.getv(part, "machine_profile_architecture", "")
     if architecture != "":
-        models = {"xyz": "xyz", "xyz_a": "xyza", "sim_a": "xyza", "xyz_ac": "xyzac", "sim_ac": "xyzac", "xyzc": "xyzc"}
+        models = {"xyz": "xyz", "xyz_a": "xyza", "sim_a": "xyza", "xyz_ac": "xyzac", "sim_ac": "xyzac", "xz": "xz", "xzc": "xzc", "xyzc": "xyzc"}
         require(models[architecture] == model, "machine profile architecture differs from physical axes")
     park = machine["park"]
+    require((model != "xz" and model != "xzc") or park[1] == 0, "park commands an absent Y axis")
     require(
         (model == "xyzac" or model == "xyza" or park[3] == 0)
-        and (model == "xyzac" or model == "xyzc" or park[4] == 0),
+        and (model == "xyzac" or model == "xzc" or model == "xyzc" or park[4] == 0),
         "park commands an absent rotary axis",
     )
     require(ctx.unique(ctx.getv(part,"scene_objects",[]),"id"), "duplicate scene object identifier")
@@ -751,21 +760,21 @@ def prepare_part(ctx, part):
                 plan = fixture_route(ctx,part,setup,final,plan,boxes)
         model = machine["model"]
         require(
-            (coordinates == "XYZ" and model != "xyzc")
+            (coordinates == "XYZ" and not turning_model(model))
             or (
                 (
                     coordinates == "XZ_radius"
                     or coordinates == "XZ+phase"
-                    or coordinates == "XYZC"
+                    or (coordinates == "XYZC" and model != "xz")
                 )
-                and model == "xyzc"
+                and turning_model(model)
             )
             or (coordinates == "XYZA" and (model == "xyza" or model == "xyzac"))
             or (
                 (coordinates == "tool_pose" or coordinates == "XYZAC")
                 and model == "xyzac"
             )
-            or (coordinates == "XYZ+phase" and model != "xyzc"),
+            or (coordinates == "XYZ+phase" and not turning_model(model)),
             "operation incompatible with machine",
         )
         if (
@@ -778,7 +787,10 @@ def prepare_part(ctx, part):
                 park[3] == 0 and park[4] == 0,
                 "fixed-axis operations require rotary park at zero",
             )
-        if model == "xyzc":
+        if turning_model(model):
+            if grip > 0:
+                for j in ctx.steps(len(plan["moves"])):
+                    require(plan["moves"][j]["xyz"][2] > grip - blank["length_mm"], "tool tip reaches reserved chuck grip")
             require(
                 abs(setup["origin_mm"][0] - machine["pivot_mm"][0]) < 0.000001
                 and abs(setup["origin_mm"][1] - machine["pivot_mm"][1]) < 0.000001,
@@ -900,6 +912,15 @@ def add_axis(q, axis, x):
         x if axis == 3 else q[3],
         x if axis == 4 else q[4],
     ]
+
+
+def check_lathe_axes(ctx, machine, trace):
+    model = machine["model"]
+    if model == "xz" or model == "xzc":
+        for i in ctx.steps(len(trace)):
+            q = trace[i]["q"]
+            require(q[1] == 0 and q[3] == 0 and (model != "xz" or q[4] == 0), "lathe motion commands an absent axis")
+    return True
 
 
 def build_trace(ctx, reports, setups, machine):
@@ -1252,7 +1273,7 @@ def check_twin_from(ctx, part, reports, trace, initial):
     bodies = machine["bodies"]
     layout = ctx.getv(machine, "layout", "moving_spindle")
     require(
-        layout != "c_frame_table_xy" or machine["model"] != "xyzc",
+        layout != "c_frame_table_xy" or not turning_model(machine["model"]),
         "C-frame layout requires a mill",
     )
     resolved = []
@@ -1452,6 +1473,21 @@ def macro_blocks(ctx, macros, name, arg):
     return result
 
 
+def live_blocks(ctx, macros, dialect, name, arg):
+    if dialect == "linuxcnc":
+        return macro_blocks(ctx, macros, name, arg)
+    # A PLC handshake cannot be inferred from the controller brand.
+    # Keep the configured signals explicit in a non-executable virtual block.
+    rec = ctx.lookup(macros, name)
+    row = [["M", rec["code"]]]
+    if arg > 0:
+        row.append(["P", arg])
+    result = [row]
+    if rec["input"] >= 0:
+        result.append([["JCAM_WAIT", 0], ["P", rec["input"]], ["L", rec["level"]], ["Q", rec["timeout_s"]]])
+    return result
+
+
 def user_blocks(ctx, macros, names):
     rows = []
     for i in ctx.steps(len(names)):
@@ -1517,7 +1553,13 @@ def part_blocks(ctx, part, reports, trace):
     if siemens_tcp:
         require(dialect == "siemens" and machine["model"] == "xyzac",
                 "Siemens TRAORI requires the Siemens post and an XYZAC table")
-    if dialect == "linuxcnc":
+    lathe = turning_model(machine["model"])
+    require(not lathe or dialect != "grbl", "GRBL has no virtual lathe post")
+    diameter = lathe and (dialect == "fanuc" or dialect == "mitsubishi")
+    feed_mode = 98 if diameter else 94
+    if diameter:
+        header = [[["percent", 0]], [["O", 300]], [["G", 21], ["G", 18], ["G", 40], ["G", 97], ["G", 98]]]
+    elif dialect == "linuxcnc":
         header = [
             [
                 ["G", 21],
@@ -1602,6 +1644,7 @@ def part_blocks(ctx, part, reports, trace):
             require(
                 dialect == "linuxcnc"
                 or mode == "XYZ"
+                or lathe
                 or (
                     dialect != "grbl"
                     and (mode == "XYZA" or mode == "XYZAC" or mode == "tool_pose")
@@ -1632,15 +1675,20 @@ def part_blocks(ctx, part, reports, trace):
             else:
                 rows.append(
                     [
-                        ["G", setup["wcs"]],
+                        ["G", siemens_840d_wcs(setup["wcs"]) if lathe and dialect == "siemens" else setup["wcs"]],
                         ["G", 18 if mode == "XZ_radius" or mode == "XZ+phase" else 17],
-                        ["G", 94],
+                        ["G", feed_mode],
                     ]
                 )
-            if machine["model"] == "xyzc":
+            if lathe and dialect == "siemens":
+                rows.append([["DIAMOF", 0]])
+            if lathe and dialect == "linuxcnc":
                 rows.append([["G", 8]])
             if last_slot != tool["slot"]:
-                if dialect == "grbl":
+                if diameter:
+                    require(tool["slot"] <= 99 and length_offset <= 99, "lathe T word requires a two-digit station and offset")
+                    rows.append([["T", 100 * tool["slot"] + length_offset]])
+                elif dialect == "grbl":
                     require(
                         last_slot == -1,
                         "stock GRBL requires one preset tool per program",
@@ -1665,7 +1713,7 @@ def part_blocks(ctx, part, reports, trace):
             if live:
                 names = ["orient", "engage_c", "unclamp"]
                 for k in ctx.steps(len(names)):
-                    aux = macro_blocks(ctx, macros, names[k], 0)
+                    aux = live_blocks(ctx, macros, dialect, names[k], 0)
                     for h in ctx.steps(len(aux)):
                         rows.append(aux[h])
             else:
@@ -1705,12 +1753,12 @@ def part_blocks(ctx, part, reports, trace):
             da = abs(q[3] - last[3])
             changing = indexed and dc > 0.00000001
             if active and (kind == "escape" or kind == "park" or changing):
-                aux = macro_blocks(ctx, macros, "live_stop", 0)
+                aux = live_blocks(ctx, macros, dialect, "live_stop", 0)
                 for h in ctx.steps(len(aux)):
                     rows.append(aux[h])
                 active = False
             if clamped and (kind == "escape" or kind == "park" or changing):
-                aux = macro_blocks(ctx, macros, "unclamp", 0)
+                aux = live_blocks(ctx, macros, dialect, "unclamp", 0)
                 for h in ctx.steps(len(aux)):
                     rows.append(aux[h])
                 clamped = False
@@ -1719,11 +1767,11 @@ def part_blocks(ctx, part, reports, trace):
                 require(not cutting, "C rotation while indexed tool is cutting")
             if live and cutting and not active:
                 if indexed:
-                    aux = macro_blocks(ctx, macros, "clamp", 0)
+                    aux = live_blocks(ctx, macros, dialect, "clamp", 0)
                     for h in ctx.steps(len(aux)):
                         rows.append(aux[h])
                     clamped = True
-                aux = macro_blocks(ctx, macros, "live_start", job["spindle_rpm"])
+                aux = live_blocks(ctx, macros, dialect, "live_start", job["spindle_rpm"])
                 for h in ctx.steps(len(aux)):
                     rows.append(aux[h])
                 active = True
@@ -1772,9 +1820,9 @@ def part_blocks(ctx, part, reports, trace):
                 )
                 rows.append(
                     [
-                        ["G", 33.1 if mode == "XYZ+phase" else 33],
+                        ["G", 33.1 if mode == "XYZ+phase" else 32 if dialect == "fanuc" else 33],
                         ["Z", q[2] - origin[2]],
-                        ["K", pitch],
+                        ["F" if diameter else "K", pitch],
                     ]
                 )
             elif kind != "sync_reverse" and (
@@ -1802,8 +1850,9 @@ def part_blocks(ctx, part, reports, trace):
                             "G94 RTCP movement below NC resolution")
                     coordinates = words
                 if not rotary_only:
-                    row.append(["X",coordinates[0]])
-                    row.append(["Y",coordinates[1]])
+                    row.append(["X",coordinates[0] * 2 if diameter else coordinates[0]])
+                    if machine["model"] != "xz" and machine["model"] != "xzc":
+                        row.append(["Y",coordinates[1]])
                     row.append(["Z",coordinates[2]])
                 if mode == "tool_pose" or mode == "XYZA" or mode == "XYZAC":
                     row.append(["A", q[3]])
@@ -1858,9 +1907,9 @@ def part_blocks(ctx, part, reports, trace):
                     row.append(["F", feed])
                 rows.append(row)
             if kind == "park":
-                rows.append([["G", 94]])
+                rows.append([["G", feed_mode]])
                 if live:
-                    aux = macro_blocks(ctx, macros, "release_c", 0)
+                    aux = live_blocks(ctx, macros, dialect, "release_c", 0)
                     for h in ctx.steps(len(aux)):
                         rows.append(aux[h])
                 rows.append([["M", 5]])
@@ -1964,6 +2013,8 @@ def rotary_nc_trace(ctx, part, trace, groups):
     ctx.progress("readback", 0, 1)
     machine = part["machine"]
     q = machine["park"]
+    dialect = part["operations"][0]["job"]["post"]
+    diameter = turning_model(machine["model"]) and (dialect == "fanuc" or dialect == "mitsubishi")
     elapsed = 0
     inverse_time = False
     profile = ctx.getv(machine,"tcp","cam_axes")
@@ -2068,7 +2119,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         has_auxiliary = True
                 for k in ctx.steps(len(row)):
                     key = row[k][0]
-                    if key == "M" or key == "S" or key == "T":
+                    if key == "M" or key == "S" or key == "T" or key == "JCAM_WAIT":
                         has_auxiliary = True
                     if key == "S":
                         spindle_rpm = row[k][1]
@@ -2103,11 +2154,11 @@ def rotary_nc_trace(ctx, part, trace, groups):
                         fanuc_frame = q
                 if row[0][0] == "G":
                     g = row[0][1]
-                    if g == 93 or g == 94:
+                    if g == 93 or g == 94 or (diameter and g == 98):
                         inverse_time = g == 93
                     require((g != 2 and g != 3) or line == group["line_numbers"][j],
                             "XY arc does not match the virtual trace")
-                    if g == 1 or g == 33 or g == 33.1:
+                    if g == 1 or g == 32 or g == 33 or g == 33.1:
                         require(line == 0, "multiple NC moves for one trace sample")
                         if siemens_tcp:
                             require(siemens_frame_ready and (not tcp or siemens_orientation == 2),
@@ -2132,7 +2183,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                             key = row[k][0]
                             value = row[k][1]
                             if key == "X":
-                                q = add_axis(q, 0, value + coordinate_offset[0])
+                                q = add_axis(q, 0, (value / 2 if diameter else value) + coordinate_offset[0])
                                 linear_command = True
                             elif key == "Y":
                                 q = add_axis(q, 1, value + coordinate_offset[1])
@@ -2144,9 +2195,9 @@ def rotary_nc_trace(ctx, part, trace, groups):
                                 q = add_axis(q, 3, value)
                             elif key == "C":
                                 q = add_axis(q, 4, value)
-                            elif key == "F":
+                            elif key == "F" and g == 1:
                                 feed = value
-                            elif key == "K":
+                            elif key == "K" or key == "F":
                                 lead = value
                                 feed = value * spindle_rpm
                         if tcp:
@@ -2170,7 +2221,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
                                 travel = hypot(travel,turn)
                         duration = 60 / feed if g == 1 and inverse_time else 60 * travel / feed
                         line = group["line_numbers"][j]
-                        if g == 33 or g == 33.1:
+                        if g == 32 or g == 33 or g == 33.1:
                             require(lead > 0 and spindle_direction != 0, "rotary NC replay requires synchronized spindle direction and lead")
                             sync = {"lead_mm": lead, "nominal_rpm": spindle_rpm,
                                     "signed_revolutions": spindle_direction * travel / lead,
@@ -2518,7 +2569,7 @@ def reserve_tools(ctx, part, reports):
     return result
 
 
-def time_event(ctx, profile, macros, row):
+def time_event(ctx, profile, macros, row, combined_tool_word):
     # Count the macro and its completion wait as one action. M66 Q is a timeout.
     for j in ctx.steps(len(row)):
         word = row[j]
@@ -2542,7 +2593,9 @@ def time_event(ctx, profile, macros, row):
                             "id": macros[n]["id"],
                             "seconds": ctx.getv(macros[n], "expected_s", None),
                         }
-        elif k == "G" and (v == 33 or v == 33.1):
+        elif k == "T" and combined_tool_word:
+            key = "tool_change_s"
+        elif k == "G" and (v == 32 or v == 33 or v == 33.1):
             key = "sync_engage_s"
         if key != "":
             return {
@@ -2559,6 +2612,8 @@ def estimate_cycle(ctx, part, groups):
     macros = machine["macros"]
     index = 1
     ops = part["operations"]
+    dialect = ops[0]["job"]["post"]
+    combined_tool_word = turning_model(machine["model"]) and (dialect == "fanuc" or dialect == "mitsubishi")
     result = []
     spindle_running = False
     motion = 0
@@ -2586,7 +2641,7 @@ def estimate_cycle(ctx, part, groups):
                 positioning = positioning + seconds
             rows = g["rows"]
             for j in ctx.steps(len(rows)):
-                event = time_event(ctx, profile, macros, rows[j])
+                event = time_event(ctx, profile, macros, rows[j], combined_tool_word)
                 if (
                     event != None
                     and event["kind"] == "machine"

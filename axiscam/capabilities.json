@@ -170,6 +170,7 @@
       "rest_flat",
       "mesh_rough"
     ],
+    "virtual_lathe_posts": ["linuxcnc", "fanuc", "mitsubishi", "siemens"],
     "live_tool_nc": false
   },
   "parts": {
@@ -178,6 +179,8 @@
       "xyz",
       "xyza",
       "xyzac",
+      "xz",
+      "xzc",
       "xyzc"
     ],
     "xyz_posts": [

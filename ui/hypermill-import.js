@@ -23,7 +23,10 @@ function pickHyperMill(cad, matching) {
     if (!file) return;
     note(uiText("讀取 {name} 的 hyperMILL 工單…", {name: file.name}));
     try {
-      applyHyperMill(await hyperMillJoblist(file), cad, matching);
+      const ticket = partTicket, revision = cadRevision;
+      const jobs = await hyperMillJoblist(file);
+      if (ticket !== partTicket || revision !== cadRevision) return;
+      applyHyperMill(jobs, cad, matching);
     } catch (e) {
       const stale = /unknown command|import-hypermill/.test(e.message);
       note(stale ? uiText("離線頁面的 Rust 核心是舊版，請重新建置 WebAssembly，或用 START_UI 開啟工作台。") : e.message, true);
@@ -44,7 +47,6 @@ function applyHyperMill(data, cad, matching) {
     if (part.tool_library_name) throw Error("請先以此版本更新目前零件模型，再匯入工單。");
     part = newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, ""));
     part.cad = cad;
-    openPart(part, 0, "cad");
   }
   const library = data.tool_library.tools, fresh = !part.operations.length && !partToolpathDrafts(part).length;
   let tools = fresh ? structuredClone(library) : structuredClone(part.tools);
@@ -61,7 +63,9 @@ function applyHyperMill(data, cad, matching) {
     tools = tools.filter(t => !over.includes(t));
   }
   checkToolLibrary(tools);
+  if (part !== partDraft && !replaceWorkpiece(part, "cad", undefined, false)) return;
   part.tools = tools;
+  partTicket++;
   if (fresh) part.tool_library_name = data.tool_library.name.slice(0, 100);
   const allowed = new Set(treeMethodChoices(part).map(([k]) => k));
   let manual = 0, first = null;

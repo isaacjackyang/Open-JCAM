@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
-import subprocess
+from native_spline_fixture import run_fixture
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,7 +17,6 @@ def build_revisions(directory):
     script = """
 import sys
 from pathlib import Path
-sys.path.insert(0,'/usr/lib/freecad/lib')
 import FreeCAD as FC
 import Part
 
@@ -30,7 +29,7 @@ Part.Compound([added,base]).exportStep(str(root/'renumbered.step'))
 Part.Compound([added,bored]).exportStep(str(root/'bored.step'))
 Part.Compound([base,base.copy()]).exportStep(str(root/'duplicate.step'))
 """
-    subprocess.run(["/usr/bin/python3","-c",script,str(directory)],check=True,capture_output=True)
+    run_fixture(script, directory)
 
 
 def top_face(cad):

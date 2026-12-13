@@ -1,5 +1,6 @@
 export { inspectionMesh } from "./inspection-mesh.js";
 export { surfaceView } from "./surface-view.js";
+export { twinStage } from "./twin-stage.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 

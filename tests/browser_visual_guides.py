@@ -69,10 +69,13 @@ with sync_playwright() as pw:
     if os.environ.get("CUBE_SCREENSHOT"):
         page.get_by_label("STEP 視角").select_option("iso")
         page.screenshot(path=os.environ["CUBE_SCREENSHOT"])
+    advanced = page.locator(".ws-menu button").all_text_contents()
     for label in ["裝夾概覽","加工選項","刀庫與刀具","機台 M 碼","後處理與驗證",
                   "加工模擬","多軸運動","車銑交接","曲面精加工","曲面五軸","工法庫",
-                  "零件專案","STEP / IGES 模型","機台設定檔"]:
-        button(label).click()
+                  "加工工序","工件與模型","機台設定檔"]:
+        if label in advanced:
+            page.locator(".ws-more summary").click()
+        page.locator("#workspace").get_by_role("button", name=label, exact=True).click()
         guide = page.locator("article .setting-guide").first
         guide.locator("summary").click()
         expect(guide.get_by_role("img")).to_be_visible()
@@ -91,7 +94,7 @@ with sync_playwright() as pw:
         dialog.screenshot(path=os.environ["HOLDER_STEP_SCREENSHOT"])
     button("儲存項目").click()
     expect(dialog).to_be_hidden()
-    button("零件專案").click()
+    button("加工工序").click()
     page.get_by_text("整件刀庫", exact=True).click()
     button("帶入裝夾刀庫的刀柄尺寸").click()
     expect(page.locator("article").get_by_label("刀柄前端導角軸向長度 mm")).to_have_value("2")

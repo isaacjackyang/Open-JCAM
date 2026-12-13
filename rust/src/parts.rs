@@ -39,6 +39,9 @@ fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
         trace = routed["trace"].take();
         call("verify_fixture_trace", &[part.clone(), reports.clone(), trace.clone()])?;
     }
+    if matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc")) {
+        call("check_lathe_axes", &[part["machine"].clone(), trace.clone()])?;
+    }
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
 }
 pub fn estimate_time(part: &Value) -> Result<Value> {
@@ -81,17 +84,20 @@ pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
     }
     Ok(planned)
 }
+fn lathe(part: &Value) -> bool {
+    matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc" | "xyzc"))
+}
 fn checked_program(part: &Value) -> Result<Program> {
     let mut p = plan(part)?;
-    let tcp = controller_tcp(part);
-    if !tcp {
+    let reconstruct = controller_tcp(part) || lathe(part);
+    if !reconstruct {
         check_enclosure(part, &p)?;
     }
     let nc = program(call(
         "part_blocks",
         &[part.clone(), p["operations"].clone(), p["trace"].clone()],
     )?)?;
-    if tcp {
+    if reconstruct {
         let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
         p["trace"] = trace;
         check_enclosure(part, &p)?;
@@ -121,7 +127,7 @@ impl Program {
 }
 
 fn is_siemens_transformation_word(word: &str) -> bool {
-    matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR")
+    matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR" | "DIAMOF")
 }
 
 fn program(groups: Value) -> Result<Program> {
@@ -154,6 +160,13 @@ fn program(groups: Value) -> Result<Program> {
                 ]);
                 p.is_word.extend([false; 3]);
                 serial += 1;
+            } else if row[0][0] == "JCAM_WAIT" {
+                p.lines.push(format!("JCAM_WAIT P{:.0} L{:.0} Q{:.7}",
+                    row[1][1].as_f64().ok_or("invalid PLC input")?,
+                    row[2][1].as_f64().ok_or("invalid PLC level")?,
+                    row[3][1].as_f64().ok_or("invalid PLC timeout")?));
+                p.words.push(row.clone());
+                p.is_word.push(true);
             } else if let Some(word) = row[0][0]
                 .as_str()
                 .filter(|word| is_siemens_transformation_word(word))
@@ -213,7 +226,16 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
         let no = positions[i];
         let result = if p.is_word[i] {
             let row = words.next().unwrap();
-            if is_siemens_transformation_word(&p.lines[i]) {
+            if row[0][0] == "JCAM_WAIT" {
+                if !line.eq_ignore_ascii_case(&p.lines[i]) {
+                    Err(format!("line {no}: invalid virtual PLC wait"))
+                } else {
+                    if let Some(rows) = decoded.as_mut() {
+                        rows[i] = row.as_array().unwrap().clone();
+                    }
+                    Ok(())
+                }
+            } else if is_siemens_transformation_word(&p.lines[i]) {
                 if line.eq_ignore_ascii_case(&p.lines[i]) {
                     if let Some(rows) = decoded.as_mut() {
                         rows[i].push(json!([line.to_ascii_uppercase(), 0]));
@@ -279,7 +301,7 @@ pub fn post(part: &Value) -> Result<Value> {
               "verification":"virtual_part_program","readback":read,"nc":nc}))
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
-    if controller_tcp(part) {
+    if controller_tcp(part) || lathe(part) {
         let mut planned = plan(part)?;
         let (verification, trace) = read_motion(part, &planned, Some(nc), true)?;
         planned["trace"] = trace;
@@ -332,8 +354,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let mut plan = plan(part)?;
     let posts: &[&str] = match part["machine"]["model"].as_str() {
         Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
-        Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
-        Some("xyzc") => &["linuxcnc"],
+        Some("xyza" | "xyzac" | "xz" | "xzc" | "xyzc") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
         _ => &[],
     };
     if !plan["operations"].as_array().unwrap().iter()
@@ -341,7 +362,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     {
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
-    let (simulation, verification) = if controller_tcp(part) {
+    let (simulation, verification) = if controller_tcp(part) || lathe(part) {
         let (verification, trace) = read_motion(part, &plan, nc, true)?;
         plan["trace"] = trace;
         (check_enclosure(part, &plan)?, verification)
@@ -354,7 +375,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
-    if part["machine"]["model"] == "xyzc" && !part["machine"]["turn_blank"].is_null() {
+    if lathe(part) && !part["machine"]["turn_blank"].is_null() {
         methods::report_progress("chuck-stock", 0., 1.);
         match crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
             Ok(Some(stock)) => result["chuck_replay"] = stock,

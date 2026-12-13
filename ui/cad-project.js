@@ -267,6 +267,21 @@ function cadWorkFrame(cad) {
 }
 const cadSelections = new WeakMap();
 const cadCameras = new WeakMap();
+function cadRevisionButton(host,cad,revision){
+  const replace=projectButton(host,"以此版本更新目前零件模型",async()=>{
+    const ticket=partTicket;
+    replace.disabled=true;
+    note(uiText("正在比對新版 CAD 幾何…"));
+    try{
+      const update=await rebindCadRevision(partDraft,cad);
+      if(!replace.isConnected||revision!==cadRevision||ticket!==partTicket)return;
+      const turning=isLathe(update.part.machine.model);
+      openPart(update.part,partSelected,turning?"cad":"operations");
+      note(turning?uiText("模型已更新。已有車削輪廓保留原尺寸，請重新選取需要修改的母線。"):cadRebindSummary(update));
+    }catch(e){if(replace.isConnected)note(e.message,true);}
+    finally{replace.disabled=false;}
+  });
+}
 function cadWorkspace(host) {
   const toolbarMain=el("div",undefined,"row cad-actions");
   host.append(toolbarMain);
@@ -274,7 +289,7 @@ function cadWorkspace(host) {
   const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
   noModel.onclick=()=>{try{if(managed){switchProjectStage("operations");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
   const stl=el("label","STL 單位"),unit=el("select");choices(unit,{mm:"毫米",inch:"英吋"},cadStlUnit);unit.setAttribute("aria-label","STL 長度單位");unit.onchange=()=>{cadStlUnit=unit.value;};stl.append(unit);stl.className="stl-unit";
-  const library=el("button","工法庫");library.onclick=()=>partDraft.machine.model==="xyzc"?openMethod("turn_face"):gotoPage(10);
+  const library=el("button","工法庫");library.onclick=()=>isLathe(partDraft.machine.model)?openMethod("turn_face"):gotoPage(10);
   const manage=el("button",managed?"管理機台設定檔":preferredMachine()?.name || "選擇加工機台");
   manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
@@ -310,14 +325,29 @@ function cadWorkspace(host) {
     file.value = "";
   };
   drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
-  toolbarMain.append(drop,noModel,library,manage);
+  const turning=isLathe(partDraft.machine.model);
+  toolbarMain.append(drop);
+  if(!turning){
+    toolbarMain.append(noModel);
+    projectButton(toolbarMain,"車床工作區",()=>newProjectDialog(toolbarMain,"xz"));
+  }else projectButton(toolbarMain,"車削設定",()=>switchProjectStage("cad"));
+  toolbarMain.append(library,manage);
   if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
   if(cadTwinMode){
-    twinPanel(stage);stageTabs(stage);
-    inspector.append(el("h2","數位雙生模擬"),el("p","在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。","editor-hint"));
+    layout.classList.add("twin-layout");
+    twinPanel(stage,inspector);stageTabs(stage);
     return;
   }
   stageTabs(stage);
+  if(turning){
+    if(!matchingModel){
+      stage.append(uiVerbatim(el("h2",cadModel.source)));
+      cadRevisionButton(inspector,cadModel,cadRevision);
+      projectButton(inspector,"返回加工幾何",()=>{cadModel=partDraft.cad??null;cadRevision++;render();});
+      cadPicker(stage,cadModel,"view",[],()=>{});
+    }else latheWorkspace(stage,inspector,cadModel);
+    return;
+  }
   inspector.classList.add("orca-form");
   host.append(el("h2","模型匯入設定"));
   const tolerance = el("input"),
@@ -358,7 +388,7 @@ function cadWorkspace(host) {
   if (!cad) {
     const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);if(managed){partDraft.cad=cadModel;partTicket++;}cadRevision++;render();};
     stage.append(el("p","開啟模型以選取加工面或邊。"),sample);
-    if(managed)projectButton(stage,"從工法庫建立工序",()=>openMethod(partDraft.machine.model==="xyzc"?"turn_face":"slot"));
+    if(managed)projectButton(stage,"從工法庫建立工序",()=>openMethod(isLathe(partDraft.machine.model)?"turn_face":"slot"));
     return;
   }
   host.append(
@@ -429,25 +459,7 @@ function cadWorkspace(host) {
   label("搜尋替代刀軸", search);
   search.onchange = () => { rememberPicks(); epoch++; };
   host.append(toolbar);
-  if (!matching) {
-    const replace = el("button", "以此版本更新目前零件模型");
-    replace.onclick = async () => {
-      const ticket = partTicket;
-      replace.disabled = true;
-      note(uiText("正在比對新版 CAD 幾何…"));
-      try {
-        const update = await rebindCadRevision(partDraft, cad);
-        if (!replace.isConnected || revision !== cadRevision || ticket !== partTicket) return;
-        openPart(update.part, partSelected);
-        note(cadRebindSummary(update));
-      } catch (error) {
-        if (replace.isConnected) note(error.message, true);
-      } finally {
-        replace.disabled = false;
-      }
-    };
-    host.append(replace);
-  }
+  if (!matching)cadRevisionButton(host,cad,revision);
   const pick = el("section"),
     status = el("p"),
     create = el("button", "從選取幾何建立工序", "primary");
@@ -470,7 +482,7 @@ function cadWorkspace(host) {
   showMachine();
   function ready() {
     return (
-      (!managed || (matching && assigned.value && partDraft.machine.model!=="xyzc")) && ids.length > 0 &&
+      (!managed || (matching && assigned.value && !isLathe(partDraft.machine.model))) && ids.length > 0 &&
       (method.value !== "native_ball_uv" || ids.length === 1) &&
       !rings.some((r) => !r.length) &&
       (depth.disabled || (depth.value !== "" && depth.validity.valid))
@@ -608,8 +620,10 @@ function cadWorkspace(host) {
       try { await timedPlan(key, part, progress, 0, 1); progress.done("刀路計算完成"); }
       catch (e) { progress.fail(); throw e; }
       if (create.isConnected && revision === cadRevision && version === epoch) {
+        if(fresh){
+          if(!replaceWorkpiece(part,"operations",undefined,false))return;
+        }else openPart(part, part.operations.length - 1);
         cadSelections.delete(cad);
-        openPart(part, part.operations.length - 1);
         note(
           "已從 " +
             cad.source +

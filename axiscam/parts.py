@@ -19,7 +19,7 @@ from . import (
 )
 
 SCHEMA = json.loads(files("axiscam").joinpath("part.schema.json").read_text(encoding="utf-8"))
-SIEMENS_TRANSFORMATION_WORDS = {"TRAORI", "TRAFOOF", "ORIWKS", "ORIAXESFR"}
+SIEMENS_TRANSFORMATION_WORDS = {"TRAORI", "TRAFOOF", "ORIWKS", "ORIAXESFR", "DIAMOF"}
 
 
 MATERIALS = json.loads(files("axiscam").joinpath("materials.json").read_text(encoding="utf-8"))
@@ -141,6 +141,7 @@ def plan_trace(ctx, project, reports):
     trace = flow.build_trace(ctx, reports, project["setups"], project["machine"])
     routed = rotary_fixtures.route_fixture_chain(ctx,project,reports,trace)
     reports, trace = routed["operations"], routed["trace"]
+    flow.check_lathe_axes(ctx, project["machine"], trace)
     flow.verify_fixture_trace(ctx,project,reports,trace)
     return dict(operations=reports, trace=trace, verification="part_operation_chain")
 
@@ -192,11 +193,11 @@ def blocks(project, progress=None):
     report = plan(project, progress)
     ctx = Context()
     ctx.on_progress = progress
-    tcp = controller_tcp(project)
-    if not tcp:
+    reconstruct = controller_tcp(project) or flow.turning_model(project["machine"]["model"])
+    if not reconstruct:
         check_enclosure(project, report, progress)
     groups = flow.part_blocks(ctx, project, report["operations"], report["trace"])
-    if tcp:
+    if reconstruct:
         _, trace = read_motion(ctx, project, report, None, groups=groups)
         check_enclosure(project, report | {"trace": trace}, progress)
     return groups
@@ -231,6 +232,9 @@ def program(groups):
                 lines.extend(guard(serial))
                 checks.extend([None] * 3)
                 serial += 1
+            elif row[0][0] == "JCAM_WAIT":
+                lines.append(f"JCAM_WAIT P{int(row[1][1])} L{int(row[2][1])} Q{row[3][1]:.7f}")
+                checks.append(row)
             elif row[0][0] in SIEMENS_TRANSFORMATION_WORDS:
                 lines.append(row[0][0])
                 checks.append(row)
@@ -266,7 +270,12 @@ def readback(groups, text, *, rotary_groups=None):
     words_by_line = {} if rotary_groups is not None else None
     for i, (line, expected, row) in enumerate(zip(actual, lines, checks)):
         try:
-            if row is not None and row[0][0] in SIEMENS_TRANSFORMATION_WORDS:
+            if row is not None and row[0][0] == "JCAM_WAIT":
+                if line.upper() != expected:
+                    raise ValueError(f"line {positions[i]}: invalid virtual PLC wait")
+                if words_by_line is not None:
+                    words_by_line[i] = row
+            elif row is not None and row[0][0] in SIEMENS_TRANSFORMATION_WORDS:
                 keyword = line.upper()
                 if keyword != expected:
                     raise ValueError(f"line {positions[i]}: invalid Siemens transformation command")
@@ -329,7 +338,8 @@ def post(project, progress=None):
 
 
 def verify(project, text):
-    if controller_tcp(project):
+    machine = project.get("machine") if isinstance(project, dict) else None
+    if controller_tcp(project) or (isinstance(machine, dict) and flow.turning_model(machine.get("model"))):
         report = plan(project)
         verification, trace = read_motion(Context(), project, report, text)
         check_enclosure(project, report | {"trace": trace})
@@ -357,16 +367,16 @@ def read_motion(ctx, project, report, text, *, groups=None, verify_access=True):
 def replay_nc(project, text=None, progress=None):
     report = plan(project, progress)
     model = project["machine"]["model"]
-    replay_posts = ("linuxcnc",) if model == "xyzc" else ("linuxcnc", "fanuc", "mitsubishi", "siemens")
+    replay_posts = ("linuxcnc", "fanuc", "mitsubishi", "siemens")
     if model == "xyz":
         replay_posts = replay_posts + ("grbl",)
-    if model not in ("xyz", "xyza", "xyzac", "xyzc") or any(
+    if model not in ("xyz", "xyza", "xyzac", "xz", "xzc", "xyzc") or any(
         op["job"]["post"] not in replay_posts for op in report["operations"]
     ):
         raise ValueError("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post")
     ctx = Context()
     ctx.on_progress = progress
-    if controller_tcp(project):
+    if controller_tcp(project) or flow.turning_model(model):
         verification, trace = read_motion(ctx, project, report, text)
         simulation = check_enclosure(project, report | {"trace": trace}, progress)
     else:
@@ -378,7 +388,7 @@ def replay_nc(project, text=None, progress=None):
         readback=verification,
         elapsed_motion_s=trace[-1]["elapsed_motion_s"],
     )
-    if model == "xyzc" and project["machine"].get("turn_blank"):
+    if flow.turning_model(model) and project["machine"].get("turn_blank"):
         ctx.progress("chuck-stock", 0, 1)
         try:
             result["chuck_replay"] = live_stock.simulate(project, report["operations"], [], Context(), trace)

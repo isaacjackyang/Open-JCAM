@@ -9,13 +9,13 @@ import sys
 import tempfile
 
 from playwright.sync_api import expect, sync_playwright
+from native_spline_fixture import run_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "plate-and-clamp.step"
     make = """
 import sys
-sys.path.insert(0,sys.argv[2])
 import FreeCAD
 import Part
 FreeCAD.newDocument("FixtureAssembly")
@@ -24,8 +24,7 @@ plate=Part.makeBox(36,10,4,v(0,-5,-4))
 clamp=Part.makeBox(2,2,12,v(17,-1,0))
 Part.Compound([plate,clamp]).exportStep(sys.argv[1])
 """
-    subprocess.run([os.getenv("AXISCAM_FREECAD_PYTHON", "/usr/bin/python3"), "-c", make,
-                    str(path), os.getenv("AXISCAM_FREECAD_LIB","/usr/lib/freecad/lib")], check=True)
+    run_fixture(make, path)
     server = subprocess.Popen([sys.executable, ROOT/"scripts/open_workbench.py","--no-browser"],
                               stdout=subprocess.PIPE,text=True,env={**os.environ,"OPEN_JCAM_DATA_DIR":tmp})
     try:

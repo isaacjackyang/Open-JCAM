@@ -49,9 +49,13 @@ function projectButton(parent,label,fn){
   b.onclick=async()=>{try{await fn();}catch(e){note(e.message,true);}};return b;
 }
 function switchProjectStage(stage){
-  if (stage === "simulation" && partDraft.milling_stock) {
-    stage = "cad";
-    cadTwinMode = true;
+  const useTwin = stage === "simulation" && (!!partDraft.milling_stock || isLathe(partDraft.machine.model));
+  if (useTwin) stage = "cad";
+  if (stage === "cad") {
+    sceneMode = false;
+    cadTwinMode = useTwin;
+    twinJumpOp = null;
+    treeSelection = null;
   }
   if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){
     cadModel=partDraft.cad??null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;
@@ -64,7 +68,7 @@ function projectToolbar(host){
     machine:p.machine_profile_name||p.machine.model.toUpperCase(),post:uiText(posts[projectPost(p)]),
     library:p.tool_library_name||uiText("專案內刀庫"),tools:p.tools.length,operations:p.operations.length
   })));
-  row.append(info,actions);head.append(row);host.append(head);
+  row.append(host.querySelector("h1"),info,actions);head.append(row);host.append(head);
   projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
@@ -72,14 +76,8 @@ function projectToolbar(host){
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) projectButton(actions, "本機工件修訂", () => projectRevisionDialog(host, bridge.content));
   if(page===12)projectButton(actions,"儲存工件專案",async()=>{
-    const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
-  });
-  const flow=el("div",undefined,"project-flow");flow.setAttribute("role","group");flow.setAttribute("aria-label","工件流程");
-  for(const [stage,title] of [["cad","工件與模型"],["operations","加工工序"],["simulation","切削模擬"],["nc","輸出 G code"]]){
-    const b=projectButton(flow,title,()=>switchProjectStage(stage));
-    b.setAttribute("aria-current",(page===12?stage==="cad":stage===projectStage)?"step":"false");
-    b.disabled=!p.operations.length && (stage==="simulation"||stage==="nc");
-  }
+    const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket&&actions.isConnected)saveWorkpieceFile(p);
+  }).classList.add("primary");
 }
 
 let lastProjectRevision = {id: "", number: 0};
@@ -110,7 +108,7 @@ function projectRevisionDialog(host, key) {
       request.project = project;
     } else if (mode === "historical") request.revision_number = revision.valueAsNumber;
 
-    const controls = [...actions.querySelectorAll("button")];
+    const controls = [id, revision, ...actions.querySelectorAll("button")];
     controls.forEach(button => { button.disabled = true; });
     try {
       const response = await fetch("/project-revision", {
@@ -126,11 +124,7 @@ function projectRevisionDialog(host, key) {
       if (!dialog.isConnected || ticket !== partTicket) return;
       if (mode !== "save") {
         checkWorkpieceFile(saved.project);
-        if (!canReplaceProject()) return;
-        savedProjectText = JSON.stringify(saved.project);
-        lastProjectRevision = {id: saved.project_id, number: saved.revision};
-        dialog.close();
-        openPart(saved.project, 0, "cad");
+        replaceWorkpiece(saved.project, "cad", {id: saved.project_id, number: saved.revision});
       } else {
         lastProjectRevision = {id: saved.project_id, number: saved.revision};
         savedProjectText = JSON.stringify(project);
@@ -151,14 +145,30 @@ function projectRevisionDialog(host, key) {
 }
 
 let savedProjectText="";
+function hasToolpathEdits(part){
+  return partToolpathDrafts(part).length > 0 || part.operations.some(op=>toolpathDirty.has(op));
+}
 function canReplaceProject(){
-  return !savedProjectText || JSON.stringify(partDraft)===savedProjectText || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));
+  return (!hasToolpathEdits(partDraft) && JSON.stringify(partDraft)===savedProjectText) || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));
+}
+// A replacement has its own revision history, even if its name and CAD match.
+function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true){
+  if (!canReplaceProject()) return false;
+  importSequence++;
+  lastProjectRevision=revision;
+  treeSelection=null;
+  cadTwinMode=false;
+  twinJumpOp=null;
+  savedProjectText=saved ? JSON.stringify(part) : null;
+  openPart(part,0,stage,false);
+  return true;
 }
 function saveWorkpieceFile(part){
   savedProjectText=JSON.stringify(part);
   downloadText(part.name+".part.json",JSON.stringify(part,null,2),"application/json");
+  note(hasToolpathEdits(part)?"專案檔僅包含已套用的工序。請計算草稿或修改後的刀路，再重新儲存。":"已匯出工件專案。");
 }
-function newProjectDialog(host){
+function newProjectDialog(host,architecture){
   const dialog=el("dialog"),form=el("form"),grid=el("div",undefined,"grid"),status=el("p",undefined,"error"),actions=el("div",undefined,"row");
   dialog.setAttribute("aria-label","建立工件專案");status.setAttribute("role","alert");
   form.append(el("h2","建立工件專案"),grid,status,actions);dialog.append(form);host.append(dialog);
@@ -171,10 +181,11 @@ function newProjectDialog(host){
     if(arch==="sim_ac")profile.machine.tcp=tcpProfiles.linuxcnc;
     profiles.set("virtual-"+arch,profile);
   }
-  choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
+  choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),architecture?"virtual-"+architecture:preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
   for(const opt of machine.options)if(opt.value.startsWith("saved-"))uiVerbatim(opt);
   const libraries=new Map([
     ["mill",{name:"標準銑削刀庫",tools:CAM_PART.tools}],
+    ["xz",{name:"車削刀塔",tools:CAM_SLEEVE.tools.filter(t=>t.role==="turn")}],
     ["turn",{name:"XYZC 車銑刀塔",tools:CAM_SLEEVE.tools}],
     ["current",{name:partDraft.tool_library_name||partDraft.name+"刀庫",tools:partDraft.tools}]
   ]);
@@ -183,11 +194,11 @@ function newProjectDialog(host){
     for(const opt of sets.options){
       const k=opt.value, lib=libraries.get(k);
       uiBind(opt,k==="current"?"目前零件 · {name}（{count} 把）":"{name}（{count} 把）",()=>({
-        name:["mill","turn"].includes(k)?uiText(lib.name):lib.name,count:lib.tools.length
+        name:["mill","turn","xz"].includes(k)?uiText(lib.name):lib.name,count:lib.tools.length
       }));
     }
   }
-  const defaultSet=()=>profiles.get(machine.value).machine.model==="xyzc"?"turn":"mill";
+  const defaultSet=()=>profiles.get(machine.value).machine.model==="xz"?"xz":isLathe(profiles.get(machine.value).machine.model)?"turn":"mill";
   listSets(defaultSet());machine.onchange=()=>listSets(defaultSet());
   const file=field("匯入刀庫設定檔",el("input"));file.type="file";file.accept=".json";
   let fileRevision=0;
@@ -211,18 +222,22 @@ function newProjectDialog(host){
       if(!name.value.trim())throw Error("請輸入工件名稱。");
       const profile=profiles.get(machine.value),lib=libraries.get(sets.value);
       checkToolLibrary(lib.tools);
-      const lathe=profile.machine.model==="xyzc";
-      if(!lib.tools.some(t=>lathe?["turn","live_axial","live_radial"].includes(t.role):!["turn","live_axial","live_radial"].includes(t.role)))
+      const lathe=isLathe(profile.machine.model);
+      if(!lib.tools.some(t=>profile.machine.model==="xz"?t.role==="turn":lathe?["turn","live_axial","live_radial"].includes(t.role):!["turn","live_axial","live_radial"].includes(t.role)))
         throw Error("這組刀庫沒有適合所選機台的刀具。");
       const part={kind:"part",version:1,name:name.value.trim(),machine:{},setups:[structuredClone((lathe?CAM_SLEEVE:CAM_PART).setups[0])],
         tools:structuredClone(lib.tools),tool_library_name:lib.name,operations:[]};
       assignMachine(part,profile);
       if(lathe)part.machine.turn_blank=structuredClone(CAM_SLEEVE.machine.turn_blank);
+      if(lathe && machine.value.startsWith("virtual-")){
+        part.machine.turn_blank.grip_mm=8;
+        virtualLatheBodies(part,true);
+      }
       if(!lathe){part.material_id="6061-T6";part.speed_level=profile.options.speed_level??"normal";}
       if(geometry.value==="model")part.cad=structuredClone(cadModel);
       await validateWorkpiece(part);
-      if(!dialog.open||!canReplaceProject())return;
-      dialog.close();importSequence++;openPart(part,0,"cad");savedProjectText=JSON.stringify(part);note("已建立工件專案「"+part.name+"」。");
+      if(!dialog.open||!replaceWorkpiece(part,"cad"))return;
+      note("已建立工件專案「"+part.name+"」。");
     }catch(e){status.textContent=e.message;}finally{create.disabled=false;}
   };
   dialog.onclose=()=>dialog.remove();dialog.showModal();name.focus();

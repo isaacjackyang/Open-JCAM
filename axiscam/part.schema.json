@@ -637,6 +637,8 @@
             "xyz",
             "xyza",
             "xyzac",
+            "xz",
+            "xzc",
             "xyzc"
           ]
         },
@@ -830,6 +832,7 @@
               "minimum": 0.01,
               "maximum": 1000
             },
+            "grip_mm": {"type": "number", "minimum": 0, "maximum": 10000},
             "bore_mm": {
               "type": "number",
               "minimum": 0,
@@ -1251,7 +1254,7 @@
     "tool_library_name": {"type":"string","minLength":1,"maxLength":100},
     "project_post": {"enum":["linuxcnc","fanuc","siemens","mitsubishi","grbl"]},
     "machine_profile_architecture": {
-      "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xyzc"]
+      "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xz", "xzc", "xyzc"]
     },
     "machine_profile_name": {
       "type": "string",

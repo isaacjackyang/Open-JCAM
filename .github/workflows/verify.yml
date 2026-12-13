@@ -90,3 +90,6 @@ jobs:
           python -m pip install . playwright
           python -m playwright install --with-deps chromium
           python tests/browser_language.py
+          python tests/browser_workspace.py
+          python tests/browser_lathe.py
+          python tests/browser_workpiece.py

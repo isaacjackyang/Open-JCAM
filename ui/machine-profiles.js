@@ -5,6 +5,8 @@ const machineTemplates = {
   sim_a: CAM_FOURTH,
   xyz_ac: CAM_INDEXED,
   sim_ac: CAM_INDEXED,
+  xz: {machine:{...CAM_SLEEVE.machine,model:"xz",macros:[]}},
+  xzc: {machine:{...CAM_SLEEVE.machine,model:"xzc"}},
   xyzc: CAM_SLEEVE,
 };
 const tcpProfiles = {
@@ -241,7 +243,7 @@ function machineSetup(p) {
 function assignMachine(part, p) {
   const blank = part.machine.turn_blank;
   part.machine = structuredClone(p.machine);
-  if (blank && part.machine.model === "xyzc") part.machine.turn_blank = blank;
+  if (blank && isLathe(part.machine.model)) part.machine.turn_blank = blank;
   part.project_post=p.post;
   part.machine_profile_name = p.name;
   part.machine_profile_architecture = p.architecture;

@@ -70,7 +70,7 @@ function fixtureScene(stage,inspector){
   function field(parent,title,input){const l=el("label",title);l.append(input);parent.append(l);return input;}
   function number(parent,title,v,lo,hi){const n=el("input");n.type="number";n.step="any";n.required=true;n.min=lo;n.max=hi;n.value=v;return field(parent,title,n);}
   settings.append(el("h3","自動避讓"),fields);
-  const chuck=part.machine.model === "xyzc";
+  const chuck=isLathe(part.machine.model);
   const strategy=field(fields,"遇到治具時",el("select"));
   choices(strategy,chuck?{lift:"依裝夾方向沿 X 或 Z 退刀"}:{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},chuck?"lift":cfg.strategy);
   strategy.disabled=chuck;

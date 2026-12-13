@@ -11,6 +11,8 @@
         "xyz",
         "xyz_a",
         "xyz_ac",
+        "xz",
+        "xzc",
         "xyzc",
         "sim_a",
         "sim_ac"
@@ -1062,6 +1064,22 @@
       ],
       "magazine": "刀套"
     },
+    "xz": {
+      "name": "二軸車床",
+      "axes": "XZ",
+      "work_chain": "床身 → 主軸 → 夾頭 → 工件",
+      "tool_chain": "床身 → Z → X → 刀塔",
+      "modes": ["turn"],
+      "magazine": "刀塔工位"
+    },
+    "xzc": {
+      "name": "三軸車銑複合",
+      "axes": "XZC",
+      "work_chain": "床身 → 主軸／C → 夾頭 → 工件",
+      "tool_chain": "床身 → Z → X → 刀塔",
+      "modes": ["turn", "live_index", "live_interp"],
+      "magazine": "刀塔工位"
+    },
     "xyzc": {
       "name": "四軸車銑複合",
       "axes": "XYZC",
@@ -1119,6 +1137,10 @@
     "linuxcnc": "LinuxCNC"
   },
   "allOf": [
+    {
+      "if": {"properties": {"machine": {"const": "xz"}}},
+      "then": {"properties": {"operation": {"const": "turn"}}}
+    },
     {
       "if": {
         "properties": {
@@ -1183,7 +1205,7 @@
       "if": {
         "properties": {
           "machine": {
-            "const": "xyzc"
+            "enum": ["xzc", "xyzc"]
           }
         }
       },
@@ -1552,6 +1574,8 @@
           "machine": {
             "enum": [
               "xyz",
+              "xz",
+              "xzc",
               "xyzc"
             ]
           }

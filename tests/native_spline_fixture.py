@@ -2,12 +2,20 @@
 
 import subprocess
 
+from axiscam.freecad_runtime import kernel_command, resolve_runtime
+
+
+def run_fixture(source, directory):
+    python, lib = resolve_runtime()
+    source = f"import sys\nsys.path.insert(0, {str(lib)!r})\n" + source
+    subprocess.run(kernel_command(python, lib, source, str(directory)),
+                   check=True, capture_output=True)
+
 
 def generate_spline_cases(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_fixture("""
 import sys
 from pathlib import Path
-sys.path.insert(0, '/usr/lib/freecad/lib')
 import FreeCAD, Part
 V = FreeCAD.Vector
 folder = Path(sys.argv[1])
@@ -21,15 +29,14 @@ patch.exportStep(str(folder / 'trim.step'))
 patch.exportIges(str(folder / 'trim.igs'))
 obstacle = Part.makeBox(3, 3, 2, V(3, 1, 2), V(0, 0, 1))
 Part.Compound([patch, obstacle]).exportStep(str(folder / 'blocked.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)
 
 
 def generate_cavity_case(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_fixture("""
 import math
 from pathlib import Path
 import sys
-sys.path.insert(0, '/usr/lib/freecad/lib')
 from FreeCAD import Vector as V
 import Part
 x = math.sqrt(100 - 25)
@@ -45,15 +52,14 @@ sphere.Radius = 10
 patch = sphere.toShape(.4, 1.2, -1.1, -.7)
 patch.reverse()
 patch.exportStep(str(folder / 'bowl.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)
 
 
 def generate_axis_search_cases(directory):
-    subprocess.run(["/usr/bin/python3", "-c", """
+    run_fixture("""
 import math
 from pathlib import Path
 import sys
-sys.path.insert(0, '/usr/lib/freecad/lib')
 from FreeCAD import Vector as V
 import Part
 
@@ -94,4 +100,4 @@ start, mid, end = V(-x,0,z), V(0,0,-10), V(x,0,z)
 bottom = extrude_arc(start, mid, end, V(x,0,-13), V(-x,0,-13)).common(Part.makeBox(45,1,24,V(-22,0,-14)))
 covers = [Part.makeBox(10.3,42,.7,V(x,-20,-3.6)) for x in (-18.3,8)]
 Part.Compound([bottom,*covers]).exportStep(str(folder / 'search-continuous.step'))
-""", str(directory)], check=True, capture_output=True)
+""", directory)

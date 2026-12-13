@@ -34,7 +34,7 @@ with sync_playwright() as pw:
             btn("儲存零件專案").click()
         return json.loads(Path(d.value.path()).read_text())
 
-    btn("零件專案").click()
+    btn("加工工序").click()
     p = fixture("arc.part.json")
     p["operations"][0]["job"] = methods.example("face")
     p["operations"][0]["job"]["parameters"].update(width=8, length=20, depth=1)
@@ -148,6 +148,7 @@ with sync_playwright() as pw:
     region.get_by_label("STEP 原生邊").select_option(ids)
     btn("預覽限制刀路").click()
     expect(region).to_contain_text("綠線為限制後")
+    page.locator(".ws-more summary").click()
     btn("工法庫").click()
     page.get_by_text("依材料帶入工法起始值", exact=True).click()
     get("試算加工速度檔位", exact=True).select_option("low")

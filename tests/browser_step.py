@@ -54,8 +54,8 @@ try:
         path = ROOT / "examples/drill-plate.step"
         # A real DataTransfer/File follows the same drop path as the desktop.
         page.evaluate(
-            """([name,data])=>{const t=new DataTransfer();t.items.add(new File([data],name));document.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:t}));}""",
-            [path.name, path.read_text()],
+            """([name,data])=>{const t=new DataTransfer();t.items.add(new File([new Uint8Array(data)],name));document.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:t}));}""",
+            [path.name, list(path.read_bytes())],
         )
         expect(page.get_by_role("heading", name=path.name)).to_be_visible()
         page.get_by_label("STEP 加工工法").select_option("drill")

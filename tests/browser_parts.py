@@ -15,7 +15,7 @@ with sync_playwright() as pw:
     page.context.set_offline(True)
     page.set_content((root / "dist/Open-JCAM-Setup.html").read_text())
     page.set_default_timeout(25000)
-    page.get_by_role("button", name="零件專案", exact=True).click()
+    page.get_by_role("button", name="加工工序", exact=True).click()
     run = page.get_by_role("button", name="驗證整件")
     export = page.get_by_role("button", name="回讀並匯出整件 NC")
     run.click()
@@ -59,6 +59,7 @@ with sync_playwright() as pw:
     with page.expect_download() as result:
         export.click()
     assert "M129" in Path(result.value.path()).read_text()
+    page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button",name="載入 XYZC 干涉試件").click()
     run.click()
     expect(page.get_by_text("wrap · holder / jaw3 · 刀位 3",exact=False)).to_be_visible(timeout=30000)

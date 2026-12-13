@@ -75,7 +75,7 @@ try:
         workspace = page.locator("#workspace")
         tabs = workspace.locator("button").all_text_contents()
         advanced = workspace.locator(".ws-menu button").all_text_contents()
-        assert len(tabs) == 14
+        assert len(tabs) == 16
         for title in tabs:
             if title in advanced:
                 workspace.locator(".ws-more summary").click()

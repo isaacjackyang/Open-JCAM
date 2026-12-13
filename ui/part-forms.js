@@ -245,7 +245,7 @@ function partForms(host, part, button, markDirty, machineBox) {
           old &&
           old.id !== next.id &&
           spec.key === "macros" &&
-          part.machine.model === "xyzc" &&
+          isLathe(part.machine.model) &&
           [
             "orient",
             "engage_c",
