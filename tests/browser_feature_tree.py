@@ -26,6 +26,20 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="＋ 新增刀路").click()
     draft = tree.get_by_role("treeitem").filter(has_text="草稿")
     expect(draft).to_have_count(1)
+    method = page.get_by_label("刀路加工工法")
+    initial = method.input_value()
+    method.select_option("slot")
+    page.get_by_role("button",name="手動選刀").click()
+    page.locator('[data-param="dia"]').fill("3.2")
+    page.locator('[data-param="safe"]').fill("-2")
+    method.select_option("pocket")
+    method.select_option("slot")
+    expect(page.get_by_role("button",name="手動選刀")).to_have_attribute("aria-pressed","true")
+    expect(page.locator('[data-param="dia"]')).to_have_value("3.2")
+    expect(page.locator('[data-param="safe"]')).to_have_value("-2")
+    expect(page.get_by_role("button", name="計算刀路", exact=True)).to_be_disabled()
+    method.select_option(initial)
+    expect(page.get_by_role("button", name="計算刀路", exact=True)).to_be_enabled()
     page.get_by_label("刀路名稱").fill("finish2")
     page.get_by_label("STEP 原生面").select_option(["Face3"])
     expect(page.locator(".geometry-read")).to_have_text("已選 1 個幾何")
@@ -83,8 +97,17 @@ with sync_playwright() as pw:
     direction.select_option("climb")
     picked = "partToolpathDrafts(partDraft).find(d=>d.job.method==='mesh_rest_corner').job.cut_direction"
     assert page.evaluate(picked) == "climb"
+    turn = page.get_by_label("折返方式", exact=True)
+    expect(turn).to_be_hidden()
+    direction.select_option("zigzag")
+    turn.select_option("retract")
+    lift = picked.replace(".cut_direction", ".zigzag_retract")
+    assert page.evaluate(lift) is True
+    turn.select_option("stay")
+    assert page.evaluate(lift) is False
     direction.select_option("planned")
     assert page.evaluate(picked) is None
+    assert page.evaluate(lift) is None
     # Orca-style option tabs.
     page.get_by_role("button", name="加工選項", exact=True).click()
     tabs = page.get_by_role("tablist", name="選項分類")
@@ -242,5 +265,18 @@ with sync_playwright() as pw:
     assert page.evaluate("partDraft.operations[1].voxel_rest_source") == "in_process"
     stats = page.evaluate("async () => (await nativeCall('plan', partDraft)).operations[1].plan.voxel_rest")
     assert stats["source"] == "in_process" and stats["retained_passes"] == 0
+    page.once("dialog",lambda dialog: dialog.accept())
+    page.evaluate("() => {newStockPart(); openPart(partDraft,0,'cad'); selectTreeItem({kind:'op',index:0});}")
+    assert page.evaluate("partDraft.material_id") == "6061-T6"
+    rpm = page.locator('[data-param="spindle_rpm"]')
+    expect(rpm).to_be_disabled()
+    expect(rpm).not_to_have_value("")
+    calculated = rpm.input_value()
+    page.get_by_label("切削條件來源").select_option("manual")
+    expect(rpm).to_have_value(calculated)
+    rpm.fill("2400")
+    page.get_by_role("button",name="重新計算刀路").click()
+    expect(page.locator("#status")).to_contain_text("已計算 OP1 的刀路",timeout=30000)
+    assert page.evaluate("partDraft.operations[0].manual_cutting && partDraft.operations[0].job.spindle_rpm===2400")
     assert not errors, errors
     browser.close()

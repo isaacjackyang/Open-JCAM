@@ -85,7 +85,7 @@ function twinBox(id, lo, hi, rgb, map = p => p) {
   return {id, surface: id, rgb, triangles_mm: triangles};
 }
 // Revolved section along a frame axis: [[height, radius], ...] from the tool tip upwards.
-function twinRevolve(id, tip, axes, profile, rgb, segments = 24, caps = true) {
+function twinRevolve(id, tip, axes, profile, rgb, segments = 64, caps = true) {
   const [ex, ey, ez] = axes, triangles = [];
   const at = (hgt, r, a) => [0, 1, 2].map(i => tip[i] + ez[i] * hgt + (ex[i] * Math.cos(a) + ey[i] * Math.sin(a)) * r);
   for (let k = 0; k < segments; k++) {
@@ -113,11 +113,40 @@ function holderProfile(tool) {
   return profile;
 }
 function cutterProfile(tool) {
-  return [
-    [0, tool.diameter_mm / 2 * (tool.role === "ball" ? 0.35 : 1)],
-    [tool.role === "ball" ? tool.diameter_mm / 2 : 0.001, tool.diameter_mm / 2],
-    [tool.stickout_mm, tool.diameter_mm / 2],
-  ];
+  const r = tool.diameter_mm / 2, end = [tool.stickout_mm, r];
+  if(tool.role==="v"){
+    const tip=tool.tip_radius_mm,a=tool.v_angle_deg*Math.PI/360;
+    const profile=tip>0?Array.from({length:17},(_,i)=>{
+      const t=(Math.PI/2-a)*i/16;
+      return [tip*(1-Math.cos(t)),tip*Math.sin(t)];
+    }):[[0,0]];
+    const z=r/Math.tan(a)-tip*(1/Math.sin(a)-1);
+    const h=Math.min(tool.flute_mm,z);
+    const outer=Math.min(r,(h+tip*(1/Math.sin(a)-1))*Math.tan(a));
+    return [...profile,[h,outer],[h,r],end];
+  }
+  if (tool.role === "t_slot") {
+    const neck = tool.neck_diameter_mm/2, head = tool.head_thickness_mm;
+    return [[0,r],[head,r],[head,neck],[tool.stickout_mm,neck]];
+  }
+  if (tool.role === "bull") {
+    const c=tool.corner_radius_mm;
+    return [...Array.from({length:17},(_,i)=>{
+      const t=i*Math.PI/32;
+      return [c*(1-Math.cos(t)),r-c+c*Math.sin(t)];
+    }),end];
+  }
+  if (tool.role === "ball") {
+    const hemisphere = Array.from({length: 17}, (_, i) => {
+      const angle = i * Math.PI / 32;
+      return [r * (1 - Math.cos(angle)), r * Math.sin(angle)];
+    });
+    return [...hemisphere, end];
+  }
+  if (tool.role === "drill" && (tool.point_angle_deg ?? 118) < 180) {
+    return [[0, 0], [r / Math.tan((tool.point_angle_deg ?? 118) * Math.PI / 360), r], end];
+  }
+  return [[0, r], end];
 }
 
 function twinLinear(frame, layout) {
@@ -218,7 +247,8 @@ const millingStockMessages = {
   "milling voxel replay exceeds grid budget; increase the pitch": "三維去料超出網格上限，請增大格距。",
   "milling voxel replay exceeds sweep sampling budget; increase the pitch": "三維去料超出取樣上限，請增大格距。",
   "milling voxel replay exceeds intersection budget; increase the pitch": "三維去料超出計算上限，請增大格距。",
-  "milling voxel replay requires a flat, ball, or drill tool": "三維去料支援平刀、球刀及鑽頭。",
+  "unsupported milling cutter in voxel replay": "三維去料支援平刀、球刀、圓鼻刀、T 型刀、V 型刀及鑽頭。",
+  "T-slot undercuts require exact solid or voxel stock replay": "T 形槽有底切，請用精確實體或三維體素回放。",
 };
 
 function millingPlayback(part, stock) {
@@ -518,11 +548,13 @@ function twinScene(host, part, cad, twin, inspector) {
   }
   for (const o of part.scene_objects ?? []) statics.push({...sceneFace(o), kind: o.role === "fixture" ? "fixture" : "reference"});
 
-  // Stock heightfield in its setup frame, downsampled for interactive drawing.
+  // Keep the engine's entire height field in its setup frame.
   let heights = null, stockFrame = null, grid = null;
   if (stock) {
-    const {nx, ny, bounds_mm: [lo, hi]} = stock, f = Math.max(1, Math.ceil(Math.max(nx, ny) / 72));
-    grid = {nx, ny, lo, hi, f, gx: Math.ceil(nx / f), gy: Math.ceil(ny / f), dx: (hi[0] - lo[0]) / nx, dy: (hi[1] - lo[1]) / ny};
+    const {nx, ny, bounds_mm: [lo, hi], cell_mm: [dx, dy]} = stock;
+    grid = {nx, ny, lo, hi, dx, dy, owners: new Int32Array(nx * ny).fill(-1),
+      colors: CAM_VIEW.cutFrameColors(stock.frames)};
+    addChip(uiText("快速 · 上表面網格") + " · " + stock.cell_mm.map(v => v.toFixed(3)).join(" × ") + " mm");
     heights = new Float64Array(nx * ny).fill(hi[2]);
     stockFrame = setupOf(stock.setup);
   }
@@ -550,11 +582,14 @@ function twinScene(host, part, cad, twin, inspector) {
   let frame = 0, applied = -1, cachedStockFaces = null, renderedStockFrame = -2;
   function applyStock(n) {
     if (!heights) return;
-    if (n < applied) { heights.fill(grid.hi[2]); frame = 0; applied = -1; }
+    if (n < applied) { heights.fill(grid.hi[2]); grid.owners.fill(-1); frame = 0; applied = -1; }
     const frames = stock.frames;
     while (frame < frames.length && frames[frame][0] <= n) {
       const delta = frames[frame][2];
-      for (let i = 0; i < delta.length; i += 2) heights[delta[i]] = delta[i + 1];
+      for (let i = 0; i < delta.length; i += 2) {
+        heights[delta[i]] = delta[i + 1];
+        grid.owners[delta[i]] = frame;
+      }
       frame++;
     }
     applied = n;
@@ -562,30 +597,31 @@ function twinScene(host, part, cad, twin, inspector) {
   function stockFaces() {
     if (frame === renderedStockFrame && cachedStockFaces) return cachedStockFaces;
     renderedStockFrame = frame;
-    const {nx, ny, lo, hi, f, gx, gy, dx, dy} = grid, top = hi[2], depthSpan = Math.max(1e-6, top - lo[2]);
-    const cell = new Float64Array(gx * gy);
-    for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
-      let z = Infinity;
-      for (let b = j * f; b < Math.min(ny, (j + 1) * f); b++) for (let a = i * f; a < Math.min(nx, (i + 1) * f); a++) z = Math.min(z, heights[b * nx + a]);
-      cell[j * gx + i] = z;
-    }
+    // Canvas fallback. Merge flat runs without widening the lowest cut.
+    const {nx, ny, lo, dx, dy, owners, colors} = grid;
     const buckets = new Map(), M = q => setupToModel(stockFrame, q);
     const add = (shade, tri) => { if (!buckets.has(shade)) buckets.set(shade, []); buckets.get(shade).push(tri.map(M)); };
-    const x = i => lo[0] + Math.min(nx, i * f) * dx, y = j => lo[1] + Math.min(ny, j * f) * dy;
-    for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
-      const z = cell[j * gx + i], cut = top - z > 1e-4, shade = cut ? 1 + Math.min(4, Math.floor(4 * (top - z) / depthSpan)) : 0;
-      const p = [[x(i), y(j), z], [x(i + 1), y(j), z], [x(i + 1), y(j + 1), z], [x(i), y(j + 1), z]];
+    const x = i => lo[0] + i * dx, y = j => lo[1] + j * dy;
+    const at = (i, j) => i >= 0 && i < nx && j >= 0 && j < ny ? heights[j * nx + i] : lo[2];
+    const shadeAt = (i, j) => i >= 0 && i < nx && j >= 0 && j < ny ? colors[owners[j * nx + i]] ?? blankColor : blankColor;
+    const same = (i, k, j) => at(i,j) === at(k,j) && shadeAt(i,j) === shadeAt(k,j);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const z = at(i,j), shade = shadeAt(i,j);
+      if (z <= lo[2]) continue;
+      let end = i + 1;
+      while (end < nx && same(end,i,j) && same(end,i,j-1) && same(end,i,j+1)) end++;
+      const p = [[x(i), y(j), z], [x(end), y(j), z], [x(end), y(j + 1), z], [x(i), y(j + 1), z]];
       add(shade, [p[0], p[1], p[2]]); add(shade, [p[0], p[2], p[3]]);
       for (const [di, dj, a, b] of [[1, 0, 1, 2], [-1, 0, 3, 0], [0, 1, 2, 3], [0, -1, 0, 1]]) {
-        const ni = i + di, nj = j + dj, inside = ni >= 0 && nj >= 0 && ni < gx && nj < gy;
-        const other = inside ? cell[nj * gx + ni] : lo[2];
+        const other = at(di === 1 ? end : i + di, j + dj);
         if (other >= z - 1e-6) continue;
         const A = p[a], B = p[b], A2 = [A[0], A[1], other], B2 = [B[0], B[1], other];
-        add(6, [A, A2, B2]); add(6, [A, B2, B]);
+        const wall = shadeAt(di === 1 ? end : i + di, j + dj);
+        add(wall, [A, A2, B2]); add(wall, [A, B2, B]);
       }
+      i = end - 1;
     }
-    const colors = [[168, 180, 182], [120, 196, 172], [90, 178, 160], [70, 160, 150], [55, 140, 140], [40, 120, 128], [140, 152, 154]];
-    cachedStockFaces = [...buckets].map(([shade, tris]) => ({id: "stock" + shade, surface: "stock", rgb: colors[shade], triangles_mm: tris}));
+    cachedStockFaces = [...buckets].map(([rgb, triangles_mm], i) => ({id: "stock" + i, surface: "stock", rgb, triangles_mm}));
     return cachedStockFaces;
   }
   function toolFaces(n) {
@@ -618,8 +654,9 @@ function twinScene(host, part, cad, twin, inspector) {
       opSegments[opSegments.length - 1].last = i;
     }
   });
-  const cutColors = [[109, 201, 172], [103, 159, 211], [214, 167, 106], [161, 137, 211], [222, 138, 155], [143, 190, 109]];
-  const blankColor = [168, 180, 182];
+  const trackColors = [[109, 201, 172], [103, 159, 211], [214, 167, 106], [161, 137, 211], [222, 138, 155], [143, 190, 109]];
+  const blankColor = CAM_VIEW.cutColor(-1);
+  const voxelColors = voxels && CAM_VIEW.cutFrameColors(voxels.frames);
   const voxelOwners = voxels ? (voxels.initialOwners?.slice() ?? new Int32Array(voxels.size.reduce((a,b) => a * b, 1)).fill(-1)) : null;
   let voxelFrame = 0, voxelStep = -1, voxelMesh = [], meshFrame = -1;
   function applyVoxels(n) {
@@ -628,8 +665,9 @@ function twinScene(host, part, cad, twin, inspector) {
       voxelFrame = 0; meshFrame = -1;
     }
     while (voxelFrame < voxels.frames.length && voxels.frames[voxelFrame][0] <= n) {
-      const [step, gone] = voxels.frames[voxelFrame++];
-      for (const id of gone) voxelOwners[id] = passOf[step];
+      const gone = voxels.frames[voxelFrame][1];
+      for (const id of gone) voxelOwners[id] = voxelFrame;
+      voxelFrame++;
     }
     voxelStep = n;
   }
@@ -638,7 +676,7 @@ function twinScene(host, part, cad, twin, inspector) {
     if (meshFrame === voxelFrame) return voxelMesh;
     meshFrame = voxelFrame;
     const size = voxels.size, stride = [1, size[0], size[0] * size[1]];
-    const facesByColor = Array.from({length: cutColors.length + 1}, () => []);
+    const facesByColor = new Map();
     for (const axis of [0, 1, 2]) for (const sign of [-1, 1]) {
       const u = (axis + 1) % 3, v = (axis + 2) % 3;
       for (let layer = 0; layer < size[axis]; layer++) {
@@ -647,7 +685,7 @@ function twinScene(host, part, cad, twin, inspector) {
         const color = i => {
           if (voxelOwners[i] !== -1) return -1;
           const owner = adjacent ? voxelOwners[i + neighbor] : -2;
-          return owner === -1 ? -1 : owner < 0 ? 0 : 1 + owner % cutColors.length;
+          return owner === -1 ? -1 : owner < 0 ? 0 : 1 + owner;
         };
         for (let row = 0; row < size[v]; row++) {
           const offset = layer * stride[axis] + row * stride[v];
@@ -663,16 +701,17 @@ function twinScene(host, part, cad, twin, inspector) {
               return setupToModel(voxels.reference, point.map((q, k) => voxels.lo[k] + q * voxels.cell[k]));
             };
             const a = corner(start, row), b = corner(end, row), c = corner(end, row + 1), d = corner(start, row + 1);
-            if (sign > 0) facesByColor[bucket].push([a, b, c], [a, c, d]);
-            else facesByColor[bucket].push([a, d, c], [a, c, b]);
+            if (!facesByColor.has(bucket)) facesByColor.set(bucket, []);
+            if (sign > 0) facesByColor.get(bucket).push([a, b, c], [a, c, d]);
+            else facesByColor.get(bucket).push([a, d, c], [a, c, b]);
             start = end;
           }
         }
       }
     }
-    voxelMesh = facesByColor.map((triangles_mm, i) => ({
-      id: "voxel-stock-" + i, surface: "stock", rgb: i ? cutColors[i - 1] : blankColor, triangles_mm,
-    })).filter(face => face.triangles_mm.length);
+    voxelMesh = [...facesByColor].map(([i, triangles_mm]) => ({
+      id: "voxel-stock-" + i, surface: "stock", rgb: i ? voxelColors[i - 1] : blankColor, triangles_mm,
+    }));
     return voxelMesh;
   }
 
@@ -683,7 +722,7 @@ function twinScene(host, part, cad, twin, inspector) {
     for (const [step, , delta] of stock.frames) {
       let v = 0;
       for (let i = 0; i < delta.length; i += 2) { v += Math.max(0, scratch[delta[i]] - delta[i + 1]) * area; scratch[delta[i]] = delta[i + 1]; }
-      if (step < removedAt.length) removedAt[step] += v;
+      if (Math.ceil(step) < removedAt.length) removedAt[Math.ceil(step)] += v;
     }
   }
   if (voxels) for (const [step, gone] of voxels.frames) removedAt[step] = gone.length * voxels.cellVolume;
@@ -767,7 +806,7 @@ function twinScene(host, part, cad, twin, inspector) {
     chip.type = "button";
     const leftPct = (seg.first / trace.length) * 100;
     const widthPct = (seg.last - seg.first + 1) / trace.length * 100;
-    const rgb = cutColors[i % cutColors.length];
+    const rgb = trackColors[i % trackColors.length];
     chip.style.left = leftPct + "%";
     chip.style.width = widthPct + "%";
     chip.style.background = "rgb(" + rgb.join(",") + ")";
@@ -931,7 +970,7 @@ function twinScene(host, part, cad, twin, inspector) {
   const initial = millTurn ? [...statics] : [table, ...statics];
   if (voxels) initial.push(...voxelFaces(0));
   else if (turnBlank) initial.push(turnBlank);
-  else if (grid) { applyStock(initialStep); initial.push(...stockFaces()); }
+  else if (grid) initial.push(twinBox("stock", grid.lo, grid.hi, blankColor, p => setupToModel(stockFrame, p)));
   else if (cad) initial.push(...cad.faces);
   twinCad.frameFaces = turnBlank ? [turnBlank] : cad ? cad.faces : initial.slice((millTurn ? 0 : 1) + statics.length);
   if (!twinCad.frameFaces.length) twinCad.frameFaces = statics.length ? statics : [table];
@@ -986,6 +1025,9 @@ function twinScene(host, part, cad, twin, inspector) {
     cadFaces: cad?.faces ?? [],
     cadEdges: cad?.edges ?? [],
     staticParts,
+    stockGrid: grid && {nx: grid.nx, ny: grid.ny, bounds_mm: stock.bounds_mm, cell_mm: stock.cell_mm,
+      owners: grid.owners, colors: grid.colors},
+    stockMatrix: stockFrame && basisMatrix4(stockFrame.model_origin_mm, stockFrame.model_axes),
     toolGeometries,
     toolpathKinds,
     toolpathColor,
@@ -1113,7 +1155,6 @@ function twinScene(host, part, cad, twin, inspector) {
     if (stepChanged) {
       lastStep = n;
       twinState.set(part, {ticket: partTicket, step: n});
-      if (twinShow.stock && grid) applyStock(n);
       if (drawChuckSection) { applyVoxels(n); drawChuckSection(); }
       if (twinDetail && m) showDetails(n);
       showTelemetry(n);
@@ -1132,6 +1173,7 @@ function twinScene(host, part, cad, twin, inspector) {
     // Interpolate pose between n and n+1 during smooth playback within the same op/tool.
     const nextM = trace[n + 1];
     const canInterp = alpha > 0 && nextM && m && nextM.op === m.op && nextM.tool === m.tool;
+    if (twinShow.stock && grid) applyStock(canInterp ? n + alpha : n);
     const qInterp = canInterp ? m.q.map((v, i) => v + alpha * (nextM.q[i] - v)) : m?.q;
 
     // The optional slow spindle only changes the rendered pose. Commanded C and the NC trace stay untouched.
@@ -1165,8 +1207,8 @@ function twinScene(host, part, cad, twin, inspector) {
         }
       }
 
-      let nextStockFaces;
-      if (stateChanged) {
+      let nextStockFaces, stockHeights;
+      if (stateChanged || (twinShow.stock && grid && frame !== renderedStockFrame)) {
         lastStateKey = stateKey;
         if (twinShow.stock && voxels) {
           const prevMeshFrame = meshFrame;
@@ -1174,9 +1216,8 @@ function twinScene(host, part, cad, twin, inspector) {
           if (force || prevMeshFrame !== meshFrame || !stage._hadStock) nextStockFaces = vf;
           stage._hadStock = true;
         } else if (twinShow.stock && grid) {
-          const prevRendered = renderedStockFrame;
-          const sf = stockFaces();
-          if (force || prevRendered !== renderedStockFrame || !stage._hadStock) nextStockFaces = sf;
+          if (frame !== renderedStockFrame || !stage._hadStock) stockHeights = heights;
+          renderedStockFrame = frame;
           stage._hadStock = true;
         } else if (twinShow.stock && turnBlank) {
           nextStockFaces = null;
@@ -1200,6 +1241,7 @@ function twinScene(host, part, cad, twin, inspector) {
         holderHit,
         toolPose: tip ? basisMatrix4(tip, axes) : null,
         stockFaces: nextStockFaces,
+        stockHeights,
         paths: stateChanged ? pathSegmentsAt(n) : undefined,
       });
     } else if (read) {

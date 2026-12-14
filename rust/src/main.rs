@@ -2,11 +2,20 @@ mod mcp;
 mod mcp_jobs;
 mod retained_jobs;
 mod step;
+mod machine_library;
+mod workbench;
 use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("workbench") {
+        if let Err(e) = workbench::run(&args[2..]) {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("mcp") {
         if let Err(e) = mcp::serve() {
             eprintln!("{e}");
@@ -32,7 +41,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam plan|simulate|import-stl|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
+            "usage: open-jcam workbench [--help] or open-jcam plan|simulate|import-stl|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;

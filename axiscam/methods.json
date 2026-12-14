@@ -4663,7 +4663,7 @@
       "axes": "XYZ",
       "linear_nc": true,
       "scope": "兩端開放且已預開槽，由毛坯端面外側進出。須配合指定刀頭及刀頸。",
-      "tool_role": "form"
+      "tool_role": "t_slot"
     },
     "dovetail": {
       "family": 1,
@@ -6191,6 +6191,19 @@
       ]
     }
   },
+  "bull_methods": ["face", "rect_profile", "pocket", "open_pocket", "poly_profile", "poly_pocket", "slot", "mesh_rough", "zrough", "semi", "rest_rough", "rest_flat"],
+  "v_methods": ["engrave", "chamfer", "deburr", "countersink"],
+  "tool_selection_schema": {
+    "type": "object",
+    "properties": {
+      "mode": {"enum": ["manual", "auto"]},
+      "diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+      "slot": {"type": "integer", "minimum": 1, "maximum": 999},
+      "tool_id": {"type": "string", "minLength": 1}
+    },
+    "required": ["mode", "diameter_mm", "slot"],
+    "additionalProperties": false
+  },
   "cutting_setup_schema": {
     "type": "object",
     "properties": {
@@ -6323,6 +6336,8 @@
     "additionalProperties": false
   },
   "cut_direction": {
+    "retract_schema": {"type": "boolean", "title": "折返提刀", "default": false},
+    "row_routines": ["planar", "polygon", "terrain", "slot", "fixed_plane", "flow", "cap_finish", "mesh_patterns", "pencil_rest"],
     "schema": {
       "title": "切削方向",
       "enum": [

@@ -34,6 +34,18 @@ def job(**changes):
 
 
 class RestCorner(unittest.TestCase):
+    def test_same_ball_cleanup_uses_allowance_only_in_concave_areas(self):
+        options = dict(previous_dia=4, previous_allow=0.32, allow=0.2, rest_mode="multi")
+        valley = methods.plan(job(**options))
+        self.assertGreater(valley["rest_passes"], 0)
+        for m in valley["moves"]:
+            self.assertLessEqual(abs(m["xyz"][0]-10), 1)
+        slope = quad([0,0,-1], [20,0,-1], [20,20,-3], [0,20,-3])
+        self.assertEqual(methods.plan(job(surface_mesh=slope, **options))["moves"], [])
+        for dia, leave in [(4,0.2), (4,0.1), (8,0.32)]:
+            with self.assertRaisesRegex(ValueError, "same-tool cleanup"):
+                methods.plan(job(previous_dia=dia, previous_allow=leave, allow=0.2))
+
     def test_v_valley_pencil_follows_the_bottom(self):
         result = methods.plan(job())
         # A ball of radius R in a V with 26.57° flanks stops R(1/cos - 1) above the vertex.
@@ -87,7 +99,9 @@ class RestCorner(unittest.TestCase):
 
     @unittest.skipUnless(RUST.exists(), "Rust CLI not built")
     def test_rust_parity(self):
-        for project in (job(), job(rest_mode="multi"), job(surface_mesh=pocket(), dia=4, previous_dia=12)):
+        for project in (job(), job(rest_mode="multi"), job(surface_mesh=pocket(), dia=4, previous_dia=12),
+                        job(previous_dia=4,previous_allow=0.32,allow=0.2,rest_mode="multi"),
+                        job(surface_mesh=pocket(16,12,4,2),previous_dia=4,previous_allow=0.1,allow=0.05,rest_mode="multi")):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "job.json"
                 path.write_text(json.dumps(project))

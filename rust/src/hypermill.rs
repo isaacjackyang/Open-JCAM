@@ -599,7 +599,7 @@ fn library_tool(rec: &Record) -> Option<Value> {
     let (role, name) = match get(rec, "FRTYP")? {
         "1" => ("ball", "球刀"),
         "2" => ("flat", "平刀"),
-        "3" => ("flat", "圓鼻刀"),
+        "3" => ("bull", "圓鼻刀"),
         "5" => ("drill", "鑽頭"),
         _ => return None,
     };
@@ -616,6 +616,14 @@ fn library_tool(rec: &Record) -> Option<Value> {
         "slot": slot, "role": role, "diameter_mm": d, "flute_mm": flute, "stickout_mm": stick,
         "holder_diameter_mm": (d.min(60.) * 1.6).ceil().max(16.), "holder_length_mm": 40.0, "offset": slot
     });
+    if role == "bull" {
+        let corner = positive(get(rec, "CORNER_RADIUS"))
+            .or_else(|| positive(get(rec, "ECKENRADIUS")))?;
+        if corner < 0.001 || corner >= radius || corner > flute {
+            return None;
+        }
+        tool["corner_radius_mm"] = json!(corner);
+    }
     if role == "drill" {
         let angle = number(get(rec, "TIP_ANGLE"))
             .filter(|a| (5.0..=180.).contains(a))

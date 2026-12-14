@@ -10,6 +10,21 @@ METHOD = "surface_equidistant"
 
 
 class SurfaceDistance(unittest.TestCase):
+    def test_drive_patch_keeps_vertical_wall_in_sweep(self):
+        a, b, c, d = [0,0,0], [10,0,0], [10,8,0], [0,8,0]
+        e, f = [10,0,5], [0,0,5]
+        job = self.project(surface_mesh=[[a,b,e],[a,b,c],[a,e,f],[a,c,d]],
+                           drive_facets=[1,3], seed_edges=[[0,0]], allow=0)
+        result = methods.plan(job)
+        near_tree(self, result, rust("plan", job))
+        self.assertGreater(result["max_ball_lift_mm"], 4.99)
+        self.assertTrue(all(q[2] == 0 for s in result["surface_passes"] for q in s["contact_mm"]))
+        for ids in ([1,1], [3,1], [1,4]):
+            job["parameters"]["drive_facets"] = ids
+            for planner in (methods.plan, lambda j: rust("plan", j)):
+                with self.assertRaisesRegex(ValueError, "invalid surface facet selection"):
+                    planner(job)
+
     def project(self, **params):
         job = methods.example(METHOD)
         job["parameters"].update(params)

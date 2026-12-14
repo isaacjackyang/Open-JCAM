@@ -5,13 +5,13 @@ import json
 import math
 import os
 import subprocess
-import sys
+from workbench_host import host_command
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 server = subprocess.Popen(
-    [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
+    host_command(),
     stdout=subprocess.PIPE,
     text=True,
 )
@@ -59,6 +59,7 @@ try:
         )
         expect(page.get_by_role("heading", name=path.name)).to_be_visible()
         page.get_by_label("STEP 加工工法").select_option("drill")
+        expect(page.get_by_label("切削方向", exact=True)).to_have_count(0)
         page.get_by_label("自裝夾 Z0 量至刀尖的深度 mm").fill("2.5")
         top()
         projection = page.get_by_role("combobox", name="投影", exact=True)
@@ -107,6 +108,7 @@ try:
         # Add a pocket to the same part from four clicked edges and one circular island.
         btn("從 STEP 模型加入工序").click()
         page.get_by_label("STEP 加工工法").select_option("poly_pocket")
+        page.get_by_label("切削方向", exact=True).select_option("zigzag")
         page.get_by_label("自裝夾 Z0 量至刀尖的深度 mm").fill("1")
         top()
         span = math.sqrt(24**2 + 16**2 + 5**2)
@@ -118,6 +120,7 @@ try:
         btn("從選取幾何建立工序").click()
         expect(btn("OP2")).to_be_visible(timeout=30000)
         pocket = save()["operations"][1]
+        assert pocket["job"]["cut_direction"] == "zigzag"
         assert set(pocket["boundary_edges"]) == {"Edge4", "Edge6", "Edge8", "Edge9"}
         assert pocket["island_edges"] == [["Edge10"]]
         model = ROOT / "examples/sloped-plate.step"
@@ -138,9 +141,13 @@ try:
         btn("從選取幾何建立工序").click()
         expect(page.get_by_label("零件名稱")).to_have_value("sloped-plate")
         milled = save()
+        tool = milled["tools"][0]
+        assert tool["role"] == "ball" and tool["slot"] == 1
+        assert milled["operations"][0]["tool"] == tool["id"]
         btn("驗證整件").click()
         try:
-            expect(export).to_be_enabled(timeout=60000)
+            # Full surface sweeps in the offline WASM worker can exceed a minute.
+            expect(export).to_be_enabled(timeout=180000)
         except AssertionError:
             print(
                 page.locator("[role=status]").all_text_contents(),

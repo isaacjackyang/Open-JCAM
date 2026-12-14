@@ -65,20 +65,23 @@ function availableTool(part, job) {
   const slot =
     1 +
     Math.max(0, ...part.tools.map((t) => t.slot + (t.occupied_slots || 1) - 1));
+  const tool = newProjectTool(part,spec.tool_role,dia,slot);
+  part.tools.push(tool);
+  return tool;
+}
+function newProjectTool(part,role,dia,slot) {
   let id = "T" + slot;
   while (part.tools.some((t) => t.id === id)) id += "a";
-  const tool = {
+  return {
     id,
     slot,
-    role: spec.tool_role,
+    role,
     diameter_mm: dia,
     flute_mm: 8,
     stickout_mm: 18,
     holder_diameter_mm: 16,
     holder_length_mm: 24,
   };
-  part.tools.push(tool);
-  return tool;
 }
 // Derive picked-geometry parameters (origin, pattern centre, grid, seed edges) for a CAD-bound job.
 function prepareCadJob(cad, s, key, job, ids, setOrigin) {
@@ -119,7 +122,7 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
       }
     p.pattern_center = a.map((n, i) => (n + b[i]) / 2);
   }
-  if (key === "mesh_rough") {
+  if (key === "mesh_rough" && !p.grid_origin_mm) {
     const min = [Infinity, Infinity, Infinity],
       max = min.map(() => -Infinity);
     for (const f of cad.faces)
@@ -242,7 +245,7 @@ async function refreshNativeMachineTravel(part, fixturesOnly = false) {
     }
   }
 }
-// STL topology is built by the Python core (local workbench) or the Rust core
+// STL topology is built by the local workbench or the Rust core
 // (WebAssembly in the offline page); the page only transfers the file bytes.
 async function stlCad(file, unit) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
@@ -303,6 +306,7 @@ function cadWorkspace(host) {
   layout.classList.add("with-tree");layout.prepend(treePanel);
   const treeItem=featureTree(treePanel,cadModel,matchingModel);
   if(cadModel){
+    if(!isLathe(partDraft.machine.model))autoMachiningButton(toolbarMain,cadModel);
     for(const [label,command] of [["移動工件","move"],["旋轉工件","rotate"]]){
       projectButton(toolbarMain,label,()=>{
         const camera=cadCameras.get(cadModel)?.();
@@ -381,7 +385,7 @@ function cadWorkspace(host) {
     host.append(
       el(
         "p",
-        "直接讀取 STEP 與 IGES 需以 python scripts/open_workbench.py 啟動本機工作台。此頁也可開啟已準備的 .cad.json。",
+        "直接讀取 STEP 與 IGES 需以 START_UI.cmd / open-jcam workbench 啟動本機工作台。此頁也可開啟已準備的 .cad.json。",
       ),
     );
   const cad = cadModel;
@@ -446,8 +450,8 @@ function cadWorkspace(host) {
     choices(locate,{setup:"沿用所選裝夾原點",geometry:"依選取幾何定位"},partDraft.setups.some(s=>s.model_origin_mm.some(v=>v!==0))?"setup":"geometry");
     locate.onchange=()=>epoch++;
   }
-  const assigned=el("select");
-  if(managed)label("專案刀庫刀具",assigned);
+  const toolHost=el("div"), directionHost=el("div"), toolErrors=new Map();
+  let choice,picker,toolPart,directionJob;
   const depth = el("input");
   depth.type = "number";
   depth.min = 0.001;
@@ -458,7 +462,7 @@ function cadWorkspace(host) {
   search.type = "checkbox";
   label("搜尋替代刀軸", search);
   search.onchange = () => { rememberPicks(); epoch++; };
-  host.append(toolbar);
+  host.append(toolbar,toolHost,directionHost);
   if (!matching)cadRevisionButton(host,cad,revision);
   const pick = el("section"),
     status = el("p"),
@@ -471,7 +475,7 @@ function cadWorkspace(host) {
     epoch = 0,
     region = 0;
   function rememberPicks() {
-    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,tool:assigned.value,depth:depth.value,axisSearch:search.checked,ids,rings,region});
+    cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,choice,directionJob,depth:depth.value,axisSearch:search.checked,ids,rings,region});
   }
   function showMachine() {
     const p=preferredMachine();
@@ -482,7 +486,7 @@ function cadWorkspace(host) {
   showMachine();
   function ready() {
     return (
-      (!managed || (matching && assigned.value && !isLathe(partDraft.machine.model))) && ids.length > 0 &&
+      !toolErrors.size && (!managed || (matching && !isLathe(partDraft.machine.model))) && ids.length > 0 &&
       (method.value !== "native_ball_uv" || ids.length === 1) &&
       !rings.some((r) => !r.length) &&
       (depth.disabled || (depth.value !== "" && depth.validity.valid))
@@ -492,11 +496,31 @@ function cadWorkspace(host) {
     rememberPicks();epoch++;
     create.disabled = !ready();
   };
+  function configureTool(previous) {
+    const job=newMethod(method.value);
+    toolPart=target.value==="new" ? {tools:[],machine:preferredMachine()?.machine ?? CAM_PART.machine} : partDraft;
+    const selected=managed ? treeTools(toolPart,method.value)[0]?.id : undefined;
+    choice=previous ?? initialToolChoice(toolPart,job,selected);
+    toolHost.replaceChildren();
+    picker=toolSelector(toolHost,toolPart,job,choice,toolErrors,()=>{
+      epoch++;rememberPicks();create.disabled=!ready();
+    },{
+      libraryLabel:"專案刀庫刀具",
+      methods:[...method.options].map(o=>[o.value,treeMethodSpec(o.value)]),
+      onMethod:(next,state)=>{method.value=next;configure({choice:state});}
+    });
+  }
   function configure(previous) {
-    if(managed){
-      const spec=CAM_METHODS.methods[method.value],tools=partDraft.tools.filter(t=>t.role===spec.tool_role);
-      choices(assigned,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"])),tools.find(t=>t.id===previous?.tool)?.id??tools[0]?.id);
-    }
+    configureTool(previous?.choice);
+    const direction = previous?.directionJob ?? directionJob;
+    directionJob = {method:method.value};
+    copyCutDirection(directionJob, direction);
+    directionHost.replaceChildren();
+    directionHost.hidden = !cutDirectionApplies(method.value);
+    cutDirectionRows(directionHost, directionJob, () => {
+      epoch++;
+      rememberPicks();
+    });
     depth.disabled =
       !CAM_METHODS.methods[method.value].fields.includes("depth");
     depth.parentElement.hidden = depth.disabled;
@@ -509,7 +533,7 @@ function cadWorkspace(host) {
     ids = previous?.ids ?? [];
     rings = previous?.rings ?? [];
     setup.disabled = target.value === "new";
-    status.textContent = managed && !assigned.value ? "專案刀庫缺少這種工法使用的刀具，可在加工工序內編輯整件刀庫。" : managed && !matching ? "請先將此模型套用至目前專案。" : "";
+    status.textContent = managed && !matching ? "請先將此模型套用至目前專案。" : "";
     repaint();
   }
   function repaint() {
@@ -557,6 +581,14 @@ function cadWorkspace(host) {
       epoch++;
       if (region) rings[region - 1] = v;
       else ids = v;
+      if(mode==="hole_edges" && choice.mode==="manual" && !choice.manualEdited){
+        const circle=cad.edges.find(e=>e.id===ids[0])?.circle;
+        if(circle){
+          choice.dia=String(2*circle.radius_mm);
+          choice.slot=String(suggestedToolNumber(toolPart,choice.role,+choice.dia));
+          picker.refresh();
+        }
+      }
       rememberPicks();
       create.disabled = !ready();
       status.textContent = "";
@@ -570,9 +602,8 @@ function cadWorkspace(host) {
         ),
       );
   }
-  assigned.onchange=()=>{epoch++;rememberPicks();create.disabled=!ready();};
   method.onchange = () => configure();
-  target.onchange = () => {showMachine();setup.disabled=target.value==="new";epoch++;rememberPicks();};
+  target.onchange = () => {showMachine();setup.disabled=target.value==="new";configureTool();epoch++;rememberPicks();create.disabled=!ready();};
   setup.onchange = () => {
     rememberPicks();epoch++;
   };
@@ -584,6 +615,7 @@ function cadWorkspace(host) {
         mode = cadModes[key],
         job = newMethod(key),
         p = job.parameters;
+      copyCutDirection(job, directionJob);
       const fresh = target.value === "new",
         part = fresh
           ? newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, ""))
@@ -595,11 +627,10 @@ function cadWorkspace(host) {
       job.post=fresh?(preferredMachine()?.post??job.post):projectPost(part);
       if (!depth.disabled) p.depth = Number(depth.value);
       prepareCadJob(cad, s, key, job, ids, fresh || (!part.operations.length && (!managed || locate.value==="geometry")));
-      const tool = managed ? part.tools.find(t=>t.id===assigned.value) : availableTool(part,job);
-      if(managed && p.dia!==undefined){
-        if(mode==="hole_edges" && Math.abs(p.dia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
-        p.dia=tool.diameter_mm;
-      }
+      const holeDia=mode==="hole_edges"?p.dia:undefined;
+      const op={setup:s.id,job};
+      const tool=assignToolChoice(part,op,choice);
+      if(holeDia!==undefined && Math.abs(holeDia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
       if (key === "native_ball_uv") {
         if (search.checked) p.native_source.axis_search = true;
         if (search.checked && part.machine.model === "xyzac" && part.scene_objects?.some(obj => obj.role === "fixture")) {
@@ -609,7 +640,7 @@ function cadWorkspace(host) {
       }
       let n = part.operations.length + 1;
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
-      const op = { id: "OP" + n, setup: s.id, tool: tool.id, job };
+      op.id="OP"+n;
       bindCad(op, mode, ids, cad);
       if (key === "mesh_rough") op.limit_to_faces = true;
       if (rings.length) op.island_edges = structuredClone(rings);

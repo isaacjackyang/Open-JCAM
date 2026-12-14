@@ -1,5 +1,6 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { stockSurface } from "./inspection-mesh.js";
 
 function trianglesToGeometry(triangles, defaultRgb = [168, 180, 182], faces = null) {
   let count = 0;
@@ -243,14 +244,20 @@ export function twinStage(host, opts) {
   scene.add(toolGroup);
 
   // Materials
+  const surface = opts.stockGrid && stockSurface(opts.stockGrid);
   const stockMat = new T.MeshStandardMaterial({
+    flatShading: !!surface,
     vertexColors: true,
     roughness: 0.56,
     metalness: 0.16,
     side: T.DoubleSide,
   });
-  const stockGeo = new T.BufferGeometry();
+  const stockGeo = surface?.geo ?? new T.BufferGeometry();
   const stockMesh = new T.Mesh(stockGeo, stockMat);
+  if (surface) {
+    stockMesh.matrixAutoUpdate = false;
+    stockMesh.matrix.copy(matrixFromArray16(opts.stockMatrix)).multiply(new T.Matrix4().makeTranslation(...surface.centre));
+  }
   stockMesh.frustumCulled = false;
   stockGroup.add(stockMesh);
 
@@ -822,7 +829,9 @@ export function twinStage(host, opts) {
     }
 
     // Dynamic stock mesh update (only when stock faces changed)
-    if (state.stockFaces !== undefined) {
+    if (surface) {
+      if (state.stockHeights) surface.update(state.stockHeights);
+    } else if (state.stockFaces !== undefined) {
       if (state.stockFaces) {
         stockMesh.visible = true;
         updateGeometryFromFaces(stockGeo, state.stockFaces);

@@ -71,6 +71,17 @@ def voxel_rest_project(method="rest_rough"):
 
 
 class PartProjects(unittest.TestCase):
+    def test_auto_voxel_preview_preserves_fine_grid_on_reload(self):
+        project = fixture("indexed-side.part.json")
+        project["inspection_stock"] = {"min_mm": [-1, 0, -10], "max_mm": [33, 27, 0]}
+        result = parts.replay_nc(project)["milling_replay"]
+        self.assertEqual(result["initial"]["shape"], [128, 102, 38])
+        self.assertTrue(result["events"])
+        restart = project | {"milling_stock": result["remaining"]}
+        for replay in (parts.replay_nc(restart), rust("replay-nc", restart)):
+            self.assertEqual(replay["milling_replay"]["initial"], result["remaining"])
+            self.assertEqual(replay["milling_replay"]["events"], [])
+
     def test_in_process_voxel_rest_recomputes_after_upstream_edits(self):
         p = voxel_rest_project()
         first = p["operations"][0]
@@ -1338,6 +1349,8 @@ class PartProjects(unittest.TestCase):
                     flute_mm=p.get("flute", 12),
                     stickout_mm=28,
                 )
+                if name == "t_slot":
+                    j["tools"][0].update(neck_diameter_mm=p["neck"], head_thickness_mm=p["head_h"])
                 py = parts.post(j)["nc"]
                 native = rust("post", j)["nc"]
                 if py != native:

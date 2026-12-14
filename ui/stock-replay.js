@@ -111,7 +111,7 @@ function inspectStock(host, data, editStock) {
   choices(
     mode,
     {
-      pass: "按每道走刀自動上色",
+      pass: "按實際切削順序上色",
       tool: "按實際刀具上色",
       deviation: "清角與過切",
     },
@@ -167,7 +167,7 @@ function inspectStock(host, data, editStock) {
   });
   function apply(n) {
     while (frame < frames.length && frames[frame][0] <= n) {
-      const [, owner, delta] = frames[frame];
+      const delta = frames[frame][2];
       if (!backups[frame]) {
         const h = new Float64Array(delta.length / 2),
           p = new Int32Array(delta.length / 2);
@@ -179,7 +179,7 @@ function inspectStock(host, data, editStock) {
       }
       for (let i = 0; i < delta.length; i += 2) {
         heights[delta[i]] = delta[i + 1];
-        owners[delta[i]] = owner;
+        owners[delta[i]] = frame;
       }
       frame++;
     }
@@ -209,7 +209,7 @@ function inspectStock(host, data, editStock) {
       [c, 0, x],
     ][Math.floor(h)].map((a) => Math.round(255 * (a + m)));
   }
-  const palette = passes.map((_, i) => hue(i)),
+  const palette = CAM_VIEW.cutFrameColors(frames),
     toolColors = passes.map((p) => hue(tools.indexOf(p.tool)));
   function name(i) {
     const p = passes[i];
@@ -254,9 +254,10 @@ function inspectStock(host, data, editStock) {
                 : d < -epsilon
                   ? [90, 155, 238]
                   : [104, 174, 132];
-        else if (owners[k] >= 0)
-          rgb = (mode.value === "tool" ? toolColors : palette)[owners[k]];
-        else if (z < hi[2] - 1e-9) rgb = [189, 110, 104];
+        else if (owners[k] >= 0) {
+          const owner = owners[k];
+          rgb = mode.value === "tool" ? toolColors[frames[owner][1]] ?? [189, 110, 104] : palette[owner];
+        }
         const dst = 4 * ((ny - 1 - j) * nx + i);
         for (let c = 0; c < 3; c++) {
           rgba[4 * k + c] = rgb[c];
@@ -277,7 +278,7 @@ function inspectStock(host, data, editStock) {
       mode.value === "deviation"
         ? "橘色：殘料超差　藍色：過切　綠色：公差內　灰色：無目標面"
         : "灰色：原始素材。切削面保留最後實際去料的" +
-          (mode.value === "tool" ? "刀具" : "走刀") +
+          (mode.value === "tool" ? "刀具" : "切削段") +
           "顏色。";
     stats.textContent = compared
       ? "目標 " +
@@ -313,7 +314,7 @@ function inspectStock(host, data, editStock) {
             " · 差值 " +
             dtext(heights[selected] - nom)) +
         " mm · " +
-        name(owners[selected]);
+        name(frames[owners[selected]]?.[1]);
     }
   }
   canvas.onclick = (e) => {

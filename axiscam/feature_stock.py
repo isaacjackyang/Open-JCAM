@@ -1,4 +1,4 @@
-"""Upper bounds on remaining stock in a terraced workpiece, using a flat end mill."""
+"""Upper bounds on remaining stock for flat and corner-radius end mills."""
 
 import math
 from . import methods
@@ -13,10 +13,15 @@ def simulate(job,result=None):
         )
     p = job["parameters"]
     cell = p["cell"]
+    origin = p.get("grid_origin_mm", [0, 0, 0])
     target = result.get("target_grid", p.get("top"))
     ny, nx = len(target), len(target[0])
     previous = p.get("stock_grid", [[0] * nx for _ in range(ny)])
     r = p["dia"] / 2
+    corner = p.get("corner_radius_mm", 0)
+    def relief(distance):
+        q = max(0, distance - (r - corner))
+        return corner - math.sqrt(max(0, corner*corner - q*q))
     div = min(10, max(4, math.ceil(2 * cell / r)))
     dx = cell / div
     nx2, ny2 = nx * div, ny * div
@@ -28,8 +33,8 @@ def simulate(job,result=None):
     for a, b in zip(result["moves"], result["moves"][1:]):
         if b["kind"] not in ("entry", "cut"):
             continue
-        x, y, z = a["xyz"]
-        u, v, w = b["xyz"]
+        x, y, z = (v - o for v, o in zip(a["xyz"], origin))
+        u, v, w = (v - o for v, o in zip(b["xyz"], origin))
         du, dv = u - x, v - y
         length2 = du * du + dv * dv
         imin = max(0, math.floor((min(x, u) - r) / dx))
@@ -47,9 +52,9 @@ def simulate(job,result=None):
                 cut = z + (w - z) * t
                 idx = j * nx2 + i
                 if d <= r:
-                    stock[idx] = min(stock[idx], cut)
+                    stock[idx] = min(stock[idx], cut + relief(d) if corner else cut)
                 if d <= inner:
-                    bound[idx] = min(bound[idx], cut)
+                    bound[idx] = min(bound[idx], cut + relief(d + (r - inner)) if corner else cut)
     certified = [
         [
             max(

@@ -146,10 +146,52 @@ def cutter(a, b, tool, arc):
     r = tool["radius_mm"]
     h = tool["flute_mm"]
     d = b - a
+    if tool["shape"] == "bull":
+        # The constant-Z sweep is a stadium with a rolling radius on its
+        # lower perimeter. A vertical move gives the same profile on a disk.
+        if arc or (abs(d.z) > 1e-7 and math.hypot(d.x, d.y) > 1e-7):
+            raise ValueError("exact bull nose replay requires horizontal or axial segments")
+        travel = math.hypot(d.x, d.y)
+        if travel < 1e-7:
+            body = Part.makeCylinder(r, h + abs(d.z), a if a.z <= b.z else b)
+        else:
+            forward = V(d.x, d.y, 0) * (r / travel)
+            side = Z.cross(forward)
+            perimeter = Part.Wire([
+                Part.makeLine(a-side, b-side),
+                Part.Arc(b-side, b+forward, b+side).toShape(),
+                Part.makeLine(b+side, a+side),
+                Part.Arc(a+side, a-forward, a-side).toShape(),
+            ])
+            body = Part.Face(perimeter).extrude(Z*h)
+        bottom = min(a.z, b.z)
+        edges = [e for e in body.Edges if e.BoundBox.ZMax <= bottom + 1e-7]
+        sweep = body.makeFillet(tool["corner_radius_mm"], edges)
+        if not sweep.isValid() or not sweep.isClosed():
+            raise ValueError("invalid bull nose cutter sweep")
+        return [sweep]
     if arc:
         return arc_sweep(a, b, tool["arc_center"], r, h)
     if tool["shape"] == "flat":
         return flat_sweep(a, b, r, h)
+    if tool["shape"] == "v":
+        tip = tool["tip_radius_mm"]
+        half = math.radians(tool["angle_deg"]/2)
+        z0 = tip*(1-math.sin(half))
+        r0 = tip*math.cos(half)
+        z1 = min(h, z0 + (r-r0)/math.tan(half))
+        r1 = min(r, r0 + (z1-z0)*math.tan(half))
+        solids = tapered_sweep(a+Z*z0, b+Z*z0, r0, r1, z1-z0)
+        if tip > 0:
+            # The sphere is tangent to the cone and contained in its upper
+            # extension. Its translated capsule closes the rounded nose.
+            u, v = a+Z*tip, b+Z*tip
+            solids.extend([Part.makeSphere(tip, u), Part.makeSphere(tip, v)])
+            if d.Length > 1e-7:
+                solids.append(Part.makeCylinder(tip, d.Length, u, d))
+        if h-z1 > 1e-7:
+            solids.extend(flat_sweep(a+Z*z1, b+Z*z1, r, h-z1))
+        return solids
     if tool["shape"] == "taper":
         return tapered_sweep(a, b, tool["tip_radius_mm"], tool["end_radius_mm"], h)
     if tool["shape"] == "cutting_profile":
@@ -548,7 +590,10 @@ def run(d, tmp):
     blank_volume = volume(blank)
     volume_tolerance = max(1e-8, blank_volume * 1e-8)
     stock = blank
-    owners = [-1] * len(stock.Faces)
+    # A programmed pass can expose several successive sets of faces.
+    # Keep the pass for inspection and the actual removal order for colouring.
+    owners = [(-1, -1)] * len(stock.Faces)
+    cut_index = -1
     contacts = []
     prior_sweeps = []
     outer_batches = []
@@ -590,7 +635,16 @@ def run(d, tmp):
                 min(a[k], b[k]) - r >= local_hi[k] or max(a[k], b[k]) + r <= local_lo[k] for k in (0, 1)
             ):
                 continue
-            key = (tool["shape"], r, h, tool["angle_deg"], tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
+            if "neck_diameter_mm" in tool:
+                # The neck must fit the stock actually left by the opening pass.
+                neck = closed_flat_sweep(V(*a)+Z*h, V(*b)+Z*h,
+                                         tool["neck_diameter_mm"]/2, tool["stickout_mm"]-h)
+                if matrix is not None:
+                    neck = neck.transformShape(matrix, True) or neck
+                if volume(stock.common(neck)) > volume_tolerance:
+                    raise ValueError(f"T-slot neck intersects remaining stock at trace step {idx}")
+            key = (tool["shape"], r, h, tool["angle_deg"], tool.get("corner_radius_mm"),
+                   tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
                    tuple(tuple(section) for section in tool.get("sections", ())),
                    tuple(tool["arc_center"]) if arc else (), frame,
                    *sorted([tuple(a), tuple(b)]))
@@ -616,6 +670,7 @@ def run(d, tmp):
         # slightly. Keep the previous stock if the reported change is negative.
         if removed <= 1e-10:
             continue
+        cut_index += 1
         prior_sweeps.extend(tools)
         if not rotary:
             outer_batches.append(tools)
@@ -625,7 +680,7 @@ def run(d, tmp):
         identities = {}
         for face, tag in previous:
             identities.setdefault(face.hashCode(), []).append((face, tag))
-        colored = [(face, tag, face.BoundBox) for face, tag in previous if tag != int(owner)]
+        colored = [(face, tag, face.BoundBox) for face, tag in previous]
         owners = []
         for f in next_stock.Faces:
             old = next((tag for face, tag in identities.get(f.hashCode(), ()) if f.isSame(face)), None)
@@ -636,24 +691,24 @@ def run(d, tmp):
                     if box.intersect(bounds) and f.common(face).Area >= f.Area * (1 - 1e-7):
                         old = tag
                         break
-            owners.append(int(owner) if old is None else old)
+            owners.append((int(owner), cut_index) if old is None else old)
         stock = next_stock
         if not stock.Solids:
             break
     target, state = target_shape(d.get("cad", {}), d["setup"], tmp)
     faces = []
     ntri = 0
-    for i, (f, owner) in enumerate(zip(stock.Faces, owners)):
+    for i, (f, (owner, cut)) in enumerate(zip(stock.Faces, owners)):
         triangles = preview(f, tol)
         ntri += len(triangles)
         if ntri > 200000:
             raise ValueError("display mesh too large; increase display chord tolerance")
         color = (
             [146, 159, 161]
-            if owner < 0
+            if cut < 0
             else [
                 round(v * 255)
-                for v in colorsys.hsv_to_rgb((0.08 + owner * 0.381966) % 1, 0.60, 0.95)
+                for v in colorsys.hsv_to_rgb((0.08 + cut * 0.381966) % 1, 0.60, 0.95)
             ]
         )
         faces.append(
@@ -663,6 +718,7 @@ def run(d, tmp):
                 triangles_mm=triangles,
                 rgb=color,
                 pass_index=owner,
+                cut_index=cut,
             )
         )
     result = dict(

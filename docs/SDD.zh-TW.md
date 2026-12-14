@@ -25,6 +25,19 @@ lang: zh-TW
 
 **開發方式**　採規格驅動開發（Spec-Driven Development）。先定義行為、失敗情境、單位、公差和可重跑案例，再寫設計決議與程式。Python 領先一個小功能，Rust 可從第一天並行建置讀寫器、基本運動學與相容性測試。如果兩版不一致，先用獨立基準判讀，再修正規格或實作。共享 CAD 函式庫須標明來源，該函式庫的結果不能充當獨立基準。
 
+### 工作台的 Rust 執行路徑
+
+| 功能 | Python 參考實作 | Rust 工作台實際使用的模組 |
+|---|---|---|
+| 本機 HTTP 服務與機台庫 | 已移除舊版服務 | `workbench.rs`、`machine_library.rs`，沿用既有 SQLite 資料與修訂編號 |
+| 專案版本與 CAD 資產 | `project_store.py`、`asset_store.py` | `project_store.rs`、`asset_store.rs` |
+| STL 拓樸與 hyperMILL 工序 | `stl_import.py`、`hypermill.py` | `stl.rs`、`hypermill.rs` |
+| 平刀網格、降層、餘料與精修 | `recipes.py` 的 `terrain`、`methods.py` 的 `grid_profile` | `methods/terrain.rs` |
+| 球刀放射、螺旋、陡緩面投影與曲面走刀銜接 | `recipes.py` 的 `mesh_patterns`、`link_surface_rows` | `methods/projection.rs`、`methods.rs` 的 `ball_chord` |
+| STEP、IGES、原生面、實體比較與精確去料 | `step_reader.py`、`cad_rebind_worker.py`、`exact_worker.py` | `step.rs` 呼叫 FreeCAD 的 Python 環境執行幾何運算 |
+
+Rust 模組位於 `rust/src/`。原生版與離線 WebAssembly 共用刀路程式。已直接實作的工法不再編入 `recipes.json`，其餘共用工法由 `scripts/compile_recipes.py` 產生指令。修改工法後須重新建置兩個目標，並用 `tests/test_methods.py`、`tests/test_direction.py` 比對刀位、移動類型和走刀順序。
+
 ## 2　功能規格清單
 
 | 編號 | 使用者可交付的工作 | 可觀察的驗收結果 |
@@ -307,7 +320,7 @@ STEP 與 IGES 共用原生曲面／邊拓樸交換與弦差控制。匯入與精
 
 **A36 跨裝夾重建剩料（JOB-01、CAM-02、SIM-01）。** 選擇重建時，把來源剩料與目標高度格視為材料柱，在目的裝夾以每格的 XY 邊界裁切投影，取其中最高 Z，再以 0.001 mm 向上取整。空格以投影下界表示。平行且同向的 Z 支援任意平面轉角、平移和不同格距。改變 Z 方向時須有來源毛坯底部，已知底部可隨後續工序承接。目的裝夾原點須涵蓋投影材料，且網格每邊最多 48 格。用 30° 平面旋轉、30° 傾斜和 180° 翻面驗證投影上界、工序鏈與 Python／Rust 的 NC 交叉回讀。缺少底部、覆寫成過高的底部或格距過小時須回報。高度格在每格只保存頂面上界，深孔、倒扣和內部空腔仍須三維剩料表示。[核心驗收](../tests/test_parts.py) · [CAD 特徵樹驗收](../tests/browser_feature_tree.py)
 
-**A37 銑削三維剩料匯出與承接（SIM-01、TWIN-01、JOB-01）。** Python、Rust 與 WASM 在同一材料框架內依回讀 NC 的切削與入刀段取樣。毛坯格不因換裝夾重新離散。最多 100,000 個體素。`milling_replay` 回傳 `initial`、`events` 與 `remaining`。剩料檔保存模型原點、右手正交基底、上下界及格數。`occupied` 扁平區間採半開表示，索引為 `(z * ny + y) * nx + x`，Z 從下界往上。`events` 以從 0 開始的 NC 回放刀位指向切除區間。後續工件由 `milling_stock` 匯入，CAD 關聯檔須核對原檔雜湊與模型擺放。用雙面鑽孔驗證盲孔空間能經序列化後保留，翻面接續得到與連續加工相同的完工占用，重走不重複去料。體素供 NC 回放與材料檢查。定軸清角見 A38。分度的精確掃掠見 A44。[雙引擎驗收](../tests/test_parts.py) · [匯出匯入驗收](../tests/browser_feature_tree.py)
+**A37 銑削三維剩料匯出與承接（SIM-01、TWIN-01、JOB-01）。** Python、Rust 與 WASM 在同一材料框架內依回讀 NC 的切削與入刀段取樣。毛坯格不因換裝夾重新離散。銑削 NC 回放預設以毛坯最長邊 128 格取樣，上限 1,500,000 個體素。自動格距超過計算預算時，依序嘗試 80、48、32 格。指定格距或匯入剩料時保留原設定。`milling_replay` 回傳 `initial`、`events` 與 `remaining`。剩料檔保存模型原點、右手正交基底、上下界及格數。`occupied` 扁平區間採半開表示，索引為 `(z * ny + y) * nx + x`，Z 從下界往上。`events` 以從 0 開始的 NC 回放刀位指向切除區間。後續工件由 `milling_stock` 匯入，CAD 關聯檔須核對原檔雜湊與模型擺放。用雙面鑽孔驗證盲孔空間能經序列化後保留，翻面接續得到與連續加工相同的完工占用，重走不重複去料。體素供 NC 回放與材料檢查。定軸清角見 A38。分度的精確掃掠見 A44。[雙引擎驗收](../tests/test_parts.py) · [匯出匯入驗收](../tests/browser_feature_tree.py)
 
 **A38 以體素剩料裁切定軸清角（CAM-02、SIM-01、JOB-01）。** 工序設定 `voxel_rest: true` 時，`rest_rough` 與 `rest_flat` 先依目標高度格、側壁留量、底面留量及工序範圍生成水平候選段。匯入體素按材料座標轉至裝夾，以包圍盒估算有限刃長平刀的切削接觸區。跨越空料的部分縮短或分段，各段垂直進退刀。規劃檢查裝夾 Z 零位、安全面、停機高度與刃長，再沿用既有治具避讓和 NC 回讀。`plan.voxel_rest` 回傳治具避讓前的候選與保留段數。驗收涵蓋分離餘料、保留立壁與底面、材料框架轉換、空快照、過低停機高度及刃長不足。匯入模式使用同一份匯入快照。依本專案前序去料更新的模式見 A46。一般深腔、倒扣及隨材料更新的自適應規劃持續列為待辦。[雙引擎驗收](../tests/test_parts.py) · [工作台驗收](../tests/browser_feature_tree.py)
 

@@ -1,6 +1,6 @@
 """Cell-centred top-surface removal events, in machine-trace order."""
 
-from math import ceil, floor, hypot, radians, sqrt, tan
+from math import ceil, cos, floor, hypot, radians, sin, sqrt, tan
 from . import parts
 from .replay_geometry import stock_geometry, playback_segments
 
@@ -10,6 +10,23 @@ def history(request):
     plan = parts.plan(part)
     d = stock_geometry(parts.Context(), part, plan["operations"], plan["trace"])
     d.pop("rotary_axes")
+    if request.get("playback") is True:
+        d["segments"] = playback_segments(parts.Context(), d["segments"], d["shapes"])
+    # Retry the same sweeps on a coarser grid only for automatic spacing.
+    try:
+        return _sample(d.copy())
+    except ValueError as error:
+        if "pitch_mm" in part.get("inspection_stock", {}) or not str(error).endswith("increase grid pitch"):
+            raise
+    lo, hi = d["bounds_mm"]
+    w, h = hi[0] - lo[0], hi[1] - lo[1]
+    pitch = max(0.01, max(w, h) / 128)
+    nx, ny = ceil(w / pitch), ceil(h / pitch)
+    d.update(nx=nx, ny=ny, cell_mm=[w / nx, h / ny])
+    return _sample(d)
+
+
+def _sample(d):
     lo, hi = d["bounds_mm"]
     nx, ny = d["nx"], d["ny"]
     dx, dy = d["cell_mm"]
@@ -59,14 +76,18 @@ def history(request):
     updates = 0
     shapes = d.pop("shapes")
     segments = d.pop("segments")
-    if request.get("playback") is True:
-        segments = playback_segments(parts.Context(), segments, shapes)
     for step, n, owner, a, b, cutting in segments:
         if min(a[2], b[2]) >= hi[2]:
             continue
         shape = shapes[n]
         r = shape["radius_mm"]
         kind = shape["shape"]
+        if kind == "v":
+            half_angle = radians(shape["angle_deg"]/2)
+            nose = shape["tip_radius_mm"]
+            tangent = nose*cos(half_angle)
+            shift = nose*(1/sin(half_angle)-1)
+            cot = 1/tan(half_angle)
         vx, vy, vz = [q - p for p, q in zip(a, b)]
         length = hypot(vx, vy)
         if kind == "drill" and length > 1e-9 and cutting:
@@ -93,6 +114,25 @@ def history(request):
                 continue
             if kind == "ball":
                 s = along - half * vz / hypot(length, vz) if length else 0
+            elif kind in ("bull","v"):
+                corner = shape.get("corner_radius_mm", 0)
+                s = along
+                if length and vz:
+                    # Convex radial profile plus a linear ramp: bisect its derivative.
+                    left, right = start, end
+                    for _ in range(36):
+                        mid = (left+right)/2
+                        dist = hypot(off, mid-along)
+                        q = max(0, dist - (r-corner))
+                        if kind == "v":
+                            grad = dist/sqrt(max(1e-30,nose*nose-dist*dist)) if dist < tangent else cot
+                        else:
+                            grad = q/sqrt(max(1e-30,corner*corner-q*q))
+                        if vz*dist + length*grad*(mid-along) < 0 or (dist == 0 and vz < 0):
+                            left = mid
+                        else:
+                            right = mid
+                    s = (left+right)/2
             elif kind == "drill":
                 # Minimise the moving cone at a fixed XY grid centre.
                 grad = vz / length if length else 0
@@ -109,6 +149,12 @@ def history(request):
             tip = a[2] + s * vz / length if length else min(a[2], b[2])
             if kind == "ball":
                 tip += r - sqrt(max(0, h2 - (s - along) ** 2))
+            if kind == "bull":
+                q = max(0, hypot(off,s-along) - (r-corner))
+                tip += corner - sqrt(max(0, corner*corner-q*q))
+            if kind == "v":
+                rho = hypot(off,s-along)
+                tip += nose-sqrt(max(0,nose*nose-rho*rho)) if rho <= tangent else rho*cot-shift
             if kind == "drill":
                 tip += slope * hypot(off, s - along)
             z = max(lo[2], tip)

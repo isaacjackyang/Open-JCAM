@@ -96,10 +96,13 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   choices(projection, {orthographic: "等角（平行投影）", perspective: "透視"}, cadProjectionMode);
   projectionLabel.append(projection);
   const canvas = el("canvas", undefined, "axis-canvas");
-  canvas.width = 800;
-  canvas.height = host.closest(".cad-stage") ? 510 : 340;
+  // Supersample the Boolean stock raster, keeping selection and depth in
+  // backing pixels and the dimension overlay in logical pixels.
+  const rasterScale = cad.kind === "exact_stock" && !inspect ? 2 : 1;
+  canvas.width = 800 * rasterScale;
+  canvas.height = (host.closest(".cad-stage") ? 510 : 340) * rasterScale;
   canvas.style.cssText =
-    "aspect-ratio:800/"+canvas.height+";touch-action:none;cursor:crosshair;display:block";
+    "aspect-ratio:"+canvas.width+"/"+canvas.height+";touch-action:none;cursor:crosshair;display:block";
   canvas.setAttribute("aria-label", format + " 面與邊預覽");
   list.multiple = multi;
   list.size = 4;
@@ -198,7 +201,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   },step=>{roll=(roll+step*Math.PI/2)%(2*Math.PI);preset.value="";draw();});
   let drawFrameStep = 0;
   const fmt = v => (Math.abs(v) < 5e-4 ? 0 : v).toFixed(Math.abs(v) >= 100 ? 1 : 2);
-  function drawFrameOverlay() {
+  function drawFrameOverlay(w, h) {
     const scale = (zoom * (h - 32)) / span, perspective = projection.value === "perspective";
     const distance = span / (2 * Math.tan(Math.PI / 9)), projectVector = cameraProjection(yaw, alt, roll);
     const P = p => { const [u, v, d] = projectVector([p[0] - center[0], p[1] - center[1], p[2] - center[2]]), k = perspective ? distance / (distance - d) : 1; return [w / 2 + u * scale * k, h / 2 + v * scale * k]; };
@@ -253,7 +256,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     const projectVector=cameraProjection(yaw,alt,roll);
     updateCube(projectVector);
     updateAxes(projectVector);
-    const scale = (zoom * (h - 32)) / span;
+    const scale = (zoom * (h - 32 * rasterScale)) / span;
     const perspective = projection.value === "perspective";
     // A 40° vertical field of view at unit zoom. All geometry lies inside
     // a sphere of radius span/2, comfortably in front of this camera.
@@ -390,7 +393,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       const v = [(sx - w / 2) / (scale * f), (sy - h / 2) / (scale * f), d];
       return [0, 1, 2].map(i => center[i] + basis[i][0] * v[0] + basis[i][1] * v[1] + basis[i][2] * v[2]);
     };
-    if (cadShowFrame) drawFrameOverlay();
+    if (cadShowFrame) {
+      ctx.save();
+      ctx.scale(rasterScale, rasterScale);
+      drawFrameOverlay(w / rasterScale, h / rasterScale);
+      ctx.restore();
+    }
     // Toolpath overlay in model coordinates, one colour and line style per move class.
     for (const path of paths) { ctx.globalAlpha = path.alpha ?? 1; drawToolpathSegments(ctx, path.points.map(project), path.categories); ctx.globalAlpha = 1; }
     // Horizontal planes of the work frame (safe plane, Z limits) over the part footprint.

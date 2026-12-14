@@ -161,6 +161,7 @@ function fixtureScene(stage,inspector){
     const poseButtons=el("div",undefined,"row");editor.append(poseButtons);
     projectButton(poseButtons,assembly&&!o?"移動整個組立":"移動物件",()=>place("move",o));
     projectButton(poseButtons,assembly&&!o?"旋轉整個組立":"旋轉物件",()=>place("rotate",o));
+    if(cad && !assembly && !o && !isLathe(part.machine.model))autoMachiningButton(poseButtons,cad);
     const index=solids.findIndex(s=>"primary-"+s.id===sceneSelection);
     if(assembly && index>=0 && !staged){
       editor.append(uiVerbatim(el("h3",cad.source+" · "+solids[index].id)));

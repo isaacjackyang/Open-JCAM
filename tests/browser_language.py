@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Thread
 from tempfile import TemporaryDirectory
 import subprocess
-import sys
+from workbench_host import host_command
 from contextlib import contextmanager
 
 from playwright.sync_api import expect, sync_playwright
@@ -16,7 +16,7 @@ root = Path(__file__).resolve().parents[1]
 @contextmanager
 def native_workbench(directory):
     proc = subprocess.Popen(
-        [sys.executable, root / "scripts/open_workbench.py", "--no-browser"],
+        host_command(),
         env={**os.environ, "OPEN_JCAM_DATA_DIR": directory},
         stdout=subprocess.PIPE, text=True)
     try:

@@ -24,15 +24,58 @@ with sync_playwright() as pw:
         assert page.get_by_role("button", name="下載刀位").is_enabled()
 
     ready()
+    number = page.get_by_label("刀號",exact=True)
+    size = page.get_by_label("選擇直徑",exact=True)
+    tool_type = page.get_by_label("刀型",exact=True)
+    tool_type.select_option("ball")
+    assert page.get_by_role("button",name="加入零件工序").is_disabled()
+    assert page.get_by_label("相容工法").is_visible()
+    tool_type.select_option("flat")
+    size.select_option("2")
+    assert number.input_value() == "2"
+    number.fill("3")
+    assert "占用" in page.locator(".pick-info").inner_text()
+    assert page.get_by_role("button",name="計算工法刀路").is_disabled()
+    page.get_by_role("button",name="自動對應").click()
+    assert page.get_by_label("刀路刀具").input_value() == "T2"
+    page.get_by_label("刀路刀具").select_option("T1")
+    assert number.input_value() == "1" and not number.is_editable()
+    assert page.locator('[data-param="dia"]').input_value() == "4"
+    page.get_by_role("button",name="手動選刀").click()
+    size.select_option("4")
+    number.fill("7")
     with page.expect_download() as file:
         page.get_by_role("button", name="儲存工法專案").click()
     saved = Path(file.value.path()).read_bytes()
     assert json.loads(saved)["method"] == "poly_pocket"
+    assert json.loads(saved)["tool_selection"] == {"mode":"manual","slot":7,"diameter_mm":4}
     page.get_by_text("編輯加工參數與幾何").click()
     boundary = page.locator("#content textarea").first
     original = boundary.input_value()
+    for invalid in ("null", "{}", "[[1,2],[3,4],[5]]"):
+        boundary.fill(invalid)
+        assert boundary.get_attribute("aria-invalid") == "true"
+        assert page.get_by_role("button", name="加入零件工序").is_disabled()
     boundary.fill("[")
     assert page.get_by_role("button", name="計算工法刀路").is_disabled()
+    operation.select_option("slot")
+    operation.select_option("poly_pocket")
+    assert boundary.input_value() == "["
+    assert page.get_by_role("button", name="計算工法刀路").is_disabled()
+    page.get_by_role("button", name="還原上次有效值").click()
+    assert boundary.input_value() == original
+    diameter = page.locator('[data-param="dia"]')
+    page.get_by_role("radio", name="等角總覽").click()
+    diameter.fill("5")
+    assert page.get_by_label("圖解參數").input_value() == "dia"
+    assert page.locator(".guide-detail strong").inner_text() == "5 mm"
+    assert page.get_by_label("試算刀具直徑 mm").input_value() == "5"
+    page.get_by_role("radio", name="逐項小圖").click()
+    page.locator('[data-guide="dia"] .guide-thumb').click()
+    assert page.locator("dialog .guide-detail svg").is_visible()
+    page.keyboard.press("Escape")
+    page.locator(".guide-dialog").wait_for(state="detached")
+    diameter.fill("4")
     boundary.fill(original)
     assert page.get_by_role("button", name="下載刀位").is_disabled()
     page.get_by_role("button", name="計算工法刀路").click()
@@ -50,6 +93,44 @@ with sync_playwright() as pw:
         family.select_option(str(group))
         operation.select_option(key)
         ready()
+        direction = page.get_by_label("切削方向", exact=True)
+        if group == 2:
+            assert direction.count() == 0
+        if group in (5, 6):
+            assert direction.locator("option").all_text_contents() == ["依工法預設", "來回"]
+            turn = page.get_by_label("折返方式", exact=True)
+            assert not turn.is_visible()
+            direction.select_option("zigzag")
+            assert turn.locator("option").all_text_contents() == ["不提刀", "提刀"]
+            assert turn.input_value() == "stay"
+            page.get_by_role("button", name="計算工法刀路").click()
+            ready()
+            with page.expect_download() as toolpath:
+                page.get_by_role("button", name="下載刀位").click()
+            plan = json.loads(Path(toolpath.value.path()).read_text())
+            assert plan["cut_direction"] == "zigzag"
+            if group == 5:
+                assert any(a["kind"] == b["kind"] == "cut" and a["xyz"][1] != b["xyz"][1]
+                           for a, b in zip(plan["moves"], plan["moves"][1:]))
+            turn.select_option("retract")
+            assert page.get_by_role("button", name="下載刀位").is_disabled()
+            page.get_by_role("button", name="計算工法刀路").click()
+            ready()
+            with page.expect_download() as raised:
+                page.get_by_role("button", name="下載刀位").click()
+            lifted = json.loads(Path(raised.value.path()).read_text())
+            assert sum(m["kind"] == "retract" for m in lifted["moves"]) > sum(
+                m["kind"] == "retract" for m in plan["moves"])
+            with page.expect_download() as saved_job:
+                page.get_by_role("button", name="儲存工法專案").click()
+            assert json.loads(Path(saved_job.value.path()).read_text())["zigzag_retract"] is True
+            direction.select_option("planned")
+            assert not turn.is_visible()
+            direction.select_option("zigzag")
+            assert turn.input_value() == "retract"
+            turn.select_option("stay")
+            page.get_by_role("button", name="計算工法刀路").click()
+            ready()
         if group == 3:
             operation.select_option("mesh_rough")
             ready()
@@ -80,6 +161,7 @@ with sync_playwright() as pw:
         "document.querySelector('[aria-label=\"加工工法\"]').value==='poly_pocket'"
     )
     ready()
+    assert number.input_value() == "7"
     if os.environ.get("METHOD_SCREENSHOT"):
         page.screenshot(path=os.environ["METHOD_SCREENSHOT"], full_page=True)
     page.set_viewport_size({"width": 390, "height": 844})

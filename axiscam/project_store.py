@@ -7,10 +7,13 @@ import re
 from tempfile import NamedTemporaryFile
 
 from . import parts
-from .machine_library import RevisionConflict
 
 MAX_REVISION = 2147483647
 REVISION_NAME = re.compile(r"r([1-9][0-9]{0,9})\.part\.json")
+
+
+class RevisionConflict(ValueError):
+    """The requested base revision no longer matches the project."""
 
 
 def data_directory():

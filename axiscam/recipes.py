@@ -32,7 +32,31 @@ def circle(ctx, x, y, radius, z0, z1, turns, sign, tol):
     return pts
 
 
-def planar(ctx, p, method):
+def raster_end(ctx, last, safe):
+    if len(last) > 0:
+        ctx.move("retract", last[0], last[1], safe)
+
+
+def raster_span(ctx, last, start, end, safe, join):
+    # A lateral step is a feed move. Each disconnected span gets a fresh
+    # approach, and no move between levels is ever joined.
+    if join:
+        ctx.move("cut", start[0], start[1], start[2])
+    else:
+        raster_end(ctx, last, safe)
+        ctx.move("rapid", start[0], start[1], safe)
+        ctx.move("entry", start[0], start[1], start[2])
+    ctx.move("cut", end[0], end[1], end[2])
+
+
+def raster_box_clear(a, b, x0, y0, x1, y1, radius):
+    # Conservative lower bound from the connector's XY bounding box.
+    dx = max(0, x0 - max(a[0], b[0]), min(a[0], b[0]) - x1)
+    dy = max(0, y0 - max(a[1], b[1]), min(a[1], b[1]) - y1)
+    return hypot(dx, dy) >= radius - 1e-9
+
+
+def planar(ctx, p, method, zigzag, connect):
     r = p["dia"] / 2
     w = p["width"]
     l = p["length"]
@@ -47,6 +71,7 @@ def planar(ctx, p, method):
     require(w > 2 * pad and x1 > x0, "cutter does not fit boundary")
     for k in ctx.steps(layers):
         z = -min(total, (k + 1) * p["down"])
+        last = []
         if method == "rect_profile":
             stroke(
                 ctx,
@@ -77,14 +102,31 @@ def planar(ctx, p, method):
                             dx = sqrt(max(0, pad * pad - dy * dy))
                             blocked.append([b[0] - dx, b[2] + dx])
                 spans = ctx.spans(x0, x1, blocked, [[x0, x1]])
+                if connect and len(spans) == 0:
+                    raster_end(ctx, last, p["safe"])
+                    last = []
                 for h in ctx.steps(len(spans)):
                     s = spans[h] if i % 2 == 0 else spans[-h - 1]
                     a = s[0] if i % 2 == 0 else s[1]
                     b1 = s[1] if i % 2 == 0 else s[0]
-                    stroke(ctx, [[a, y, z], [b1, y, z]], p["safe"])
+                    if connect:
+                        start = [a, y, z]
+                        end = [b1, y, z]
+                        join = h == 0 and len(last) > 0 and abs(last[0] - a) < 1e-8
+                        if join and method != "face":
+                            for j in ctx.steps(len(p["islands"])):
+                                b = p["islands"][j]
+                                join = join and raster_box_clear(last, start, b[0], b[1], b[2], b[3], pad)
+                        raster_span(ctx, last, start, end, p["safe"], join)
+                        last = end
+                    else:
+                        stroke(ctx, [[a, y, z], [b1, y, z]], p["safe"])
+        raster_end(ctx, last, p["safe"])
+    # Planar strokes already alternate before joining.
+    return 0
 
 
-def slot(ctx, p, method):
+def slot(ctx, p, method, zigzag, connect):
     half = (p["channel"] - p["dia"]) / 2
     require(
         half >= 0 and p["step"] <= p["dia"],
@@ -93,18 +135,42 @@ def slot(ctx, p, method):
     n = ceil(half / p["step"])
     for k in ctx.steps(ceil(p["depth"] / p["down"])):
         z = -min(p["depth"], (k + 1) * p["down"])
-        stroke(ctx, [[0, 0, z], [p["length"], 0, z]], p["safe"])
+        reverse = zigzag and k % 2 == 1
+        pts = [[p["length"], 0, z], [0, 0, z]] if reverse else [[0, 0, z], [p["length"], 0, z]]
+        if not connect:
+            stroke(ctx, pts, p["safe"])
         for i in ctx.steps(n):
             r = half * (i + 1) / n
-            pts = []
+            if not connect:
+                pts = []
+            first = len(pts)
             for j in ctx.steps(2):
-                cx = p["length"] if j == 0 else 0
+                # Start each widening loop at the end of the centre pass.
+                side = 1 - j if reverse else j
+                cx = p["length"] if side == 0 else 0
                 arc = max(12, ceil(pi / (2 * acos(max(0, 1 - 0.01 / r)))))
                 for h in ctx.steps(arc + 1):
-                    a = -pi / 2 + j * pi + pi * h / arc
+                    a = -pi / 2 + side * pi + pi * h / arc
                     pts.append([cx + r * cos(a), r * sin(a), z])
-            pts.append(pts[0])
+            pts.append(pts[first])
+            if not connect:
+                stroke(ctx, pts, p["safe"])
+        if connect:
             stroke(ctx, pts, p["safe"])
+    return ceil(p["depth"] / p["down"]) // 2 if zigzag else 0
+
+
+def v_depth(ctx, p, radial):
+    # Distance above the physical tip. The spherical nose joins the flank
+    # tangentially at R*cos(half_angle), with the virtual apex below Z=0.
+    half = radians(p["angle"]/2)
+    tip = ctx.getv(p, "tip_radius_mm", 0)
+    diameter = ctx.getv(p, "v_diameter_mm", 0)
+    if diameter > 0:
+        require(2*tip < diameter and 2*radial <= diameter, "V cutter radius or requested width exceeds tool diameter")
+    if tip > 0 and radial <= tip*cos(half):
+        return radial*radial/(tip + sqrt(max(0, tip*tip-radial*radial)))
+    return radial/tan(half) - tip*(1/sin(half)-1)
 
 
 def engrave(ctx, p, method):
@@ -112,7 +178,7 @@ def engrave(ctx, p, method):
     for i in ctx.steps(len(p["width_path"])):
         q = p["width_path"][i]
         require(q[2] > 0, "positive engraving width required")
-        pts.append([q[0], q[1], -q[2] / (2 * tan(radians(p["angle"] / 2)))])
+        pts.append([q[0], q[1], -v_depth(ctx, p, q[2]/2)])
     stroke(ctx, pts, p["safe"])
 
 
@@ -120,7 +186,7 @@ def edge(ctx, p, method):
     pts = []
     for i in ctx.steps(len(p["path"])):
         q = p["path"][i]
-        pts.append([q[0], q[1], -p["bevel"] / tan(radians(p["angle"] / 2))])
+        pts.append([q[0], q[1], -v_depth(ctx, p, p["bevel"])])
     stroke(ctx, pts, p["safe"])
 
 
@@ -146,7 +212,7 @@ def holes(ctx, p, method):
         y = q[1]
         if method == "countersink":
             require(p["hole_dia"] > p["pilot"], "countersink must exceed pilot")
-            total = p["hole_dia"] / (2 * tan(radians(p["angle"] / 2)))
+            total = v_depth(ctx, p, p["hole_dia"]/2)
         else:
             total = p["depth"]
         if (
@@ -261,16 +327,24 @@ def contains_xy(tri, x, y):
 
 
 def mesh_top(ctx, p):
-    origin = p["mesh_origin"]
+    origin = ctx.getv(p, "grid_origin_mm", p["mesh_origin"])
     source = p["mesh"]
     mesh = []
     bounds = []
+    placed = len(ctx.getv(p, "grid_origin_mm", [])) > 0
     for i in ctx.steps(len(source)):
         f = []
         tri = source[i]
         for j in ctx.steps(3):
             pos = tri[j]
             f.append([pos[0] - origin[0], pos[1] - origin[1], pos[2] - origin[2]])
+            if placed:
+                require(
+                    -1e-7 <= f[j][0] <= p["cell"] * p["nx"] + 1e-7
+                    and -1e-7 <= f[j][1] <= p["cell"] * p["ny"] + 1e-7
+                    and f[j][2] >= p["base"] - 1e-7,
+                    "placed CAD exceeds roughing stock grid",
+                )
         mesh.append(f)
         require(max(f[0][2], f[1][2], f[2][2]) <= 0, "model exceeds stock top Z=0")
         bounds.append(
@@ -325,7 +399,23 @@ def mesh_top(ctx, p):
     return grid
 
 
-def terrain(ctx, p, method):
+def inside_corners(ctx, grid, level, cell):
+    # An accessible cell bounded by higher material on two perpendicular
+    # sides marks a concave corner. Do not treat the blank edge as a wall.
+    corners = []
+    nx = len(grid[0])
+    ny = len(grid)
+    for j in ctx.steps(ny):
+        row = grid[j]
+        for i in ctx.steps(nx):
+            if (row[i] <= level
+                and ((i > 0 and row[i-1] > level) or (i+1 < nx and row[i+1] > level))
+                and ((j > 0 and grid[j-1][i] > level) or (j+1 < ny and grid[j+1][i] > level))):
+                corners.append([(i+0.5)*cell, (j+0.5)*cell])
+    return corners
+
+
+def terrain(ctx, p, method, zigzag, connect):
     g = mesh_top(ctx, p) if method == "mesh_rough" else p["top"]
     if method == "mesh_rough":
         ctx.keep_target(g)
@@ -333,6 +423,7 @@ def terrain(ctx, p, method):
     nx = len(g[0])
     c = p["cell"]
     r = p["dia"] / 2
+    corner = p.get("corner_radius_mm", 0)
     require(
         p["step"] <= 2 * r and nx * c > 2 * r and ny * c > 2 * r,
         "incompatible grid or cutter size",
@@ -355,35 +446,137 @@ def terrain(ctx, p, method):
             deepest = max(deepest, -g[j][i] - p["floor"])
     rows = ceil((ny * c - 2 * r) / p["step"])
     levels = []
-    for j in ctx.steps(ny):
-        for i in ctx.steps(nx):
-            if g[j][i] + p["floor"] < 0:
-                levels.append(-g[j][i] - p["floor"])
-    for k in ctx.steps(ceil(deepest / p["down"])):
-        levels.append(min(deepest, (k + 1) * p["down"]))
-    ordered = unique_sorted(levels)
-    for k in ctx.steps(len(ordered)):
-        z = -ordered[k]
+    # Bulk roughing leaves the terraces between stepdowns to the next pass.
+    follow = ctx.getv(p, "follow_grid", False)
+    profiles = []
+    if follow:
+        require(ctx.getv(p, "corner_band_mm", 0) == 0, "cannot combine profile finishing with corner restriction")
+        # Compute each row's swept flat-end envelope once. At a given
+        # stepdown only finish the heights in that band, not every Z in the CAD.
         for h in ctx.steps(rows + 1):
             y = r + (ny * c - 2 * r) * h / rows
-            blocked = []
-            wanted = []
+            cells = []
             for j in ctx.steps(ny):
                 dy = max(0, j * c - y, y - (j + 1) * c)
                 if dy < r + p["side"]:
+                    dx = sqrt(max(0, (r + p["side"]) ** 2 - dy**2))
+                    # Lower the tip only by the minimum edge relief over this row.
+                    q = max(0, dy - p["side"] - (r - corner))
+                    relief = corner - sqrt(max(0, corner*corner-q*q))
                     for i in ctx.steps(nx):
-                        if g[j][i] + p["floor"] > z + 0.000000001:
-                            dx = sqrt(max(0, (r + p["side"]) ** 2 - dy**2))
-                            blocked.append([i * c - dx, (i + 1) * c + dx])
-                        if rest and dy < r and p["stock_grid"][j][i] > z + 0.000000001:
-                            reach = sqrt(max(0, r * r - dy * dy))
-                            wanted.append([i * c - reach, (i + 1) * c + reach])
-            if not rest:
-                wanted.append([0, nx * c])
-            spans = ctx.spans(r, nx * c - r, blocked, wanted)
+                        cells.append([i*c-dx, (i+1)*c+dx, g[j][i]+p["floor"]-relief, p["stock_grid"][j][i]])
+            profiles.append(ctx.grid_profile(r, nx*c-r, cells))
+    bulk = follow or ctx.getv(p, "layer_only", False)
+    shallowest = deepest
+    for j in ctx.steps(ny):
+        for i in ctx.steps(nx):
+            if g[j][i] + p["floor"] < 0:
+                if bulk:
+                    shallowest = min(shallowest, -g[j][i] - p["floor"])
+                else:
+                    levels.append(-g[j][i] - p["floor"])
+    if bulk and not follow and shallowest > 0:
+        levels.append(shallowest)
+    for k in ctx.steps(ceil(deepest / p["down"])):
+        levels.append(min(deepest, (k + 1) * p["down"]))
+    ordered = unique_sorted(levels)
+    band = ctx.getv(p, "corner_band_mm", 0)
+    flips = 0
+    for k in ctx.steps(len(ordered)):
+        z = -ordered[k]
+        if band > 0:
+            corners = inside_corners(ctx, g, z - p["floor"] + 1e-9, c)
+        last = []
+        for h in ctx.steps(rows + 1):
+            y = r + (ny * c - 2 * r) * h / rows
+            if follow:
+                spans = []
+                profile = profiles[h]
+                pending = []
+                for j in ctx.steps(len(profile)):
+                    section = profile[j]
+                    height = max(z, section[2])
+                    if section[2] < -k * p["down"] - 1e-9 and section[3] > height + 1e-9:
+                        if len(pending) > 0 and pending[1] == section[0] and pending[2] == height:
+                            pending = [pending[0], section[1], height]
+                        else:
+                            if len(pending) > 0:
+                                spans.append(pending)
+                            pending = [section[0], section[1], height]
+                if len(pending) > 0:
+                    spans.append(pending)
+            else:
+                blocked = []
+                wanted = []
+                for j in ctx.steps(ny):
+                    dy = max(0, j * c - y, y - (j + 1) * c)
+                    if dy < r + p["side"]:
+                        for i in ctx.steps(nx):
+                            if g[j][i] + p["floor"] > z + 0.000000001:
+                                lift = g[j][i] + p["floor"] - z
+                                reach = r + p["side"]
+                                if lift < corner:
+                                    reach += sqrt(lift*(2*corner-lift)) - corner
+                                if dy < reach:
+                                    dx = sqrt(max(0, reach**2 - dy**2))
+                                    blocked.append([i * c - dx, (i + 1) * c + dx])
+                            if rest and dy < r and p["stock_grid"][j][i] > z + 0.000000001:
+                                reach = sqrt(max(0, r * r - dy * dy))
+                                wanted.append([i * c - reach, (i + 1) * c + reach])
+                if not rest:
+                    wanted.append([0, nx * c])
+                spans = ctx.spans(r, nx * c - r, blocked, wanted)
+            if band > 0:
+                # Intersect the corner neighbourhood with reachable residual
+                # stock. The original cutter clearance constraints still apply.
+                zones = []
+                for j in ctx.steps(len(corners)):
+                    vertex = corners[j]
+                    if abs(vertex[1] - y) <= band:
+                        zones.append([vertex[0] - band, vertex[0] + band])
+                clipped = []
+                for j in ctx.steps(len(spans)):
+                    pieces = ctx.spans(spans[j][0], spans[j][1], [], zones)
+                    for t in ctx.steps(len(pieces)):
+                        clipped.append(pieces[t])
+                spans = clipped
+            reverse = zigzag and h % 2 == 1
+            if reverse:
+                flips = flips + len(spans)
+            if zigzag and len(spans) == 0:
+                raster_end(ctx, last, p["safe"])
+                last = []
             for i in ctx.steps(len(spans)):
-                s = spans[i]
-                stroke(ctx, [[s[0], y, z], [s[1], y, z]], p["safe"])
+                s = spans[-i - 1] if reverse else spans[i]
+                cut_z = s[2] if follow else z
+                if zigzag:
+                    start = [s[1] if reverse else s[0], y, cut_z]
+                    end = [s[0] if reverse else s[1], y, cut_z]
+                    join = connect and i == 0 and len(last) > 0 and abs(last[0] - start[0]) < 1e-8 and abs(last[2] - cut_z) < 1e-9
+                    # The two rows alone do not prove that a ridge between
+                    # them is clear. Check the entire transverse sweep.
+                    if join:
+                        margin = r + p["side"]
+                        for j in ctx.steps(ny):
+                            if j * c < y + margin and (j + 1) * c > last[1] - margin:
+                                for col in ctx.steps(nx):
+                                    if g[j][col] + p["floor"] > cut_z + 1e-9:
+                                        join = join and raster_box_clear(last, start, col*c, j*c, (col+1)*c, (j+1)*c, margin)
+                    raster_span(ctx, last, start, end, p["safe"], join)
+                    last = end
+                else:
+                    stroke(ctx, [[s[0], y, cut_z], [s[1], y, cut_z]], p["safe"])
+        raster_end(ctx, last, p["safe"])
+    # Grid samples use the stock corner as zero. Machine moves stay in the
+    # user's setup frame, including when the model was translated or rotated.
+    origin = ctx.getv(p, "grid_origin_mm", [])
+    if len(origin) > 0:
+        source = ctx.take_moves()
+        for i in ctx.steps(len(source)):
+            m = source[i]
+            q = m["xyz"]
+            ctx.move(m["kind"], q[0] + origin[0], q[1] + origin[1], q[2] + origin[2])
+    return flips
 
 
 def adaptive(ctx, p, method):
@@ -462,7 +655,8 @@ def latitude(ctx, p, theta, alpha, reverse):
     stroke(ctx, pts, p["safe"] + p["allow"] + p["chord"])
 
 
-def cap_finish(ctx, p, method):
+def cap_finish(ctx, p, method, zigzag, connect):
+    flips = 0
     r = p["dia"] / 2
     R = p["radius"]
     outer = R + r + p["allow"] + p["chord"]
@@ -499,11 +693,22 @@ def cap_finish(ctx, p, method):
             stop = end if method == "radial" else boundary
             spokes = max(4, ceil(2 * pi * sin(stop) / da))
             nt = ceil(stop / alpha)
+            pts = []
             for j in ctx.steps(spokes):
-                pts = []
+                reverse = zigzag and j % 2 == 1
+                if reverse:
+                    flips = flips + 1
+                if reverse and connect:
+                    # Follow the limiting latitude at the same chord tolerance.
+                    count = max(1, ceil(2 * pi * sin(stop) / (spokes * alpha)))
+                    for k in ctx.steps(count - 1):
+                        pts.append(cap_point(p, stop, 2 * pi * (j - 1 + (k + 1) / count) / spokes))
                 for i in ctx.steps(nt + 1):
-                    pts.append(cap_point(p, stop * i / nt, 2 * pi * j / spokes))
-                stroke(ctx, pts, safe)
+                    if not connect or j == 0 or reverse or i > 0:
+                        pts.append(cap_point(p, stop * (nt - i if reverse else i) / nt, 2 * pi * j / spokes))
+                if not connect or j == spokes - 1:
+                    stroke(ctx, pts, safe)
+                    pts = []
         if method != "radial":
             if method == "scallop":
                 layers = max(1, ceil(end / da))
@@ -521,13 +726,15 @@ def cap_finish(ctx, p, method):
                     stroke(ctx, [cap_point(p, 0, 0)], safe)
                 else:
                     latitude(ctx, p, theta, alpha, j % 2 == 1)
+    return flips
 
 
-def flow(ctx, p, method):
+def flow(ctx, p, method, zigzag, connect):
     a = p["rail0"]
     b = p["rail1"]
     require(len(a) == len(b), "guide curves need matching stations")
-    ctx.guides(a, b, p["dia"], p["allow"], p["safe"], p["step"], p["spacing"])
+    ctx.guides(a, b, p["dia"], p["allow"], p["safe"], p["step"], p["spacing"], connect)
+    return 0
 
 
 def pencil(ctx, p, method):
@@ -547,7 +754,7 @@ def indexed(ctx, p, method):
         ctx.joint("retract", q[0], q[1], p["safe"], a, c)
 
 
-def fixed_plane(ctx, p, method):
+def fixed_plane(ctx, p, method, zigzag, connect):
     face = (
         method == "index4_face"
         or method == "index5_face"
@@ -559,9 +766,9 @@ def fixed_plane(ctx, p, method):
         or method == "live_face_pocket"
     )
     if face or pocket:
-        planar(ctx, p, "face" if face else "pocket")
+        flips = planar(ctx, p, "face" if face else "pocket", zigzag, connect)
     else:
-        slot(ctx, p, "slot")
+        flips = slot(ctx, p, "slot", zigzag, connect)
     source = ctx.take_moves()
     indexed = (
         method == "index4_face"
@@ -591,6 +798,7 @@ def fixed_plane(ctx, p, method):
                 "end face feature outside bar",
             )
             ctx.joint(m["kind"], x, y, q[2], 0, c)
+    return flips
 
 
 def wrap_path(ctx, p, method):
@@ -1088,7 +1296,29 @@ def line_spans(ctx, ring, y, rad):
     return [spans, blocked]
 
 
-def polygon(ctx, p, method):
+def segment_gap(q, a, b):
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    x = q[0] - a[0]
+    y = q[1] - a[1]
+    t = min(1, max(0, (x * dx + y * dy) / (dx * dx + dy * dy)))
+    return hypot(x - t * dx, y - t * dy)
+
+
+def raster_ring_clear(ctx, a, b, ring, rad):
+    # A short chord between valid rows can still clip a concave corner.
+    for i in ctx.steps(len(ring)):
+        c = ring[i - 1]
+        d = ring[i]
+        if intersect2(a, b, c, d) or min(
+            segment_gap(c, a, b), segment_gap(a, c, d), segment_gap(b, c, d)
+        ) < rad - 1e-9:
+            return False
+    return True
+
+
+def polygon(ctx, p, method, zigzag, connect):
+    flips = 0
     ring = p["boundary"]
     n = len(ring)
     orient = validate_ring(ctx, ring)
@@ -1160,6 +1390,7 @@ def polygon(ctx, p, method):
         rows = max(1, ceil((hi - lo) / p["step"]))
         for k in ctx.steps(ceil(total / p["down"])):
             z = -min(total, (k + 1) * p["down"])
+            last = []
             for h in ctx.steps(rows + 1):
                 y = lo + (hi - lo) * h / rows
                 outer = line_spans(ctx, ring, y, rad)
@@ -1171,14 +1402,33 @@ def polygon(ctx, p, method):
                         for t in ctx.steps(len(island[part])):
                             blocked.append(island[part][t])
                 spans = ctx.spans(xs[0], xs[-1], blocked, wanted)
+                reverse = zigzag and h % 2 == 1
+                if reverse:
+                    flips = flips + len(spans)
+                if zigzag and len(spans) == 0:
+                    raster_end(ctx, last, p["safe"])
+                    last = []
                 for i in ctx.steps(len(spans)):
-                    s = spans[i]
-                    stroke(ctx, [[s[0], y, z], [s[1], y, z]], p["safe"])
+                    s = spans[-i - 1] if reverse else spans[i]
+                    if zigzag:
+                        start = [s[1] if reverse else s[0], y, z]
+                        end = [s[0] if reverse else s[1], y, z]
+                        join = connect and i == 0 and len(last) > 0 and abs(last[0] - start[0]) <= p["step"]
+                        if join:
+                            join = raster_ring_clear(ctx, last, start, ring, rad)
+                            for j in ctx.steps(len(islands)):
+                                join = join and raster_ring_clear(ctx, last, start, islands[j], rad)
+                        raster_span(ctx, last, start, end, p["safe"], join)
+                        last = end
+                    else:
+                        stroke(ctx, [[s[0], y, z], [s[1], y, z]], p["safe"])
                     strokes = strokes + 1
+            raster_end(ctx, last, p["safe"])
         require(strokes > 0, "no reachable pocket area")
+    return flips
 
 
-def pencil_rest(ctx, p, method):
+def pencil_rest(ctx, p, method, zigzag, connect):
     r = p["dia"] / 2
     R = p["previous_dia"] / 2
     require(
@@ -1189,10 +1439,18 @@ def pencil_rest(ctx, p, method):
     half = (R - r) * slope / hypot(1, slope)
     n = max(1, ceil(half / p["step"]))
     safe = slope * half + (r + p["allow"]) * hypot(1, slope) - r + p["safe"]
+    pts = []
     for j in ctx.steps(2 * n + 1):
         y = half * (j - n) / n
         z = slope * abs(y) + (r + p["allow"]) * hypot(1, slope) - r
-        stroke(ctx, [[0, y, z], [p["length"], y, z]], safe)
+        reverse = zigzag and j % 2 == 1
+        # The centre row splits the V, so each turn follows one planar flank.
+        pts.append([p["length"] if reverse else 0, y, z])
+        pts.append([0 if reverse else p["length"], y, z])
+        if not connect or j == 2 * n:
+            stroke(ctx, pts, safe)
+            pts = []
+    return n if zigzag else 0
 
 
 def thread_external(ctx, p, method):
@@ -1390,7 +1648,7 @@ def facet_interval(ctx, tri, a, b, band, threshold):
     return [lo, hi]
 
 
-def mesh_project_line(ctx, p, a, b, band, safe, last):
+def mesh_intervals(ctx, p, a, b, band):
     mesh = p["surface_mesh"]
     spans = []
     threshold = tan(radians(ctx.getv(p, "split_angle", 45)))
@@ -1398,13 +1656,80 @@ def mesh_project_line(ctx, p, a, b, band, safe, last):
         v = facet_interval(ctx, mesh[i], a, b, band, threshold)
         if v[1] > v[0] + 1e-10:
             spans.append(v)
-    intervals = ctx.spans(0, 1, [], spans)
+    return ctx.spans(0, 1, [], spans)
+
+
+def link_surface_rows(ctx, p, moves, step):
+    # These surface planners produce independent, already oriented strokes.
+    # Keep the original tips and only replace a positioning sequence when
+    # the entire short chord lies on the patch and clears the ball envelope.
+    starts = []
+    ends = []
+    for i in ctx.steps(len(moves)):
+        if moves[i]["kind"] == "entry":
+            starts.append(i)
+        if moves[i]["kind"] == "retract":
+            ends.append(i - 1)
+    mesh = p["surface_mesh"]
+    # Avoid quadratic work on large imported faces. Keep the original lifts
+    # if checking the turns would exceed the recipe workload budget.
+    if len(starts) * len(mesh) > 40000:
+        return moves
+    prior = []
+    prior_open = False
+    for i in ctx.steps(len(starts)):
+        first = starts[i]
+        last = ends[i]
+        a = moves[first]["xyz"]
+        b = moves[last]["xyz"]
+        opened = hypot(b[0] - a[0], b[1] - a[1]) > 1e-8
+        join = False
+        if opened and prior_open:
+            gap = hypot(a[0] - prior[0], a[1] - prior[1])
+            if 1e-9 < gap <= min(step, p["dia"]) + 1e-8 and abs(a[2] - prior[2]) <= step + 1e-8:
+                spans = mesh_intervals(ctx, p, prior, a, 0)
+                if len(spans) == 1 and spans[0][0] == 0 and spans[0][1] == 1:
+                    z = ctx.ball_chord(mesh, prior, a, p["dia"] / 2, p["allow"])
+                    join = prior[2] >= z[0] - 1e-9 and a[2] >= z[1] - 1e-9
+        if not join:
+            if i > 0:
+                q = moves[ends[i - 1] + 1]["xyz"]
+                ctx.move("retract", q[0], q[1], q[2])
+            q = moves[first - 1]["xyz"]
+            ctx.move("rapid", q[0], q[1], q[2])
+        for j in ctx.steps(last - first + 1):
+            q = moves[first + j]["xyz"]
+            ctx.move("entry" if j == 0 and not join else "cut", q[0], q[1], q[2])
+        prior = b
+        prior_open = opened
+    if len(ends) > 0:
+        q = moves[ends[-1] + 1]["xyz"]
+        ctx.move("retract", q[0], q[1], q[2])
+    return ctx.take_moves()
+
+
+def mesh_project_line(ctx, p, a, b, band, safe, last, join, reverse, retract):
+    mesh = p["surface_mesh"]
+    intervals = mesh_intervals(ctx, p, a, b, band)
     for i in ctx.steps(len(intervals)):
-        v = intervals[i]
+        v = intervals[-i - 1] if reverse else intervals[i]
+        if reverse:
+            v = [v[1], v[0]]
         x0 = a[0] + v[0] * (b[0] - a[0])
         y0 = a[1] + v[0] * (b[1] - a[1])
         x1 = a[0] + v[1] * (b[0] - a[0])
         y1 = a[1] + v[1] * (b[1] - a[1])
+        if join and i == 0 and len(last) > 0:
+            # Only connect adjacent rows inside one continuous slope band.
+            gap = hypot(x0 - last[0], y0 - last[1])
+            if 1e-7 < gap <= p["surface_step"] + 1e-9:
+                first = [x0, y0, 0]
+                spans = mesh_intervals(ctx, p, last, first, band)
+                if len(spans) == 1 and spans[0][0] == 0 and spans[0][1] == 1:
+                    link = ctx.ball_chord(mesh, last, first, p["dia"] / 2, p["allow"])
+                    ctx.move("cut", last[0], last[1], link[0])
+                    ctx.move("cut", x0, y0, link[1])
+                    last = first
         n = max(1, ceil(hypot(x1 - x0, y1 - y0) / min(p["surface_step"], p["dia"] / 2)))
         for k in ctx.steps(n):
             start = [x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n, 0]
@@ -1412,6 +1737,7 @@ def mesh_project_line(ctx, p, a, b, band, safe, last):
             height = ctx.ball_chord(mesh, start, end, p["dia"] / 2, p["allow"])
             if (
                 len(last) == 0
+                or (retract and i == 0 and k == 0)
                 or hypot(start[0] - last[0], start[1] - last[1]) > 0.0000001
             ):
                 if len(last) > 0:
@@ -1422,10 +1748,59 @@ def mesh_project_line(ctx, p, a, b, band, safe, last):
                 ctx.move("cut", start[0], start[1], height[0])
             ctx.move("cut", end[0], end[1], height[1])
             last = end
-    return last
+    return [last, len(intervals)]
 
 
-def mesh_patterns(ctx, p, method):
+def surface_strip(ctx, p, axis, pos):
+    # A parallel row and its incoming turn can only contact facets within
+    # the adjacent stepover plus the entire ball envelope, including stock.
+    mesh = p["surface_mesh"]
+    reach = p["dia"] / 2 + p["allow"] + 0.001 + p["surface_step"] + 1e-7
+    strip = []
+    for i in ctx.steps(len(mesh)):
+        f = mesh[i]
+        if (min(f[0][axis], f[1][axis], f[2][axis]) <= pos + reach
+            and max(f[0][axis], f[1][axis], f[2][axis]) >= pos - reach):
+            strip.append(f)
+    return {"surface_mesh":strip, "dia":p["dia"], "allow":p["allow"],
+            "surface_step":p["surface_step"], "split_angle":p["split_angle"]}
+
+
+def projected_layers(ctx, top, down, safe):
+    # Clamp each chord upwards to the current Z limit. Keep the original
+    # XY envelope and never bridge gaps between already cleared segments.
+    source = ctx.take_moves()
+    bottom = top
+    for i in ctx.steps(len(source)):
+        bottom = min(bottom, source[i]["xyz"][2])
+    require(bottom < top, "no projected cut below stock top")
+    for layer in ctx.steps(ceil((top - bottom) / down)):
+        previous = top - layer * down
+        limit = previous - down
+        last = []
+        for i in ctx.steps(len(source) - 1):
+            a = source[i]["xyz"]
+            b = source[i+1]["xyz"]
+            if source[i+1]["kind"] == "cut" and min(a[2], b[2]) < previous - 1e-9:
+                start = [a[0], a[1], max(a[2], limit)]
+                end = [b[0], b[1], max(b[2], limit)]
+                if len(last) == 0:
+                    ctx.move("rapid", start[0], start[1], safe)
+                    ctx.move("entry", start[0], start[1], start[2])
+                # Adjacent chord solves can differ by roundoff at the same XY.
+                if start[0] != end[0] or start[1] != end[1] or abs(start[2] - end[2]) > 1e-9:
+                    ctx.move("cut", end[0], end[1], end[2])
+                last = end
+            elif len(last) > 0:
+                raster_end(ctx, last, safe)
+                last = []
+        raster_end(ctx, last, safe)
+
+
+def mesh_patterns(ctx, p, method, zigzag, connect):
+    flips = 0
+    # Radial rows can share a centre point even when lifting is requested.
+    retract = zigzag and not connect
     mesh = p["surface_mesh"]
     lo = mesh[0][0]
     hi = lo
@@ -1435,6 +1810,11 @@ def mesh_patterns(ctx, p, method):
             lo = [min(lo[0], q[0]), min(lo[1], q[1]), min(lo[2], q[2])]
             hi = [max(hi[0], q[0]), max(hi[1], q[1]), max(hi[2], q[2])]
     safe = hi[2] + p["safe"] + p["allow"] + 0.002
+    down = ctx.getv(p, "down", 0)
+    top = ctx.getv(p, "stock_top_mm", hi[2])
+    if down > 0:
+        require(top >= hi[2] - 1e-7, "projection stock top below model")
+        safe = max(safe, top + p["safe"])
     step = p["surface_step"]
     require(step <= p["dia"], "mesh stepover exceeds cutter diameter")
     center = ctx.getv(p, "pattern_center", [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2])
@@ -1447,9 +1827,11 @@ def mesh_patterns(ctx, p, method):
     last = []
     if method == "mesh_radial":
         n = max(3, ceil(2 * pi * radius / step))
+        join = False
         for i in ctx.steps(n):
             t = 2 * pi * i / n
-            last = mesh_project_line(
+            reverse = zigzag and i % 2 == 1
+            row = mesh_project_line(
                 ctx,
                 p,
                 center,
@@ -1457,7 +1839,14 @@ def mesh_patterns(ctx, p, method):
                 0,
                 safe,
                 last,
+                join,
+                reverse,
+                retract,
             )
+            last = row[0]
+            join = connect and row[1] > 0
+            if reverse:
+                flips = flips + row[1]
     elif method == "mesh_spiral":
         turns = ceil(radius / step) + 1
         angle = 2 * pi * turns
@@ -1467,19 +1856,29 @@ def mesh_patterns(ctx, p, method):
             t = (i + 1) * angle / n
             r = t * step / (2 * pi)
             end = [x + r * cos(t), y + r * sin(t)]
-            last = mesh_project_line(ctx, p, prior, end, 0, safe, last)
+            last = mesh_project_line(ctx, p, prior, end, 0, safe, last, False, False, False)[0]
             prior = end
     else:
         for band in ctx.steps(2):
+            join = False
             span = hi[band] - lo[band]
             n = max(1, ceil(span / step))
             for i in ctx.steps(n + 1):
                 pos = lo[band] + span * i / n
                 a = [pos, lo[1]] if band == 0 else [lo[0], pos]
                 b = [pos, hi[1]] if band == 0 else [hi[0], pos]
-                last = mesh_project_line(ctx, p, a, b, band + 1, safe, last)
+                reverse = zigzag and i % 2 == 1
+                patch = surface_strip(ctx, p, band, pos) if len(mesh) > 100 else p
+                row = mesh_project_line(ctx, patch, a, b, band + 1, safe, last, join, reverse, retract)
+                last = row[0]
+                join = connect and row[1] > 0
+                if reverse:
+                    flips = flips + row[1]
     require(len(last) > 0, "no reachable projected mesh curve")
     ctx.move("retract", last[0], last[1], safe)
+    if down > 0:
+        projected_layers(ctx, top, down, safe)
+    return flips
 
 
 def xy_arc(ctx, p, method):

@@ -4,6 +4,7 @@
 const toolpathDrafts = new WeakMap();
 const toolpathEdits = new WeakMap();
 const toolpathDirty = new WeakSet();
+const methodVariants = new WeakMap();
 const toolpathPlans = new WeakMap();
 // Job names from an imported hyperMILL job list, by workpiece name and operation ID.
 const operationTitles = new Map();
@@ -11,7 +12,7 @@ let treeAutoPath = false;
 try { treeAutoPath = localStorage.getItem("open-jcam.tree.autopath") === "1"; } catch { /* Storage may be unavailable. */ }
 let treeSelection = null, toolpathSerial = 0, treeCollapsed = new Set(["tools"]);
 const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["xyz","xyz_ac","sim_ac"], xz:["xyzc"], xzc:["xyzc"], xyzc:["xyzc"]};
-const treeToolRoles = {flat:"平刀", ball:"球刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
+const treeToolRoles = {flat:"平刀", ball:"球刀", bull:"圓鼻刀", t_slot:"T 型刀", v:"V 型刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
 const treeGeometryKeys = ["faces","boundary_edges","hole_edges","edge","island_edges","limit_to_faces","source_sha256","source_deflection_mm","geometry_rebind_required"];
 // Parameters that the CAD binding derives from the picked faces or edges.
 const treeDerivedFields = new Set(["surface_mesh","seed_edges","pattern_center","mesh","mesh_origin","nx","ny","base","boundary","poly_islands","holes","width_path","path","native_contact_rows","native_clearance_z","native_source"]);
@@ -28,6 +29,14 @@ function carryToolpathDrafts(from, to) {
   const list = toolpathDrafts.get(from);
   if (same && list?.length && !toolpathDrafts.has(to)) toolpathDrafts.set(to, list);
   if (!same) treeSelection = null;
+  else for (const op of from.operations) {
+    if (!toolpathDirty.has(op)) continue;
+    const next = to.operations.find(o => o.id === op.id);
+    if (next && JSON.stringify(next) === JSON.stringify(op)) {
+      toolpathEdits.set(next,toolpathEdits.get(op));
+      toolpathDirty.add(next);
+    }
+  }
 }
 function treeMethodSpec(key) { return CAM_METHODS.methods[key]; }
 function treeMethodChoices(part) {
@@ -37,8 +46,7 @@ function treeMethodChoices(part) {
     (part.machine.model !== "xzc" || !["live_face_pocket","live_radial_flat"].includes(key)));
 }
 function treeTools(part, key) {
-  const role = treeMethodSpec(key).tool_role;
-  return part.tools.filter(t => t.role === role);
+  return part.tools.filter(t => toolFitsMethod(t.role,key));
 }
 function treeDefaultMethod(part, cad) {
   const allowed = treeMethodChoices(part).map(([k]) => k);
@@ -79,6 +87,8 @@ function newToolpathDraft(part, cad, from) {
     tool: from?.tool ?? treeTools(part, key)[0]?.id ?? "",
     job, ids: [...(from?.ids ?? [])], rings: structuredClone(from?.rings ?? []), region: 0,
     origin: part.setups.some(s => s.model_origin_mm.some(v => v !== 0)) ? "setup" : "geometry",
+    toolChoice: structuredClone(from?.toolChoice),
+    manualCutting: !!from?.manualCutting,
     geometry: from?.geometry ?? !!cad, errors: new Map(),
     stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
     voxelSource: from?.voxelSource ?? "",
@@ -96,6 +106,8 @@ function operationWorkingCopy(part, index) {
     const bound = !!op.source_sha256 || ["faces","boundary_edges","hole_edges","edge"].some(k => op[k]?.length);
     const mode = treeGeometryMode(part.cad, op.job.method, {geometry: bound}), stale = staleCad(op, part.cad);
     item = {
+      toolChoice: initialToolChoice(part,op.job,op.tool,op.manual_tool),
+      manualCutting: !!op.manual_cutting,
       id: op.id, setup: op.setup, tool: op.tool, job: structuredClone(op.job),
       ids: mode && !stale ? cadIds(op, mode) : [],
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
@@ -214,7 +226,7 @@ function featureTree(host, cad, matching) {
       for (const [op, i] of ops) {
         const selected = treeSelection?.kind === "op" && treeSelection.index === i;
         row(tree, 2, String(i + 1),
-          uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: op.id, method: uiText(treeMethodSpec(op.job.method)?.label || op.job.method)})),
+          uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: op.id, method: autoStageName(op.id) || uiText(treeMethodSpec(op.job.method)?.label || op.job.method)})),
           operationTitles.has(part.name + "\u0000" + op.id) ? uiVerbatim(el("small", operationTitles.get(part.name + "\u0000" + op.id))) : uiBind(el("small"), "{tool} · Ø{dia} mm", () => ({tool: op.tool, dia: part.tools.find(t => t.id === op.tool)?.diameter_mm ?? "?"})),
           selected, () => { if (typeof cadTwinMode !== "undefined" && cadTwinMode) twinJumpOp = op.id; selectTreeItem({kind: "op", index: i}); }, treeStatus(part, op));
       }
@@ -277,7 +289,6 @@ function propertySection(host, title) {
   host.append(section);
   return section;
 }
-let paramIsoTitles = {};
 function propertyRow(section, title, control, hint, guideKey, guideTitle) {
   const row = el("label", undefined, "orca-row");
   const name = el("span", undefined, "orca-name");
@@ -285,15 +296,8 @@ function propertyRow(section, title, control, hint, guideKey, guideTitle) {
   if (hint) { name.append(el("small", hint)); row.title = hint; }
   if (guideKey) {
     row.dataset.guide = guideKey;
-    if (guideTitle) paramIsoTitles[guideKey] = guideTitle;
+    row.dataset.title = guideTitle || guideKey;
   }
-  if (guideKey && paramGuideMode === "each") {
-    const guide = paramGuide(guideKey, guideTitle);
-    row.classList.add("with-guide");
-    row.append(guide.box);
-    if (guide.text && !hint) name.append(el("small", guide.text, "guide-text"));
-  }
-  if (guideKey && paramGuideMode === "iso" && paramGuides[guideKey] && !hint) name.append(el("small", paramGuides[guideKey][0], "guide-text"));
   const value = el("span", undefined, "orca-value");
   value.append(control);
   row.append(name, value);
@@ -312,10 +316,11 @@ function toolpathEditor(stage, inspector, current) {
   const status = isOp ? treeStatus(part, current.op) : ["draft", "草稿"];
   head.append(uiBind(el("h2"), "刀路 {id}", () => ({id: item.id})), el("span", status[1], "tree-badge " + status[0]));
   inspector.append(head, el("p", spec.scope ?? "", "editor-scope"));
-  paramGuideSwitch(inspector);
-  paramIsoTitles = {};
-  const isoHost = el("div");
-  inspector.append(isoHost);
+  const raw = rawInputsFor(item);
+  item.errors.clear();
+  const auto = !!part.material_id && !item.manualCutting;
+  const controls = new Map();
+  let automatic, rateResult, rateVersion = 0;
   const feedback = el("p", undefined, "editor-feedback");
   feedback.setAttribute("role", "status");
   const run = el("button", isOp ? "重新計算刀路" : "計算刀路", "primary");
@@ -343,6 +348,17 @@ function toolpathEditor(stage, inspector, current) {
     else { item.errors.delete("id"); item.id = name.value; }
     dirty();
   };
+  function retain(input,k) {
+    if (raw.has(k)) input.value = raw.get(k);
+    const update = input.oninput;
+    function reflect() {
+      input.setAttribute("aria-invalid",String(item.errors.has(k)));
+      if (item.errors.has(k)) raw.set(k,input.value); else raw.delete(k);
+    }
+    input.oninput = () => { update(); reflect(); };
+    if (raw.has(k)) input.oninput();
+  }
+  retain(name,"id");
   propertyRow(basic, "刀路名稱", name);
   const method = el("select");
   method.setAttribute("aria-label", "刀路加工工法");
@@ -366,19 +382,33 @@ function toolpathEditor(stage, inspector, current) {
     families.get(s.family).append(o);
   }
   method.value = item.manual ? "" : key;
-  method.onchange = () => {
-    const next = method.value, job = newMethod(next);
+  method.onchange = () => switchMethod(method.value);
+  function switchMethod(next,choice) {
+    const job = newMethod(next);
     job.post = projectPost(part);
     for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) job[k] = item.job[k] ?? job[k];
-    if (item.job.cut_direction && cutDirectionApplies(next)) job.cut_direction = item.job.cut_direction;
-    item.geometry = true;
+    copyCutDirection(job, item.job);
+    if (!methodVariants.has(item)) methodVariants.set(item,new Map());
+    const variants = methodVariants.get(item);
+    const fields = ["job","geometry","ids","rings","region","tool","toolChoice","hasManualValues","voxelSource","stockTransfer","stockFrom","manualCutting"];
+    if (!item.manual) variants.set(key,Object.fromEntries(fields.map(k => [k,item[k]])));
+    delete item.manual;
+    if (variants.has(next)) {
+      Object.assign(item,variants.get(next));
+      if(choice)item.toolChoice=choice;
+      dirty(); render(); return;
+    }
+    if (next === "native_ball_uv" || !cadModes[key]) item.geometry = true;
+    item.ids = [...item.ids]; item.rings = structuredClone(item.rings); item.region = 0;
+    item.stockTransfer = structuredClone(item.stockTransfer);
     if (treeGeometryMode(cad, next, item) !== mode) { item.ids = []; item.rings = []; item.region = 0; }
     if (next !== "poly_pocket") item.rings = [];
     if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; }
     if (!acceptsVoxelRest(next)) item.voxelSource = "";
-    item.job = job; item.errors.clear(); delete item.manual;
-    if (!treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
+    item.job = job;
+    if ((item.tool || part.tool_library_name) && !treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
     if(isLathe(part.machine.model))latheDefaults(part,item);
+    item.toolChoice=choice;
     dirty(); render();
   };
   propertyRow(basic, "加工工法", method, cad ? "◇ 表示由模型幾何選取" : undefined);
@@ -386,7 +416,7 @@ function toolpathEditor(stage, inspector, current) {
     const source = el("select");
     source.setAttribute("aria-label", "刀路幾何來源");
     choices(source, {model: "由模型選取面／邊", params: "使用工法參數"}, item.geometry === false ? "params" : "model");
-    source.onchange = () => { item.geometry = source.value === "model"; item.errors.clear(); dirty(); render(); };
+    source.onchange = () => { item.geometry = source.value === "model"; dirty(); render(); };
     propertyRow(basic, "幾何來源", source);
   }
   const setup = el("select");
@@ -429,7 +459,7 @@ function toolpathEditor(stage, inspector, current) {
       choices(transfer, {aligned:"沿用已對齊高度格", rebuild:"依裝夾重建高度格"}, item.stockTransfer ? "rebuild" : "aligned");
       transfer.onchange = () => {
         item.stockTransfer = transfer.value === "rebuild" ? {} : null;
-        item.errors.delete("stockBottom"); dirty(); render();
+        raw.delete("stockBottom"); dirty(); render();
       };
       propertyRow(stock, "剩料承接方式", transfer);
       if (item.stockTransfer) {
@@ -446,6 +476,7 @@ function toolpathEditor(stage, inspector, current) {
           }
           dirty();
         };
+        retain(bottom,"stockBottom");
         propertyRow(stock, "來源毛坯底部 Z (mm)", bottom, "以來源裝夾為基準。傾斜或翻面且前工序沒有保存底部時必填。");
       }
     }
@@ -459,38 +490,20 @@ function toolpathEditor(stage, inspector, current) {
     propertyRow(basic, "首道工序模型原點", origin);
   }
   // Tool.
-  const toolSection = propertySection(inspector, "刀具");
-  const tools = treeTools(part, key), tool = el("select");
-  tool.setAttribute("aria-label", "刀路刀具");
-  const toolChoices = Object.fromEntries(tools.map(t => [t.id, t.id + " · Ø" + t.diameter_mm + " mm"]));
-  if (!part.tool_library_name) toolChoices[""] = "依工法刀徑自動配對";
-  choices(tool, toolChoices, item.tool && toolChoices[item.tool] ? item.tool : Object.keys(toolChoices)[0] ?? "");
-  item.tool = tool.value;
-  for (const o of tool.options) if (o.value) uiVerbatim(o);
-  propertyRow(toolSection, uiText(treeToolRoles[spec.tool_role] ?? spec.tool_role), tool);
-  const card = el("div", undefined, "tool-card");
-  toolSection.append(card);
-  function showTool() {
-    card.replaceChildren();
-    const t = part.tools.find(x => x.id === tool.value);
-    if (!t) {
-      card.append(el("p", tools.length ? "未指定刀具時，依工法刀徑配對或新增一把刀。" : part.tool_library_name ? "專案刀庫缺少這種工法使用的刀具，可在加工工序內編輯整件刀庫。" : "刀庫沒有此類刀具，計算時會依工法刀徑新增。"));
-      return;
-    }
-    for (const [label, v] of [["刀徑", "Ø" + t.diameter_mm + " mm"], ["有效刃長", (t.flute_mm ?? "—") + " mm"], ["伸出量", t.stickout_mm + " mm"], ["刀柄", "Ø" + t.holder_diameter_mm + " × " + t.holder_length_mm + " mm"], ["刀位", "#" + t.slot]]) {
-      const cell = el("div");
-      cell.append(el("small", label), uiVerbatim(el("strong", v)));
-      card.append(cell);
-    }
-  }
-  tool.onchange = () => {
-    item.tool = tool.value; showTool(); dirty();
-    if(part.machine.model==="xzc" && key.endsWith("_slot") && tool.value){
-      item.job.parameters.channel=tools.find(t=>t.id===tool.value).diameter_mm;
-      render();
-    }
-  };
-  showTool();
+  const toolSection=el("section");
+  inspector.append(toolSection);
+  item.toolChoice ??= initialToolChoice(part,item.job,item.tool);
+  const picker=toolSelector(toolSection,part,item.job,item.toolChoice,item.errors,tool=>{
+    item.tool=item.toolChoice.mode==="auto" ? item.toolChoice.id : "";
+    if(tool && key.endsWith("_slot") && controls.has("channel"))
+      controls.get("channel").value=item.job.parameters.channel;
+    dirty();
+    if(auto && !item.manual)updateRates();
+  },{
+    methods:treeMethodChoices(part).filter(([k])=>k!=="native_ball_uv" || canPrepareNativeFace(cad)),
+    onMethod:switchMethod
+  });
+  item.tool=item.toolChoice.mode==="auto" ? item.toolChoice.id : "";
   projectButton(toolSection, "編輯專案刀庫", () => switchProjectStage("operations")).classList.add("link-button");
   // Geometry.
   let geometryRead = null;
@@ -521,17 +534,19 @@ function toolpathEditor(stage, inspector, current) {
       input.placeholder = placeholder; input.value = item[key]; input.setAttribute("aria-label", title);
       wrap.append(input, el("span", "mm", "orca-unit"));
       input.oninput = () => {
-        if (input.value !== "" && !input.validity.valid) item.errors.set(key, uiText(title) + " · " + uiText("請檢查數值範圍"));
+        if (!input.validity.valid) item.errors.set(key, uiText(title) + " · " + uiText("請檢查數值範圍"));
         else { item.errors.delete(key); item[key] = input.value === "" ? "" : Number(input.value); }
         if (item.zTop !== "" && item.zBottom !== "" && item.zTop <= item.zBottom) item.errors.set("z", uiText("Z 上限必須高於 Z 下限。"));
         else item.errors.delete("z");
         dirty(); stagePlanes(item);
       };
+      retain(input,key);
       propertyRow(zone, title, wrap, undefined, key, title + " (mm)");
     };
     numberField("safePlane", "安全平面 Z", uiText("依刀路最高點"));
     numberField("zTop", "Z 上限", uiText("不限制"));
     numberField("zBottom", "Z 下限", uiText("不限制"));
+    if (item.zTop !== "" && item.zBottom !== "" && item.zTop <= item.zBottom) item.errors.set("z", uiText("Z 上限必須高於 Z 下限。"));
     const mode = el("select");
     mode.setAttribute("aria-label", "Z 下限處理");
     choices(mode, {trim: "修剪：低於下限的刀路不加工", clamp: "壓平：低於下限的刀路抬到下限"}, item.zMode);
@@ -540,32 +555,36 @@ function toolpathEditor(stage, inspector, current) {
   }
   // Cutting parameters.
   const cutting = propertySection(inspector, "切削參數");
-  const advanced = [];
-  function field(sectionHost, owner, k, def) {
-    const complex = def.type === "array" || def.type === "object";
-    if (complex) { advanced.push([owner, k, def]); return; }
-    const [label, unit] = splitUnit(def.title || k);
-    const control = el(def.enum ? "select" : "input");
-    control.setAttribute("aria-label", def.title || k);
-    if (def.enum) choices(control, Object.fromEntries(def.enum.map(v => [v, def["x-labels"]?.[v] ?? v])), owner[k]);
-    else {
-      control.type = "number"; control.step = def.type === "integer" ? "1" : "any";
-      if (def.minimum !== undefined) control.min = def.minimum;
-      if (def.maximum !== undefined) control.max = def.maximum;
-      control.value = owner[k] ?? def.default ?? "";
-    }
-    const wrap = el("span", undefined, "orca-input");
-    wrap.append(control);
-    if (unit) wrap.append(el("span", unit, "orca-unit"));
-    control.oninput = control.onchange = () => {
-      if (!def.enum && (control.value === "" || !control.validity.valid)) item.errors.set(k, uiText(label) + " · " + uiText("請檢查數值範圍"));
-      else { item.errors.delete(k); owner[k] = def.enum ? control.value : Number(control.value); }
-      dirty();
+  cutDirectionRows(cutting, item.job, dirty);
+  if (part.material_id) {
+    automatic = el("select");
+    automatic.setAttribute("aria-label","切削條件來源");
+    choices(automatic,{auto:"依材料與實際刀具推算",manual:"手動設定"},auto?"auto":"manual");
+    propertyRow(cutting,"切削條件來源",automatic,part.material_id);
+    automatic.onchange = () => {
+      item.manualCutting = automatic.value === "manual";
+      if (item.manualCutting && rateResult && !item.hasManualValues) {
+        Object.assign(item.job,rateResult.rates);
+        Object.assign(item.job.parameters,rateResult.parameters);
+      }
+      if (!item.manualCutting) item.hasManualValues = true;
+      dirty(); render();
     };
-    propertyRow(sectionHost, uiBind(el("span"), "{label}", () => ({label: splitUnit(uiText(def.title || k))[0]})), wrap, undefined, k, def.title);
   }
-  for (const k of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"]) field(cutting, item.job, k, CAM_METHODS.common[k]);
-  if (cutDirectionApplies(key)) propertyRow(cutting, "切削方向", cutDirectionSelect(item.job, dirty), "主軸正轉 (M3)：順銑時材料在前進方向右側。", "cut_direction", "切削方向");
+  const advanced = [];
+  function parameterChanged(k) {
+    if(k==="hole_dia" || k==="prepared")picker.refresh();
+    dirty();
+    if (auto && ["dia","stock_r","radius","pitch","starts"].includes(k)) updateRates();
+  }
+  function field(sectionHost, owner, k, def) {
+    if (["array","object"].includes(def.type)) { advanced.push([owner,k,def]); return; }
+    const locked = auto && (methodRates.includes(k) ||
+      (spec.tool_role !== "turn" && methodCutKeys.has(k) && owner[k] > 0));
+    const input = methodField(sectionHost,owner,k,def,item.errors,parameterChanged,{locked});
+    controls.set(k,input);
+  }
+  for (const k of methodRates) field(cutting,item.job,k,CAM_METHODS.common[k]);
   const p = item.job.parameters;
   const strategy = propertySection(inspector, "加工策略");
   if (key === "native_ball_uv") {
@@ -636,6 +655,7 @@ function toolpathEditor(stage, inspector, current) {
       linkFields(); dirty();
     };
     linkFields();
+    retain(distance,"nativeSideDistance"); retain(turns,"nativeSideTurns");
     propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
     propertyRow(strategy, "搜尋避開治具的切削刀軸", fixtureAxes, undefined, "fixture_bounds_mm", "搜尋避開治具的切削刀軸");
     propertyRow(strategy, "搜尋側移進退刀", side, "軸向路徑受阻時，可先側移再抬升。須匯入三維剩料或承接本專案前序刀路。");
@@ -646,27 +666,52 @@ function toolpathEditor(stage, inspector, current) {
   for (const k of spec.fields) {
     if (isRestGrid(key) && item.stockFrom && (k === "top" || k === "stock_grid")) continue;
     if (isRestGrid(key) && item.voxelSource && k === "stock_grid") continue;
-    if (k === "dia" && item.tool) continue; // The assigned physical tool determines the cutting diameter.
+    if (isToolDimension(key,k)) continue;
+    if (key==="mesh_rest_corner" && k==="previous_dia" && p.previous_allow!==undefined) {
+      field(strategy,p,"previous_allow",{...CAM_METHODS.fields.allow,title:"前道留量 (mm)"});
+      continue;
+    }
     if (mode && treeDerivedFields.has(k)) continue;
-    field(strategy, p, k, CAM_METHODS.fields[k]);
+    field(methodCutKeys.has(k) ? cutting : strategy, p, k, CAM_METHODS.fields[k]);
+  }
+  if(key==="mesh_steep_shallow" && p.down!==undefined) {
+    field(cutting,p,"down",CAM_METHODS.fields.down);
+    if(p.stock_top_mm!==undefined)field(strategy,p,"stock_top_mm",{type:"number",minimum:-100000,maximum:100000,title:"毛坯頂面 Z (mm)"});
   }
   if (!strategy.querySelector(".orca-row")) strategy.append(el("p", "此工法的幾何由模型選取決定。", "editor-hint"));
   if (advanced.length) {
     const box = el("details", undefined, "orca-advanced");
     box.append(el("summary", "進階參數（JSON）"));
     inspector.append(box);
-    for (const [owner, k, def] of advanced) {
-      const area = el("textarea");
-      area.rows = 3; area.value = JSON.stringify(owner[k]);
-      area.setAttribute("aria-label", def.title || k);
-      const l = el("label", def.title || k);
-      l.append(area);
-      box.append(l);
-      area.oninput = () => {
-        try { owner[k] = JSON.parse(area.value); item.errors.delete(k); }
-        catch { item.errors.set(k, uiText(def.title || k) + " · " + uiText("JSON 格式錯誤")); }
-        dirty();
-      };
+    for (const [owner,k,def] of advanced) {
+      methodField(box,owner,k,def,item.errors,parameterChanged);
+      if (item.errors.has(k)) box.open = true;
+    }
+  }
+  async function updateRates() {
+    const version = ++rateVersion;
+    rateResult = null;
+    for (const control of controls.values()) if (control.disabled) {
+      control.value = ""; control.placeholder = "…";
+    }
+    try {
+      const sample = {...part,tools:[...part.tools]};
+      if (item.errors.has("toolChoice")) return;
+      const actual=resolveToolChoice(sample,item.job,item.toolChoice);
+      if(!sample.tools.includes(actual))sample.tools.push(actual);
+      sample.operations = [{id:"sample",setup:item.setup,tool:actual.id,job:structuredClone(item.job)}];
+      const result = await nativeCall("cutting-data",sample);
+      if (version !== rateVersion || !run.isConnected) return;
+      rateResult = result.operations[0];
+      for (const [k,value] of Object.entries({...rateResult.rates,...rateResult.parameters})) {
+        const control = controls.get(k);
+        if (control?.disabled) {
+          control.value = value;
+          control.dispatchEvent(new Event("guide-refresh"));
+        }
+      }
+    } catch (e) {
+      if (version === rateVersion && run.isConnected) feedback.textContent = e.message;
     }
   }
   // Actions.
@@ -698,10 +743,8 @@ function toolpathEditor(stage, inspector, current) {
     }
   };
   dirty(false);
-  if (paramGuideMode === "iso") {
-    const keys = [...inspector.querySelectorAll(".orca-row[data-guide]")].map(r => r.dataset.guide);
-    linkIsoLabels(inspector, paramIsoOverview(isoHost, keys, paramIsoTitles));
-  }
+  paramGuideSwitch(inspector,key,basic);
+  if (auto && !item.manual) updateRates();
   const plan = toolpathPlans.get(part);
   if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, part, plan.result, item.id);
   cadActiveSetup = item.setup;
@@ -859,25 +902,25 @@ async function computeToolpath(current, ticket, progress, active) {
   const key = item.job.method, mode = treeGeometryMode(cad, key, item), spec = treeMethodSpec(key);
   const job = structuredClone(item.job);
   job.post = projectPost(part);
+  const original=isOp && part.operations[current.index];
+  const keepPatch=mode && key==="surface_equidistant" && original?.job?.parameters.drive_facets &&
+    !original.geometry_rebind_required && JSON.stringify(original.faces)===JSON.stringify(item.ids);
   const s = part.setups.find(x => x.id === item.setup) ?? part.setups[0];
   if (mode) {
     if (!item.ids.length) throw Error("請先在中央 3D 視圖選取加工幾何。");
     if (item.rings.some(r => !r.length)) throw Error("每個島邊界都需要選取邊。");
     const first = isOp ? current.index === 0 && part.operations.length === 1 : !part.operations.length;
-    prepareCadJob(cad, s, key, job, item.ids, first && item.origin === "geometry");
+    if(!keepPatch)prepareCadJob(cad, s, key, job, item.ids, first && item.origin === "geometry");
   }
-  let tool;
-  if (item.tool) {
-    tool = part.tools.find(t => t.id === item.tool);
-    if (!tool || tool.role !== spec.tool_role) throw Error("請選擇適用這道工序的刀具。");
-    if (job.parameters.dia !== undefined) {
-      if (mode === "hole_edges" && Math.abs(job.parameters.dia - tool.diameter_mm) > 1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
-      job.parameters.dia = tool.diameter_mm;
-    }
-  } else tool = availableTool(part, job);
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource);
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
-  Object.assign(op, {id: item.id, setup: s.id, tool: tool.id, job});
+  if(!keepPatch)delete job.parameters.drive_facets;
+  Object.assign(op, {id: item.id, setup: s.id, job});
+  const holeDia = mode === "hole_edges" ? job.parameters.dia : undefined;
+  const tool = assignToolChoice(part,op,item.toolChoice);
+  if (holeDia!==undefined && Math.abs(holeDia-tool.diameter_mm)>1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource);
+  if (part.material_id && item.manualCutting) op.manual_cutting = true;
+  else delete op.manual_cutting;
   if (isOp && item.method !== key) delete op.machining_region;
   delete op.stock_from; delete op.stock_transfer; delete op.voxel_rest; delete op.voxel_rest_source;
   if (acceptsVoxelRest(key) && item.voxelSource) {
@@ -895,7 +938,7 @@ async function computeToolpath(current, ticket, progress, active) {
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
-    if (key === "mesh_rough") op.limit_to_faces = true;
+    if (key === "mesh_rough" && (!job.parameters.grid_origin_mm || item.ids.length !== cad.faces.length)) op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;
@@ -925,6 +968,7 @@ async function computeToolpath(current, ticket, progress, active) {
     list.splice(draftIndex, 1);
   }
   if (result) toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
+  if (isOp) toolpathDirty.delete(current.op);
   treeSelection = {kind: "op", index};
   openPart(part, index, "cad");
   note(result ? uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length})

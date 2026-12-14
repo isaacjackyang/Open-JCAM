@@ -6,7 +6,7 @@ function exactStockView(host, part) {
     host.append(
       el(
         "p",
-        "精確模式使用本機 Open CASCADE。請用 python scripts/open_workbench.py 啟動工作台並開啟此零件。",
+        "精確模式使用本機 Open CASCADE。請用 START_UI.cmd / open-jcam workbench 啟動工作台並開啟此零件。",
       ),
     );
     return { dispose() {} };
@@ -29,7 +29,7 @@ function exactStockView(host, part) {
   tol.min = 0.001;
   tol.max = 2;
   tol.step = "any";
-  tol.value = 0.05;
+  tol.value = 0.01;
   tol.required = true;
   field("實體顯示弦差 mm", tol);
   if (rotary) {
@@ -44,7 +44,7 @@ function exactStockView(host, part) {
   choices(
     mode,
     {
-      stock: "剩餘毛坯（逐刀著色）",
+      stock: "剩餘毛坯（按切削順序著色）",
       residual: "成品外殘料",
       missing: "成品缺料",
     },

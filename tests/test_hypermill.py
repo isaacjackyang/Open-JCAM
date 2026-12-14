@@ -178,6 +178,23 @@ class HyperMill(unittest.TestCase):
         self.assertEqual(hypermill.suggest("3D Pencil"), ("mesh_rest_corner", "pencil"))
 
     @unittest.skipUnless(RUST.exists(), "Rust CLI not built")
+    def test_bull_nose_is_never_imported_as_flat(self):
+        for radius in [[], [("CORNER_RADIUS","0.4")]]:
+            data = r2000(record([("FRTYP","3"),("WKZNUMMER","8"),("FRRADIUS","2"),*radius]))
+            result = hypermill.import_bytes(data, "test.dwg")
+            tools = result["tool_library"]["tools"]
+            if radius:
+                self.assertEqual((tools[0]["role"],tools[0]["corner_radius_mm"]),("bull",.4))
+            else:
+                self.assertEqual(tools,[])
+                self.assertTrue(result["warnings"])
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"test.dwg"
+                path.write_bytes(data)
+                output = subprocess.check_output([str(RUST),"import-hypermill",str(path)])
+                self.assertEqual(result,json.loads(output))
+
+    @unittest.skipUnless(RUST.exists(), "Rust CLI not built")
     def test_rust_parity(self):
         for build in (r2000, r2004):
             with tempfile.TemporaryDirectory() as tmp:

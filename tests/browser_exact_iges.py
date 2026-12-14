@@ -1,12 +1,13 @@
 """Select IGES curved faces, refine the surface and seek native B-rep stock."""
 
-import json, os, subprocess, sys
+import json, os, subprocess
+from workbench_host import host_command
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from test_exact_stock import hole_finish_part, indexed_drill_part, rotary_slot_part, slot_part, thread_mill_part, v_cutter_part, ROOT
 
 server = subprocess.Popen(
-    [sys.executable, str(ROOT / "scripts/open_workbench.py"), "--no-browser"],
+    host_command(),
     stdout=subprocess.PIPE,
     text=True,
 )
@@ -52,9 +53,18 @@ try:
         page.get_by_label("切削模擬模式", exact=True).select_option("exact")
         page.get_by_role("button", name="逐刀去料與清角檢查").click()
         expect(page.locator("#material-inspection")).to_contain_text("切除 0.0000 mm³")
-        page.get_by_role("button", name="完工", exact=True).click()
+        with page.expect_response(lambda r: r.url.endswith("/exact-stock")) as finished:
+            page.get_by_role("button", name="完工", exact=True).click()
         expect(page.locator("#material-inspection")).to_contain_text("切除 44.5664 mm³")
-        expect(page.get_by_label("實體模擬 面與邊預覽")).to_be_visible()
+        # The plunge and the horizontal sweep share a programmed path.
+        faces = finished.value.json()["faces"]
+        colors = {f["cut_index"]: f["rgb"] for f in faces}
+        assert set(colors) == {-1, 0, 1} and colors[0] != colors[1]
+        assert {f["pass_index"] for f in faces if f["cut_index"] >= 0} == {0}
+        expect(page.get_by_label("實體顯示弦差 mm")).to_have_value("0.01")
+        canvas = page.get_by_label("實體模擬 面與邊預覽")
+        expect(canvas).to_be_visible()
+        expect(canvas).to_have_attribute("width", "1600")
         page.get_by_role("button", name="回到毛坯").click()
         expect(page.locator("#material-inspection")).to_contain_text("切除 0.0000 mm³")
         # Start a virtual workpiece from the UI, with no input file.

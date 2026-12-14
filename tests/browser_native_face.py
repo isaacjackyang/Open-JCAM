@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
+from workbench_host import host_command
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
@@ -21,7 +21,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
     generate_cavity_case(tmp)
     generate_axis_search_cases(tmp)
     server = subprocess.Popen(
-        [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
+        host_command(),
         stdout=subprocess.PIPE, text=True,
     )
     try:

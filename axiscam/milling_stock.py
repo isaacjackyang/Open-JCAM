@@ -5,7 +5,7 @@ from .ac_nc import forward
 from .live_stock import frame, convert, runs
 from .methods import merge
 
-CELL_LIMIT = 100000
+CELL_LIMIT = 1_500_000
 
 
 def validate_snapshot(part):
@@ -41,7 +41,7 @@ def validate_snapshot(part):
         raise ValueError("voxel stock belongs to a different CAD revision or placement")
 
 
-def initial_snapshot(part, reference):
+def initial_snapshot(part, reference, divisions=32):
     if "milling_stock" in part:
         return part["milling_stock"]
     settings = part.get("inspection_stock", {})
@@ -58,7 +58,7 @@ def initial_snapshot(part, reference):
     if lo is None or hi is None or any(not math.isfinite(a) or not math.isfinite(b) or a >= b for a, b in zip(lo, hi)):
         raise ValueError("milling voxel replay requires a finite CAD envelope or configured blank")
     span = [b - a for a, b in zip(lo, hi)]
-    pitch = settings.get("pitch_mm", max(span) / 32)
+    pitch = settings.get("pitch_mm", max(span) / divisions)
     shape = [math.ceil(v / pitch) for v in span]
     count = math.prod(shape)
     if count > CELL_LIMIT:
@@ -74,9 +74,21 @@ def initial_snapshot(part, reference):
     return snapshot
 
 
-def replay(part, operations, trace, *, conservative=False):
+def inspection_replay(part, operations, trace):
+    # Only refine the NC preview. Rest planning has its own sampling contract.
+    if "milling_stock" not in part and "pitch_mm" not in part.get("inspection_stock", {}):
+        for divisions in (128, 80, 48):
+            try:
+                return replay(part, operations, trace, divisions=divisions)
+            except ValueError as error:
+                if not str(error).endswith("budget; increase the pitch"):
+                    raise
+    return replay(part, operations, trace)
+
+
+def replay(part, operations, trace, *, conservative=False, divisions=32):
     setups = {s["id"]: s for s in part["setups"]}
-    start = initial_snapshot(part, setups[operations[0]["setup"]])
+    start = initial_snapshot(part, setups[operations[0]["setup"]], divisions)
     tools = {t["id"]: t for t in part["tools"]}
     frames = {op["id"]: (setups[op["setup"]]["origin_mm"], frame(setups[op["setup"]], start)) for op in operations}
     lo, hi = start["bounds_mm"]
@@ -99,9 +111,18 @@ def replay(part, operations, trace, *, conservative=False):
             continue
         tool = tools[move["tool"]]
         role = tool["role"]
-        if role not in ("flat", "ball", "drill"):
-            raise ValueError("milling voxel replay requires a flat, ball, or drill tool")
+        if role not in ("flat", "ball", "bull", "t_slot", "v", "drill"):
+            raise ValueError("unsupported milling cutter in voxel replay")
         r, flute = tool["diameter_mm"] / 2, tool["flute_mm"]
+        if role == "t_slot":
+            flute = tool["head_thickness_mm"]
+        corner = tool.get("corner_radius_mm", 0)
+        if role == "v":
+            tip_r = tool["tip_radius_mm"]
+            half = math.radians(tool["v_angle_deg"]/2)
+            tangent = tip_r*math.cos(half)
+            shift = tip_r*(1/math.sin(half)-1)
+            cot = 1/math.tan(half)
         slope = 1 / math.tan(math.radians(tool.get("point_angle_deg", 118) / 2)) if role == "drill" else 0
         origin, transform = frames[move["op"]]
         a, b = trace[i - 1]["q"], move["q"]
@@ -123,10 +144,12 @@ def replay(part, operations, trace, *, conservative=False):
             tip = convert(transform, [v - o for v, o in zip(p, origin)])
             axis = convert(transform, axis, vector=True)
             end = [v + d * flute for v, d in zip(tip, axis)]
-            bounds = [(max(0, math.floor((min(v, w) - r - l) / d)), min(n, math.ceil((max(v, w) + r - l) / d)))
-                      for v, w, l, d, n in zip(tip, end, lo, pitch, size)]
+            # Project the cutter disk onto each axis to skip layers beyond the flute.
+            margin = [r * math.sqrt(max(0, 1 - a*a)) + 1e-8 for a in axis]
+            bounds = [(max(0, math.floor((min(v, w) - m - l) / d)), min(n, math.ceil((max(v, w) + m - l) / d)))
+                      for v, w, m, l, d, n in zip(tip, end, margin, lo, pitch, size)]
             visits += math.prod(max(0, end - begin) for begin, end in bounds)
-            if visits > 12000000:
+            if visits > 30_000_000:
                 raise ValueError("milling voxel replay exceeds intersection budget; increase the pitch")
             for z in range(*bounds[2]):
                 dz = centers[2][z] - tip[2]
@@ -143,7 +166,18 @@ def replay(part, operations, trace, *, conservative=False):
                             continue
                         radial = max(0, dx*dx + dy*dy + dz*dz - h*h)
                         cap = max(0, r - h) if role == "ball" else 0
-                        if conservative:
+                        if role == "v":
+                            pad = cell_radius if conservative else 0
+                            rho = math.sqrt(radial)+pad
+                            height = (tip_r-math.sqrt(max(0,tip_r**2-rho**2))
+                                      if rho <= tangent else rho*cot-shift)
+                            cut = rho <= r and h+pad <= flute and h-pad >= height
+                        elif role == "bull":
+                            pad = cell_radius if conservative else 0
+                            q = max(0, math.sqrt(radial) + pad - (r - corner))
+                            cut = (h >= pad and h+pad <= flute and
+                                   q*q + max(0, corner - (h-pad))**2 <= corner**2 + 1e-9)
+                        elif conservative:
                             # Keep a cell unless its circumscribed sphere fits
                             # in one of the cutter's solid components.
                             inner = r-cell_radius

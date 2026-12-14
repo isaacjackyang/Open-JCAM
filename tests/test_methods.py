@@ -37,6 +37,102 @@ def segment_distance(p, a, b):
 
 
 class Methods(unittest.TestCase):
+    def test_projection_across_steep_and_shallow_strips(self):
+        # Exercise the large-mesh strip filter and a change in slope within a pass.
+        def vertex(x, y):
+            return [x, y, -5 + 0.1*y + 1.4*max(0, x-6)]
+
+        mesh = []
+        for x in range(8):
+            for y in range(7):
+                a, b = vertex(x, y), vertex(x+1, y)
+                c, d = vertex(x+1, y+1), vertex(x, y+1)
+                mesh.extend([[a, b, c], [a, c, d]])
+        job = methods.example("mesh_steep_shallow")
+        job["parameters"].update(surface_mesh=mesh, dia=2, surface_step=0.8,
+                                 allow=0.1, stock_top_mm=0, down=2, safe=3)
+        for retract in [True, False]:
+            with self.subTest(retract=retract):
+                job.update(cut_direction="zigzag", zigzag_retract=retract)
+                near_tree(self, methods.plan(job), rust("plan", job))
+
+    def test_single_ball_layers_keep_clearance_and_limit_depth(self):
+        job = methods.example("mesh_steep_shallow")
+        a, b, c, d = [0,0,-5], [10,0,-5], [10,6,-5], [0,6,-5]
+        job.update(cut_direction="zigzag",zigzag_retract=True)
+        job["parameters"].update(surface_mesh=[[a,b,c],[a,c,d]], dia=2,
+                                 allow=0.2, stock_top_mm=1, down=2, safe=3, surface_step=1)
+        result = methods.plan(job)
+        near_tree(self,result,rust("plan",job))
+        moves = result["moves"]
+        cuts = [m["xyz"][2] for m in moves if m["kind"]=="cut"]
+        self.assertEqual(sorted({round(z,3) for z in cuts}), [-4.799,-3,-1])
+        self.assertTrue(all(m["xyz"][2]>=4 for m in moves if m["kind"] in ("rapid","retract")))
+        self.assertTrue(all(b<=a+1e-8 for a,b in zip(cuts,cuts[1:])))
+        job["parameters"]["stock_top_mm"] = -6
+        for planner in (methods.plan,lambda j:rust("plan",j)):
+            with self.assertRaisesRegex(ValueError,"projection stock top below model"):
+                planner(job)
+
+    def test_single_flat_finish_respects_stock_and_swept_radius(self):
+        job = methods.example("rest_flat")
+        top = [[-3.3]*4+[-1.1]*4 for _ in range(5)]
+        stock = [[-3.2]*4+[-1.0]*4 for _ in range(5)]
+        job.update(cut_direction="zigzag",zigzag_retract=False)
+        job["parameters"].update(top=top, stock_grid=stock, cell=1, dia=2,
+                                 step=0.5, down=2, side=0, floor=0, follow_grid=True)
+        result = methods.plan(job)
+        near_tree(self,result,rust("plan",job))
+        points = [m["xyz"] for m in result["moves"] if m["kind"] in ("entry","cut")]
+        self.assertEqual({q[2] for q in points},{-3.3,-1.1})
+        self.assertTrue(all(x<=3+1e-8 for x,y,z in points if z < -1.1))
+        job["parameters"]["stock_grid"]=top
+        for planner in (methods.plan,lambda j:rust("plan",j)):
+            self.assertEqual(planner(job)["moves"],[])
+
+    def test_corner_cleanup_stays_on_accessible_inside_corners(self):
+        job = methods.example("rest_flat")
+        top = [[-5 if 1 <= i < 15 and 1 <= j < 15 else 0 for i in range(16)] for j in range(16)]
+        job["parameters"].update(top=top, stock_grid=[[0]*16 for _ in top], cell=1,
+                                 step=0.75, down=2, dia=2, side=0, floor=0,
+                                 layer_only=True, corner_band_mm=2.5)
+        result = methods.plan(job)
+        near_tree(self, result, rust("plan",job))
+        tips = [m["xyz"] for m in result["moves"] if m["kind"] == "cut"]
+        self.assertEqual({p[2] for p in tips}, {-2, -4, -5})
+        self.assertTrue(all(abs(x-8) >= 4 and abs(y-8) >= 4 for x,y,z in tips))
+        job["parameters"]["stock_grid"] = top
+        for planner in (methods.plan, lambda j: rust("plan",j)):
+            self.assertEqual(planner(job)["moves"], [])
+
+    def test_offset_roughing_grid_and_rest_follow_placed_cad(self):
+        part = fixture("sloped-plate.part.json")
+        part["operations"] = part["operations"][:2]
+        rough = part["operations"][0]
+        rough["faces"] = [f["id"] for f in part["cad"]["faces"]]
+        rough["job"]["parameters"].update(layer_only=True, grid_origin_mm=[0,0,0])
+        rough["job"]["cut_direction"] = "zigzag"
+        original = parts.plan(part)
+        delta = [-13,7,3]
+        for face in part["cad"]["faces"]:
+            for tri in face["triangles_mm"]:
+                for point in tri:
+                    point[:] = [v+d for v,d in zip(point,delta)]
+        rough["job"]["parameters"]["grid_origin_mm"] = delta
+        for shifted in [parts.plan(part), rust("plan",part)]:
+            for before, after in zip(original["operations"],shifted["operations"]):
+                for a, b in zip(before["stock_grid"], after["stock_grid"], strict=True):
+                    for u, v in zip(a, b, strict=True):
+                        self.assertAlmostEqual(u, v, places=9)
+                self.assertEqual(len(before["plan"]["moves"]),len(after["plan"]["moves"]))
+                for a,b in zip(before["plan"]["moves"],after["plan"]["moves"]):
+                    for v,d,w in zip(a["xyz"],delta,b["xyz"]):
+                        self.assertAlmostEqual(v+d,w,places=8)
+        rough["job"]["parameters"]["grid_origin_mm"] = [0,0,0]
+        for planner in (parts.plan,lambda p:rust("plan",p)):
+            with self.assertRaisesRegex(ValueError,"exceeds roughing stock grid"):
+                planner(part)
+
     @unittest.skipUnless(Path("/usr/lib/freecad/lib/Part.so").is_file(), "requires FreeCAD/OCCT")
     def test_native_search_replans_for_travel_and_uses_available_ac_branch(self):
         from copy import deepcopy

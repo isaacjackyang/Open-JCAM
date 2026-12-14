@@ -419,8 +419,23 @@ fn chains(mut segments: Lines) -> Vec<Vec<(Edge, Edge, usize)>> {
     paths
 }
 pub(crate) fn plan(params: &Value) -> Result<Value> {
-    let mesh: Vec<Tri> =
+    let full: Vec<Tri> =
         serde_json::from_value(params["surface_mesh"].clone()).map_err(|e| e.to_string())?;
+    let mut selected = Vec::new();
+    let mesh = if let Some(ids) = params["drive_facets"].as_array() {
+        let mut previous = None;
+        for id in ids {
+            let i = id.as_f64().unwrap() as usize;
+            if i >= full.len() || previous.is_some_and(|k| i <= k) {
+                return Err("invalid surface facet selection".into());
+            }
+            selected.push(full[i]);
+            previous = Some(i);
+        }
+        &selected
+    } else {
+        &full
+    };
     let seeds: Vec<[usize; 2]> = params["seed_edges"]
         .as_array()
         .unwrap()
@@ -443,15 +458,23 @@ pub(crate) fn plan(params: &Value) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let boxes: Vec<_> = mesh.iter().copied().map(bounds).collect();
     let index = FacetIndex::new(&boxes, (0..mesh.len()).collect());
-    let patch = patch(&mesh, &seeds, &boxes, &index)?;
+    let patch = patch(mesh, &seeds, &boxes, &index)?;
     let refined = refine(
-        &mesh,
+        mesh,
         patch,
         params["subdivisions"].as_f64().unwrap() as usize,
     )?;
     let d = distances(&refined);
-    let facets: Vec<_> = mesh.iter().copied().map(Facet::new).collect();
-    let mut safe = mesh
+    // Use the complete model for swept clearance around a drive patch.
+    let (boxes, index) = if !selected.is_empty() {
+        let all: Vec<_> = full.iter().copied().map(bounds).collect();
+        let tree = FacetIndex::new(&all, (0..full.len()).collect());
+        (all, tree)
+    } else {
+        (boxes, index)
+    };
+    let facets: Vec<_> = full.iter().copied().map(Facet::new).collect();
+    let mut safe = full
         .iter()
         .flatten()
         .map(|p| p[2])

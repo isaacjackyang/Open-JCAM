@@ -40,6 +40,15 @@ function machinePreview(canvas,part,trace) {
     }
     section(base,shoulder,front-c*Math.tan((tool.holder_chamfer_angle_deg??45)*Math.PI/180),front,c);
     if(tool.holder_front_step)section(shoulder,base+tool.holder_length_mm,r,r,0);
+    if(tool.role==="t_slot")return [...fixtures,...holders,
+      box('tool',0,tool.head_thickness_mm,tool.diameter_mm/2),
+      box('neck',tool.head_thickness_mm,base,tool.neck_diameter_mm/2)];
+    if(tool.role==="v" || tool.role==="bull"){
+      const points=cutterProfile(tool).flatMap(([z,radius])=>Array.from({length:32},(_,i)=>{
+        const a=i*Math.PI/16;return [radius*Math.cos(a),radius*Math.sin(a),z];
+      }));
+      return [...fixtures,...holders,{id:"tool",frame:"spindle",points}];
+    }
     return [...fixtures,...holders,box('tool',0,base,tool.diameter_mm/2)];
   }
   function outline(points){
@@ -107,16 +116,14 @@ function openPart(project,index=0,stage="operations",carryDrafts=true){
   if(stage!=="cad")treeSelection=null;
   partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
 }
-async function appendMethodToPart(job,toolId,active){
+async function appendMethodToPart(job,state,active,manualCutting=false){
   const ticket=partTicket,draft=structuredClone(partDraft),partPage=page;
   job=structuredClone(job);job.post=projectPost(draft);
-  const tool=toolId?draft.tools.find(t=>t.id===toolId):availableTool(draft,job);
-  if(toolId){
-    if(!tool || tool.role!==CAM_METHODS.methods[job.method].tool_role)throw Error("請選擇適用這道工序的刀具。");
-    if(job.parameters.dia!==undefined)job.parameters.dia=tool.diameter_mm;
-  }
   let n=draft.operations.length+1;while(draft.operations.some(o=>o.id==='OP'+n))n++;
-  draft.operations.push({id:'OP'+n,tool:tool.id,setup:draft.setups[0].id,job});
+  const operation={id:'OP'+n,setup:draft.setups[0].id,job};
+  assignToolChoice(draft,operation,state);
+  if(manualCutting)operation.manual_cutting=true;
+  draft.operations.push(operation);
   await nativeCall("plan",draft);
   if(active() && ticket===partTicket && partPage===page)openPart(draft,draft.operations.length-1);
 }
@@ -218,6 +225,11 @@ function partPanel(host){
   }
   const simMode=el('select'),simLabel=el('label','切削模擬模式');
   choices(simMode,{grid:'快速 · 上表面網格',exact:'精確 · 實體布林切除'},'grid');simMode.setAttribute('aria-label','切削模擬模式');simLabel.append(simMode);bar.append(simLabel);
+  if(part.operations.some(op=>op.job.method==="t_slot")){
+    simMode.value="exact";
+    simMode.options[0].disabled=true;
+    simLabel.append(el("small","T 形槽有底切，請用精確實體或三維體素回放。"));
+  }
   function inspect(){stockForm.applyEdits();if(simMode.value==='grid')return loadMaterial();
     materialRequest++;materialView?.dispose();materialView=exactStockView(material,part);liveView=materialView;
   }
@@ -256,7 +268,8 @@ function partPanel(host){
     const row=el('tr');row.append(el('td',String(i+1)));const cell=el('td');
     const b=button(cell,o.id,()=>openPart(part,i));b.setAttribute('aria-pressed',String(i===partSelected));if(i===partSelected)b.className='primary';
     if(staleCad(o,part.cad)||staleCad(o.machining_region,part.cad)){const warning=el('span',' · 須重新選面／邊');warning.className='cad-stale';cell.append(warning);}
-    row.append(cell,el('td',CAM_METHODS.methods[o.job.method]?.label||o.job.method),el('td',o.setup),el('td',o.tool));table.append(row);
+    const stage=autoStageName(o.id);
+    row.append(cell,el('td',(stage?stage+" · ":"")+(CAM_METHODS.methods[o.job.method]?.label||o.job.method)),el('td',o.setup),el('td',o.tool));table.append(row);
   });
   const edits=el('div',undefined,'row actions');host.append(edits);
   button(edits,'加入工序',()=>openMethod(part.tool_library_name?(isLathe(part.machine.model)?'turn_face':'slot'):methodKey));
@@ -270,7 +283,29 @@ function partPanel(host){
   }
   selector('整件後處理',isLathe(part.machine.model)?lathePosts():{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{part.project_post=v;for(const o of part.operations)o.job.post=v;},machineBox);
   selector('使用裝夾',Object.fromEntries(part.setups.map(s=>[s.id,s.id+' · G'+s.wcs])),op.setup,v=>op.setup=v);
-  selector('使用刀具',Object.fromEntries(part.tools.map(t=>[t.id,t.id+' · Ø'+t.diameter_mm])),op.tool,v=>op.tool=v);
+  if(op.job.method!=="native_ball_uv"){
+    const choice=initialToolChoice(part,op.job,op.tool,op.manual_tool);
+    const issues=new Map(),snapshot=structuredClone(op),index=partSelected;
+    const section=el("div",undefined,"operation-tool");host.append(section);
+    const buttons=el("div",undefined,"row");
+    toolSelector(section,part,snapshot.job,choice,issues,()=>{
+      pending();
+      buttons.hidden=false;
+      apply.disabled=!!issues.size;
+    });
+    section.append(buttons);
+    buttons.hidden=true;
+    const apply=button(buttons,"套用刀具",async()=>{
+      const ticket=partTicket, project=structuredClone(part);
+      const next=project.operations[index];
+      if(part.machine.model==="xzc" && op.job.method.endsWith("_slot"))
+        next.job.parameters.channel=snapshot.job.parameters.channel;
+      assignToolChoice(project,next,choice);
+      await nativeCall("plan",project);
+      if(ticket===partTicket && section.isConnected)openPart(project,index);
+    });
+    button(buttons,"取消選刀",()=>openPart(part,index));
+  }
   if (isRestGrid(op.job.method)) {
     selector('前刀剩料', stockSourceOptions(part, partSelected), op.stock_from || '', v => {
       if (v) op.stock_from = v;

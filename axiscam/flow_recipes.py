@@ -173,8 +173,13 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 "wrong operation for selected CAD faces",
             )
             mesh = []
+            records = cad["faces"]
             for i in ctx.steps(len(faces)):
-                f = ctx.lookup(cad["faces"], faces[i])
+                # Whole-workpiece batches retain the source face order.
+                if i < len(records) and records[i]["id"] == faces[i]:
+                    f = records[i]
+                else:
+                    f = ctx.lookup(records, faces[i])
                 tris = f["triangles_mm"]
                 for j in ctx.steps(len(tris)):
                     tri = tris[j]
@@ -553,6 +558,27 @@ def prepare_part(ctx, part):
     for i in ctx.steps(len(tools)):
         holder_nose(ctx, tools[i])
         validate_cutting_sections(ctx, tools[i])
+        t = tools[i]
+        corner = ctx.getv(t, "corner_radius_mm", 0)
+        neck = ctx.getv(t, "neck_diameter_mm", 0)
+        head = ctx.getv(t, "head_thickness_mm", 0)
+        if t["role"] == "v":
+            tip = ctx.getv(t, "tip_radius_mm", -1)
+            require(0 <= tip < t["diameter_mm"]/2 and 2*tip <= t["flute_mm"]
+                    and 0 < ctx.getv(t, "v_angle_deg", 0) < 180, "invalid V cutter angle, radius or flute length")
+        else:
+            require(ctx.getv(t,"tip_radius_mm",None) == None and ctx.getv(t,"v_angle_deg",None) == None,
+                    "V cutter geometry requires a V cutter")
+        if t["role"] == "bull":
+            require(0 < corner < t["diameter_mm"]/2 and corner <= t["flute_mm"],
+                    "invalid bull nose radius or flute length")
+        else:
+            require(corner == 0, "corner radius requires a bull nose tool")
+        if t["role"] == "t_slot":
+            require(0 < neck < t["diameter_mm"] and 0 < head <= t["flute_mm"] and head < t["stickout_mm"],
+                    "invalid T-slot neck diameter or head thickness")
+        else:
+            require(head == 0 and neck == 0, "head and neck dimensions require a T-slot tool")
     for i in ctx.steps(len(setups)):
         axes = setups[i]["model_axes"]
         for j in ctx.steps(3):
@@ -625,12 +651,30 @@ def prepare_part(ctx, part):
                 require(ctx.getv(machine, "tcp", "cam_axes") != "cam_axes",
                         "five-axis simultaneous work on a machine profile requires controller RTCP")
         role = ctx.tool_class(method)
-        require(tool["role"] == role, "incompatible tool role")
+        bull = tool["role"] == "bull"
+        tee = tool["role"] == "t_slot"
+        vee = tool["role"] == "v"
+        require(tool["role"] == role or (bull and role == "flat")
+                or (vee and (method == "engrave" or method == "chamfer" or method == "deburr" or method == "countersink"))
+                or (method == "t_slot" and tool["role"] == "form"), "incompatible tool role")
         require(tool["flute_mm"] <= tool["stickout_mm"], "flute exceeds stickout")
         raw = ctx.getv(job, "parameters", None)
         require(raw != None, "missing method parameters")
         p = resolve_cad(ctx, part, op, setup, raw, method)
         dia = tool["diameter_mm"]
+        if vee:
+            p = ctx.overlay(p, {"v_diameter_mm":dia, "tip_radius_mm":tool["tip_radius_mm"], "angle":tool["v_angle_deg"]})
+        else:
+            require(ctx.getv(p,"tip_radius_mm",0) == 0, "tip radius requires a V cutter")
+        if bull:
+            p = ctx.overlay(p, {"corner_radius_mm":tool["corner_radius_mm"]})
+        else:
+            require(ctx.getv(p,"corner_radius_mm",0) == 0, "corner radius requires a bull nose tool")
+        if tee:
+            p = ctx.overlay(p, {"neck":tool["neck_diameter_mm"], "head_h":tool["head_thickness_mm"]})
+        if method == "t_slot":
+            require(p["head_h"] <= tool["flute_mm"] and p["lip"]+p["head_h"] < tool["stickout_mm"],
+                    "T-slot cutter head or reach exceeds tool limits")
         if ctx.getv(p, "dia", -1) != -1:
             p = ctx.overlay(p, {"dia": dia})
         if (
@@ -688,6 +732,12 @@ def prepare_part(ctx, part):
             source = ctx.lookup(setups, parent["setup"])
             stock_bottom = ctx.getv(parent, "stock_bottom_mm", None)
             grids = {"top": parent["target_grid"], "stock_grid": parent["stock_grid"]}
+            grid_origin = ctx.getv(prior, "grid_origin_mm", [0, 0, 0])
+            if grid_origin[0] != 0 or grid_origin[1] != 0 or grid_origin[2] != 0:
+                require(parent["setup"] == op["setup"] and transfer == None,
+                        "offset stock grid requires the same setup and spacing")
+            if ctx.getv(prior, "grid_origin_mm", None) != None or ctx.getv(p, "grid_origin_mm", None) != None:
+                grids = ctx.overlay(grids, {"grid_origin_mm": grid_origin})
             if parent["setup"] != op["setup"] or transfer != None:
                 require(
                     parent["plan"]["coordinates"] == "XYZ"
@@ -737,6 +787,9 @@ def prepare_part(ctx, part):
             plan = rest_candidate(ctx, final)
         else:
             plan = ctx.child_plan(final)
+        if vee:
+            for j in ctx.steps(len(plan["moves"])):
+                require(plan["moves"][j]["xyz"][2] >= -tool["flute_mm"]-1e-9, "V cutter depth exceeds flute length")
         if method == "native_ball_uv" and ctx.getv(p["native_source"], "cavity_tool", None) != None:
             check_cavity_tool_and_park(ctx, machine, setup, tool, p["native_source"], plan)
         if ctx.getv(op,"machining_region",None)!=None and (not voxel_rest or len(plan["moves"]) > 0):
@@ -959,6 +1012,7 @@ def build_trace(ctx, reports, setups, machine):
             )
         pose = plan["coordinates"] == "tool_pose"
         samples = ctx.getv(plan, "samples", [])
+        default_ac = ctx.getv(plan, "indexed_ac", [0, 0])
         for j in ctx.steps(len(samples) if pose else len(moves)):
             if pose:
                 sample = samples[j]
@@ -991,7 +1045,7 @@ def build_trace(ctx, reports, setups, machine):
                         xyz[1],
                         ceil(p["safe"] / lead) * lead + lead * phase / p["starts"],
                     ]
-                ac = ctx.getv(m, "ac_deg", ctx.getv(plan, "indexed_ac", [0, 0]))
+                ac = ctx.getv(m, "ac_deg", default_ac)
                 pos = [
                     xyz[0] + origin[0],
                     xyz[1] + origin[1],
@@ -1320,6 +1374,9 @@ def check_twin_from(ctx, part, reports, trace, initial):
             flute = t["flute_mm"]
             length = t["holder_length_mm"]
             r = t["diameter_mm"] / 2
+            if t["role"] == "t_slot":
+                r = t["neck_diameter_mm"] / 2
+                flute = t["head_thickness_mm"]
             h = t["holder_diameter_mm"] / 2
             radial = t["role"] == "live_radial"
             step = ctx.getv(t, "holder_front_step", {})
@@ -2499,6 +2556,11 @@ def qualified_sister(ctx, t, base):
         and ctx.getv(t, "sister_group", "") == group
         and t["role"] == base["role"]
         and t["diameter_mm"] == base["diameter_mm"]
+        and ctx.getv(t,"corner_radius_mm",0) == ctx.getv(base,"corner_radius_mm",0)
+        and ctx.getv(t,"tip_radius_mm",0) == ctx.getv(base,"tip_radius_mm",0)
+        and ctx.getv(t,"v_angle_deg",0) == ctx.getv(base,"v_angle_deg",0)
+        and ctx.getv(t,"neck_diameter_mm",0) == ctx.getv(base,"neck_diameter_mm",0)
+        and ctx.getv(t,"head_thickness_mm",0) == ctx.getv(base,"head_thickness_mm",0)
         and ctx.getv(t,"substrate","carbide") == ctx.getv(base,"substrate","carbide")
         and ctx.getv(t,"flutes",2) == ctx.getv(base,"flutes",2)
         and t["flute_mm"] == base["flute_mm"]

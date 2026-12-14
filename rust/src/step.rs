@@ -2,15 +2,31 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+fn python_command() -> Command {
+    let program = std::env::var_os("OPEN_JCAM_BRIDGE_PYTHON")
+        .or_else(|| std::env::var_os("AXISCAM_FREECAD_PYTHON"))
+        .unwrap_or_else(|| if cfg!(windows) { "python".into() } else { "python3".into() });
+    let mut cmd = Command::new(program);
+    cmd.env("PYTHONUTF8", "1");
+    cmd
+}
+
+pub fn check_runtime() -> Result<(), String> {
+    let status = python_command().arg("-c").arg(concat!(
+        include_str!("../../axiscam/freecad_runtime.py"),
+        "\ntry:\n    python, lib = resolve_runtime()\nexcept ValueError as e:\n    sys.exit(str(e))\n",
+        "print(f'FreeCAD and Part OK\\nPython: {python}\\nModules: {lib}')"
+    )).status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err("FreeCAD runtime unavailable".into()) }
+}
+
 /// The OCCT reader runs in the FreeCAD Python runtime, shared with the workbench.
 pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
     run_reader(path, request, false)
 }
 
 fn run_reader(path: Option<&str>, request: &Value, native_face: bool) -> Result<Value, String> {
-    let python = std::env::var("AXISCAM_FREECAD_PYTHON")
-        .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
-    let mut command = Command::new(python);
+    let mut command = python_command();
     command.args([
         "-c",
         concat!(
@@ -57,7 +73,18 @@ pub fn prepare_native(request: &Value) -> Result<Value, String> {
     use serde_json::json;
 
     let digest = request["asset_sha256"].as_str().ok_or("invalid CAD asset sha256")?;
-    let encoded = asset_store::encode(&asset_store::read_asset(digest)?);
+    let mut request = request.clone();
+    let encoded = match request.as_object_mut().and_then(|r| r.remove("exchange_base64")) {
+        None | Some(Value::Null) => asset_store::encode(&asset_store::read_asset(digest)?),
+        Some(Value::String(text)) if text.len() <= 4 * (32usize * 1024 * 1024).div_ceil(3) => {
+            let bytes = axiscam::stl::base64_decode(&text)?;
+            if axiscam::stl::sha256_hex(&bytes) != digest {
+                return Err("native CAD revision mismatch".into());
+            }
+            text
+        }
+        _ => return Err("CAD payload exceeds 32 MiB".into()),
+    };
     let mut prepared = run_reader(None, &json!({"encoded":encoded,"request":request,
         "kinematics_reader":include_str!("../../axiscam/ac_kinematics.py")}), true)?;
     let parameters = prepared.as_object_mut().and_then(|result| result.remove("parameters"))
@@ -117,9 +144,7 @@ pub fn compare_cad(request: &Value) -> Result<Value, String> {
 }
 
 fn run_occt(descriptor: &Value, worker: &str) -> Result<Value, String> {
-    let python = std::env::var("AXISCAM_FREECAD_PYTHON")
-        .unwrap_or_else(|_| if cfg!(windows) { "python" } else { "python3" }.into());
-    let mut child = Command::new(python)
+    let mut child = python_command()
         .args([
             "-c",
             concat!(

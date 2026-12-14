@@ -286,7 +286,7 @@ def import_file(path, reader=None, deflection_mm=0.05):
     )
 
 
-def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *, include_original=True):
+def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *, include_original=True, solid=0):
     if not isinstance(step_base64, str) or len(step_base64) > 4 * (
         (MAX_BYTES + 2) // 3
     ):
@@ -297,6 +297,7 @@ def import_encoded(step_base64, source_name, reader=None, deflection_mm=0.05, *,
         reader=reader,
         deflection_mm=deflection_mm,
         include_original=include_original,
+        solid=solid,
     )
 
 
@@ -323,6 +324,7 @@ if __name__ == "__main__":
                 reader_source,
                 args.get("deflection_mm", 0.05),
                 include_original=args.get("include_original", True),
+                solid=args.get("solid", 0),
             )
         json.dump(result, sys.stdout, allow_nan=False, separators=(",", ":"))
     except (ValueError, OSError, TypeError) as error:

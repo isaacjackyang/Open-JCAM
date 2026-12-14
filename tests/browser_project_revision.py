@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from workbench_host import host_command
 import sys
 from tempfile import TemporaryDirectory
 
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as directory, sync_playwright() as playwright:
     env = {**os.environ, "OPEN_JCAM_DATA_DIR": directory}
     server = subprocess.Popen(
-        [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
+        host_command(),
         env=env, stdout=subprocess.PIPE, text=True,
     )
     try:

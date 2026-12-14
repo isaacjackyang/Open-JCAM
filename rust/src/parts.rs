@@ -389,7 +389,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
             || part["operations"].as_array().unwrap().iter().any(|op| op["voxel_rest_source"] == "in_process")))
     {
         methods::report_progress("milling-stock", 0., 1.);
-        match crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"], false) {
+        match crate::milling_stock::inspection_replay(part, &result["plan"]["operations"], &result["plan"]["trace"]) {
             Ok(stock) => result["milling_replay"] = stock,
             Err(error) => result["milling_replay_error"] = json!(error),
         }

@@ -278,7 +278,13 @@ def contours(points, tris, d, step, seed_lines):
 
 
 def plan(ctx, p):
-    mesh = p["surface_mesh"]
+    full = p["surface_mesh"]
+    mesh = full
+    if "drive_facets" in p:
+        ids = [int(i) for i in p["drive_facets"]]
+        if ids != sorted(set(ids)) or ids[-1] >= len(full):
+            raise ValueError("invalid surface facet selection")
+        mesh = [full[i] for i in ids]
     step = p["surface_step"]
     r = p["dia"] / 2
     reach = r + p["allow"] + 0.001
@@ -296,7 +302,13 @@ def plan(ctx, p):
     seeds = validate_patch(mesh, p["seed_edges"], boxes, index)
     pts, tris, fixed, seed_lines = refine(mesh, int(p["subdivisions"]), seeds)
     ds = distances(pts, tris, fixed)
-    safe = max(q[2] for f in mesh for q in f) + p["allow"] + p["safe"]
+    # The drive patch defines distances, but neighbouring walls and floors
+    # must still constrain the entire swept ball, including between tips.
+    if full is not mesh:
+        boxes = [(min(v[0] for v in f), max(v[0] for v in f),
+                  min(v[1] for v in f), max(v[1] for v in f)) for f in full]
+        index = FacetIndex(boxes, list(range(len(full))))
+    safe = max(q[2] for f in full for q in f) + p["allow"] + p["safe"]
     strokes = []
     max_lift = 0
     for offset, segments in contours(pts, tris, ds, step, seed_lines):
@@ -324,7 +336,7 @@ def plan(ctx, p):
             dx = [v - u for u, v in zip(a, b)]
             for face in index.query(box):
                 ctx.spend(1)
-                f = mesh[face]
+                f = full[face]
                 xl, xh, yl, yh = boxes[face]
                 if (
                     xl > max(a[0], b[0]) + reach

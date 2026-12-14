@@ -240,7 +240,7 @@ function machining(content) {
   }
   function show(report) {
     const project = {...current(), ...report.effective_rates};
-    const scene = CAM_VIEW.mount(board, report, project);
+    const scene = CAM_VIEW.mount(board, report);
     const passes = [], samples = [];
     for (const [i, move] of report.moves.entries()) {
       if (!passes.length || passes[passes.length - 1].path !== move.path)

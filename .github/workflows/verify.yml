@@ -63,7 +63,7 @@ jobs:
         run: cargo build --release --locked --manifest-path rust/Cargo.toml
       - name: Check CAD and precise simulation with the installed kernel
         run: |
-          python scripts/open_workbench.py --check-freecad
+          rust/target/release/open-jcam workbench --check-freecad
           python tests/platform_kernel.py
 
   workbench:
@@ -81,6 +81,7 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           python scripts/compile_recipes.py
+          cargo build --release --locked --bin open-jcam --manifest-path rust/Cargo.toml
           cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
           npm ci
           npm run build
@@ -90,6 +91,8 @@ jobs:
           python -m pip install . playwright
           python -m playwright install --with-deps chromium
           python tests/browser_language.py
+          python tests/browser_auto.py
+          python tests/browser_profile_cutters.py
           python tests/browser_workspace.py
           python tests/browser_lathe.py
           python tests/browser_workpiece.py

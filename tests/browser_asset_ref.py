@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from workbench_host import host_command
 import sys
 from tempfile import TemporaryDirectory
 
@@ -22,7 +23,7 @@ with TemporaryDirectory() as directory, sync_playwright() as playwright:
     cad.pop("exchange_base64", None)
     cad.update(source="stored-plate.step", exchange_asset_sha256=digest)
     server = subprocess.Popen(
-        [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
+        host_command(),
         env=env, stdout=subprocess.PIPE, text=True,
     )
     try:

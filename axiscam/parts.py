@@ -400,7 +400,7 @@ def replay_nc(project, text=None, progress=None):
              any(op.get("voxel_rest_source") == "in_process" for op in project["operations"]))):
         ctx.progress("milling-stock", 0, 1)
         try:
-            result["milling_replay"] = milling_stock.replay(project, report["operations"], trace)
+            result["milling_replay"] = milling_stock.inspection_replay(project, report["operations"], trace)
         except ValueError as error:
             result["milling_replay_error"] = str(error)
         ctx.progress("milling-stock", 1, 1)

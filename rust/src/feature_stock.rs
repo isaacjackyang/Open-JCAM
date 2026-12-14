@@ -12,6 +12,7 @@ pub fn simulate_plan(job: &Value, plan: &Value) -> Result<Value> {
     }
     let p = &job["parameters"];
     let cell = p["cell"].as_f64().unwrap();
+    let origin: [f64; 3] = std::array::from_fn(|i| p["grid_origin_mm"][i].as_f64().unwrap_or(0.));
     let top = plan.get("target_grid").unwrap_or(&p["top"]);
     let ny = top.as_array().unwrap().len();
     let nx = top[0].as_array().unwrap().len();
@@ -21,6 +22,11 @@ pub fn simulate_plan(job: &Value, plan: &Value) -> Result<Value> {
         vec![vec![0.; nx]; ny]
     };
     let r = p["dia"].as_f64().unwrap() / 2.;
+    let corner = p["corner_radius_mm"].as_f64().unwrap_or(0.);
+    let relief = |distance: f64| {
+        let q = (distance - (r - corner)).max(0.);
+        corner - (corner * corner - q * q).max(0.).sqrt()
+    };
     let div = ((2. * cell / r).ceil() as usize).clamp(4, 10);
     let dx = cell / div as f64;
     let (nw, nh) = (nx * div, ny * div);
@@ -34,8 +40,8 @@ pub fn simulate_plan(job: &Value, plan: &Value) -> Result<Value> {
         if !matches!(pair[1]["kind"].as_str(), Some("cut" | "entry")) {
             continue;
         }
-        let [x, y, z]: [f64; 3] = serde_json::from_value(pair[0]["xyz"].clone()).unwrap();
-        let [u, v, w]: [f64; 3] = serde_json::from_value(pair[1]["xyz"].clone()).unwrap();
+        let [x, y, z] = std::array::from_fn(|i| pair[0]["xyz"][i].as_f64().unwrap() - origin[i]);
+        let [u, v, w] = std::array::from_fn(|i| pair[1]["xyz"][i].as_f64().unwrap() - origin[i]);
         let (du, dv) = (u - x, v - y);
         let length2 = du * du + dv * dv;
         let l = ((x.min(u) - r) / dx).floor() as usize;
@@ -58,10 +64,10 @@ pub fn simulate_plan(job: &Value, plan: &Value) -> Result<Value> {
                 let cut = z + (w - z) * f;
                 let idx = j * nw + i;
                 if d <= r {
-                    stock[idx] = stock[idx].min(cut);
+                    stock[idx] = stock[idx].min(cut + relief(d));
                 }
                 if d <= inner {
-                    bound[idx] = bound[idx].min(cut);
+                    bound[idx] = bound[idx].min(cut + relief(d + (r - inner)));
                 }
             }
         }

@@ -24,7 +24,20 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 
 ## Windows 啟動工作台
 
-在專案資料夾雙擊 `START_UI.cmd`。儲存庫附有已建置的工作台，首次開啟即可使用。啟動程式會優先使用專案的 `.venv` 或系統的 Python 3.10 以上版本，以預設瀏覽器開啟本機工作台；使用期間請保留命令提示字元視窗。未安裝 Python 時會直接開啟離線 HTML。STEP／IGES 讀取與精確實體模擬需要本機服務與相容的 FreeCAD 環境；Python 專案依賴可用 `python -m pip install .` 安裝。
+在專案資料夾雙擊 `START_UI.cmd`，使用期間請保留命令提示字元視窗。啟動程式優先使用根目錄的 `open-jcam.exe` 或本機建置的 Rust 發行版。若找不到執行檔且已安裝 Cargo，啟動程式會從原始碼建置 Rust 工作台。無法建置時會開啟隨附的離線 HTML。
+
+#### 建置 Rust 工作台
+
+在專案根目錄執行以下命令。Windows 建置後也可直接雙擊 `START_UI.cmd`。加上 `--no-browser` 可只在終端機顯示本機網址。
+
+```sh
+cargo build --release --locked --manifest-path rust/Cargo.toml
+rust/target/release/open-jcam workbench
+```
+
+Rust 工作台直接處理 STL、hyperMILL DWG、專案修訂和機台庫。機台庫沿用 `.open-jcam/machines.sqlite3`，無須搬移資料。本機服務只使用 Rust，無須另外啟動 Python 伺服器。
+
+平刀網格、降層、餘料加工及球刀投影在 Rust 與 WebAssembly 中直接計算。其他共用工法仍可由 `scripts/compile_recipes.py` 在建置時產生指令，由 Rust 執行。STEP／IGES、原生曲面和精確實體加工仍需 Python 與相容的 FreeCAD。Python 專案依賴可用 `python -m pip install .` 安裝。
 
 在 Git 複製的專案資料夾雙擊 `UPDATE.cmd`，即可從目前分支的追蹤分支更新。更新完成後重新執行 `START_UI.cmd`。如果本機與遠端分支已分岔，視窗會保留 Git 訊息供查閱。
 
@@ -141,7 +154,7 @@ Python、Rust 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`ev
 
 ## CAD 曲面精度與精確去料
 
-執行 `python scripts/open_workbench.py` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。拓樸由 Python 核心（本機工作台）或 Rust 核心（離線 HTML 的 WebAssembly）各自計算，兩者輸出相同。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
+執行 `START_UI.cmd` 或 `open-jcam workbench` 開啟本機工作台。STL 可直接拖入 CAD 工作區或用「開啟 STEP / IGES / STL 檔」匯入工件專案：平滑區域（相鄰三角面夾角 30° 內）成為可選的面，開放邊界與稜線成為可選的邊。本機 Rust 工作台和離線 WebAssembly 共用同一套 STL 拓樸計算。STEP（.step、.stp）及 IGES（.igs、.iges）可拖入「STEP / IGES 模型」，直接選面或邊建立工序，包括沿面等距、放射或螺旋加工。原始 CAD 位元組隨新匯入的零件保存，供重建與精確實體比較使用。
 
 **安全平面與 Z 範圍**　支援「限制加工範圍」的定軸銑削工序可設定 `safe_plane_mm`（所有連接移動走這個高度）與 `z_range`（`top_mm`、`bottom_mm`，`bottom_mode` 為 `trim` 修剪或 `clamp` 壓平到下限），高度以裝夾座標表示。兩個核心會裁切範圍外的切削、去掉沒有切削的空下刀，並經由安全平面重新連接；安全平面低於加工高度時拒絕計算。工作台在特徵樹的刀路編輯器設定，並在 3D 視圖畫出對應平面。
 
@@ -202,7 +215,7 @@ Python 與 Rust CLI 均提供 `materials`、`cutting-data PART.json` 與 `stock-
 在 Open-JCAM 專案根目錄執行下列命令。工作台只在本機讀取檔案，STEP 讀取器使用已安裝的 FreeCAD／Open CASCADE。Linux 已驗證使用能載入 FreeCAD 的 /usr/bin/python3。其他安裝位置可用 `--python` 與 `--freecad-lib` 指定相容的執行檔及模組目錄。
 
 ```sh
-python scripts/open_workbench.py
+rust/target/release/open-jcam workbench
 ```
 
 1. 將 `examples/drill-plate.step` 拖進工作台，或按「開啟 STEP 或專案」。選「新建三軸零件」與「直鑽」，輸入刀尖深度 **2.5 mm**。
@@ -294,11 +307,11 @@ python -m open_jcam calibrate examples/virtual-pivot.calibration.json
 
 ## 切削方向：順銑、逆銑、來回
 
-三軸銑削工法都可在刀路編輯器的「切削參數」或工法庫設定「切削方向」，對應工單欄位 `cut_direction`：`planned`（依工法預設，省略時即此值）、`climb`（順銑）、`conventional`（逆銑）、`zigzag`（來回）。以主軸正轉 (M3) 為準，順銑時材料在刀具前進方向的右側。
+工法庫、刀路編輯器、工序切削參數與 STEP／IGES 選取畫面會依工法顯示「切削方向」。工單欄位 `cut_direction` 可設為 `planned`（依工法預設，省略時即此值）、`climb`（順銑）、`conventional`（逆銑）或 `zigzag`（來回）。以主軸正轉 (M3) 為準，順銑時材料在刀具前進方向的右側。
 
-兩個核心在工法計算後調整每一道刀路的方向，不改變刀路形狀：同一高度的封閉環依清角順序（由內往外或由外往內）、輪廓的內外側，或上下層的大小關係判斷材料在環內或環外；開放刀路以下一道（沒有時用上一道）所在的一側當作未切材料；來回則讓相鄰的開放刀路交替方向。反轉時一併移動定位與退刀點。高度會變化的坡降刀路（曲面精加工除外）、圓弧與沒有定位和退刀的刀路維持原樣。
+來回模式按排交替進給。折返方式由工單欄位 `zigzag_retract` 控制。設為 true 時，每排結束會提刀再反向切削。設為 false 或省略時，優先不提刀折返。其他切削方向忽略此欄位。面銑、口袋、分層開粗會在同層相鄰排之間檢查橫移空間，依刀具半徑與預留量避開島嶼、凹角與凸起。同排分隔的區段會依走刀方向排序，跨越障礙或換層時會提刀。槽銑逐層反向，同層由中心線末端接續擴槽。流線、放射與陡緩分區精修依曲面幾何決定能否連接。其他開放刀路可交替方向並保留進退刀，封閉環維持原走法。
 
-鑽孔、攻牙、螺旋銑孔與螺紋銑削的方向由孔與螺紋旋向決定，車削沒有順逆銑之分，圓腔環切、擺線、插銑、自適應開粗與刀心圓弧的方向由演算法固定，這些工法不顯示此選項。多軸分度與 C 軸工法目前也不套用。
+四軸與五軸分度面銑、分度口袋，以及 C 軸端面口袋、端面槽、徑向槽和徑向平面支援「依工法預設」與「來回」。先在局部加工平面規劃折返，再轉至機台座標。鑽孔、攻牙、螺紋、車削、圓腔環切、擺線、插銑、自適應開粗與刀心圓弧等方向固定的工法不顯示此選項。
 
 ## 自動殘料清角
 
@@ -312,11 +325,11 @@ python -m open_jcam calibrate examples/virtual-pivot.calibration.json
 
 hyperMILL for AutoCAD 會把刀具表、工單與座標系存在 DWG 內。在 CAD 工作區的特徵樹按「匯入 hyperMILL 工單」並選擇 DWG：
 
-- 刀具：球刀、平刀、圓鼻刀（目前當平刀）與鑽頭會加入專案刀庫，保留原刀號。刀柄尺寸 DWG 沒有記錄，先以預設值帶入。
+- 球刀、平刀、鑽頭與具有有效圓角半徑的圓鼻刀會保留原刀號，加入專案刀庫。圓鼻刀讀取 `CORNER_RADIUS` 或 `ECKENRADIUS`，缺少有效半徑時會提示補齊尺寸。刀柄尺寸 DWG 沒有記錄，先以預設值帶入。
 - 工單：每個工序成為一條刀路草稿，帶入刀具、轉速、進給、下刀量、預留量、步距、安全平面與 Z 範圍。等高粗加工對應三角網格分層開粗，沿面等距精加工對應沿面等距精加工，自動殘料一刀／多刀清角對應自動殘料清角，2D 槽穴對應多邊形帶島口袋。沒有對應工法的工序標示「需選工法」。
 - 座標：安全平面與 Z 範圍沿用 hyperMILL 的加工座標，訊息列會顯示原點，請核對裝夾座標。
 
-曲面不在這份資料內，請另外把曲面輸出成 IGES 或 STEP 匯入，再為每條草稿選取加工面並計算。支援 DWG R14／2000（AC1014、AC1015）與 2004 以後的格式（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）請另存成 2004 或 2013。文字編碼支援 Big5（CP950）、GBK 與 CP1252。讀取由 Python 核心（本機工作台的 `/hypermill`）或 Rust 核心（WebAssembly 的 `import-hypermill`）各自完成，兩者輸出相同。
+曲面不在這份資料內，請另外把曲面輸出成 IGES 或 STEP 匯入，再為每條草稿選取加工面並計算。支援 DWG R14／2000（AC1014、AC1015）與 2004 以後的格式（AC1018、AC1024、AC1027、AC1032），DWG 2007（AC1021）請另存成 2004 或 2013。文字編碼支援 Big5（CP950）、GBK 與 CP1252。本機 Rust 工作台的 `/hypermill` 與離線 WebAssembly 的 `import-hypermill` 共用同一套讀取器。
 
 ## 六類工法
 

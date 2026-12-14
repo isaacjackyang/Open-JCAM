@@ -59,17 +59,40 @@ def contract(method):
             "additionalProperties": False,
         },
     }
+    if method in CATALOG["bull_methods"]:
+        props["parameters"]["properties"]["corner_radius_mm"] = {"type": "number", "minimum": 0.001, "maximum": 500}
+    if method in CATALOG["v_methods"]:
+        fields["tip_radius_mm"] = {"type": "number", "minimum": 0, "maximum": 500}
+        fields["v_diameter_mm"] = {"type": "number", "minimum": 0.01, "maximum": 1000}
     if method == "mesh_rough":
         props["parameters"]["properties"] = fields | {
-            "cad_drive_count": {"type": "integer", "minimum": 1, "maximum": 20000}
+            "cad_drive_count": {"type": "integer", "minimum": 1, "maximum": 20000},
+        }
+    if method in ("mesh_rough", "rest_rough", "rest_flat"):
+        props["parameters"]["properties"]["grid_origin_mm"] = CATALOG["fields"]["mesh_origin"]
+        props["parameters"]["properties"]["layer_only"] = {"type": "boolean"}
+    if method == "rest_flat":
+        props["parameters"]["properties"]["corner_band_mm"] = {"type": "number", "minimum": 0.01, "maximum": 10000}
+        props["parameters"]["properties"]["follow_grid"] = {"type": "boolean"}
+    if method == "mesh_rest_corner":
+        props["parameters"]["properties"]["previous_allow"] = CATALOG["fields"]["allow"]
+    if method == "mesh_steep_shallow":
+        props["parameters"]["properties"]["down"] = CATALOG["fields"]["down"]
+        props["parameters"]["properties"]["stock_top_mm"] = {"type": "number", "minimum": -100000, "maximum": 100000}
+    if method == "surface_equidistant":
+        props["parameters"]["properties"]["drive_facets"] = {
+            "type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 14999},
+            "minItems": 1, "maxItems": 15000,
         }
     if spec["axes"] in ("XYZC", "XYZA", "XYZAC", "tool_pose"):
         props = props | {
             k: table.SCHEMA["properties"][k] for k in ("pivot_mm", "limits")
         }
     required = list(props)
+    props["tool_selection"] = CATALOG["tool_selection_schema"]
     props["cutting_setup"] = CATALOG["cutting_setup_schema"]
     props["cut_direction"] = CATALOG["cut_direction"]["schema"]
+    props["zigzag_retract"] = CATALOG["cut_direction"]["retract_schema"]
     if spec["axes"] in ("XYZA", "XYZAC"):
         props = props | {
             k: dict(type="number", minimum=1, maximum=100000, default=v)
@@ -184,6 +207,29 @@ class Context:
         self.move(kind, *tip)
         self.moves[-1]["axis"] = axis
 
+    def grid_profile(self, lo, hi, cells):
+        # Between consecutive interval endpoints the cutter covers the same
+        # set of cells. Combine equal neighbours to avoid redundant retracts.
+        edges = sorted({lo, hi} | {x for cell in cells for x in cell[:2] if lo < x < hi})
+        self.spend(len(edges) + len(cells) + len(edges) * len(cells) // 64)
+        profile = []
+        for a, b in zip(edges, edges[1:]):
+            active = [c for c in cells if c[0] < b and c[1] > a]
+            if not active:
+                continue
+            z = max(c[2] for c in active)
+            stock = max(c[3] for c in active)
+            if stock <= z + 1e-9:
+                continue
+            if (profile and profile[-1][1] == a and abs(profile[-1][2] - z) < 1e-9
+                    and abs(profile[-1][3] - stock) < 1e-9):
+                profile[-1][1] = b
+                profile[-1][2] = max(profile[-1][2], z)
+                profile[-1][3] = max(profile[-1][3], stock)
+            else:
+                profile.append([a, b, z, stock])
+        return profile
+
     def spans(self, lo, hi, blocked, wanted):
         b = merge(blocked, lo, hi)
         out = []
@@ -200,7 +246,7 @@ class Context:
                 out.append([a, z])
         return out
 
-    def guides(self, a, b, dia, allow, safe, step, spacing):
+    def guides(self, a, b, dia, allow, safe, step, spacing, connect):
         if step > dia:
             raise ValueError("guide stepover exceeds diameter")
         tris = []
@@ -221,6 +267,7 @@ class Context:
         radius = dia / 2
         reach = radius + allow + 0.001
         clear = max(p[2] for f in tris for p in f) + allow + safe + 0.001
+        strip = []
         for j in self.steps(rows + 1):
             line = [
                 [v + (w - v) * j / rows for v, w in zip(u, k)] for u, k in zip(a, b)
@@ -238,6 +285,15 @@ class Context:
             pts.append(line[-1][:2])
             if j % 2:
                 pts.reverse()
+            if connect:
+                # Endpoints lie on the straight boundary rulings. Check the
+                # transverse chords in the same swept contact pass as the rows.
+                strip.extend(pts)
+                if len(strip) > LIMIT:
+                    raise ValueError("guide exceeds cutter location budget")
+                if j < rows:
+                    continue
+                pts = strip
             self.spend(10 * len(pts) * len(tris))
             for pt in pts:
                 pt.append(max(surface.contact(*pt, f, reach) for f in tris) - radius)
@@ -269,7 +325,16 @@ def plan(project):
     """Plan a job, then apply its cutting direction (climb, conventional or zigzag)."""
     from . import direction
 
-    return direction.apply(planned(project), project)
+    result = direction.apply(planned(project), project)
+    if (
+        project.get("cut_direction") == "zigzag"
+        and not project.get("zigzag_retract")
+        and project["method"] in ("surface_equidistant", "mesh_scallop", "mesh_rest_corner")
+    ):
+        p = project["parameters"]
+        step = result.get("step_used_mm", p.get("surface_step"))
+        result["moves"] = recipes.link_surface_rows(Context(), p, result["moves"], step)
+    return result
 
 
 def planned(project):
@@ -281,6 +346,9 @@ def planned(project):
         raise ValueError(f"{err.json_path}: {err.message}")
     spec = CATALOG["methods"][method]
     ctx = Context()
+    p = project["parameters"]
+    if "corner_radius_mm" in p and 2 * p["corner_radius_mm"] >= p["dia"]:
+        raise ValueError("bull nose radius must be smaller than half the tool diameter")
     if method == "mesh_scallop":
         from . import scallop_mesh
 
@@ -309,7 +377,12 @@ def planned(project):
             moves=ctx.moves,
             **report,
         )
-    getattr(recipes, spec["routine"])(ctx, project["parameters"], method)
+    routine = spec["routine"]
+    rows = routine in CATALOG["cut_direction"]["row_routines"]
+    zigzag = rows and project.get("cut_direction") == "zigzag"
+    connect = zigzag and not project.get("zigzag_retract", False)
+    args = [zigzag, connect] if rows else []
+    reversed_spans = getattr(recipes, routine)(ctx, project["parameters"], method, *args)
     axes = spec["axes"]
     result = {
         "method": method,
@@ -318,6 +391,8 @@ def planned(project):
         "moves": ctx.moves,
         "verification": "virtual_feature_geometry",
     }
+    if zigzag:
+        result.update(cut_direction="zigzag", reversed_passes=reversed_spans)
     if method == "mesh_rough":
         result["target_grid"] = ctx.target_grid
     if axes == "tool_pose":

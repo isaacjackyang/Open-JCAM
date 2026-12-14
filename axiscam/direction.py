@@ -1,7 +1,8 @@
 """Cutting direction for milling toolpaths: climb, conventional or zigzag.
 
-Applied to every planned 3-axis milling job whose ``cut_direction`` is not
-``planned``. The spindle turns clockwise (M3), so climb milling keeps the
+Row-based recipes handle zigzag and its connecting moves in their local
+workplane. This post-pass handles other direction changes for 3-axis milling.
+The spindle turns clockwise (M3), so climb milling keeps the
 material on the right of the direction of travel, and conventional milling on
 the left.
 
@@ -193,7 +194,7 @@ def applies(method):
 
 def apply(result, job):
     mode = job.get("cut_direction", "planned")
-    if mode == "planned" or not applies(job.get("method")):
+    if mode == "planned" or result.get("cut_direction") == mode or not applies(job.get("method")):
         return result
     from .methods import CATALOG
 

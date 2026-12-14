@@ -74,6 +74,10 @@ with sync_playwright() as pw:
     page.get_by_role("tab", name="數位雙生模擬").click()
     viewport = page.locator(".twin-viewport")
     expect(viewport).to_be_visible(timeout=60000)
+    assert page.evaluate("""() => {
+        const {stock} = twinCache.get(partDraft);
+        return [stock.nx, stock.ny];
+    }""") == [384, 288]
     expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "100")
     for width in (390, 1100, 1440):
         page.set_viewport_size({"width": width, "height": 900})
@@ -92,6 +96,26 @@ with sync_playwright() as pw:
     expect(slider).to_have_value(slider.get_attribute("max"))
     button("跳至起點").press("Space")
     expect(slider).to_have_value("0")
+    button("切削模擬").click()
+    expect(page.get_by_label("逐刀切削剩料圖")).to_have_attribute("width", "384", timeout=60000)
+    # Subframes of one sweep share a colour. A later move on the same pass
+    # gets a contrasting colour even when intervening moves only crossed air.
+    assert page.evaluate("""() => {
+        const [a, b, c] = CAM_VIEW.cutFrameColors([[1.5, 0], [2, 0], [9, 0]]);
+        return a === b && a.some((v, i) => Math.abs(c[i] - v) > 100);
+    }""")
+    button("完工").click()
+    stock_map = page.get_by_label("逐刀切削剩料圖")
+    final = stock_map.evaluate("c => c.toDataURL()")
+    page.get_by_label("材料著色").select_option("tool")
+    assert stock_map.evaluate("c => c.toDataURL()") != final
+    page.get_by_label("材料著色").select_option("pass")
+    button("回到毛坯").click()
+    button("完工").click()
+    assert stock_map.evaluate("c => c.toDataURL()") == final
+    page.get_by_label("材料視角").select_option("solid")
+    expect(page.locator("#material-inspection .cam-view canvas")).to_be_visible()
+    button("回到毛坯").click()
     button("工件與模型").click()
     expect(page.get_by_label("STEP 原生面")).to_be_visible()
     assert not errors, errors

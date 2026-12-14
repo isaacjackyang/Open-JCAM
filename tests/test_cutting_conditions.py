@@ -16,6 +16,19 @@ def simple(method="face"):
 
 
 class CuttingConditions(unittest.TestCase):
+    def test_auto_stock_grid_resolves_round_slot_ends(self):
+        project = simple("slot")
+        project["operations"][0]["job"]["parameters"].update(length=8, depth=1, down=1, channel=4)
+        project["inspection_stock"] = dict(min_mm=[-4, -4, -2], max_mm=[14, 6, 0])
+        for report in (stock_history.history(project), rust("stock-history", project)):
+            self.assertEqual(report["nx"], 384)
+            heights = [0] * len(report["target_z_mm"])
+            for _, _, delta in report["frames"]:
+                for i, z in zip(delta[::2], delta[1::2]):
+                    heights[i] = z
+            volume = -sum(heights) * math.prod(report["cell_mm"])
+            self.assertAlmostEqual(volume, 32 + 4 * math.pi, delta=0.25)
+
     def test_material_library_and_nc(self):
         p = simple()
         self.assertEqual(

@@ -24,7 +24,7 @@ from importlib.resources import files
 
 MAX_TEXT = 300
 TABLES = None
-ROLES = {"1": ("ball", "球刀"), "2": ("flat", "平刀"), "3": ("flat", "圓鼻刀"), "5": ("drill", "鑽頭")}
+ROLES = {"1": ("ball", "球刀"), "2": ("flat", "平刀"), "3": ("bull", "圓鼻刀"), "5": ("drill", "鑽頭")}
 NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 CANDIDATES = (
     "dia",
@@ -473,6 +473,11 @@ def library_tool(rec):
         "holder_length_mm": 40.0,
         "offset": slot,
     }
+    if kind[0] == "bull":
+        corner = positive(rec.get("CORNER_RADIUS")) or positive(rec.get("ECKENRADIUS"))
+        if not corner or not .001 <= corner < radius or corner > flute:
+            return None
+        tool["corner_radius_mm"] = corner
     if kind[0] == "drill":
         angle = number(rec.get("TIP_ANGLE"))
         tool["point_angle_deg"] = angle if angle is not None and 5 <= angle <= 180 else 118.0

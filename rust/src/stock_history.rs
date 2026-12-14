@@ -7,6 +7,10 @@ type P = [f64; 3];
 struct Shape {
     shape: String,
     radius_mm: f64,
+    #[serde(default)]
+    corner_radius_mm: f64,
+    #[serde(default)]
+    tip_radius_mm: f64,
     angle_deg: f64,
 }
 #[derive(Deserialize)]
@@ -77,7 +81,23 @@ pub fn history(request: &Value) -> Result<Value> {
             &[descriptor["segments"].take(), descriptor["shapes"].clone()],
         )?;
     }
-    let d: Geometry = serde_json::from_value(descriptor).map_err(|e| e.to_string())?;
+    let mut d: Geometry = serde_json::from_value(descriptor).map_err(|e| e.to_string())?;
+    match sample(&d) {
+        Err(error) if part["inspection_stock"]["pitch_mm"].is_null()
+            && error.ends_with("increase grid pitch") => {
+            let [lo, hi] = d.bounds_mm;
+            let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+            let pitch = (w.max(h) / 128.).max(0.01);
+            d.nx = (w / pitch).ceil();
+            d.ny = (h / pitch).ceil();
+            d.cell_mm = [w / d.nx, h / d.ny];
+            sample(&d)
+        }
+        result => result,
+    }
+}
+
+fn sample(d: &Geometry) -> Result<Value> {
     let [lo, hi] = d.bounds_mm;
     let [dx, dy] = d.cell_mm;
     let mut grid = Grid {
@@ -91,7 +111,7 @@ pub fn history(request: &Value) -> Result<Value> {
     let mut actual = vec![hi[2]; grid.nx * grid.ny];
     let mut nominal: Vec<Option<f64>> = vec![None; actual.len()];
     let target = if !d.triangles.is_empty() {
-        for [a, b, c] in d.triangles {
+        for &[a, b, c] in &d.triangles {
             let (ux, uy, uz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
             let (vx, vy, vz) = (c[0] - a[0], c[1] - a[1], c[2] - a[2]);
             let det = ux * vy - uy * vx;
@@ -141,12 +161,17 @@ pub fn history(request: &Value) -> Result<Value> {
     let mut frames = Vec::new();
     let mut contacts = Vec::new();
     let mut updates = 0;
-    for (step, n, owner, a, b, cutting) in d.segments {
+    for &(step, n, owner, a, b, cutting) in &d.segments {
         if a[2].min(b[2]) >= hi[2] {
             continue;
         }
         let shape = &d.shapes[n as usize];
         let r = shape.radius_mm;
+        let half_angle = shape.angle_deg.to_radians()/2.;
+        let nose = shape.tip_radius_mm;
+        let tangent = nose*half_angle.cos();
+        let shift = nose*(1./half_angle.sin()-1.);
+        let cot = 1./half_angle.tan();
         let (vx, vy, vz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
         let length = vx.hypot(vy);
         if shape.shape == "drill" && length > 1e-9 && cutting {
@@ -183,6 +208,25 @@ pub fn history(request: &Value) -> Result<Value> {
                     return;
                 }
                 let s = match shape.shape.as_str() {
+                    "bull" | "v" if length > 0. && vz != 0. => {
+                        let c = shape.corner_radius_mm;
+                        let (mut left, mut right) = (start, end);
+                        for _ in 0..36 {
+                            let mid = (left + right) / 2.;
+                            let dist = off.hypot(mid - along);
+                            let q = (dist - (r-c)).max(0.);
+                            let grad = if shape.shape=="v" {
+                                if dist < tangent {dist/(nose*nose-dist*dist).max(1e-30).sqrt()} else {cot}
+                            } else {q/(c*c-q*q).max(1e-30).sqrt()};
+                            if vz*dist + length*grad*(mid-along) < 0. || (dist == 0. && vz<0.) {
+                                left = mid;
+                            } else {
+                                right = mid;
+                            }
+                        }
+                        (left+right)/2.
+                    }
+                    "bull" | "v" => along,
                     "ball" if length > 0. => along - half * vz / length.hypot(vz),
                     "drill" if length > 0. => {
                         let grad = vz / length;
@@ -206,8 +250,17 @@ pub fn history(request: &Value) -> Result<Value> {
                 if shape.shape == "ball" {
                     z += r - (h2 - (s - along).powi(2)).max(0.).sqrt();
                 }
+                if shape.shape == "bull" {
+                    let c = shape.corner_radius_mm;
+                    let q = (off.hypot(s-along) - (r-c)).max(0.);
+                    z += c - (c*c-q*q).max(0.).sqrt();
+                }
                 if shape.shape == "drill" {
                     z += slope * off.hypot(s - along);
+                }
+                if shape.shape == "v" {
+                    let rho=off.hypot(s-along);
+                    z += if rho<=tangent {nose-(nose*nose-rho*rho).max(0.).sqrt()} else {rho*cot-shift};
                 }
                 z = z.max(lo[2]);
                 if z < actual[i] - 1e-9 {

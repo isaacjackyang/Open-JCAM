@@ -269,6 +269,7 @@ function settingGuide(key) {
   svg.setAttribute("viewBox", "0 0 340 138");
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", title + "。" + description);
+  guidePaint(svg);
   function node(tag, attrs, text) {
     const item = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(attrs)) item.setAttribute(k, v);

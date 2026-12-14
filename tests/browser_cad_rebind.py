@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
+from workbench_host import host_command
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
@@ -21,7 +21,7 @@ with TemporaryDirectory() as directory, sync_playwright() as playwright:
     build_revisions(root)
     old, moved, bored = [import_file(root/name) for name in ("base.step","renumbered.step","bored.step")]
     env = {**os.environ,"OPEN_JCAM_DATA_DIR":directory}
-    server = subprocess.Popen([sys.executable,str(ROOT/"scripts/open_workbench.py"),"--no-browser"],
+    server = subprocess.Popen(host_command(),
                               stdout=subprocess.PIPE,text=True,env=env)
     try:
         browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=["--no-sandbox"])

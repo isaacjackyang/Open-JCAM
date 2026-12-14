@@ -9,6 +9,13 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# These methods and their private helpers have typed Rust implementations in
+# rust/src/methods/. Keep the Python implementations for cross-engine tests.
+NATIVE_METHODS = {
+    "terrain", "mesh_top", "clip_facet", "contains_xy", "inside_corners",
+    "mesh_patterns", "mesh_project_line", "surface_strip", "projected_layers",
+    "link_surface_rows", "mesh_intervals",
+}
 OPS = {
     ast.Add: "+",
     ast.Sub: "-",
@@ -123,11 +130,17 @@ def compile_library():
     tree = ast.parse(
         "\n".join((ROOT / "axiscam" / (name + ".py")).read_text(encoding="utf-8") for name in sources)
     )
-    return {
-        n.name: [[a.arg for a in n.args.args if a.arg != "ctx"], block(n.body)]
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef) and n.name not in ("require", "unique_sorted")
-    }
+    library = {}
+    for n in tree.body:
+        if not isinstance(n, ast.FunctionDef) or n.name in ("require", "unique_sorted"):
+            continue
+        if n.name in NATIVE_METHODS:
+            continue
+        for call in ast.walk(n):
+            if isinstance(call, ast.Name) and call.id in NATIVE_METHODS:
+                raise ValueError(f"{n.name} still references native-only method {call.id}")
+        library[n.name] = [[a.arg for a in n.args.args if a.arg != "ctx"], block(n.body)]
+    return library
 
 
 if __name__ == "__main__":

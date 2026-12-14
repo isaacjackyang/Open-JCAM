@@ -4,8 +4,29 @@ export { twinStage } from "./twin-stage.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+// Match the B-rep preview. Each actual removal advances the hue by ~137.5°.
+export function cutColor(index) {
+  if (index < 0) return [168, 180, 182];
+  const h = ((0.08 + index * 0.381966) % 1) * 6;
+  const c = 0.95 * 0.60, x = c * (1 - Math.abs(h % 2 - 1));
+  return [[c,x,0], [x,c,0], [0,c,x], [0,x,c], [x,0,c], [c,0,x]][Math.floor(h)]
+    .map(v => Math.round(255 * (v + 0.95 - c)));
+}
+
+// The grid emits only material changes. Fractional frames within one trace
+// move belong to the same cut, regardless of playback speed or seek order.
+export function cutFrameColors(frames) {
+  let previous = -1, index = -1, color;
+  return frames.map(([step]) => {
+    const end = Math.ceil(step);
+    if (end !== previous) color = cutColor(++index);
+    previous = end;
+    return color;
+  });
+}
+
 // The preview samples the flat cutter sweep at display vertices. Reported volume uses the engine grid.
-export function mount(host, result, project) {
+export function mount(host, result) {
   const [w, h, thick] = result.stock_mm,
     radius = result.tool_diameter_mm / 2;
   const { nx, ny } = result.grid,
@@ -39,7 +60,6 @@ export function mount(host, result, project) {
       image = ctx.createImageData(canvas.width, canvas.height),
       rgb = new T.Color();
     const seek = flatPlayback(
-      project,
       moves,
       w,
       h,
@@ -144,7 +164,6 @@ export function mount(host, result, project) {
   cylinder(radius * 1.8, radius * 1.18, radius * 1.4, radius * 3.2, 0x879596);
   cylinder(radius * 1.8, radius * 1.8, radius * 2.6, radius * 4.6, 0x637479);
   const seek = flatPlayback(
-    project,
     moves,
     w,
     h,
@@ -189,7 +208,6 @@ export function mount(host, result, project) {
 }
 
 function flatPlayback(
-  project,
   moves,
   w,
   h,
@@ -202,15 +220,9 @@ function flatPlayback(
 ) {
   const metal = new T.Color(0xb4c3c1),
     owners = new Int32Array(pos.count).fill(-1);
-  const palette = Array.from({ length: project.paths.length }, (_, i) =>
-    new T.Color().setHSL(
-      (i * 0.381966 + 0.085) % 1,
-      0.6,
-      0.58,
-      T.SRGBColorSpace,
-    ),
-  );
-  function sweep(a, b, path) {
+  const palette = [];
+  let cut = -1, lastCutMove = -1;
+  function sweep(a, b, move) {
     const vx = b[0] - a[0],
       vy = b[1] - a[1],
       vv = vx * vx + vy * vy,
@@ -250,7 +262,12 @@ function flatPlayback(
         const z = a[2] + (b[2] - a[2]) * t;
         if (z < pos.getZ(k) - 0.000001) {
           pos.setZ(k, z);
-          owners[k] = path;
+          if (lastCutMove !== move) {
+            lastCutMove = move;
+            cut++;
+            palette[cut] ??= new T.Color().setRGB(...cutColor(cut).map(v => v / 255), T.SRGBColorSpace);
+          }
+          owners[k] = cut;
         }
       }
   }
@@ -260,19 +277,20 @@ function flatPlayback(
     if (lastPosition < 0 || position < lastPosition) {
       for (let k = 0; k < pos.count; k++) pos.setZ(k, 0);
       owners.fill(-1);
+      cut = lastCutMove = -1;
       applied = 0;
     }
     const i = Math.min(Math.floor(position), moves.length - 2);
     for (let k = applied; k < i; k++)
       if (["cut", "entry"].includes(moves[k + 1].kind))
-        sweep(moves[k].xyz, moves[k + 1].xyz, moves[k + 1].path);
+        sweep(moves[k].xyz, moves[k + 1].xyz, k + 1);
     applied = i;
     const progress = position - i;
     const a = moves[i].xyz,
       b = moves[i + 1].xyz,
       p = a.map((v, k) => v + (b[k] - v) * progress);
     if (["cut", "entry"].includes(moves[i + 1].kind))
-      sweep(a, p, moves[i + 1].path);
+      sweep(a, p, i + 1);
     for (let k = 0; k < pos.count; k++) {
       const c = palette[owners[k]] || metal;
       colors.setXYZ(k, c.r, c.g, c.b);

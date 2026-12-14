@@ -219,7 +219,7 @@ pub(crate) fn apply(mut result: Value, job: &Value) -> Result<Value> {
     let mode = job["cut_direction"].as_str().unwrap_or("planned");
     let method = job["method"].as_str().unwrap_or("");
     let cat: Value = serde_json::from_str(crate::methods::CATALOG).unwrap();
-    if mode == "planned" || !applies(&cat, method) {
+    if mode == "planned" || result["cut_direction"] == mode || !applies(&cat, method) {
         return Ok(result);
     }
     let surface = cat["methods"][method]["family"] == 4;

@@ -7,32 +7,30 @@ set "UI_PAGE=Open-JCAM-Workbench.html"
 if not exist "%UI_PAGE%" set "UI_PAGE=dist\Open-JCAM-Setup.html"
 if not exist "%UI_PAGE%" goto :missing_page
 
-rem Prefer the project's environment when it contains a compatible Python.
-set "PY_ARGS="
-set "PYTHON=.venv\Scripts\python.exe"
-if exist "%PYTHON%" "%PYTHON%" -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
-if exist "%PYTHON%" if not errorlevel 1 goto :server
-set "PYTHON=py"
-set "PY_ARGS=-3"
-py -3 -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
-if not errorlevel 1 goto :server
-set "PYTHON=python"
-set "PY_ARGS="
-python -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
-if not errorlevel 1 goto :server
+rem Use the native service when installed. Only the OCCT bridge needs Python.
+set "JCAM_NATIVE=rust\target\release\open-jcam.exe"
+if exist "open-jcam.exe" set "JCAM_NATIVE=open-jcam.exe"
+if exist "%JCAM_NATIVE%" goto :native
+if not exist "rust\Cargo.toml" goto :offline
+where cargo >nul 2>&1
+if errorlevel 1 goto :offline
+echo Building the Open-JCAM Rust workbench...
+cargo build --release --locked --bin open-jcam --manifest-path rust\Cargo.toml
+if errorlevel 1 goto :offline
+if exist "%JCAM_NATIVE%" goto :native
 
-if /i "%~1"=="--check-freecad" (
-    echo FreeCAD check requires a Python 3.10 or later workbench interpreter.
-    goto :failed
-)
-echo Opening the offline workbench. Native CAD features require Python and FreeCAD.
+:offline
+echo The native Rust workbench is unavailable. Install Rust or place open-jcam.exe beside START_UI.cmd.
+if not "%~1"=="" goto :failed
+echo Opening the offline workbench. STEP, IGES and exact stock require the native workbench and FreeCAD.
 start "" "%UI_PAGE%"
 if errorlevel 1 goto :failed
 goto :done
 
-:server
-echo Opening Open-JCAM. Keep this window open while using the local workbench.
-"%PYTHON%" %PY_ARGS% "scripts\open_workbench.py" %*
+:native
+if not defined OPEN_JCAM_BRIDGE_PYTHON if exist ".venv\Scripts\python.exe" set "OPEN_JCAM_BRIDGE_PYTHON=%CD%\.venv\Scripts\python.exe"
+echo Opening Open-JCAM (Rust). Keep this window open while using the local workbench.
+"%JCAM_NATIVE%" workbench %*
 if errorlevel 1 goto :failed
 :done
 popd

@@ -55,6 +55,14 @@ def replay_tool(ctx, tool, job, rotary, exact):
     angle = ctx.getv(tool, "point_angle_deg", ctx.getv(p, "angle", 118))
     shape = {"tool": tool["id"], "shape": role, "radius_mm": radius,
              "flute_mm": flute, "angle_deg": angle}
+    if role == "bull":
+        return ctx.overlay(shape, {"corner_radius_mm":tool["corner_radius_mm"]})
+    if role == "v":
+        return ctx.overlay(shape, {"angle_deg":tool["v_angle_deg"],"tip_radius_mm":tool["tip_radius_mm"]})
+    if method == "t_slot":
+        require(exact, "T-slot undercuts require exact solid or voxel stock replay")
+        return ctx.overlay(shape, {"shape":"flat","flute_mm":p["head_h"],"neck_diameter_mm":p["neck"],
+                                   "stickout_mm":tool["stickout_mm"]})
     thread = method == "thread_mill" or method == "thread_external"
     hole_finish = method == "ream" or method == "bore" or method == "counterbore" or method == "enlarge"
     if exact and (thread or hole_finish):
@@ -73,11 +81,9 @@ def replay_tool(ctx, tool, job, rotary, exact):
         end_radius = min(radius, flute * slope)
         return ctx.overlay(shape, {"shape": "taper", "flute_mm": min(flute, radius / slope),
                                    "radius_mm": end_radius, "tip_radius_mm": 0, "end_radius_mm": end_radius})
-    if exact and (method == "t_slot" or method == "dovetail"):
+    if exact and method == "dovetail":
         head = p["head_h"]
         require(head <= flute, "form cutter head height exceeds the cutting length in its tool record")
-        if method == "t_slot":
-            return ctx.overlay(shape, {"shape": "flat", "flute_mm": head})
         top_radius = radius - head * tan(radians(p["flank"]))
         return ctx.overlay(shape, {"shape": "taper", "flute_mm": head,
                                    "tip_radius_mm": radius, "end_radius_mm": top_radius})
@@ -215,6 +221,8 @@ def replay_geometry(ctx, part, reports, trace, rotary, exact):
             require(machine["model"] == "xyzac" or q[4] == 0, "indexed exact stock requires zero C on an XYZA machine")
             if cutting:
                 require(roles[n]["shape"] != "drill", "exact drill sweep requires fixed rotary angles during cutting")
+                require(roles[n]["shape"] != "bull", "exact bull nose sweep requires fixed rotary angles during cutting")
+                require(roles[n]["shape"] != "v", "exact V cutter sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "taper", "exact taper sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "cutting_profile", "exact cutting profiles require fixed rotary angles during cutting")
                 segments.append([i,n,pass_id,stock_joint(previous,origin),stock_joint(q,origin),True])
@@ -260,7 +268,7 @@ def replay_geometry(ctx, part, reports, trace, rotary, exact):
     w = hi[0] - lo[0]
     h = hi[1] - lo[1]
     require(min(w, h, hi[2] - lo[2]) > 0, "invalid inspection stock bounds")
-    pitch = ctx.getv(cfg, "pitch_mm", max(0.01, max(w, h) / 128))
+    pitch = ctx.getv(cfg, "pitch_mm", max(0.01, max(w, h) / 384))
     nx = ceil(w / pitch)
     ny = ceil(h / pitch)
     require(

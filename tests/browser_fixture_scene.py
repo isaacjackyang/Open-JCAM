@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
-import sys
+from workbench_host import host_command
 import tempfile
 
 from playwright.sync_api import expect, sync_playwright
@@ -25,7 +25,7 @@ clamp=Part.makeBox(2,2,12,v(17,-1,0))
 Part.Compound([plate,clamp]).exportStep(sys.argv[1])
 """
     run_fixture(make, path)
-    server = subprocess.Popen([sys.executable, ROOT/"scripts/open_workbench.py","--no-browser"],
+    server = subprocess.Popen(host_command(),
                               stdout=subprocess.PIPE,text=True,env={**os.environ,"OPEN_JCAM_DATA_DIR":tmp})
     try:
         with sync_playwright() as pw:

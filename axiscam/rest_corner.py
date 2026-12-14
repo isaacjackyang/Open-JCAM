@@ -138,6 +138,22 @@ def refine(field, a, b, r, depth, out):
     refine(field, m, b, r, depth + 1, out)
 
 
+def inside_turn(tips, i, j, pitch):
+    # A uniform allowance reduction also leaves stock on planes. Restrict
+    # same-tool cleanup to concave turns in the reachable tip surface.
+    z = tips[j][i]
+    for dj, di in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        if j < dj or j+dj >= len(tips) or i < abs(di) or i+abs(di) >= len(tips[0]):
+            continue
+        a, b = tips[j-dj][i-di], tips[j+dj][i+di]
+        if a is None or b is None:
+            continue
+        distance = pitch * math.hypot(di, dj)
+        if math.atan2(a-z, distance) + math.atan2(b-z, distance) > 0.15:
+            return True
+    return False
+
+
 def plan(ctx, p):
     mesh = p["surface_mesh"]
     r = p["dia"] / 2
@@ -145,7 +161,11 @@ def plan(ctx, p):
     allow = p["allow"]
     step = p["surface_step"]
     least = p["rest_min"]
-    if big <= r + 0.001:
+    same = "previous_allow" in p
+    extra = p.get("previous_allow", allow) - allow
+    if same and (abs(big-r) > 1e-8 or extra <= 0):
+        raise ValueError("same-tool cleanup requires equal diameters and a larger previous allowance")
+    if not same and big <= r + 0.001:
         raise ValueError("reference tool must be larger than the current tool")
     if step > p["dia"]:
         raise ValueError("mesh stepover exceeds cutter diameter")
@@ -162,14 +182,17 @@ def plan(ctx, p):
     ny = math.ceil((hi[1] - lo[1]) / g) + 1
     if nx * ny > NODE_LIMIT:
         raise ValueError("rest detection grid exceeds budget; increase the stepover")
-    field = Field(mesh, lo, big + allow + 0.001, allow)
+    field = Field(mesh, lo, big + allow + extra + 0.001, allow)
     xs = [lo[0] + i * g for i in range(nx)]
     ys = [lo[1] + j * g for j in range(ny)]
     small = []
     large = []
     for j in range(ny):
         small.append([field.tip(x, ys[j], r) for x in xs])
-        large.append([field.tip(x, ys[j], big) for x in xs])
+        # Increase the contact offset, keeping the physical ball radius
+        # unchanged for both the tip position and the swept envelope.
+        prior = [field.tip(x, ys[j], big + extra) for x in xs]
+        large.append([z + extra if z is not None else None for z in prior])
         ctx.progress("rest", j + 1, ny)
     near = disk(r, g)
     far = disk(big, g)
@@ -179,6 +202,8 @@ def plan(ctx, p):
     for j in range(ny):
         for i in range(nx):
             if small[j][i] is None or large[j][i] is None:
+                continue
+            if same and not inside_turn(small, i, j, g):
                 continue
             floor = envelope(small, i, j, r, near)
             if large[j][i] - floor <= least:
@@ -268,7 +293,7 @@ def plan(ctx, p):
                 chain.append(nxt)
             if len(chain) >= 3:
                 strokes.append(chain)
-    if not strokes:
+    if not strokes and not same:
         raise ValueError("no rest material above the minimum thickness")
     paths = []
     highest = -math.inf

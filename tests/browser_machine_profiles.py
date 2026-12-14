@@ -3,7 +3,7 @@
 import json
 import os
 import subprocess
-import sys
+from workbench_host import host_command
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @contextmanager
 def server(directory):
     process = subprocess.Popen(
-        [sys.executable, ROOT / "scripts/open_workbench.py", "--no-browser"],
+        host_command(),
         env={**os.environ, "OPEN_JCAM_DATA_DIR": directory},
         stdout=subprocess.PIPE, text=True,
     )
