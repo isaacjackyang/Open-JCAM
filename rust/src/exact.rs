@@ -292,10 +292,17 @@ fn cutter(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<Shape>> {
         }
         let body = closed_flat_sweep(a, b, r, h)?;
         let rounded = body.round_bottom(a[2].min(b[2]), num(&tool["corner_radius_mm"], "corner radius")?)?;
-        if !rounded.is_valid() || !rounded.is_closed() {
-            return Err("invalid bull nose cutter sweep".into());
+        // OCCT's fillet builder may wrap its solid in a compound. A compound
+        // has no closed-shell flag. Validate the actual solid and its shells.
+        let mut solids = rounded.subshapes(Kind::Solid)?;
+        if solids.len() != 1 {
+            return Err(format!("expected one bull nose sweep solid, found {}", solids.len()));
         }
-        return Ok(vec![rounded]);
+        let solid = solids.pop().unwrap();
+        if !solid.is_valid() || !solid.is_closed() {
+            return Err(format!("invalid bull nose sweep at {a:?} to {b:?}, valid={}, closed={}", solid.is_valid(), solid.is_closed()));
+        }
+        return Ok(vec![solid]);
     }
     if tool["shape"] == "v" {
         if arc { return Err("exact V replay requires linear segments".into()); }

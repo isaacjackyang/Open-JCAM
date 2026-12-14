@@ -364,7 +364,7 @@ function partPanel(host){
   if(part.cad){
     cadActiveSetup=op.setup;
     const cad=part.cad,mode=cadModes[op.job.method];
-    button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{cadModel=cad;switchProjectStage("cad");});
+    button(edits,part.cad.kind==='iges_topology'?'從 IGES 模型加入工序':'從 STEP 模型加入工序',()=>{treeSelection=null;cadModel=cad;switchProjectStage("cad");});
     if(op.job.method === "native_ball_uv") {
       button(edits, "到工作台重新準備原生面刀路", () => {
         openPart(part, partSelected, "cad");

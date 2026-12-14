@@ -154,11 +154,14 @@ function canReplaceProject(){
   return (!hasToolpathEdits(partDraft) && JSON.stringify(partDraft)===savedProjectText) || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));
 }
 // A replacement has its own revision history, even if its name and CAD match.
-function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true){
+function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true,selection=null){
   if (!canReplaceProject()) return false;
   importSequence++;
   resetProjectHistory();lastProjectRevision=revision;
-  treeSelection=null;
+  // Creating the first operation from loose CAD replaces the active example.
+  // Undo restores that workpiece, while ordinary file loads start a clean history.
+  if (selection?.kind==="op") projectHistory.current=projectHistoryEntry(partDraft);
+  treeSelection=selection;
   cadTwinMode=false;
   twinJumpOp=null;
   savedProjectText=saved ? JSON.stringify(part) : null;

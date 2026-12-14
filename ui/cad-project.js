@@ -538,7 +538,7 @@ function cadWorkspace(host) {
     locate.onchange=()=>epoch++;
   }
   const toolHost=el("div"), directionHost=el("div"), toolErrors=new Map();
-  let choice,picker,toolPart,directionJob;
+  let choice,picker,toolPart,directionJob,toolJob;
   const depth = el("input");
   depth.type = "number";
   depth.min = 0.001;
@@ -587,7 +587,7 @@ function cadWorkspace(host) {
     create.disabled = !ready();
   };
   function configureTool(previous) {
-    const job=newMethod(method.value);
+    const job=toolJob=newMethod(method.value);
     toolPart=target.value==="new" ? {tools:[],machine:preferredMachine()?.machine ?? CAM_PART.machine} : partDraft;
     const selected=managed ? treeTools(toolPart,method.value)[0]?.id : undefined;
     choice=previous ?? initialToolChoice(toolPart,job,selected);
@@ -626,7 +626,22 @@ function cadWorkspace(host) {
     status.textContent = managed && !matching ? "請先將此模型套用至目前專案。" : "";
     repaint();
   }
+  function syncHoleTool() {
+    const key=method.value;
+    if(cadModes[key]!=="hole_edges")return;
+    const circle=cad.edges.find(e=>e.id===ids[0])?.circle;
+    if(!circle)return;
+    const diameter=2*circle.radius_mm;
+    if(cadOpeningSized.has(key))toolJob.parameters.hole_dia=diameter;
+    if(choice.mode==="manual" && !choice.manualEdited && (cadDrillSized.has(key) ||
+        ["ream","bore","counterbore","enlarge"].includes(key))){
+      choice.dia=String(diameter);
+      choice.slot=String(suggestedToolNumber(toolPart,choice.role,diameter));
+    }
+    picker.refresh();
+  }
   function repaint() {
+    syncHoleTool();
     rememberPicks();
     pick.replaceChildren();
     const key = method.value,
@@ -671,14 +686,7 @@ function cadWorkspace(host) {
       epoch++;
       if (region) rings[region - 1] = v;
       else ids = v;
-      if(mode==="hole_edges" && choice.mode==="manual" && !choice.manualEdited){
-        const circle=cad.edges.find(e=>e.id===ids[0])?.circle;
-        if(circle){
-          choice.dia=String(2*circle.radius_mm);
-          choice.slot=String(suggestedToolNumber(toolPart,choice.role,+choice.dia));
-          picker.refresh();
-        }
-      }
+      syncHoleTool();
       rememberPicks();
       create.disabled = !ready();
       status.textContent = "";
@@ -688,7 +696,7 @@ function cadWorkspace(host) {
       pick.append(el("p", cadHint(key, mode)));
   }
   method.onchange = () => configure();
-  target.onchange = () => {showMachine();setup.disabled=target.value==="new";configureTool();epoch++;rememberPicks();create.disabled=!ready();};
+  target.onchange = () => {showMachine();setup.disabled=target.value==="new";configureTool();syncHoleTool();epoch++;rememberPicks();create.disabled=!ready();};
   setup.onchange = () => {
     rememberPicks();epoch++;
   };
@@ -738,7 +746,7 @@ function cadWorkspace(host) {
       catch (e) { progress.fail(); throw e; }
       if (create.isConnected && revision === cadRevision && version === epoch) {
         if(fresh){
-          if(!replaceWorkpiece(part,"operations",undefined,false))return;
+          if(!replaceWorkpiece(part,"cad",undefined,false,{kind:"op",index:part.operations.length-1}))return;
         }else openPart(part, part.operations.length - 1, "cad", {kind:"op",index:part.operations.length-1});
         cadSelections.delete(cad);
         note(
