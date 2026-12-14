@@ -55,6 +55,8 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 
 解壓後，Windows 雙擊 `START_UI.cmd`，Linux／macOS 執行 `./start-ui.sh`；`open-jcam mcp` 啟動 MCP Server。下載後可用 `sha256sum -c SHA256SUMS --ignore-missing` 核對，`SHA256SUMS.sigstore.json` 是以發行工作流程身分做的 Sigstore 簽章（`cosign verify-blob`），每個壓縮檔也有 GitHub 建置來源證明（`gh attestation verify <檔名> --repo isaacjackyang/Open-JCAM`），完整指令附在各版說明。執行檔尚未以作業系統憑證簽章：Windows SmartScreen 可能要求確認，macOS 解壓後執行 `xattr -dr com.apple.quarantine open-jcam-*` 移除隔離標記。
 
+開發期間的推送、PR 和每晚的穩健性測試只在 Windows 執行。發布前會自動驗證 Windows、Linux 和 macOS，並在 Linux 檢查效能預算。若要提早驗證，可在 [Verify Open-JCAM](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml) 手動勾選 `all_platforms`，這項操作不會發布版本。
+
 發行流程在推送 `v<版本>` 標籤時執行（[release.yml](.github/workflows/release.yml)）：先重跑整套驗證，在全新的執行器上把每個壓縮檔解開，只用其中的檔案、在無網路（Linux）且遮蔽 Python 的環境完成 M1 加工鏈（方料、直槽、三軸刀路、去料與 536.55 mm³ 解析體積、後處理、NC 回讀、STEP 匯入、MCP 與工作台主機），再以 Chromium 跑工作台的 STEP 流程；之後建立草稿發行頁，從發行頁下載三個壓縮檔再驗一次，全部通過才公開。
 
 ### 舊專案遷移
@@ -593,7 +595,7 @@ CLI 可用 `asset-put examples/sloped-plate.step` 登錄本機檔案。MCP 的 `
 
 ## 重建與驗收
 
-產品只需要 Rust 1.89 以上，不需要 Python；離線工作台與瀏覽器測試另需 Node.js。GitHub Actions 提供 Linux、Windows、macOS 的引擎及內建 Open CASCADE 驗收。 [整合驗收](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
+產品只需要 Rust 1.89 以上，不需要 Python；離線工作台與瀏覽器測試另需 Node.js。GitHub Actions 在開發時執行 Windows 驗收，發布前另驗證 Linux、macOS。 [整合驗收](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
 
 ```sh
 cargo build --release --locked --features occt --manifest-path rust/Cargo.toml

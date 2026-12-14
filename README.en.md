@@ -57,6 +57,8 @@ The [releases page](https://github.com/isaacjackyang/Open-JCAM/releases) has an 
 
 After unpacking, double-click `START_UI.cmd` on Windows or run `./start-ui.sh` on Linux and macOS; `open-jcam mcp` starts the MCP server. Check a download with `sha256sum -c SHA256SUMS --ignore-missing`; `SHA256SUMS.sigstore.json` is a Sigstore signature made with the release workflow's identity (`cosign verify-blob`), and each archive has GitHub build provenance (`gh attestation verify <file> --repo isaacjackyang/Open-JCAM`). The full commands are in each release's notes. The executables are not yet signed with an operating-system certificate: Windows SmartScreen may ask for confirmation, and on macOS run `xattr -dr com.apple.quarantine open-jcam-*` after unpacking.
 
+Development pushes, pull requests and nightly robustness tests run on Windows only. Releases check Windows, Linux and macOS and enforce the Linux performance budgets. To run those checks without publishing, select `all_platforms` when starting [Verify Open-JCAM](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml) manually.
+
 The release workflow runs when a `v<version>` tag is pushed ([release.yml](.github/workflows/release.yml)). It reruns the whole verification, unpacks each archive on a fresh runner and, using only its files, with no network (Linux) and Python shadowed, completes the M1 machining chain (stock, straight slot, 3-axis path, material removal against the analytic 536.55 mm³, post-processing, NC readback, STEP import, MCP and the workbench host), then runs the workbench STEP flow in Chromium. It then creates a draft release, downloads the three archives from the release page, checks them again, and publishes only when all pass.
 
 ### Migrating older projects
@@ -595,7 +597,7 @@ Asset files live in `OPEN_JCAM_DATA_DIR/assets/` or the default `.open-jcam/asse
 
 ## Rebuild and verify
 
-The product only needs Rust 1.89 or later and no Python; the offline workbench and the browser tests also need Node.js. GitHub Actions runs engine and linked Open CASCADE acceptance on Linux, Windows and macOS. [Integration acceptance](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
+The product only needs Rust 1.89 or later and no Python; the offline workbench and the browser tests also need Node.js. GitHub Actions checks the engine and Open CASCADE on Windows during development and adds Linux and macOS before release. [Integration acceptance](https://github.com/isaacjackyang/Open-JCAM/actions/workflows/verify.yml)
 
 ```sh
 cargo build --release --locked --features occt --manifest-path rust/Cargo.toml

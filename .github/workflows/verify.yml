@@ -5,8 +5,17 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Run the pre-release checks on Windows, Linux and macOS
+        type: boolean
+        default: false
   # release.yml runs this whole workflow for a version tag and publishes the packages it builds.
   workflow_call:
+    inputs:
+      all_platforms:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -19,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.all_platforms && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       # Unit, integration and acceptance tests against the built executable; no Python.
@@ -41,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.all_platforms && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       # Open CASCADE linked into the native engine: STEP/IGES, exact stock, native faces and CAD
@@ -118,6 +127,7 @@ jobs:
   # planning, whole-part verification, posting with read-back and NC replay on one million facets
   # (bench/budgets.json), and the workbench playback frame rate. Over budget fails the run.
   budgets:
+    if: inputs.all_platforms
     name: Performance budgets (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -155,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.all_platforms && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -188,7 +198,10 @@ jobs:
   # The offline page rebuilt from source; the recipe library compiles in the Rust build (build.rs).
   # The product has no Python runtime dependency (SDD §12 G4): Python files live only in legacy/.
   workbench:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.all_platforms && 'ubuntu-latest' || 'windows-latest' }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
