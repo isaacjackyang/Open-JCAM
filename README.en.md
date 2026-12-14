@@ -2,9 +2,44 @@
 
 English · [繁體中文](README.md)
 
-Open-JCAM is an open-source multi-axis CAD/CAM workbench. Its computing core is a single Rust native engine with Open CASCADE and a **Model Context Protocol (MCP)** server built in, and the goal is a complete CAM usable on the shop floor. You can pick faces, choose tools and sequence operations in the CAD view, or hand the same workpiece project to an MCP-capable AI agent such as Hermes and ask it to call the local CAM core to compute toolpaths, run simulations, estimate machining time, and generate and read back G-code.
+Open-JCAM is an open-source, multi-axis CAD/CAM workbench. Import a STEP, IGES or STL model, pick faces, assign tools and plan operations. Replay the result to inspect stock removal and check for interference. The workbench uses Rust and Open CASCADE. AI agents can call the same local engine through MCP.
 
-The design documents linked below (SDD, requirements, method tables and UI specifications) are written in Traditional Chinese.
+[Downloads](#download-a-release) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [Lathe mode](#lathe-mode) · [AI and MCP](#cam-with-an-ai-agent)
+
+## Cutting simulation
+
+| Three-axis mill · Arc slot and five holes | XZ lathe · Stepped shaft |
+| :---: | :---: |
+| [![An end mill cuts a 270° slot in two depth passes, then a drill makes four corner holes and a center hole](docs/demos/milling.gif)](docs/demos/milling.gif) | [![Facing, rough turning, finish turning and parting a stepped shaft from round stock](docs/demos/turning.gif)](docs/demos/turning.gif) |
+| [Milling project](docs/demos/arc-plate.part.json) | [Turning project](examples/lathe-shaft.lathe.json) |
+
+Both animations use accelerated workbench playback with a pause at the end. The mill colors newly cut surfaces in sequence. The lathe section shows the insert, target profile and remaining stock. Select either animation to enlarge it.
+
+**Try it on Windows**
+
+1. Unpack the release and double-click `START_UI.cmd`. Keep the terminal open. Choose **English** at the top right.
+2. **Mill** — Download `arc-plate.part.json` above. Select **Open workpiece project**, load the file, then choose **Digital twin → Play**. Drag the slider to inspect the slot cut by T1 and the five holes drilled by T4.
+3. **Lathe** — Choose **Resources and tools → Lathe** to load the stepped shaft. Press **Play** to see all four operations or drag the slider to step 81 to see the finishing insert follow the taper.
+
+## Operations and tools
+
+Open the [sloped plate](examples/sloped-plate.part.json), turn on **Auto-show toolpath** and select `finish` in the tree. The center view shows the equidistant passes on the selected face. The panel on the right shows the T3 ball end mill and its machining parameters.
+
+![Sloped plate with the operation tree, equidistant finishing passes and ball end mill settings](docs/demos/workbench-en.png)
+
+In **Manual** mode, choose the tool type and diameter, then enter the tool number. The V cutter below has a 60° included angle and a 0.25 mm tip radius. Set the radius to zero for a sharp tip. **Auto match** uses a tool and its number from the project library.
+
+![V cutter profile with a 4 mm diameter, tool number T17 and 0.25 mm tip radius](docs/demos/v-tool-en.png)
+
+## Automatic machining
+
+Position the workpiece, select **Automatic machining** and choose the setup and tool mode. The sloped plate preview shows Z-level roughing, projection and small-tool projection. Select each operation to inspect the cutter, allowance and toolpath before choosing **Apply 3 operations**.
+
+![Automatic machining preview with Z-level passes, three operations and zigzag transition options](docs/demos/automatic-en.png)
+
+Choose one tool for the entire sequence or use multiple tools. Add corner cleanup or small-tool Z-level passes where needed. Finishing can follow equidistant surface passes. Zigzag transitions can retract or stay down. The planner covers upper surfaces reachable along the current tool axis. Check sidewalls, undercuts and holes separately.
+
+The design documents linked below are in Traditional Chinese.
 
 ## CAM with an AI agent
 
@@ -121,6 +156,8 @@ From the command line use `open-jcam replay-gcode examples/arc.part.json --nc pa
 ### Lathe mode
 
 "Advanced tools → Lathe" opens the two-axis XZ lathe page (diameter programming, z 0 at the finished face). It loads the stepped shaft example and computes it in the page. The section view on the left shows the chuck jaws, the drawn profile, the material left after the current operation, the toolpath and the insert, with markers at collisions and at the largest overcut and rest material; the wheel zooms, dragging pans, a double click resets, and the slider or play button steps through the moves. The tabs on the right edit operations (facing, OD/ID roughing and finishing, grooving, parting, threading, drilling), tools (ISO insert shape, corner radius, holder and overhang), stock, chuck and profile; "Compute toolpath and simulation" recomputes after an edit. The "NC output" tab posts for LinuxCNC or FANUC 0i-TF, downloads the program, loads an outside or hand-edited one, and "Read back and re-simulate" compares it move by move with the toolpath, naming the line where they differ and re-running the stock removal from the program read back. "Build from model" reads an STL (computed in the page; give its unit) or a STEP/IGES model (start the workbench with `START_UI.cmd` so the built-in Open CASCADE gives exact arcs), finds the spindle axis and front face, extracts the outside and bore profiles and builds a lathe job with stock, tools and operations; undercuts, face grooves and non-revolved features are refused or warned about. "Save lathe job" downloads a `.lathe.json` that the header's open button reopens.
+
+![Finishing the stepped shaft at step 81 with T2, with cycle time, removed volume, overcut and remaining stock below](docs/demos/turning-panel-en.png)
 
 From the command line, `open-jcam import-lathe examples/lathe-shaft.step --out shaft.lathe.json` builds a job, `open-jcam plan`/`simulate`/`post` compute it and `open-jcam verify` reads a program back (input `{"project": …, "nc": "…"}`). The MCP tools are `import_lathe` and `lathe_schema`, plus the existing `plan_toolpath`, `simulate`, `postprocess` and `verify_nc`. Tailstocks, sub-spindles, live tools and controller cycles such as G71/G70 are not included yet. [Specification and acceptance](docs/SDD.zh-TW.md#車床模式)
 
