@@ -208,22 +208,23 @@ std::uint64_t ojc_cone(double r1, double r2, double h, const double* p, const do
 }
 
 // Round the bottom of a cylindrical or stadium-shaped horizontal tool sweep.
-// All bottom edges are tangent, so adding one edge builds the whole contour.
 std::uint64_t ojc_round_bottom(std::uint64_t id, double z, double radius) {
     return guarded([&]() -> TopoDS_Shape {
         const auto& body = get(id);
-        for (TopExp_Explorer it(body, TopAbs_EDGE); it.More(); it.Next()) {
-            auto edge = TopoDS::Edge(it.Current());
+        TopTools_IndexedMapOfShape edges;
+        TopExp::MapShapes(body, TopAbs_EDGE, edges);
+        BRepFilletAPI_MakeFillet fillet(body);
+        for (int i = 1; i <= edges.Extent(); ++i) {
+            const auto& edge = TopoDS::Edge(edges(i));
             BRepAdaptor_Curve c(edge);
             if (std::abs(c.Value(c.FirstParameter()).Z() - z) > 1e-7 ||
                 std::abs(c.Value(c.LastParameter()).Z() - z) > 1e-7) continue;
-            BRepFilletAPI_MakeFillet fillet(body);
             fillet.Add(radius, edge);
-            fillet.Build();
-            if (!fillet.IsDone()) throw std::runtime_error("bull nose fillet failed");
-            return fillet.Shape();
         }
-        throw std::runtime_error("bull nose sweep has no bottom edge");
+        if (!fillet.NbContours()) throw std::runtime_error("bull nose sweep has no bottom edge");
+        fillet.Build();
+        if (!fillet.IsDone()) throw std::runtime_error("bull nose fillet failed");
+        return fillet.Shape();
     });
 }
 

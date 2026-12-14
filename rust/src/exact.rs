@@ -290,7 +290,22 @@ fn cutter(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<Shape>> {
         if arc || (d[2].abs() > 1e-7 && d[0].hypot(d[1]) > 1e-7) {
             return Err("exact bull nose replay requires horizontal or axial segments".into());
         }
-        let body = closed_flat_sweep(a, b, r, h)?;
+        // Extrude one planar wire. Sewing independent sweep faces gives the
+        // fillet builder inconsistent tangents at the semicircle junctions.
+        let travel = d[0].hypot(d[1]);
+        let body = if travel < 1e-7 {
+            Shape::cylinder(r, h + d[2].abs(), if d[2] < 0.0 { b } else { a }, Z)?
+        } else {
+            let forward = mul([d[0], d[1], 0.0], r / travel);
+            let side = cross(Z, forward);
+            let perimeter = Shape::wire(&[
+                &Shape::line(sub(a, side), sub(b, side))?,
+                &Shape::arc3(sub(b, side), add(b, forward), add(b, side))?,
+                &Shape::line(add(b, side), add(a, side))?,
+                &Shape::arc3(add(a, side), sub(a, forward), sub(a, side))?,
+            ])?;
+            Shape::face(&perimeter)?.extrude(mul(Z, h))?
+        };
         let rounded = body.round_bottom(a[2].min(b[2]), num(&tool["corner_radius_mm"], "corner radius")?)?;
         // OCCT's fillet builder may wrap its solid in a compound. A compound
         // has no closed-shell flag. Validate the actual solid and its shells.
