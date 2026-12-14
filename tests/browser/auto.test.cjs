@@ -1,0 +1,40 @@
+'use strict';
+const h = require('./harness.cjs');
+const { expect } = h;
+h.run(async ({cleanup}) => {
+  const browser = await h.launch();
+  cleanup(() => browser.close());
+  const page = await h.newPage(browser, {viewport:{width:1460,height:960}});
+  page.setDefaultTimeout(15000);
+  await page.context().setOffline(true);
+  await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT,'dist/Open-JCAM-Setup.html'),'utf8'));
+  const button = name => page.getByRole('button',{name,exact:true});
+  await button('新增工件專案').click();
+  await page.getByLabel('工件專案名稱').fill('AUTO-test');
+  await page.getByLabel('專案機台').selectOption('virtual-xyz');
+  await button('建立並切換工件').click();
+  await button('開啟斜面板範例').click();
+  await button('自動加工').click();
+  const dialog=page.locator('.auto-machining');
+  const ready=async()=>{
+    await page.waitForFunction(()=>document.querySelector('.auto-machining .error') ||
+      !document.querySelector('.auto-machining .actions .primary').disabled,null,{timeout:90000});
+    h.assert(!(await dialog.locator('.error').count()),await dialog.innerText());
+    await expect(dialog.locator('.auto-rows button')).toHaveCount(3);
+  };
+  await ready();
+  await dialog.getByLabel('刀具模式',{exact:true}).selectOption('single');
+  await ready();
+  await dialog.getByLabel('全程刀具').selectOption('T1');
+  await ready();
+  await dialog.getByRole('button',{name:'取消'}).click();
+  expect(await page.evaluate('partDraft.operations.length')).toBe(0);
+  await button('自動加工').click();
+  await ready();
+  await button('套用 3 道工序').click();
+  await expect(page.locator('#status')).toContainText('已加入 3 道工序');
+  const part=JSON.parse(await h.download(page,()=>button('儲存工件專案').click()));
+  expect(part.operations.map(o=>o.tool)).toEqual(['T1','T3','T3']);
+  expect(part.operations.every(o=>o.source_sha256===part.cad.sha256)).toBe(true);
+  expect(page.errors).toEqual([]);
+});

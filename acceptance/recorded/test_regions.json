@@ -1,0 +1,2049 @@
+{
+ "basis": "Recorded from the native engine while tests/test_regions.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "MachiningRegions.test_cad_face_projection_hole_and_internal_seams#0",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/263cc0f692216a15.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/869d6110ab710367.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_cad_face_projection_hole_and_internal_seams#1",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/6e5ac7a5763a1447.json"
+   },
+   "error": "select the machining region again on the current STEP revision"
+  },
+  {
+   "id": "MachiningRegions.test_directed_line_and_invalid_sketches#2",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "left",
+       "points_mm": [
+        [
+         10,
+         0
+        ],
+        [
+         10,
+         10
+        ]
+       ]
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/839ae3c9fe261118.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_directed_line_and_invalid_sketches#3",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "right",
+       "points_mm": [
+        [
+         10,
+         0
+        ],
+        [
+         10,
+         10
+        ]
+       ]
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/8d47ba73b30f1a21.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_directed_line_and_invalid_sketches#4",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         10,
+         10
+        ],
+        [
+         0,
+         10
+        ],
+        [
+         10,
+         0
+        ]
+       ]
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "error": "self-intersecting polygon"
+  },
+  {
+   "id": "MachiningRegions.test_directed_line_and_invalid_sketches#5",
+   "command": "post",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         100,
+         0
+        ],
+        [
+         110,
+         0
+        ],
+        [
+         110,
+         8
+        ],
+        [
+         100,
+         8
+        ]
+       ]
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "error": "machining region contains no cutting strokes"
+  },
+  {
+   "id": "MachiningRegions.test_directed_line_and_invalid_sketches#6",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "xy_arc",
+       "parameters": {
+        "arc_center": [
+         0,
+         0
+        ],
+        "radius": 14,
+        "arc_start_deg": 0,
+        "sweep_deg": 270,
+        "depth": 4,
+        "down": 2,
+        "chord": 0.02,
+        "safe": 4,
+        "dia": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         100,
+         0
+        ],
+        [
+         110,
+         0
+        ],
+        [
+         110,
+         8
+        ],
+        [
+         100,
+         8
+        ]
+       ]
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "error": "machining region requires a supported fixed-axis milling operation"
+  },
+  {
+   "id": "MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap#7",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         2,
+         2
+        ],
+        [
+         28,
+         2
+        ],
+        [
+         28,
+         18
+        ],
+        [
+         2,
+         18
+        ]
+       ],
+       "clearance_mm": 0.5
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/166628cb73f7849e.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap#8",
+   "command": "post",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         2,
+         2
+        ],
+        [
+         28,
+         2
+        ],
+        [
+         28,
+         18
+        ],
+        [
+         2,
+         18
+        ]
+       ],
+       "clearance_mm": 0.5
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/fe38b00ede78cd38.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap#9",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "outside",
+       "points_mm": [
+        [
+         2,
+         2
+        ],
+        [
+         28,
+         2
+        ],
+        [
+         28,
+         18
+        ],
+        [
+         2,
+         18
+        ]
+       ],
+       "clearance_mm": 0.5
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/984aeb0382adcb63.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap#10",
+   "command": "post",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "outside",
+       "points_mm": [
+        [
+         2,
+         2
+        ],
+        [
+         28,
+         2
+        ],
+        [
+         28,
+         18
+        ],
+        [
+         2,
+         18
+        ]
+       ],
+       "clearance_mm": 0.5
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/15f8b62c9fe2807b.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap#11",
+   "command": "plan",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "face",
+       "parameters": {
+        "dia": 4,
+        "width": 20,
+        "length": 32,
+        "depth": 4,
+        "down": 2,
+        "step": 2,
+        "floor": 0,
+        "safe": 4
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      },
+      "machining_region": {
+       "source": "sketch",
+       "side": "inside",
+       "points_mm": [
+        [
+         2,
+         2
+        ],
+        [
+         28,
+         2
+        ],
+        [
+         28,
+         18
+        ],
+        [
+         2,
+         18
+        ]
+       ],
+       "clearance_mm": 0,
+       "tool_reference": "center"
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/3c085f5c3970f7bd.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_step_edge_loop_on_sloping_face_and_stock_transfer#12",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/43ba6e5c3ff02a1f.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/3f38b20287f6fc49.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "MachiningRegions.test_step_edge_loop_on_sloping_face_and_stock_transfer#13",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/ac892427c495f3bb.json"
+   },
+   "error": "open STEP boundary"
+  },
+  {
+   "id": "MachiningRegions.test_step_edge_loop_on_sloping_face_and_stock_transfer#14",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/9cf6849ce912a1a4.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/6939595474f143a0.fp.json"
+    }
+   ]
+  }
+ ]
+}

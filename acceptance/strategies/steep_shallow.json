@@ -1,0 +1,78 @@
+{
+ "basis": "Steep/shallow zoned ball finishing (SDD §12 G5) with zones set to contour: steep zones are cut along constant-Z contours of the ball tip surface from the top down, shallow zones along X rows, each zone widened by the overlap, and passes no farther apart than link_mm stay down along the surface. Workpiece: a 60 x 60 mm floor at Z-10 carrying a frustum centred at (30, 30) with a 20 mm base radius, 60 degree walls and a flat top at Z0 (96 wall facets), finished by a 6 mm ball with a 0.8 mm surface stepover, 45 degree split, 0.5 mm overlap and 5 mm links. Contours are dz = 0.8 sin 45 = 0.566 mm apart, so 0.653 mm along the 60 degree wall, and rows 0.8 cos 45 = 0.566 mm apart. A spacing s leaves a scallop of r - sqrt(r² - s²/4): 0.0134 mm on the flats, 0.0178 mm on the wall, and at most 0.0268 mm for the 0.8 mm stepover. The ball cannot reach the inside corner where wall meets floor: tangent to both, it stands 0.551 mm above the corner (the faceted cone gives slightly more). toolpath-report replays the plan on a Z-map with 0.5 mm of stock above the design, the stock a semi-finishing pass hands over; scallop is measured along the facet normal above the surface an ideal ball path would leave, separately inside the band one radius around the corner stock, which rest finishing with a smaller ball takes over.",
+ "cases": [
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {"$file": "acceptance/inputs/strategies/frustum.job.json"},
+   "expect": [
+    {"path": "/method", "equals": "mesh_steep_shallow"},
+    {"path": "/cut_direction", "equals": "planned"},
+    {"path": "/zones/level_step_mm", "near": 0.565685, "tol": 1e-6},
+    {"path": "/zones/row_step_mm", "near": 0.565685, "tol": 1e-6},
+    {"path": "/zones/levels", "min": 17, "max": 19},
+    {"path": "/zones/retracts", "max": 6}
+   ]
+  },
+  {
+   "id": "finish",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum.job.json"}, "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/max_scallop_mm", "max": 0.0268},
+    {"path": "/ball/corner_band_scallop_mm", "max": 0.0268},
+    {"path": "/ball/untouched_mm2", "equals": 0.0},
+    {"path": "/ball/unreachable_mm", "near": 0.551, "tol": 0.05},
+    {"path": "/moves/retract", "max": 6},
+    {"path": "/rapid_length_mm", "max": 150.0}
+   ],
+   "note": "Every pass and link is a chord lifted until the swept ball clears all facets, so the replay finds no cut into the design. The corner stock above 0.551 mm is what rest finishing receives."
+  },
+  {
+   "id": "finish-coarse",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum.job.json", "patch": [{"op": "set", "path": "/parameters/surface_step", "value": 1.2}]}, "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/max_scallop_mm", "max": 0.0606},
+    {"path": "/ball/corner_band_scallop_mm", "max": 0.0606},
+    {"path": "/moves/retract", "max": 12}
+   ],
+   "note": "At a 1.2 mm stepover the scallop bound is 3 - sqrt(9 - 0.36) = 0.0606 mm."
+  },
+  {
+   "id": "parallel-zones",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum.job.json", "patch": [
+    {"op": "set", "path": "/parameters/surface_step", "value": 1.2},
+    {"op": "remove", "path": "/parameters/zones"},
+    {"op": "remove", "path": "/parameters/overlap_mm"},
+    {"op": "remove", "path": "/parameters/link_mm"}
+   ]}, "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/max_scallop_mm", "min": 0.0606},
+    {"path": "/ball/corner_band_scallop_mm", "min": 0.3},
+    {"path": "/moves/retract", "min": 100}
+   ],
+   "note": "Without the options the earlier zoning is kept unchanged: Y passes on steep facets and X passes on shallow ones, each retracting. At the same stepover it leaves more than the bound on the wall, 0.3 mm in the corner band and retracts over a hundred times."
+  },
+  {
+   "id": "conventional",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum.job.json", "patch": [{"op": "set", "path": "/cut_direction", "value": "conventional"}]}, "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/max_scallop_mm", "max": 0.0268}
+   ],
+   "note": "Climb milling, the default, runs the wall contours clockwise around the frustum with the wall on the right; conventional runs them the other way."
+  },
+  {
+   "id": "step-over-diameter",
+   "command": "plan",
+   "input": {"$file": "acceptance/inputs/strategies/frustum.job.json", "patch": [{"op": "set", "path": "/parameters/surface_step", "value": 7}]},
+   "error": "mesh stepover exceeds cutter diameter"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "version": 1,
+ "post": "linuxcnc",
+ "feed_mm_min": 400,
+ "entry_feed_mm_min": 150,
+ "spindle_rpm": 6000,
+ "method": "helix_bore",
+ "parameters": {
+  "holes": [
+   [
+    20,
+    15
+   ]
+  ],
+  "hole_dia": 20,
+  "dia": 8,
+  "depth": 10,
+  "pitch": 1,
+  "chord": 0.005,
+  "safe": 5,
+  "lead": "arc",
+  "side": 0.2,
+  "pilot": 6
+ }
+}

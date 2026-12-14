@@ -28,7 +28,7 @@ function inventory() {
     else if (obj && typeof obj === "object")
       for (const [k,v] of Object.entries(obj)) {record(k);data(v);}
   }
-  for (const file of ["schemas/setup.schema.json","axiscam/methods.json","axiscam/materials.json","axiscam/capabilities.json"])
+  for (const file of ["schemas/setup.schema.json","data/methods.json","data/materials.json","data/capabilities.json"])
     data(JSON.parse(fs.readFileSync(path.join(root,file),"utf8")));
   return [...keys].sort();
 }

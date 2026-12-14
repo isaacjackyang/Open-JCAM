@@ -1,0 +1,158 @@
+{
+  "kind": "commissioning_record",
+  "version": 1,
+  "date": "2026-12-06",
+  "measured_by": "sample",
+  "profile": {
+    "kind": "machine_profile",
+    "version": 1,
+    "id": "sample-vmc",
+    "name": "範例立式銑床",
+    "architecture": "xyz",
+    "post": "fanuc",
+    "machine": {
+      "model": "xyz",
+      "park": [
+        0,
+        0,
+        40,
+        0,
+        0
+      ],
+      "pivot_mm": [
+        0,
+        0,
+        0
+      ],
+      "limits": [
+        [
+          -200,
+          200
+        ],
+        [
+          -200,
+          200
+        ],
+        [
+          -200,
+          200
+        ],
+        [
+          -720,
+          720
+        ],
+        [
+          -720,
+          720
+        ]
+      ],
+      "linear_rate": 2400,
+      "rotary_rate": 600,
+      "bodies": [
+        {
+          "id": "vise",
+          "frame": "table",
+          "min_mm": [
+            45,
+            0,
+            -15
+          ],
+          "max_mm": [
+            65,
+            25,
+            0
+          ]
+        }
+      ],
+      "collision_pairs": [
+        [
+          "holder",
+          "vise"
+        ]
+      ],
+      "macros": [],
+      "layout": "c_frame_table_xy",
+      "magazine_capacity": 6
+    },
+    "options": {},
+    "m_codes": []
+  },
+  "controller": {
+    "family": "fanuc",
+    "model": "0i-MF Plus",
+    "version": "sample"
+  },
+  "axes": [
+    {
+      "axis": "X",
+      "commanded": 10,
+      "observed": 10.002,
+      "tolerance": 0.01
+    },
+    {
+      "axis": "Y",
+      "commanded": 10,
+      "observed": 10.002,
+      "tolerance": 0.01
+    },
+    {
+      "axis": "Z",
+      "commanded": 10,
+      "observed": 10.002,
+      "tolerance": 0.01
+    }
+  ],
+  "travel": {
+    "X": [
+      -180,
+      190
+    ],
+    "Y": [
+      -150,
+      160
+    ],
+    "Z": [
+      -120,
+      60
+    ]
+  },
+  "zero_pose": [
+    {
+      "wcs": "G54",
+      "expected_mm": [
+        0,
+        0,
+        0
+      ],
+      "measured_mm": [
+        0.003,
+        -0.002,
+        0.001
+      ],
+      "tolerance_mm": 0.01
+    }
+  ],
+  "macros": [
+    {
+      "id": "air_blow",
+      "code": 120,
+      "input": -1,
+      "level": 1,
+      "timeout_s": 1,
+      "expected_s": 0.5
+    }
+  ],
+  "tool_offsets": [
+    {
+      "tool": "T1",
+      "offset": 1,
+      "gauge_length_mm": 100.0
+    },
+    {
+      "tool": "T2",
+      "offset": 2,
+      "gauge_length_mm": 105.25
+    }
+  ],
+  "runs": []
+}

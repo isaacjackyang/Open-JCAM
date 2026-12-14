@@ -1,0 +1,56 @@
+{
+ "basis": "Rest-corner cleanup taking over from steep/shallow finishing (SDD §12 G5). The frustum of steep_shallow.json is first finished by its 6 mm ball (replayed as the previous operation), then mesh_rest_corner with a 2 mm ball and the 6 mm ball as reference cleans the inside corner where the 60 degree wall meets the floor. A ball tangent to both faces sits r tan 30 out from the corner, so it leaves the corner point uncut to a height of r (1 - sqrt(1 - tan² 30)): 0.551 mm for the 6 mm ball and a third of that, 0.184 mm, for the 2 mm ball (the 96-facet cone gives slightly more). multi_pencil cuts X and Y passes through the rest zone and the pencil line along the corner; link_mm orders strokes by nearest end and joins those within 5 mm along the surface, each link lifted until the swept ball clears every facet. toolpath-report replays both operations on a Z-map carrying 0.5 mm of stock above the design and measures against the surface the 2 mm ball could leave.",
+ "cases": [
+  {
+   "id": "handover",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum-rest.job.json"}, "previous": [{"$file": "acceptance/inputs/strategies/frustum.job.json"}], "stock_mm": 0.5},
+   "expect": [
+    {"path": "/method", "equals": "mesh_rest_corner"},
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/unreachable_mm", "near": 0.184, "tol": 0.03},
+    {"path": "/ball/max_left_mm", "max": 0.25},
+    {"path": "/ball/corner_band_scallop_mm", "max": 0.05},
+    {"path": "/ball/max_scallop_mm", "max": 0.0268},
+    {"path": "/ball/untouched_mm2", "equals": 0.0},
+    {"path": "/moves/retract", "max": 10}
+   ],
+   "note": "Before cleanup the corner keeps all 0.5 mm of stock (the 6 mm ball cannot reach 0.55 mm into it); afterwards at most 0.25 mm is left, within 0.05 mm of what the 2 mm ball can reach."
+  },
+  {
+   "id": "before-cleanup",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum.job.json"}, "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/max_left_mm", "near": 0.5, "tol": 1e-6},
+    {"path": "/ball/unreachable_mm", "min": 0.5}
+   ]
+  },
+  {
+   "id": "pencil",
+   "command": "toolpath-report",
+   "input": {"project": {"$file": "acceptance/inputs/strategies/frustum-rest.job.json", "patch": [{"op": "set", "path": "/parameters/rest_mode", "value": "pencil"}, {"op": "set", "path": "/parameters/surface_step", "value": 0.3}]}, "previous": [{"$file": "acceptance/inputs/strategies/frustum.job.json"}], "stock_mm": 0.5},
+   "expect": [
+    {"path": "/ball/gouge_mm", "equals": 0.0},
+    {"path": "/ball/max_left_mm", "max": 0.36},
+    {"path": "/moves/retract", "max": 5}
+   ],
+   "note": "One pencil pass along the corner, linked round the frustum."
+  },
+  {
+   "id": "multi-unlinked",
+   "command": "plan",
+   "input": {"$file": "acceptance/inputs/strategies/frustum-rest.job.json", "patch": [{"op": "set", "path": "/parameters/rest_mode", "value": "multi"}, {"op": "set", "path": "/parameters/surface_step", "value": 0.3}, {"op": "remove", "path": "/parameters/link_mm"}]},
+   "expect": [
+    {"path": "/rest_passes", "min": 500}
+   ],
+   "note": "Without link_mm the earlier output is kept: every X and Y stroke through the ring retracts."
+  },
+  {
+   "id": "reference-not-larger",
+   "command": "plan",
+   "input": {"$file": "acceptance/inputs/strategies/frustum-rest.job.json", "patch": [{"op": "set", "path": "/parameters/previous_dia", "value": 2}]},
+   "error": "reference tool must be larger than the current tool"
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 // Edit an isolated record. References are updated together after project validation.
-function partForms(host, part, button, markDirty, machineBox) {
+function partForms(host, part, button, markDirty, machineBox, keys) {
   const roles = treeToolRoles;
   const specs = [
     {
@@ -24,6 +24,7 @@ function partForms(host, part, button, markDirty, machineBox) {
         ["holder_chamfer_mm", "刀柄前端導角軸向長度 mm", "number"],
         ["holder_chamfer_angle_deg", "導角與刀軸夾角 °", "number"],
         ["point_angle_deg", "刀尖角 °", "optionalNumber"],
+        ["corner_radius_mm", "刀角半徑 mm（圓鼻刀）", "optionalNumber"],
         ["remaining_min", "可用壽命 min", "optionalNumber"],
         ["sister_group", "姊妹刀群組", "optionalText"],
         ["offset", "刀長補正號", "optionalNumber"],
@@ -95,7 +96,7 @@ function partForms(host, part, button, markDirty, machineBox) {
       }),
     },
   ];
-  for (const spec of specs) {
+  for (const spec of specs.filter(s => !keys || keys.includes(s.key))) {
     const section = el("details");
     section.append(el("summary", spec.title),settingGuide(({tools:"holder",setups:"setup",macros:"mcode"})[spec.key]));
     (spec.key === "macros" ? machineBox : host).append(section);

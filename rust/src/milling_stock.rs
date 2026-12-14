@@ -220,7 +220,11 @@ fn sample(part: &Value, operations: &Value, trace: &Value, conservative: bool, d
     let mut events = Vec::new();
     let mut visits = 0usize;
     let mut samples = 0usize;
+    let moves = trace.as_array().unwrap().len();
     for (i, pair) in trace.as_array().unwrap().windows(2).enumerate() {
+        if i % 256 == 0 {
+            crate::methods::report_progress("stock", i as f64, moves as f64);
+        }
         let move_ = &pair[1];
         if num(&move_["nc_line"]) == 0. || !matches!(move_["kind"].as_str(), Some("entry" | "cut"))
         {
@@ -233,7 +237,6 @@ fn sample(part: &Value, operations: &Value, trace: &Value, conservative: bool, d
         }
         let radius = num(&tool["diameter_mm"]) / 2.;
         let flute = num(&tool[if role == "t_slot" { "head_thickness_mm" } else { "flute_mm" }]);
-        let corner = tool["corner_radius_mm"].as_f64().unwrap_or(0.);
         let tip_r = tool["tip_radius_mm"].as_f64().unwrap_or(0.);
         let half = tool["v_angle_deg"].as_f64().unwrap_or(90.).to_radians()/2.;
         let tangent = tip_r * half.cos();
@@ -246,6 +249,13 @@ fn sample(part: &Value, operations: &Value, trace: &Value, conservative: bool, d
         } else {
             0.
         };
+        // A bull-nose end mill is a flat end mill with a torus corner.
+        let corner = if matches!(role, "flat" | "bull") {
+            tool["corner_radius_mm"].as_f64().unwrap_or(0.)
+        } else {
+            0.
+        };
+        let core = radius - corner;
         let (origin, transform) = &frames[move_["op"].as_str().unwrap()];
         let a: [f64; 5] = std::array::from_fn(|k| num(&pair[0]["q"][k]));
         let b: [f64; 5] = std::array::from_fn(|k| num(&move_["q"][k]));
@@ -336,12 +346,22 @@ fn sample(part: &Value, operations: &Value, trace: &Value, conservative: bool, d
                                 continue;
                             }
                             let in_cylinder = radial <= inner * inner;
-                            if role == "ball" {
+                            if corner > 0. {
+                                let rho = radial.sqrt();
+                                let tube = corner - cell_radius;
+                                (tube > 0. && (rho - core).powi(2) + (h - corner).powi(2) <= tube * tube)
+                                    || (rho <= core - cell_radius && h - cell_radius >= 0.)
+                                    || (in_cylinder && h - cell_radius >= corner)
+                            } else if role == "ball" {
                                 radial + (h - radius).powi(2) <= inner * inner
                                     || (in_cylinder && h - cell_radius >= radius)
                             } else {
                                 in_cylinder && h - cell_radius >= slope * (radial.sqrt() + cell_radius)
                             }
+                        } else if corner > 0. {
+                            let rho = radial.sqrt();
+                            let (e, f) = ((rho - core).max(0.), (corner - h).max(0.));
+                            rho <= radius + 1e-9 && e * e + f * f <= corner * corner + 1e-9
                         } else {
                             radial + cap * cap <= radius * radius + 1e-9 && h + 1e-9 >= slope * radial.sqrt()
                         };
@@ -503,4 +523,49 @@ pub(crate) fn clip_rest(
         json!({"candidate_passes":candidate_passes,"retained_passes":output.len()/4});
     result["moves"] = json!(output);
     Ok(result)
+}
+
+/// Volume of a voxel stock snapshot and whether material remains at given points of its
+/// material frame (`{"stock", "points"}`), e.g. to check a section through a side slot.
+pub fn probe(input: &Value) -> Result<Value> {
+    let stock = &input["stock"];
+    if stock["kind"] != "milling_voxel_stock" {
+        return Err("stock-probe requires a milling voxel stock snapshot".into());
+    }
+    validate_snapshot(&json!({"milling_stock": stock, "machine": {"model": "xyz"}, "cad": stock.get("cad_sha256").map(|s| json!({"sha256": s, "exchange_placement": stock.get("exchange_placement")})).unwrap_or(Value::Null)}))?;
+    let lo = point(&stock["bounds_mm"][0]);
+    let hi = point(&stock["bounds_mm"][1]);
+    let size = dimensions(&stock["shape"]);
+    let pitch: Point = std::array::from_fn(|i| (hi[i] - lo[i]) / size[i] as f64);
+    let cell = pitch[0] * pitch[1] * pitch[2];
+    let total = size[0] * size[1] * size[2];
+    let intervals: Vec<(usize, usize)> = stock["occupied"]
+        .as_array()
+        .unwrap()
+        .chunks_exact(2)
+        .map(|p| (num(&p[0]) as usize, num(&p[1]) as usize))
+        .collect();
+    let cells: usize = intervals.iter().map(|(a, b)| b - a).sum();
+    let mut occupied = Vec::new();
+    for q in input["points"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let q = point(q);
+        let index: Option<[usize; 3]> = (0..3)
+            .map(|i| {
+                let k = ((q[i] - lo[i]) / pitch[i]).floor();
+                (k >= 0. && (k as usize) < size[i]).then_some(k as usize)
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|v| [v[0], v[1], v[2]]);
+        occupied.push(json!(index.is_some_and(|[x, y, z]| {
+            let i = (z * size[1] + y) * size[0] + x;
+            intervals.iter().any(|&(a, b)| a <= i && i < b)
+        })));
+    }
+    Ok(json!({
+        "pitch_mm": pitch,
+        "cells": cells,
+        "volume_mm3": cells as f64 * cell,
+        "removed_mm3": (total - cells) as f64 * cell,
+        "occupied": occupied,
+    }))
 }

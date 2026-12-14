@@ -108,7 +108,7 @@ function orientationPanel(content) {
     form,
     el(
       "p",
-      "前傾朝走刀軸正向，側傾朝曲面切平面內的左側。往返加工共用同一組方向。",
+      "前傾與側傾從曲面法向量起算；前傾方向可沿走刀軸正向（往返共用同一組方向）或跟隨每一刀的切削方向。",
     ),
   );
   form.id = "ac-orientation-form";
@@ -146,6 +146,19 @@ function orientationPanel(content) {
     l.append(i);
     grid.append(l);
   }
+  const leadLabel = el("label", "前傾方向"),
+    lead = el("select");
+  choices(
+    lead,
+    { scan: "沿走刀軸正向", travel: "跟隨切削方向" },
+    project.lead_reference ?? "scan",
+  );
+  lead.onchange = () => {
+    project.lead_reference = lead.value;
+    invalidate();
+  };
+  leadLabel.append(lead);
+  grid.append(leadLabel);
   const retractLabel = el("label", "退刀段模式"),
     retract = el("select");
   choices(

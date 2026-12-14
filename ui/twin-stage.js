@@ -125,9 +125,14 @@ export function twinStage(host, opts) {
     labels,
   } = opts;
 
-  let renderer;
+  let renderer, software = false;
   try {
-    renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
+    const probe = document.createElement("canvas").getContext("webgl2");
+    if (!probe) return null;
+    const info = probe.getExtension("WEBGL_debug_renderer_info");
+    software = !!info && /swiftshader|llvmpipe|software|microsoft basic render/i.test(probe.getParameter(info.UNMASKED_RENDERER_WEBGL));
+    probe.getExtension("WEBGL_lose_context")?.loseContext();
+    renderer = new T.WebGLRenderer({ antialias: !software, alpha: false });
   } catch {
     return null;
   }
@@ -789,6 +794,16 @@ export function twinStage(host, opts) {
   renderFrame();
 
   const api = () => ({ yaw, alt, roll, zoom, preset: preset.value });
+  // Keep machining and stock resolution intact. Only reduce the animated
+  // framebuffer on CPU renderers and restore full detail when playback stops.
+  api.setPlaying = playing => {
+    if (!software || disposed) return;
+    const ratio = playing ? 0.65 : Math.min(devicePixelRatio, 2);
+    if (renderer.getPixelRatio() !== ratio) {
+      renderer.setPixelRatio(ratio);
+      if (!playing) renderFrame();
+    }
+  };
   api.setState = state => {
     // Workpiece transform
     if (state.workMatrix) {

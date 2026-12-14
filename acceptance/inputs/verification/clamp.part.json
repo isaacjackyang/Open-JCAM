@@ -1,0 +1,150 @@
+{
+ "kind": "part",
+ "version": 1,
+ "name": "A04 clamp between holes",
+ "setups": [
+  {
+   "id": "top",
+   "wcs": 54,
+   "origin_mm": [
+    0,
+    0,
+    0
+   ],
+   "model_origin_mm": [
+    0,
+    0,
+    0
+   ],
+   "model_axes": [
+    [
+     1,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     1
+    ]
+   ],
+   "escape": "Z"
+  }
+ ],
+ "tools": [
+  {
+   "id": "T1",
+   "slot": 1,
+   "role": "drill",
+   "diameter_mm": 4,
+   "flute_mm": 8,
+   "stickout_mm": 18,
+   "holder_diameter_mm": 16,
+   "holder_length_mm": 25
+  }
+ ],
+ "operations": [
+  {
+   "id": "drill",
+   "tool": "T1",
+   "setup": "top",
+   "job": {
+    "version": 1,
+    "method": "drill",
+    "parameters": {
+     "holes": [
+      [
+       10,
+       10
+      ],
+      [
+       50,
+       10
+      ]
+     ],
+     "depth": 6,
+     "safe": 3,
+     "dia": 4,
+     "angle": 118
+    },
+    "post": "linuxcnc",
+    "feed_mm_min": 200,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 3000
+   }
+  }
+ ],
+ "machine": {
+  "model": "xyz",
+  "park": [
+   0,
+   0,
+   60,
+   0,
+   0
+  ],
+  "pivot_mm": [
+   0,
+   0,
+   0
+  ],
+  "limits": [
+   [
+    -200,
+    200
+   ],
+   [
+    -200,
+    200
+   ],
+   [
+    -200,
+    200
+   ],
+   [
+    -720,
+    720
+   ],
+   [
+    -720,
+    720
+   ]
+  ],
+  "linear_rate": 2400,
+  "rotary_rate": 600,
+  "bodies": [
+   {
+    "id": "clamp",
+    "frame": "table",
+    "min_mm": [
+     25,
+     0,
+     0
+    ],
+    "max_mm": [
+     35,
+     20,
+     25
+    ]
+   }
+  ],
+  "collision_pairs": [
+   [
+    "holder",
+    "clamp"
+   ],
+   [
+    "shank",
+    "clamp"
+   ]
+  ],
+  "layout": "c_frame_table_xy",
+  "near_mm": 2,
+  "macros": []
+ }
+}

@@ -1,0 +1,94 @@
+{
+ "basis": "Ramp entry and stay-down links for level roughing (SDD §12 G5): the eight level-roughing methods take ramp_deg (ramp entry angle) and link_mm (longest stay-down link). Defaults of 90 and 0 keep the plain plan. Figures come from toolpath-report, which replays the plan on a Z-map of the stock with a flat end mill against the target raised by the floor allowance and dilated by the side allowance. Height grid: 8 x 6 cells of 5 mm at -4 with a 10 x 10 mm boss at -1, 4 mm cutter, 2 mm step and depth of cut, 0.3 mm side and 0.2 mm floor stock; analytic removal 1200 x 3.8 - (100 + 4 x 10 x 0.3 + 0.09 pi) x 3 = 4223.15 mm³. Pocket: 40 x 30 x 5 mm with a 10 x 10 mm island, 6 mm cutter, 3 mm step, 2.5 mm depth of cut, 0.3 mm side and 0.2 mm floor stock; analytic removal (39.4 x 29.4 - 112.283) x 4.8 = 5021.2 mm³, of which the four pocket corners hold at least 4 x 9 (1 - pi/4) x 4.8 = 37.1 mm³ the cutter cannot reach. Volumes are counted on the replay grid (0.25 mm and 0.1 mm), so a band of half a grid step along the walls is allowed for.",
+ "cases": [
+  {
+   "id": "grid-ramp-link",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/height-grid-boss.job.json"},
+   "expect": [
+    {"path": "/method", "equals": "zrough"},
+    {"path": "/max_descent_deg", "max": 3.000001},
+    {"path": "/stock/vertical_plunge_mm", "equals": 0.0},
+    {"path": "/stock/gouge_mm", "equals": 0.0},
+    {"path": "/stock/to_remove_mm3", "near": 4223.15, "tol": 30.0},
+    {"path": "/stock/left_mm3", "max": 125.0},
+    {"path": "/moves/retract", "max": 19},
+    {"path": "/rapid_length_mm", "max": 400.0}
+   ],
+   "note": "Every descent into stock is a ramp at the set 3 degrees. Remnants lie in the band between the last row and the boss, where the fixed row spacing stops short of the side allowance; that band is the rest-roughing handover below."
+  },
+  {
+   "id": "grid-plain",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/height-grid-boss.job.json", "patch": [{"op": "set", "path": "/parameters/ramp_deg", "value": 90}, {"op": "set", "path": "/parameters/link_mm", "value": 0}]},
+   "expect": [
+    {"path": "/max_descent_deg", "near": 90.0, "tol": 1e-9},
+    {"path": "/stock/vertical_plunge_mm", "near": 1.8, "tol": 1e-9},
+    {"path": "/stock/gouge_mm", "equals": 0.0},
+    {"path": "/moves/retract", "equals": 58},
+    {"path": "/stock/left_mm3", "max": 125.0}
+   ],
+   "note": "The plain plan retracts after every pass and plunges straight down into the stock left by the level above."
+  },
+  {
+   "id": "grid-rest-handover",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/height-grid-boss.job.json", "patch": [
+    {"op": "set", "path": "/method", "value": "rest_rough"},
+    {"op": "set", "path": "/parameters/dia", "value": 2},
+    {"op": "set", "path": "/parameters/step", "value": 1},
+    {"op": "set", "path": "/parameters/stock_grid", "value": {"$run": {"command": "simulate", "input": {"$file": "acceptance/inputs/strategies/height-grid-boss.job.json"}, "pointer": "/stock_grid"}}}
+   ]},
+   "expect": [
+    {"path": "/method", "equals": "rest_rough"},
+    {"path": "/max_descent_deg", "max": 3.000001},
+    {"path": "/stock/vertical_plunge_mm", "equals": 0.0},
+    {"path": "/stock/gouge_mm", "equals": 0.0},
+    {"path": "/stock/left_mm3", "max": 60.0}
+   ],
+   "note": "A 2 mm cutter starts from the certified stock grid the 4 mm roughing leaves and halves what is left, still ramping into stock."
+  },
+  {
+   "id": "pocket-ramp-link",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/pocket-island.job.json"},
+   "expect": [
+    {"path": "/method", "equals": "pocket"},
+    {"path": "/max_descent_deg", "max": 3.000001},
+    {"path": "/stock/vertical_plunge_mm", "equals": 0.0},
+    {"path": "/stock/gouge_mm", "equals": 0.0},
+    {"path": "/stock/to_remove_mm3", "near": 5021.2, "tol": 25.0},
+    {"path": "/stock/left_mm3", "min": 30.0, "max": 120.0},
+    {"path": "/moves/retract", "max": 12}
+   ],
+   "note": "What is left sits in the four pocket corners and in the bands between the raster rows and the island."
+  },
+  {
+   "id": "pocket-plain",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/pocket-island.job.json", "patch": [{"op": "set", "path": "/parameters/ramp_deg", "value": 90}, {"op": "set", "path": "/parameters/link_mm", "value": 0}]},
+   "expect": [
+    {"path": "/stock/vertical_plunge_mm", "near": 2.5, "tol": 1e-9},
+    {"path": "/stock/gouge_mm", "equals": 0.0},
+    {"path": "/moves/retract", "equals": 28}
+   ]
+  },
+  {
+   "id": "pocket-climb",
+   "command": "toolpath-report",
+   "input": {"$file": "acceptance/inputs/strategies/pocket-island.job.json", "patch": [{"op": "set", "path": "/cut_direction", "value": "climb"}]},
+   "expect": [
+    {"path": "/max_descent_deg", "max": 3.000001},
+    {"path": "/stock/vertical_plunge_mm", "equals": 0.0},
+    {"path": "/stock/gouge_mm", "equals": 0.0}
+   ],
+   "note": "A set cutting direction keeps every row one way, so rows are not linked, but each still ramps in."
+  },
+  {
+   "id": "ramp-angle-range",
+   "command": "plan",
+   "input": {"$file": "acceptance/inputs/strategies/pocket-island.job.json", "patch": [{"op": "set", "path": "/parameters/ramp_deg", "value": 0}]},
+   "error": ""
+  }
+ ]
+}

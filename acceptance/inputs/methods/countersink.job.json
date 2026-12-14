@@ -1,0 +1,1 @@
+{"version": 1, "method": "countersink", "parameters": {"holes": [[0, 0], [15, 0]], "hole_dia": 10, "pilot": 6, "angle": 90, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

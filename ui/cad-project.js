@@ -8,12 +8,49 @@ const cadModes = {
   surface_equidistant: "faces",
   mesh_scallop: "faces",
   native_ball_uv: "faces",
+  face: "faces",
   engrave: "edge",
+  chamfer: "boundary_edges",
+  deburr: "boundary_edges",
   poly_profile: "boundary_edges",
   poly_pocket: "boundary_edges",
+  spot: "hole_edges",
   drill: "hole_edges",
   peck: "hole_edges",
+  chip_break: "hole_edges",
+  ream: "hole_edges",
+  bore: "hole_edges",
+  counterbore: "hole_edges",
+  enlarge: "hole_edges",
+  countersink: "hole_edges",
+  helix_bore: "hole_edges",
+  thread_mill: "hole_edges",
+  tap: "hole_edges",
 };
+// Methods whose tool diameter equals the picked hole: the drill cuts the hole itself.
+const cadDrillSized = new Set(["drill", "peck", "chip_break"]);
+// Methods whose finished diameter comes from the picked hole opening.
+const cadOpeningSized = new Set(["ream", "bore", "counterbore", "enlarge", "countersink", "helix_bore"]);
+// Parameters the engine recomputes from the picked geometry.
+function cadDerivedField(key, k) {
+  return (key === "face" && (k === "length" || k === "width" || k === "depth")) ||
+    (cadOpeningSized.has(key) && k === "hole_dia");
+}
+function cadHint(key, mode) {
+  if (key === "native_ball_uv") return "原生五軸精修一次可選取一個面。";
+  if (key === "face") return "點選要銑平的水平面，可複選。面銑範圍取選面的 XY 外框，深度量到選面高度，裝夾 Z0 須在毛坯頂面。";
+  if (key === "chamfer" || key === "deburr") return "依序點選位於裝夾 Z0 的相連稜邊，可為開放或封閉邊鏈。";
+  if (mode === "hole_edges") return cadOpeningSized.has(key)
+    ? "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位，完成孔徑取自所選圓邊；多個孔須同徑。"
+    : cadDrillSized.has(key)
+      ? "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。鑽頭直徑須與圓孔相同，鑽深由工序指定。"
+      : "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑、孔徑與深度由工序指定。";
+  return ({
+    faces: "在中央 3D 視圖點選要加工的面，可複選。",
+    edge: "在中央 3D 視圖點選一條加工邊。",
+    boundary_edges: "依序點選構成外框的邊；口袋可再新增島邊界。",
+  })[mode];
+}
 let cadDeflection = 0.05, cadStlUnit = "mm";
 let cadModel = null,
   cadRevision = 0;
@@ -158,9 +195,30 @@ function prepareCadJob(cad, s, key, job, ids, setOrigin) {
     p.seed_edges = [seed];
   }
   if (p.poly_islands) p.poly_islands = [];
+  if (key === "face") {
+    const a = [Infinity, Infinity], b = [-Infinity, -Infinity];
+    let level = null;
+    for (const t of patch)
+      for (const v of t) {
+        const q = local(v);
+        level ??= q[2];
+        if (Math.abs(q[2] - level) > 1e-4) throw Error("面銑只能選取垂直於裝夾 Z 軸的平面。");
+        for (let i = 0; i < 2; i++) { a[i] = Math.min(a[i], q[i]); b[i] = Math.max(b[i], q[i]); }
+      }
+    if (!(level < -1e-6)) throw Error("所選平面位於裝夾 Z0。請將裝夾 Z0 設在毛坯頂面，面銑會向下銑到選面。");
+    p.length = b[0] - a[0];
+    p.width = b[1] - a[1];
+    p.depth = -level;
+  }
   if (mode === "hole_edges") {
     const circle = cad.edges.find((e) => e.id === ids[0]).circle;
-    if (circle) p.dia = 2 * circle.radius_mm;
+    if (circle && cadDrillSized.has(key)) p.dia = 2 * circle.radius_mm;
+    if (circle && cadOpeningSized.has(key)) {
+      p.hole_dia = 2 * circle.radius_mm;
+      // Keep an editable pilot smaller than the picked opening.
+      if (p.pilot !== undefined && p.pilot >= p.hole_dia)
+        p.pilot = +(p.hole_dia * ({ream: 0.97, bore: 0.9, enlarge: 0.9}[key] ?? 0.5)).toFixed(3);
+    }
   }
 }
 function canPrepareNativeFace(cad) {
@@ -226,7 +284,7 @@ async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = f
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && part.machine.model === "xyzac") request.machine_travel = nativeMachineTravel(part.machine, setup);
   if (Array.isArray(p.native_source.fixture_bounds_mm)) request.fixture_bounds_mm = nativeSceneBounds(part,setup);
-  const response = await fetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)});
+  const response = await streamFetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)}, "準備原生面刀路");
   const result = await response.json();
   if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
@@ -245,20 +303,26 @@ async function refreshNativeMachineTravel(part, fixturesOnly = false) {
     }
   }
 }
-// STL topology is built by the local workbench or the Rust core
+// STL topology is built by the native engine (local workbench) or the same Rust code
 // (WebAssembly in the offline page); the page only transfers the file bytes.
 async function stlCad(file, unit) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) {
-    const res = await fetch("/stl", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Unit": unit, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file});
+    const res = await streamFetch("/stl", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Unit": unit, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file}, "匯入 STL");
     const imported = await res.json();
     if (!res.ok) throw Error(imported.error || "STL 匯入失敗");
     return imported;
   }
+  if (file.size > 20e6) throw Error(uiText("此 STL 超過離線頁的 20 MB 上限。大型 STL（數百 MB 至數 GB）請用桌面工作台 START_UI.cmd（或 open-jcam serve） 開啟，由原生引擎匯入與加工。"));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
+  try {
+    return await nativeCall("import-stl", {stl_base64: btoa(binary), source: file.name, unit});
+  } catch (e) {
+    if (/exceeds \d+ facets/.test(e.message)) throw Error(uiText("此 STL 超過離線頁的 20000 面上限。大型 STL 請用桌面工作台 START_UI.cmd（或 open-jcam serve） 開啟，由原生引擎匯入與加工。"));
+    throw e;
+  }
 }
 // The CAD view draws this setup's work coordinate system at its true position.
 let cadActiveSetup = null;
@@ -285,18 +349,33 @@ function cadRevisionButton(host,cad,revision){
     finally{replace.disabled=false;}
   });
 }
+// Methods listed under their family (2.5D, holes, roughing, surfaces, multi-axis, turning).
+function groupedMethodChoices(select, keys, current) {
+  select.replaceChildren();
+  const groups = new Map();
+  for (const k of keys) {
+    const spec = CAM_METHODS.methods[k];
+    if (!groups.has(spec.family)) {
+      const g = document.createElement("optgroup");
+      g.label = CAM_METHODS.families[spec.family - 1] ?? "";
+      groups.set(spec.family, g);
+      select.append(g);
+    }
+    const o = el("option", spec.label);
+    o.value = k;
+    groups.get(spec.family).append(o);
+  }
+  select.value = keys.includes(current) ? current : keys[0];
+}
 function cadWorkspace(host) {
+  // Viewport commands sit on top of the viewport column; the page itself does not scroll.
   const toolbarMain=el("div",undefined,"row cad-actions");
-  host.append(toolbarMain);
   const managed=!!partDraft.tool_library_name;
   const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
-  noModel.onclick=()=>{try{if(managed){switchProjectStage("operations");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
+  noModel.onclick=()=>{try{if(managed){switchProjectStage("setup");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
   const stl=el("label","STL 單位"),unit=el("select");choices(unit,{mm:"毫米",inch:"英吋"},cadStlUnit);unit.setAttribute("aria-label","STL 長度單位");unit.onchange=()=>{cadStlUnit=unit.value;};stl.append(unit);stl.className="stl-unit";
-  const library=el("button","工法庫");library.onclick=()=>isLathe(partDraft.machine.model)?openMethod("turn_face"):gotoPage(10);
-  const manage=el("button",managed?"管理機台設定檔":preferredMachine()?.name || "選擇加工機台");
-  manage.onclick=()=>gotoPage(13);
   const layout=el("div",undefined,"cad-layout"), stage=el("section",undefined,"cad-stage"), inspector=el("section",undefined,"cad-inspector");
-  host.append(layout);layout.append(stage,inspector);host=inspector;
+  host.append(layout);layout.append(stage,inspector);stage.append(toolbarMain);host=inspector;
   const switcher=projectButton(toolbarMain,sceneMode?"返回加工幾何":"場景物件與治具",()=>{sceneMode=!sceneMode;render();});
   switcher.setAttribute("aria-pressed",String(sceneMode));
   cadActiveSetup=null;
@@ -330,16 +409,19 @@ function cadWorkspace(host) {
   };
   drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
   const turning=isLathe(partDraft.machine.model);
-  toolbarMain.append(drop);
-  if(!turning){
-    toolbarMain.append(noModel);
-    projectButton(toolbarMain,"車床工作區",()=>newProjectDialog(toolbarMain,"xz"));
-  }else projectButton(toolbarMain,"車削設定",()=>switchProjectStage("cad"));
-  toolbarMain.append(library,manage);
-  if(treeItem){toolpathEditor(stage,inspector,treeItem);return;}
+  if(!turning)projectButton(toolbarMain,"車床工作區",()=>newProjectDialog(toolbarMain,"xz"));
+  toolbarMain.append(noModel,drop);
+  // Simulation keeps only the viewport tabs and its own commands; without a model, start from stock.
+  noModel.hidden=!!cadModel;
+  if(cadTwinMode&&!sceneMode)for(const b of toolbarMain.children)b.hidden=true;
+  if(treeItem){toolpathEditor(stage,inspector,treeItem);if(projectGuide)inspector.append(projectGuide);return;}
   if(cadTwinMode){
-    layout.classList.add("twin-layout");
-    twinPanel(stage,inspector);stageTabs(stage);
+    inspector.append(el("h2","數位雙生模擬"),el("p","在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。","editor-hint"));
+    twinPanel(stage);stageTabs(stage);
+    const next=el("div",undefined,"stage-next-row");inspector.append(next);
+    projectButton(next,"毛坯去料與清角檢查",()=>switchProjectStage("stock"));
+    projectButton(next,"下一步：輸出 NC",()=>switchProjectStage("nc")).className="primary";
+    if(projectGuide)inspector.append(projectGuide);
     return;
   }
   stageTabs(stage);
@@ -358,7 +440,7 @@ function cadWorkspace(host) {
     tolLabel = el("label", "曲面離散弦差 mm");
   tolerance.type = "number";
   tolerance.step = "any";
-  tolerance.min = 0.000001;
+  tolerance.min = 0.001;
   tolerance.max = 1000;
   tolerance.required = true;
   tolerance.value = cadDeflection;
@@ -385,14 +467,17 @@ function cadWorkspace(host) {
     host.append(
       el(
         "p",
-        "直接讀取 STEP 與 IGES 需以 START_UI.cmd / open-jcam workbench 啟動本機工作台。此頁也可開啟已準備的 .cad.json。",
+        "直接讀取 STEP 與 IGES 需以 START_UI.cmd（或 open-jcam serve） 啟動本機工作台。此頁也可開啟已準備的 .cad.json。",
       ),
     );
   const cad = cadModel;
   if (!cad) {
     const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);if(managed){partDraft.cad=cadModel;partTicket++;}cadRevision++;render();};
-    stage.append(el("p","開啟模型以選取加工面或邊。"),sample);
-    if(managed)projectButton(stage,"從工法庫建立工序",()=>openMethod(isLathe(partDraft.machine.model)?"turn_face":"slot"));
+    const empty=el("div",undefined,"stage-empty");stage.append(empty);
+    const open=el("button","開啟 STEP / IGES / STL 檔","primary");open.onclick=()=>file.click();
+    empty.append(el("p","開啟模型以選取加工面或邊，或拖入 .step、.igs、.stl。"),open,sample);
+    if(managed)projectButton(empty,"從工法庫建立工序",()=>openMethod(isLathe(partDraft.machine.model)?"turn_face":"slot"));
+    if(projectGuide)inspector.append(projectGuide);
     return;
   }
   host.append(
@@ -423,15 +508,17 @@ function cadWorkspace(host) {
       : { new: "新建銑削零件" },
     managed?"append":matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
   );
-  choices(
+  groupedMethodChoices(
     method,
-    Object.fromEntries(
-      Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac"))
-        .map((k) => [k, CAM_METHODS.methods[k].label]),
-    ),
+    Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac")),
     cadSelections.get(cad)?.method ?? "mesh_radial",
   );
-  const machineSummary=el("p");
+  // The machine the operation is planned for: the default profile for a new part, else the
+  // project's own; the name opens where it is changed.
+  const machineSummary=el("p",undefined,"machine-line"),machineName=el("button",undefined,"machine-pick"),machinePost=el("span");
+  machineName.title="選擇加工機台";
+  machineName.onclick=()=>target.value==="new"?gotoPage(13):switchProjectStage("setup");
+  machineSummary.append(el("span","工序機台"),machineName,machinePost);
   if(!managed)label("工序目的地", target);
   toolbar.append(machineSummary);
   label((cad.kind === "iges_topology" ? "IGES" : "STEP") + " 加工工法", method);
@@ -469,6 +556,9 @@ function cadWorkspace(host) {
     create = el("button", "從選取幾何建立工序", "primary");
   const progressHost = el("div");
   stage.append(uiVerbatim(el("h2",cad.source)),pick);host.append(create,progressHost,status);
+  if (partDraft.machine.model !== "xyzc")
+    cadFeaturePanel(host, cad, {fresh: () => target.value === "new", setup: () => setup.value, managed});
+  if(projectGuide)host.append(projectGuide);
   status.setAttribute("role", "status");
   let ids = [],
     rings = [],
@@ -481,7 +571,7 @@ function cadWorkspace(host) {
     const p=preferredMachine();
     const post=target.value==="new" ? p?.post ?? "linuxcnc" : projectPost(partDraft);
     const model=target.value==="new" ? p?.name ?? machines.xyz.name : partDraft.machine_profile_name ?? partDraft.machine.model.toUpperCase();
-    machineSummary.textContent="工序機台 · "+model+" · "+posts[post];
+    machineName.textContent=model;machinePost.textContent=uiText(posts[post]);
   }
   showMachine();
   function ready() {
@@ -522,7 +612,7 @@ function cadWorkspace(host) {
       rememberPicks();
     });
     depth.disabled =
-      !CAM_METHODS.methods[method.value].fields.includes("depth");
+      !CAM_METHODS.methods[method.value].fields.includes("depth") || method.value === "face";
     depth.parentElement.hidden = depth.disabled;
     search.disabled = method.value !== "native_ball_uv";
     search.parentElement.hidden = search.disabled;
@@ -594,13 +684,8 @@ function cadWorkspace(host) {
       status.textContent = "";
     }, camera, matching?(partDraft.scene_objects??[]).map(sceneFace):[]);
     cadCameras.set(cad,readCamera);
-    if (mode === "hole_edges")
-      pick.append(
-        el(
-          "p",
-          "選擇裝夾 XY 平面上的完整圓邊，以圓心設定孔位。刀徑與鑽深由工序指定。",
-        ),
-      );
+    if (mode === "hole_edges" || key === "face" || key === "chamfer" || key === "deburr")
+      pick.append(el("p", cadHint(key, mode)));
   }
   method.onchange = () => configure();
   target.onchange = () => {showMachine();setup.disabled=target.value==="new";configureTool();epoch++;rememberPicks();create.disabled=!ready();};
@@ -627,7 +712,7 @@ function cadWorkspace(host) {
       job.post=fresh?(preferredMachine()?.post??job.post):projectPost(part);
       if (!depth.disabled) p.depth = Number(depth.value);
       prepareCadJob(cad, s, key, job, ids, fresh || (!part.operations.length && (!managed || locate.value==="geometry")));
-      const holeDia=mode==="hole_edges"?p.dia:undefined;
+      const holeDia=mode==="hole_edges" && cadDrillSized.has(key)?p.dia:undefined;
       const op={setup:s.id,job};
       const tool=assignToolChoice(part,op,choice);
       if(holeDia!==undefined && Math.abs(holeDia-tool.diameter_mm)>1e-6)throw Error("請選擇與圓孔直徑相符的鑽刀。");
@@ -642,7 +727,8 @@ function cadWorkspace(host) {
       while (part.operations.some((op) => op.id === "OP" + n)) n++;
       op.id="OP"+n;
       bindCad(op, mode, ids, cad);
-      if (key === "mesh_rough") op.limit_to_faces = true;
+      // On a large cached STL the unselected faces are check surfaces for finishing too.
+      if (key === "mesh_rough" || (cad.mesh && key.startsWith("mesh_"))) op.limit_to_faces = true;
       if (rings.length) op.island_edges = structuredClone(rings);
       part.operations.push(op);
       status.textContent = "";
@@ -653,7 +739,7 @@ function cadWorkspace(host) {
       if (create.isConnected && revision === cadRevision && version === epoch) {
         if(fresh){
           if(!replaceWorkpiece(part,"operations",undefined,false))return;
-        }else openPart(part, part.operations.length - 1);
+        }else openPart(part, part.operations.length - 1, "cad", {kind:"op",index:part.operations.length-1});
         cadSelections.delete(cad);
         note(
           "已從 " +

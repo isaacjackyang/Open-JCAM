@@ -25,6 +25,7 @@ pub const COMMANDS: &[&str] = &[
     "post",
     "replay-nc",
     "exact-stock",
+    "toolpath-report",
 ];
 const REQUEST_KIND: &str = "open-jcam-job-request";
 const RESULT_KIND: &str = "open-jcam-job-result";

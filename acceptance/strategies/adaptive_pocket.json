@@ -1,0 +1,74 @@
+{
+ "basis": "Native adaptive clearing (SDD §12 G5) of a 40 x 30 mm rectangle with a 10 x 10 mm island, 6 mm cutter, 1.5 mm radial step and 0.2 mm side stock. Analytic: removable area 39.6 x 29.6 - (10.4^2 - 0.04(4 - pi)) = 1064.034 mm²; the four pocket corners hold 4 x 9(1 - pi/4) = 7.726 mm² the cutter cannot reach, leaving 1056.308 mm². A straight cut at the radial step has a contact angle of acos(1 - 1.5/3) = 60 degrees. Reported areas come from the replay grid (0.05 mm), so a band of half a grid step along the 180 mm of walls (about 4.5 mm²) is counted on either side.",
+ "cases": [
+  {
+   "id": "prepare",
+   "command": "prepare-adaptive",
+   "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json"},
+   "expect": [
+    {"path": "/project/method", "equals": "adaptive_pocket"},
+    {"path": "/project/parameters/prepared/diameter", "equals": 6.0},
+    {"path": "/project/parameters/depth", "equals": 3.0},
+    {"path": "/report/regions", "equals": 1},
+    {"path": "/report/straight_cut_engagement_deg", "near": 60.0, "tol": 1e-9},
+    {"path": "/report/removable_area_mm2", "near": 1064.034, "tol": 4.5},
+    {"path": "/report/unreachable_area_mm2", "near": 7.726, "tol": 4.5},
+    {"path": "/report/cleared_area_mm2", "min": 1051.8, "max": 1056.308},
+    {"path": "/report/uncleared_area_mm2", "max": 0.05},
+    {"path": "/report/min_wall_stock_mm", "min": 0.2},
+    {"path": "/report/max_plunge_area_mm2", "max": 0.05},
+    {"path": "/report/max_engagement_deg", "max": 90.0},
+    {"path": "/report/path_length_mm", "max": 2600.0}
+   ],
+   "note": "Engagement is bounded at 90 degrees rather than the straight-cut value: clearing passes keep within 1.25 times that value, and the closing wall pass meets the corner remnants. The path length bound guards against regressions to short, unlinked passes."
+  },
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {"$run": {"command": "prepare-adaptive", "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json"}, "pointer": "/project"}},
+   "expect": [
+    {"path": "/method", "equals": "adaptive_pocket"},
+    {"path": "/moves", "len_min": 100}
+   ]
+  },
+  {
+   "id": "post-verify",
+   "command": "verify",
+   "input": {
+    "project": {"$run": {"command": "prepare-adaptive", "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json"}, "pointer": "/project"}},
+    "nc": {"$run": {
+     "command": "post",
+     "input": {"$run": {"command": "prepare-adaptive", "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json"}, "pointer": "/project"}},
+     "pointer": "/nc"
+    }}
+   },
+   "expect": [{"path": "/verification", "exists": true}]
+  },
+  {
+   "id": "check-adaptive2d",
+   "command": "prepare-adaptive",
+   "input": {
+    "$file": "examples/adaptive-source.json",
+    "patch": [{"op": "set", "path": "/project", "value": {"$file": "legacy/examples/adaptive-pocket.adaptive2d.method.json"}}]
+   },
+   "expect": [
+    {"path": "/report/runs", "equals": 108},
+    {"path": "/report/uncleared_area_mm2", "max": 0.05},
+    {"path": "/report/min_wall_stock_mm", "max": 0.145}
+   ],
+   "note": "Paths given with the source are checked, not replanned: the archived FreeCAD Adaptive2d paths clear the example but cut 8 µm into its 0.15 mm side stock."
+  },
+  {
+   "id": "island-outside",
+   "command": "prepare-adaptive",
+   "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json", "patch": [{"op": "set", "path": "/islands", "value": [[[35, 5], [45, 5], [45, 8]]]}]},
+   "error": ""
+  },
+  {
+   "id": "step-too-large",
+   "command": "prepare-adaptive",
+   "input": {"$file": "acceptance/inputs/strategies/adaptive-rect.source.json", "patch": [{"op": "set", "path": "/radial_step_mm", "value": 6}]},
+   "error": "invalid cutter, radial step or tolerance"
+  }
+ ]
+}

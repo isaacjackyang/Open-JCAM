@@ -1,0 +1,29 @@
+{
+ "version": 1,
+ "post": "linuxcnc",
+ "feed_mm_min": 600,
+ "entry_feed_mm_min": 150,
+ "spindle_rpm": 8000,
+ "method": "pocket",
+ "parameters": {
+  "dia": 6,
+  "width": 30,
+  "length": 40,
+  "depth": 5,
+  "down": 2.5,
+  "step": 3,
+  "side": 0.3,
+  "floor": 0.2,
+  "safe": 4,
+  "islands": [
+   [
+    15,
+    10,
+    25,
+    20
+   ]
+  ],
+  "ramp_deg": 3,
+  "link_mm": 10
+ }
+}

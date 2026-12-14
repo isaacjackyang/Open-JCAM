@@ -1,0 +1,26 @@
+{
+ "version": 1,
+ "post": "linuxcnc",
+ "feed_mm_min": 400,
+ "entry_feed_mm_min": 150,
+ "spindle_rpm": 6000,
+ "method": "thread_mill",
+ "parameters": {
+  "holes": [
+   [
+    20,
+    15
+   ]
+  ],
+  "hole_dia": 10,
+  "dia": 6,
+  "depth": 12,
+  "pitch": 1.5,
+  "chord": 0.005,
+  "safe": 5,
+  "hand": "right",
+  "pilot": 8.5,
+  "lead": "arc",
+  "radial_passes": 2
+ }
+}

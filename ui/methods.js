@@ -10,6 +10,8 @@ function newMethod(key) {
   const spec = CAM_METHODS.methods[key], parameters = {};
   for (const name of spec.fields) parameters[name] = structuredClone(CAM_METHODS.fields[name].default);
   Object.assign(parameters, structuredClone(spec.defaults || {}));
+  // New jobs start from the recommended entry ramp and stay-down links; saved jobs without them keep plunging.
+  Object.assign(parameters, structuredClone(spec.recommended || {}));
   const profile = preferredForMethod(spec);
   const post = profile && spec.linear_nc ? profile.post : 'linuxcnc';
   const job = {version:1,method:key,post,parameters};
@@ -41,7 +43,7 @@ function cutDirectionRows(section, job, changed) {
   propertyRow(section, "切削方向", control, undefined, "cut_direction", "切削方向");
   const turn = el("select");
   turn.setAttribute("aria-label", "折返方式");
-  choices(turn, {stay:"不提刀", retract:"提刀"}, job.zigzag_retract ? "retract" : "stay");
+  choices(turn, {stay:"不提刀", retract:"提刀"}, job.cut_direction === "zigzag" && job.zigzag_retract !== false ? "retract" : "stay");
   const row = propertyRow(section, "折返方式", turn, undefined, "zigzag_retract", "折返方式");
   row.hidden = control.value !== "zigzag";
   control.onchange = turn.onchange = () => {
@@ -201,7 +203,7 @@ function methodPanel(host) {
     if(name==="seed_edges")seedEditor=input;
   }
   cutDirectionRows(cutting,job,clear);
-  if (key !== "native_ball_uv") for(const k of spec.fields)field(job.parameters,k,CAM_METHODS.fields[k]);
+  if (key !== "native_ball_uv") for(const k of [...spec.fields,...(spec.options||[])])field(job.parameters,k,CAM_METHODS.fields[k]);
   for(const k of ['feed_mm_min','entry_feed_mm_min','spindle_rpm'])field(job,k,CAM_METHODS.common[k]);
   if(job.limits){
     field(job,'pivot_mm',{type:'array',title:'旋轉中心 XYZ (mm)'});

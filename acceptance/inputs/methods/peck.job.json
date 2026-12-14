@@ -1,0 +1,1 @@
+{"version": 1, "method": "peck", "parameters": {"holes": [[0, 0], [15, 0]], "depth": 4, "peck": 1.5, "safe": 4, "dia": 4, "angle": 118}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

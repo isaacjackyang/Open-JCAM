@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":75.39822368615503,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.104,"feed_per_tooth_mm":0.052,"flutes":2,"material_id":"白橡木 乾燥硬木","parameters":{"down":1.92,"step":1.6},"rates":{"entry_feed_mm_min":199.68,"feed_mm_min":624.0,"spindle_rpm":6000.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":288.0}]}

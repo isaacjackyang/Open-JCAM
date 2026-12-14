@@ -1,0 +1,6065 @@
+{
+ "basis": "Recorded from the native engine while tests/test_engine.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "AgentIntegration.test_asset_references_are_shared_by_the_two_mcp_servers#0",
+   "command": "post",
+   "input": {
+    "kind": "part",
+    "version": 1,
+    "name": "圓弧輪廓方言試件",
+    "setups": [
+     {
+      "id": "top",
+      "wcs": 54,
+      "origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "escape": "Z"
+     }
+    ],
+    "tools": [
+     {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T3",
+      "slot": 3,
+      "role": "ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     },
+     {
+      "id": "T4",
+      "slot": 4,
+      "role": "drill",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25
+     }
+    ],
+    "operations": [
+     {
+      "id": "arc",
+      "setup": "top",
+      "tool": "T1",
+      "job": {
+       "version": 1,
+       "method": "xy_arc",
+       "parameters": {
+        "arc_center": [
+         0,
+         0
+        ],
+        "radius": 12,
+        "sweep_deg": 270,
+        "depth": 4,
+        "down": 2,
+        "chord": 0.02,
+        "safe": 4,
+        "dia": 4,
+        "arc_start_deg": 0
+       },
+       "post": "linuxcnc",
+       "feed_mm_min": 240,
+       "entry_feed_mm_min": 80,
+       "spindle_rpm": 3000
+      }
+     }
+    ],
+    "machine": {
+     "model": "xyz",
+     "park": [
+      0,
+      0,
+      40,
+      0,
+      0
+     ],
+     "pivot_mm": [
+      0,
+      0,
+      0
+     ],
+     "limits": [
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -200,
+       200
+      ],
+      [
+       -720,
+       720
+      ],
+      [
+       -720,
+       720
+      ]
+     ],
+     "linear_rate": 2400,
+     "rotary_rate": 600,
+     "bodies": [
+      {
+       "id": "vise",
+       "frame": "table",
+       "min_mm": [
+        45,
+        0,
+        -15
+       ],
+       "max_mm": [
+        65,
+        25,
+        0
+       ]
+      }
+     ],
+     "collision_pairs": [
+      [
+       "holder",
+       "vise"
+      ]
+     ],
+     "macros": [],
+     "layout": "c_frame_table_xy"
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/6cf895b1c01b2f70.json"
+    }
+   ]
+  },
+  {
+   "id": "AgentIntegration.test_stdio_servers_with_real_client#3",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/636c7c273c7d23a8.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a760bbed28dda34f.json"
+    }
+   ]
+  },
+  {
+   "id": "AgentIntegration.test_stdio_servers_with_real_client#4",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/b55061678989c46b.json"
+    }
+   ]
+  },
+  {
+   "id": "Kinematics.test_index_interlock_and_limits#5",
+   "command": "solve",
+   "input": {
+    "machine": "xyz_ac",
+    "operation": "index5",
+    "pivot_mm": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "X": [
+      -250,
+      250
+     ],
+     "Y": [
+      -250,
+      250
+     ],
+     "Z": [
+      -250,
+      250
+     ],
+     "A": [
+      -100,
+      100
+     ],
+     "C": [
+      -360,
+      360
+     ]
+    },
+    "poses": [
+     {
+      "kind": "position",
+      "tip_mm": [
+       10,
+       0,
+       5
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       20,
+       10,
+       -2
+      ],
+      "axis": [
+       0,
+       0.6,
+       0.8
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       35,
+       20,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     }
+    ],
+    "stock": {
+     "origin_mm": [
+      0,
+      -5,
+      -10
+     ],
+     "size_mm": [
+      45,
+      32,
+      12
+     ],
+     "pitch_mm": 0.5,
+     "ball_diameter_mm": 6
+    }
+   },
+   "error": "pose 1: rotary axes must stay fixed during indexed cut"
+  },
+  {
+   "id": "Kinematics.test_index_interlock_and_limits#6",
+   "command": "solve",
+   "input": {
+    "machine": "xyz_ac",
+    "operation": "index5",
+    "pivot_mm": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "X": [
+      -250,
+      250
+     ],
+     "Y": [
+      -250,
+      250
+     ],
+     "Z": [
+      -250,
+      250
+     ],
+     "A": [
+      -100,
+      100
+     ],
+     "C": [
+      -360,
+      360
+     ]
+    },
+    "poses": [
+     {
+      "kind": "position",
+      "tip_mm": [
+       10,
+       0,
+       5
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     },
+     {
+      "kind": "position",
+      "tip_mm": [
+       20,
+       10,
+       -2
+      ],
+      "axis": [
+       0,
+       0.6,
+       0.8
+      ]
+     },
+     {
+      "kind": "position",
+      "tip_mm": [
+       35,
+       20,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       36,
+       21,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     }
+    ],
+    "stock": {
+     "origin_mm": [
+      0,
+      -5,
+      -10
+     ],
+     "size_mm": [
+      45,
+      32,
+      12
+     ],
+     "pitch_mm": 0.5,
+     "ball_diameter_mm": 6
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/236db079acc01649.json"
+    }
+   ]
+  },
+  {
+   "id": "Kinematics.test_index_interlock_and_limits#7",
+   "command": "solve",
+   "input": {
+    "machine": "xyz_ac",
+    "operation": "index5",
+    "pivot_mm": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "X": [
+      0,
+      1
+     ],
+     "Y": [
+      -250,
+      250
+     ],
+     "Z": [
+      -250,
+      250
+     ],
+     "A": [
+      -100,
+      100
+     ],
+     "C": [
+      -360,
+      360
+     ]
+    },
+    "poses": [
+     {
+      "kind": "position",
+      "tip_mm": [
+       10,
+       0,
+       5
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     },
+     {
+      "kind": "position",
+      "tip_mm": [
+       20,
+       10,
+       -2
+      ],
+      "axis": [
+       0,
+       0.6,
+       0.8
+      ]
+     },
+     {
+      "kind": "position",
+      "tip_mm": [
+       35,
+       20,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       36,
+       21,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     }
+    ],
+    "stock": {
+     "origin_mm": [
+      0,
+      -5,
+      -10
+     ],
+     "size_mm": [
+      45,
+      32,
+      12
+     ],
+     "pitch_mm": 0.5,
+     "ball_diameter_mm": 6
+    }
+   },
+   "error": "pose 0: no feasible axis solution"
+  },
+  {
+   "id": "Kinematics.test_internal_ball_sweep#8",
+   "command": "volume",
+   "input": {
+    "machine": "sim_ac",
+    "operation": "sim5",
+    "pivot_mm": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "X": [
+      -250,
+      250
+     ],
+     "Y": [
+      -250,
+      250
+     ],
+     "Z": [
+      -250,
+      250
+     ],
+     "A": [
+      -100,
+      100
+     ],
+     "C": [
+      -360,
+      360
+     ]
+    },
+    "poses": [
+     {
+      "kind": "cut",
+      "tip_mm": [
+       3,
+       6,
+       3
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       15,
+       6,
+       3
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     }
+    ],
+    "stock": {
+     "origin_mm": [
+      0,
+      0,
+      0
+     ],
+     "size_mm": [
+      18,
+      12,
+      12
+     ],
+     "pitch_mm": 0.2,
+     "ball_diameter_mm": 4
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/c6ae35ea2c4bcd4a.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#9",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_main"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "clamp_c"
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "unclamp_c"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/0629e2aff9b7105d.json"
+    }
+   ]
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#10",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "stop_main"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "clamp_c"
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "unclamp_c"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "error": "event 4 stop_main: state or clearance interlock"
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#11",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "clamp_c"
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "unclamp_c"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "error": "event 5 load_tool: state or clearance interlock"
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#12",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_main"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "unclamp_c"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "error": "event 9 start_live_index: state or clearance interlock"
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#13",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_main"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "clamp_c"
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "error": "event 14 start_live_interp: state or clearance interlock"
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#14",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [],
+    "events": [
+     {
+      "action": "load_tool",
+      "ref": "OD-01"
+     },
+     {
+      "action": "start_main"
+     },
+     {
+      "action": "cut_turn"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_main"
+     },
+     {
+      "action": "load_tool",
+      "ref": "LIVE-03"
+     },
+     {
+      "action": "engage_c"
+     },
+     {
+      "action": "index_c",
+      "angle_deg": 90
+     },
+     {
+      "action": "clamp_c"
+     },
+     {
+      "action": "start_live_index"
+     },
+     {
+      "action": "cut_index"
+     },
+     {
+      "action": "retract"
+     },
+     {
+      "action": "stop_live_index"
+     },
+     {
+      "action": "unclamp_c"
+     },
+     {
+      "action": "start_live_interp"
+     },
+     {
+      "action": "cut_contour",
+      "angle_deg": 180
+     },
+     {
+      "action": "stop_live_interp"
+     },
+     {
+      "action": "release_c"
+     }
+    ]
+   },
+   "error": "event 17 stop_live_interp: state or clearance interlock"
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#15",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [
+     {
+      "code": "M250",
+      "phase": "idle",
+      "action": "test",
+      "completion": "signal",
+      "signal": "done",
+      "mutex": "fixture"
+     }
+    ],
+    "events": [
+     {
+      "action": "begin_aux",
+      "ref": "test"
+     },
+     {
+      "action": "finish_aux",
+      "ref": "test",
+      "ack": "done"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/25634ead79d61d07.json"
+    }
+   ]
+  },
+  {
+   "id": "Kinematics.test_millturn_interlocks#16",
+   "command": "audit",
+   "input": {
+    "machine": "xyzc",
+    "tools": [
+     {
+      "id": "OD-01",
+      "slot": 1,
+      "type": "turn_insert",
+      "remaining_min": 80
+     },
+     {
+      "id": "LIVE-03",
+      "slot": 3,
+      "type": "live_axial",
+      "remaining_min": 40
+     }
+    ],
+    "m_codes": [
+     {
+      "code": "M250",
+      "phase": "idle",
+      "action": "test",
+      "completion": "signal",
+      "signal": "done",
+      "mutex": "fixture"
+     }
+    ],
+    "events": [
+     {
+      "action": "begin_aux",
+      "ref": "test"
+     },
+     {
+      "action": "finish_aux",
+      "ref": "test",
+      "ack": "wrong"
+     }
+    ]
+   },
+   "error": "event 2 finish_aux: missing completion acknowledgement"
+  },
+  {
+   "id": "Kinematics.test_roundtrip#17",
+   "command": "solve",
+   "input": {
+    "machine": "sim_ac",
+    "operation": "sim5",
+    "pivot_mm": [
+     1.2,
+     -2,
+     4.1
+    ],
+    "limits": {
+     "X": [
+      -250,
+      250
+     ],
+     "Y": [
+      -250,
+      250
+     ],
+     "Z": [
+      -250,
+      250
+     ],
+     "A": [
+      -100,
+      100
+     ],
+     "C": [
+      -360,
+      360
+     ]
+    },
+    "poses": [
+     {
+      "kind": "position",
+      "tip_mm": [
+       10,
+       0,
+       5
+      ],
+      "axis": [
+       0,
+       0,
+       1
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       20,
+       10,
+       -2
+      ],
+      "axis": [
+       0,
+       0.6,
+       0.8
+      ]
+     },
+     {
+      "kind": "cut",
+      "tip_mm": [
+       35,
+       20,
+       0
+      ],
+      "axis": [
+       0.6,
+       0,
+       0.8
+      ]
+     }
+    ],
+    "stock": {
+     "origin_mm": [
+      0,
+      -5,
+      -10
+     ],
+     "size_mm": [
+      45,
+      32,
+      12
+     ],
+     "pitch_mm": 0.5,
+     "ball_diameter_mm": 6
+    }
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/86b3f4520a85e7db.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#18",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "siemens",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "inch",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a6fc9bc6e7ad8ebc.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#19",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d38a62484efa8498.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#20",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S5000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#21",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G0 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#22",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#23",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#24",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G700\nN20 G40 D0\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#25",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "siemens",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "mm",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/fc2663300e8e4b34.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#26",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/571dc01ab5b0ebd7.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#27",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S5000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#28",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G0 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#29",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#30",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#31",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "siemens",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G710\nN20 G40 D0\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#32",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "fanuc",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "inch",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/ec2c47a03e813122.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#33",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d38a62484efa8498.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#34",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S5000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#35",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G0 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#36",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M99\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#37",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G55 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 3: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#38",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 \nN120 M30\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#39",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "fanuc",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "mm",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/592ed23af009403c.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#40",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/571dc01ab5b0ebd7.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#41",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S5000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#42",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G0 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#43",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M99\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#44",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G55 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 3: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#45",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "fanuc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 \nN120 M30\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#46",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "mitsubishi",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "inch",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/9382c4256a528ecd.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#47",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d38a62484efa8498.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#48",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S5000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#49",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G0 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#50",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M99\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#51",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G55 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 3: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#52",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G20\nN20 G40 G49 G80\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 \nN120 M30\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#53",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "mitsubishi",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "mm",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1b2e807f5db704ce.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#54",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/571dc01ab5b0ebd7.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#55",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S5000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#56",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G0 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 8: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#57",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M99\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#58",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G55 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n%\n"
+   },
+   "error": "line 3: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#59",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "mitsubishi",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "%\nO0300\nN10 G90 G17 G94 G54 G21\nN20 G40 G49 G80\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 \nN120 M30\n%\n"
+   },
+   "error": "line 14: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#60",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "inch",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/6de88b6db7e962d2.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#61",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d38a62484efa8498.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#62",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S5000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#63",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G0 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#64",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#65",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#66",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#67",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "mm",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5b21c0110257800c.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#68",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/571dc01ab5b0ebd7.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#69",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S5000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#70",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G0 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#71",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#72",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#73",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "grbl",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#74",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "linuxcnc",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "inch",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/01b3e859b1fb06e8.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#75",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d38a62484efa8498.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#76",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S5000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#77",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G0 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#78",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#79",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#80",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "inch",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G20\nN20 G40 G49\nN30 G0 Z0.1969\nN40 M3 S6000\nN50 G0 X0.3937 Y0.5906 Z0.1969\nN60 G1 X0.3937 Y0.5906 Z0.0000 F3.9370\nN70 G1 X1.8962 Y0.5906 Z-0.0787 F3.9370\nN80 G1 X0.3937 Y0.5906 Z-0.0787 F11.8110\nN90 G1 X1.9685 Y0.5906 Z-0.0787 F11.8110\nN100 G0 X1.9685 Y0.5906 Z0.1969\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#81",
+   "command": "post",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "linuxcnc",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "nc_units": "mm",
+      "sequence": "numbered"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/3c4da15fd315db78.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#82",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/571dc01ab5b0ebd7.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#83",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S5000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: feed or spindle differs from project"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#84",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G0 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 6: motion differs from toolpath"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#85",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M99\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#86",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G55 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 M5\nN120 M30\n"
+   },
+   "error": "line 1: unsupported G code or units"
+  },
+  {
+   "id": "Machining.test_dialect_roundtrip_and_tamper#87",
+   "command": "verify",
+   "input": {
+    "project": {
+     "version": 1,
+     "setup": {
+      "version": 1,
+      "machine": "xyz",
+      "operation": "mill",
+      "post": "linuxcnc",
+      "tools": [
+       {
+        "id": "EM6",
+        "slot": 1,
+        "type": "endmill",
+        "diameter_mm": 6,
+        "overhang_mm": 22,
+        "offset": 1,
+        "remaining_min": 90,
+        "sister": ""
+       }
+      ],
+      "options": {
+       "voxel": 0.1,
+       "nc_units": "mm",
+       "sequence": "numbered"
+      },
+      "m_codes": []
+     },
+     "stock_mm": [
+      60,
+      30,
+      10
+     ],
+     "tool_id": "EM6",
+     "feed_mm_min": 300,
+     "entry_feed_mm_min": 100,
+     "spindle_rpm": 6000,
+     "paths": [
+      {
+       "points": [
+        [
+         10,
+         15
+        ],
+        [
+         50,
+         15
+        ]
+       ],
+       "depth_mm": 2
+      }
+     ]
+    },
+    "nc": "N10 G90 G17 G94 G54 G21\nN20 G40 G49\nN30 G0 Z5.000\nN40 M3 S6000\nN50 G0 X10.000 Y15.000 Z5.000\nN60 G1 X10.000 Y15.000 Z0.000 F100.000\nN70 G1 X48.162 Y15.000 Z-2.000 F100.000\nN80 G1 X10.000 Y15.000 Z-2.000 F300.000\nN90 G1 X50.000 Y15.000 Z-2.000 F300.000\nN100 G0 X50.000 Y15.000 Z5.000\nN110 \nN120 M30\n"
+   },
+   "error": "line 12: unsupported auxiliary state"
+  },
+  {
+   "id": "Machining.test_overlap_and_allowance#88",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1,
+      "entry": "plunge",
+      "floor_stock": 0.5
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     },
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     },
+     {
+      "points": [
+       [
+        30,
+        6
+       ],
+       [
+        30,
+        24
+       ]
+      ],
+      "depth_mm": 3
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/602248dca56b98b2.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#89",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "absent",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "select an available flat end mill"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#90",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     11,
+     10,
+     1
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "path 0: invalid depth or tool reach"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#91",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        10
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "path 0: coincident points"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#92",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "entry": "helix"
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "$.setup.options.entry: unsupported value"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#93",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "entry": "plunge",
+      "ramp_angle": 3
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "ramp_angle requires ramp entry"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#94",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.001
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "grid exceeds 250000 cells"
+  },
+  {
+   "id": "Machining.test_reject_invalid_projects#95",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "floor_stock": 2
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "error": "path 0: invalid depth or tool reach"
+  },
+  {
+   "id": "Machining.test_straight_slot#96",
+   "command": "simulate",
+   "input": {
+    "version": 1,
+    "setup": {
+     "version": 1,
+     "machine": "xyz",
+     "operation": "mill",
+     "post": "grbl",
+     "tools": [
+      {
+       "id": "EM6",
+       "slot": 1,
+       "type": "endmill",
+       "diameter_mm": 6,
+       "overhang_mm": 22,
+       "offset": 1,
+       "remaining_min": 90,
+       "sister": ""
+      }
+     ],
+     "options": {
+      "voxel": 0.1
+     },
+     "m_codes": []
+    },
+    "stock_mm": [
+     60,
+     30,
+     10
+    ],
+    "tool_id": "EM6",
+    "feed_mm_min": 300,
+    "entry_feed_mm_min": 100,
+    "spindle_rpm": 6000,
+    "paths": [
+     {
+      "points": [
+       [
+        10,
+        15
+       ],
+       [
+        50,
+        15
+       ]
+      ],
+      "depth_mm": 2
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/d954643342d56f60.fp.json"
+    }
+   ]
+  }
+ ]
+}

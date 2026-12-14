@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "method": "chamfer",
+ "post": "linuxcnc",
+ "feed_mm_min": 600,
+ "entry_feed_mm_min": 200,
+ "spindle_rpm": 8000,
+ "parameters": {
+  "path": [
+   [
+    0,
+    0
+   ],
+   [
+    40,
+    0
+   ],
+   [
+    40,
+    30
+   ],
+   [
+    0,
+    30
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "angle": 90,
+  "bevel": 1,
+  "safe": 4,
+  "air_side": "right",
+  "tip_offset": 0.5,
+  "lead": "arc"
+ }
+}

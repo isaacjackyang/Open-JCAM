@@ -1,0 +1,239 @@
+{
+ "basis": "Recorded from the native engine while tests/test_native_rest.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#1",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/1a0e6fa00b9fbb0a.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/654686f83f53fcfa.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#2",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0e662e9f08a05cc2.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/2be95cdb3e1a062a.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#3",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/35795b77c0831d38.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/3e3b05a79014a2fe.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#4",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/35795b77c0831d38.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/11c4bf0f0eb93bcb.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#5",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/caad328769733594.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/beb2e8fc68ef2840.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_deep_trough_rejoins_within_a_single_pass#6",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/9695a7d9d99b878f.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/fb308be81956c676.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc#7",
+   "requires": [
+    "occt"
+   ],
+   "args": [
+    "import-iges",
+    "$root/examples/open-cylinder.igs",
+    "--deflection-mm",
+    "0.05"
+   ],
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/1d73ca5717ce0d8c.json",
+     "ignore": [
+      "/faces",
+      "/mesh/cache",
+      "/mesh/triangles",
+      "/mesh/preview_triangles",
+      "/mesh/vertices"
+     ],
+     "rel": 1e-06
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc#9",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/fb2b038798f8b561.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/a13528297e58f234.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc#10",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/65f06b0b5f09ba74.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/a7fd2dc54be90a95.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc#11",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/dc2227e05ee579d6.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/6a057f841c2195a8.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc#12",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/6523b885011961a2.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/efe23b5709c3faf0.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#13",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/65f06b0b5f09ba74.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/a13528297e58f234.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#14",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/d565f6ca10138be7.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/3dce98fc9b3e5805.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#15",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/d565f6ca10138be7.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/d7f58d88c55e90bb.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#16",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/70711b9bcd3dafc3.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/19f4a1da4a772681.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#17",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/22de8b3f89c93816.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/d7c545f9e8d23374.json"
+    }
+   ]
+  },
+  {
+   "id": "NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin#18",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/b75c1ae1194e6489.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/def952a93aad6fa5.fp.json"
+    }
+   ]
+  }
+ ]
+}

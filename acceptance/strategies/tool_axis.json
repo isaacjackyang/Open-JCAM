@@ -1,0 +1,288 @@
+{
+ "basis": "Tool axis control for five-axis ball finishing (SDD §12 G5): orientation projects tilt the tool from the surface normal by lead_deg in the direction of travel and side_deg across it, within max_tilt_deg, and axis_search tilts it away from fixtures and the part. lead_reference travel takes the direction of travel from each cut (an entry or positioning move takes the next cut's, a retract the previous one's) instead of the scan axis, so zigzag rows lead both ways. toolpath-report on an orientation project plans it and reports, over the cutting poses, the lead and side tilt measured from the surface normal against the direction the ball centre moves, the tilt from vertical, how many poses the tilt limit held back, the largest axis change between cutting poses, the ball centre's distance from the surface less its radius, and with a tool assembly the clearance of the shank (from twice the ball radius to the stickout) and holder from the surface and fixtures.",
+ "cases": [
+  {
+   "id": "lead-travel",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json"
+   },
+   "expect": [
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/side_min_deg",
+     "near": 0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/side_max_deg",
+     "near": 0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/max_tilt_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/max_axis_change_deg",
+     "near": 0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/tilt_limited_poses",
+     "equals": 0
+    },
+    {
+     "path": "/axis/ball_gap_mm",
+     "near": 0.001,
+     "tol": 1e-06
+    }
+   ],
+   "note": "A 20 x 12 mm plane, 6 mm ball, zigzag rows along X, 10 degree lead following the direction of travel: every cutting pose leads by 10 degrees, both ways along the rows. The lead turns over between rows while the tool is up, so the axis does not change while cutting."
+  },
+  {
+   "id": "lead-scan",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json",
+    "patch": [
+     {
+      "op": "remove",
+      "path": "/lead_reference"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/axis/lead_min_deg",
+     "near": -10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 10,
+     "tol": 1e-06
+    }
+   ],
+   "note": "Without lead_reference the lead follows the scan axis as before: the rows cut against X lag by 10 degrees."
+  },
+  {
+   "id": "lead-travel-y",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/surface/scan_axis",
+      "value": "Y"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 10,
+     "tol": 1e-06
+    }
+   ],
+   "note": "Rows along Y."
+  },
+  {
+   "id": "side-tilt",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/side_deg",
+      "value": 15
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/side_min_deg",
+     "near": 15,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/side_max_deg",
+     "near": 15,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/max_tilt_deg",
+     "near": 17.7842,
+     "tol": 0.001
+    }
+   ],
+   "note": "10 degrees lead and 15 degrees side tilt: the axis n + tan(10) t + tan(15) s leans atan(hypot(tan 10, tan 15)) = 17.78 degrees from the normal."
+  },
+  {
+   "id": "tilt-limit",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/lead_deg",
+      "value": 35
+     },
+     {
+      "op": "set",
+      "path": "/max_tilt_deg",
+      "value": 20
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/axis/max_tilt_deg",
+     "near": 20,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 20,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 20,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/tilt_limited_poses",
+     "equals": 55
+    }
+   ],
+   "note": "A 35 degree lead under a 20 degree tilt limit is held at 20 degrees on every cutting pose."
+  },
+  {
+   "id": "allowance",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-plane.orient.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/surface/allowance_mm",
+      "value": 0.3
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/axis/ball_gap_mm",
+     "near": 0.301,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 10,
+     "tol": 1e-06
+    }
+   ],
+   "note": "A tilted ball keeps the allowance: its centre stays 0.3 mm (plus the 0.001 mm the surface pass keeps) further from the surface than its radius."
+  },
+  {
+   "id": "slope-lead",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-slope.orient.json"
+   },
+   "expect": [
+    {
+     "path": "/axis/lead_min_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/lead_max_deg",
+     "near": 10,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/max_tilt_deg",
+     "near": 30,
+     "tol": 1e-06
+    },
+    {
+     "path": "/axis/max_axis_change_deg",
+     "near": 0,
+     "tol": 1e-06
+    }
+   ],
+   "note": "A plane rising 20 degrees along X: the lead is measured from the surface normal, so going down the slope the axis leans 30 degrees from vertical and going up 10."
+  },
+  {
+   "id": "collision-tilt",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-cavity.orient.json"
+   },
+   "expect": [
+    {
+     "path": "/axis/shank_clearance_mm",
+     "min": 0.5
+    },
+    {
+     "path": "/axis/holder_clearance_mm",
+     "min": 2.9
+    },
+    {
+     "path": "/axis/max_axis_change_deg",
+     "max": 5
+    },
+    {
+     "path": "/axis/max_tilt_deg",
+     "near": 30,
+     "tol": 1e-06
+    }
+   ],
+   "note": "A ball pass between two fixture walls: the axis search tilts the tool 30 degrees away from each wall and changes it gradually (at most 3.3 degrees between cutting poses); the shank stays 0.87 mm and the holder 3 mm clear."
+  },
+  {
+   "id": "collision-no-search",
+   "command": "toolpath-report",
+   "input": {
+    "$file": "acceptance/inputs/strategies/axis-cavity.orient.json",
+    "patch": [
+     {
+      "op": "remove",
+      "path": "/axis_search"
+     }
+    ]
+   },
+   "error": "pose 0: possible holder overlap with fixture left-wall"
+  }
+ ]
+}

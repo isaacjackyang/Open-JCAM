@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":75.39822368615503,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.064,"feed_per_tooth_mm":0.032,"flutes":2,"material_id":"POM-C 未填充共聚","parameters":{"down":2.2,"step":1.52},"rates":{"entry_feed_mm_min":122.88,"feed_mm_min":384.0,"spindle_rpm":6000.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":145.0}]}

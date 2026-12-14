@@ -1,0 +1,1 @@
+{"version": 1, "method": "adaptive_ring", "parameters": {"hole_dia": 10, "pilot": 6, "dia": 4, "depth": 4, "down": 2, "engagement": 70, "chord": 0.02, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

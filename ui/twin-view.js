@@ -45,11 +45,14 @@ function progressPanel(host) {
       box.classList.add("done");
     },
     fail() { finished = true; cancelAnimationFrame(timer); box.remove(); },
-    // Stage report from a core: {stage, done, total}.
-    core({stage: name, done, total}) {
-      const share = name === "operation" ? 0.05 + 0.85 * done / Math.max(1, total) : name === "trace" ? 0.92 : name === "fixtures" ? 0.96 : reported ?? 0;
-      reported = Math.max(reported ?? 0, Math.min(0.99, share));
-      label.textContent = baseLabel + " · " + (name === "operation" ? uiText("工序 {done}/{total}", {done: Math.min(done + 1, total), total}) : name === "trace" ? uiText("組合機台軌跡") : name === "fixtures" ? uiText("檢查治具遮蔽") : "");
+    // Stage report from a core: {stage, done, total, fraction}; fraction is the share of the
+    // call done, which fills this panel stage.
+    core(p) {
+      const {stage: name, done, total} = p;
+      const fallback = name === "operation" ? 0.05 + 0.85 * done / Math.max(1, total) : name === "trace" ? 0.92 : name === "fixtures" ? 0.96 : reported ?? 0;
+      const share = typeof p.fraction === "number" ? reportedShare(reported, p) : Math.max(reported ?? 0, fallback);
+      reported = Math.min(0.99, share);
+      label.textContent = baseLabel + " · " + (name === "operation" ? uiText("工序 {done}/{total}", {done: Math.min(done + 1, total), total}) : stageLabel(p));
     },
   };
 }
@@ -72,7 +75,8 @@ function stageTabs(stage) {
     b.onclick = () => { if (cadTwinMode !== twin) { cadTwinMode = twin; render(); } };
     tabs.append(b);
   }
-  stage.prepend(tabs);
+  // In the workspace the tabs lead the viewport toolbar.
+  (stage.querySelector(":scope>.cad-actions") ?? stage).prepend(tabs);
 }
 
 // Solids as CAD faces: {id, rgb, triangles_mm}.
@@ -300,7 +304,7 @@ async function loadTwin(part, progress, nc) {
   if (canReplayNC(part)) {
     progress.step("回讀 NC 機台軌跡", 0, 3);
     try {
-      replay = await nativeCall("replay-nc", nc === undefined ? part : {project: part, nc}, p => progress.core(p));
+      replay = await nativeCall("replay-nc", {project: part, nc, fine_preview:true}, p => progress.core(p));
     } catch (e) {
       if (nc !== undefined) throw e;
       replayError = e.message;
@@ -337,16 +341,9 @@ async function loadTwin(part, progress, nc) {
 
 function twinPanel(stage, inspector) {
   const part = partDraft, cad = part.cad ?? null;
-  const headRow = el("div", undefined, "twin-head-row");
-  headRow.append(el("h2", "數位雙生模擬"));
-  const progressHost = el("div", undefined, "twin-progress-host");
-  headRow.append(progressHost);
-  stage.append(headRow);
-  if (!part.operations.length) {
-    stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。"));
-    if (inspector) inspector.append(el("h2", "數位雙生模擬"), el("p", "在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。", "editor-hint"));
-    return;
-  }
+  stage.append(el("h2", "數位雙生模擬", "sr-only"));
+  if (!part.operations.length) { stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。")); return; }
+  const progressHost = el("div");
   const body = el("section", undefined, "twin-body");
   let run = 0;
   let toolsHost = null, inspectorBody = null;
@@ -390,6 +387,7 @@ function twinPanel(stage, inspector) {
       }
     };
     tools.append(load, input);
+    const toolbar = stage.querySelector(":scope>.cad-actions");
     if (part.milling_stock) {
       const restore = el("button", "改用原始毛坯");
       restore.onclick = () => {
@@ -405,7 +403,7 @@ function twinPanel(stage, inspector) {
       };
       tools.append(restore);
     }
-    toolsHost.append(tools);
+    if (toolbar) toolbar.append(...tools.childNodes); else stage.append(tools);
   }
 
   async function show(nc) {
@@ -454,15 +452,16 @@ function twinPanel(stage, inspector) {
       }
     };
     toolbar.append(open, reset, file);
-    toolsHost.append(toolbar);
+    const shared = stage.querySelector(":scope>.cad-actions") ?? stage.querySelector(":scope>.row.actions");
+    if (shared) shared.append(...toolbar.childNodes); else stage.append(toolbar);
   }
-  stage.append(body);
+  stage.append(progressHost, body);
   show();
 }
 
 function twinScene(host, part, cad, twin, inspector) {
   const {plan, sim, stock, voxels} = twin, trace = plan.trace;
-  const analysisHost = inspector || host;
+
   const tools = new Map(part.tools.map(t => [t.id, t]));
   const reports = new Map(plan.operations.map(r => [r.id, r]));
   const setupOf = id => part.setups.find(s => s.id === id) ?? part.setups[0];
@@ -480,29 +479,35 @@ function twinScene(host, part, cad, twin, inspector) {
       setup.origin_mm[i] + axis.reduce((sum, a, k) => sum + a * (point[k] - setup.model_origin_mm[k]), 0)));
   };
   const poseFace = (face, map) => ({...face, triangles_mm: face.triangles_mm.map(tri => tri.map(map))});
-
-  // Compact metadata summary in the analysis panel.
-  const metaBox = el("div", undefined, "twin-meta-chips");
-  const addChip = text => metaBox.append(el("span", text, "twin-meta-chip"));
-  if(millTurn)addChip(uiText("虛擬後處理")+" · "+posts[projectPost(part)]);
-  if (twin.replay) addChip(uiText("資料來源：已回讀 NC · 時間為指令運動估計"));
-  else if (twin.replayError) addChip(uiText("只能播放規劃軌跡：") + twin.replayError);
-  if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") addChip(uiText("已回讀控制器 RTCP · LinuxCNC XYZAC"));
-  else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") addChip(uiText("已回讀控制器 RTCP · 三菱 M800V／M80V Type 1"));
-  else if (twin.replay?.readback?.tcp === "fanuc_30i_type1") addChip(uiText("已回讀控制器 RTCP · FANUC 30i Type 1"));
-  else if (twin.replay?.readback?.tcp === "siemens_840d_traori") addChip(uiText("已回讀控制器 RTCP · Siemens 840D sl TRAORI"));
+  // Readouts, interference and telemetry go to the properties column; the viewport keeps its height.
+  const column = host.closest(".cad-layout")?.querySelector(":scope>.cad-inspector");
+  column?.querySelector(":scope>.twin-side")?.remove();
+  const side = column ? el("section", undefined, "twin-side") : host;
+  const addChip = text => side.append(el("p", text, "editor-hint"));
+  if (column) { side.append(el("h3", "模擬結果")); column.insertBefore(side, column.querySelector(":scope>.stage-next-row")); }
+  if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
+  else if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
+  if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
+    side.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
+  } else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") {
+    side.append(el("p", "已回讀控制器 RTCP · 三菱 M800V／M80V Type 1", "editor-hint"));
+  } else if (twin.replay?.readback?.tcp === "fanuc_30i_type1") {
+    side.append(el("p", "已回讀控制器 RTCP · FANUC 30i Type 1", "editor-hint"));
+  } else if (twin.replay?.readback?.tcp === "siemens_840d_traori") {
+    side.append(el("p", "已回讀控制器 RTCP · Siemens 840D sl TRAORI", "editor-hint"));
+  }
   for (const {id, plan:operation} of plan.operations) {
     const avoided = operation.fixture_routing;
     if (["rotary_z", "chuck"].includes(avoided?.mode) && avoided.skipped_cut_spans > 0) {
-      addChip(uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id, count: avoided.skipped_cut_spans}));
+      side.append(el("p", uiText("{id} 因旋轉治具避讓保留了 {count} 個進給段的材料。", {id,count:avoided.skipped_cut_spans}), "editor-hint"));
     }
-    if (avoided?.recovered_cut_spans > 0) {
-      addChip(uiText("{id} 已重接並保留 {count} 個進給段。", {id, count: avoided.recovered_cut_spans}));
-    }
+    if (avoided?.recovered_cut_spans > 0)
+      side.append(el("p", uiText("{id} 已重接並保留 {count} 個進給段。",{id,count:avoided.recovered_cut_spans}), "editor-hint"));
   }
   if (voxels) {
     const bounds = millTurn ? uiText("車銑圓柱毛坯") : part.milling_stock ? uiText("承接三維剩料") : voxels.configured ? uiText("明訂毛坯") : uiText("以 CAD 外框作為毛坯");
-    addChip(uiText("取樣體素去料") + " · " + bounds + " · " + voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm");
+    side.append(el("p", uiText("取樣體素去料") + " · " + bounds + " · " +
+      voxels.cell.map(v => v.toFixed(3)).join(" × ") + " mm", "editor-hint"));
   }
   const blank = millTurn ? part.machine.turn_blank : null;
   let turnBlank = null;
@@ -511,7 +516,7 @@ function twinScene(host, part, cad, twin, inspector) {
     const face = twinRevolve("chuck-blank", [0, 0, 0], machineAxes,
       [[h, bore], [h, r], [0, r], [0, bore], [h, bore]], [168, 180, 182], 48, false);
     turnBlank = poseFace(face, point => setupToModel(work, point));
-    if (!voxels) addChip(uiText("3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。"));
+    if (!voxels) side.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
   }
 
   const issuesAt = new Map();
@@ -888,7 +893,7 @@ function twinScene(host, part, cad, twin, inspector) {
   }
 
   // Analysis host (right inspector column when available, else below toggles).
-  analysisHost.append(metaBox);
+
 
   // Detail mode: stepper + full move details table in analysisHost so 3D viewport never shifts!
   const stepper = el("div", undefined, "twin-stepper"), passSelect = el("select"), details = el("dl", undefined, "twin-details");
@@ -909,9 +914,9 @@ function twinScene(host, part, cad, twin, inspector) {
   stepButton("⏭", "下一條刀路", () => go(passes[Math.min(passes.length - 1, passOf[Number(slider.value)] + 1)].first));
   passSelect.onchange = () => go(passes[Number(passSelect.value)].first);
   stepper.append(passSelect);
-  analysisHost.append(stepper, details);
-
-  host.tabIndex = 0;
+  host.append(stepper);
+  side.append(details);
+  host.tabIndex = -1;
   host.addEventListener("keydown", e => {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.key === " " && e.target === host) { e.preventDefault(); play.click(); }
@@ -1067,7 +1072,7 @@ function twinScene(host, part, cad, twin, inspector) {
 
   // Issues & chuck section
   const issuesBox = el("div", undefined, "twin-issues");
-  analysisHost.append(issuesBox);
+  side.append(issuesBox);
   if (sim.issues.length) {
     issuesBox.append(el("h3", "干涉"), el("p", "紅色表示該刀位發生干涉的刀把或刀具。點選可跳到該刀位。", "editor-hint"));
     for (const hit of sim.issues.slice(0, 40)) {
@@ -1083,6 +1088,18 @@ function twinScene(host, part, cad, twin, inspector) {
   } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
   const cov = sim.coverage;
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
+  const ms = sim.mesh_stock;
+  if (ms) {
+    // Z-map stock of a large cached STL against its full-resolution mesh.
+    const mm = v => v.toFixed(3);
+    issuesBox.append(el("h3", "大型 STL 剩料與過切"));
+    issuesBox.append(el("p", uiText("Z-map {nx} × {ny} 格，格距 {pitch} mm。平均殘料 {mean} mm，最大 {max} mm。", {nx: ms.grid[0], ny: ms.grid[1], pitch: mm(ms.pitch_mm), mean: mm(ms.mean_remaining_mm), max: mm(ms.max_remaining_mm)}), "editor-hint"));
+    issuesBox.append(ms.gouge_cells
+      ? el("p", uiText("過切 {cells} 格，最深 {depth} mm，位於 X{x} Y{y}。", {cells: ms.gouge_cells, depth: mm(ms.gouge_max_mm), x: mm(ms.gouge_worst_mm[0]), y: mm(ms.gouge_worst_mm[1])}), "twin-hit")
+      : el("p", "完整網格上未偵測到過切。", "twin-ok"));
+    if (ms.rapid_into_stock) issuesBox.append(el("p", uiText("快速移動切入材料：{op} · #{sample}", ms.rapid_into_stock), "twin-hit"));
+    if (ms.skipped.length) issuesBox.append(el("p", uiText("未模擬的工序：{ops}", {ops: ms.skipped.map(s => s.op).join("、")}), "editor-hint"));
+  }
   if (cov.fixture_clearance_bodies?.length && part.scene_objects?.some(o => o.role === "fixture")) {
     issuesBox.append(el("p", uiText("已對場景治具檢查的機件：{bodies}", {bodies: cov.fixture_clearance_bodies.join("、")}), "editor-hint"));
   }
@@ -1108,7 +1125,7 @@ function twinScene(host, part, cad, twin, inspector) {
   }) : [];
   const axisIndices = part.machine.model === "xz" ? [0,2] : part.machine.model === "xzc" ? [0,2,4] : millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] :
     rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
-  const showTelemetry = telemetryPanel(analysisHost, trace, axisIndices, (q, move) => {
+  const showTelemetry = telemetryPanel(side, trace, axisIndices, (q, move) => {
     const setup = setupAt(move);
     const machinePoint = rotary ? twinFrame(part.machine, rotaryTableFrame(part), q, true)(machineTip({q})) : q;
     return setup.origin_mm.map((origin, i) => machinePoint[i] - origin);
@@ -1275,6 +1292,7 @@ function twinScene(host, part, cad, twin, inspector) {
   function stop() {
     cancelAnimationFrame(frameRequest);
     playing = false;
+    stage?.setPlaying(false);
     playingPassOnly = false;
     last = 0;
     play.textContent = uiText("播放");
@@ -1283,6 +1301,7 @@ function twinScene(host, part, cad, twin, inspector) {
   function tick(now) {
     if (!playing || !slider.isConnected) return;
     const end = playingPassOnly ? passEnd : trace.length - 1;
+    stage?.setPlaying(true);
     const rate = Number(speed.value);
     if (twin.replay) {
       let n = Number(slider.value);

@@ -1,0 +1,262 @@
+{
+ "basis": "G8 revision library: the revision, project, engine version and recipe library behind an NC program are those recorded when post-traced wrote it; values are the inputs themselves, the count of posts and the NC text read by the engine's own verifier.",
+ "cases": [
+  {
+   "id": "trace-found",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/matches",
+     "len": 1
+    },
+    {
+     "path": "/matches/0/revision",
+     "equals": 1
+    },
+    {
+     "path": "/matches/0/project/name",
+     "equals": "刀庫與追溯試件"
+    },
+    {
+     "path": "/matches/0/post",
+     "equals": "fanuc"
+    },
+    {
+     "path": "/matches/0/engine",
+     "type": "string"
+    },
+    {
+     "path": "/matches/0/recipes_sha256",
+     "len": 64
+    },
+    {
+     "path": "/matches/0/nc_sha256",
+     "len": 64
+    },
+    {
+     "path": "/matches/0/usage/*/operation",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "same-project-one-revision",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/b.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/b.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/matches",
+     "len": 1
+    },
+    {
+     "path": "/matches/0/revision",
+     "equals": 1
+    }
+   ]
+  },
+  {
+   "id": "changed-project-new-revision",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/b.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     },
+     "patch": [
+      {
+       "op": "set",
+       "path": "/operations/0/job/feed_mm_min",
+       "value": 200
+      }
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/b.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/matches/0/revision",
+     "equals": 2
+    },
+    {
+     "path": "/matches/0/project/operations/0/job/feed_mm_min",
+     "equals": 200
+    }
+   ]
+  },
+  {
+   "id": "older-nc-keeps-its-revision",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    },
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/b.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     },
+     "patch": [
+      {
+       "op": "set",
+       "path": "/operations/0/job/feed_mm_min",
+       "value": 200
+      }
+     ]
+    }
+   ],
+   "args": [
+    "trace-nc",
+    "$scratch/a.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/matches/0/revision",
+     "equals": 1
+    },
+    {
+     "path": "/matches/0/project/operations/0/job/feed_mm_min",
+     "equals": 240
+    }
+   ]
+  },
+  {
+   "id": "unknown-nc",
+   "args": [
+    "trace-nc",
+    "$root/acceptance/inputs/project/unknown.ngc"
+   ],
+   "error": "NC program not in the revision library"
+  },
+  {
+   "id": "verify-against-revision",
+   "before": [
+    {
+     "args": [
+      "post-traced",
+      "$input",
+      "--nc",
+      "$scratch/a.ngc"
+     ],
+     "input": {
+      "$file": "acceptance/inputs/project/magazine.part.json"
+     }
+    }
+   ],
+   "args": [
+    "verify-traced",
+    "$scratch/a.ngc"
+   ],
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    },
+    {
+     "path": "/trace/revision",
+     "equals": 1
+    },
+    {
+     "path": "/trace/tool_calls/*/operation",
+     "equals_each": null
+    },
+    {
+     "path": "/trace/tool_calls/0/operation",
+     "equals": "arc"
+    },
+    {
+     "path": "/trace/tool_calls/0/slot",
+     "equals": 1
+    },
+    {
+     "path": "/trace/tool_calls/0/offset",
+     "equals": 1
+    },
+    {
+     "path": "/trace/tool_calls/1/operation",
+     "equals": "inner"
+    },
+    {
+     "path": "/trace/tool_calls/1/slot",
+     "equals": 2
+    },
+    {
+     "path": "/trace/tool_calls/1/offset",
+     "equals": 2
+    }
+   ]
+  }
+ ]
+}

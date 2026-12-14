@@ -6,7 +6,7 @@ function exactStockView(host, part) {
     host.append(
       el(
         "p",
-        "精確模式使用本機 Open CASCADE。請用 START_UI.cmd / open-jcam workbench 啟動工作台並開啟此零件。",
+        "精確模式使用本機 Open CASCADE。請用 START_UI.cmd（或 open-jcam serve） 啟動工作台並開啟此零件。",
       ),
     );
     return { dispose() {} };
@@ -132,7 +132,7 @@ function exactStockView(host, part) {
     run.disabled = true;
     status.textContent = "Open CASCADE 正在計算刀具掃掠體與毛坯差集…";
     try {
-      const res = await fetch("/exact-stock", {
+      const res = await streamFetch("/exact-stock", {
         method: "POST",
         headers: {
           "X-AxisCAM-Key": bridge.content,
@@ -144,7 +144,7 @@ function exactStockView(host, part) {
           display_mm: +tol.value,
           ...(rotary ? {sweep_mm: +sweep.value} : {}),
         }),
-      });
+      }, "計算精確剩料");
       const result = await res.json();
       if (id !== epoch || disposed || !host.isConnected) return false;
       if (!res.ok) throw Error(result.error || "實體計算失敗");

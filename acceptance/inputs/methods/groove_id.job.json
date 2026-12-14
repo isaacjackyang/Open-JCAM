@@ -1,0 +1,1 @@
+{"version": 1, "method": "groove_id", "parameters": {"station": 8, "tool_width": 2, "groove_width": 4, "down": 2, "safe": 4, "depth": 4, "bore_r": 6}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

@@ -70,8 +70,8 @@ async function compareCadPicks(previous, current, faces, edges) {
   if (!canPrepareNativeFace(previous) || !canPrepareNativeFace(current)) return {faces:{},edges:{},unavailable:true};
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   try {
-    const response = await fetch("/compare-cad",{method:"POST",headers:{"X-AxisCAM-Key":bridge.content,"Content-Type":"application/json"},
-      body:JSON.stringify({previous:cadEntityPayload(previous),current:cadEntityPayload(current),faces,edges})});
+    const response = await streamFetch("/compare-cad",{method:"POST",headers:{"X-AxisCAM-Key":bridge.content,"Content-Type":"application/json"},
+      body:JSON.stringify({previous:cadEntityPayload(previous),current:cadEntityPayload(current),faces,edges})}, "比對 CAD 版本");
     if (response.ok) return await response.json();
   } catch { /* Keep unresolved bindings available for explicit reselection. */ }
   return {faces:{},edges:{},unavailable:true};

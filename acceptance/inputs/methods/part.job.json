@@ -1,0 +1,1 @@
+{"version": 1, "method": "part", "parameters": {"station": 8, "tool_width": 2, "down": 2, "safe": 4, "stock_r": 14}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

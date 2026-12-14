@@ -1,0 +1,1 @@
+{"version": 1, "method": "thread_mill", "parameters": {"holes": [[0, 0], [15, 0]], "hole_dia": 10, "dia": 4, "depth": 4, "pitch": 1, "chord": 0.02, "safe": 4, "hand": "right", "pilot": 6}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

@@ -1,0 +1,1215 @@
+{
+ "basis": "Recorded from the native engine while tests/test_native_side_exit.py passed (2026-12-04). That suite checked these results against the Python reference core or against the analytic and geometric properties it states; the cases keep that coverage after the Python core is removed.",
+ "cases": [
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#3",
+   "command": "plan",
+   "input": {
+    "entry_feed_mm_min": 80,
+    "feed_mm_min": 240,
+    "limits": {
+     "A": [
+      -5.0,
+      5.0
+     ],
+     "C": [
+      -180.0,
+      180.0
+     ],
+     "X": [
+      -200.0,
+      200.0
+     ],
+     "Y": [
+      -200.0,
+      200.0
+     ],
+     "Z": [
+      -200.0,
+      200.0
+     ]
+    },
+    "method": "native_ball_uv",
+    "parameters": {
+     "allow": 0,
+     "chord": 0.04,
+     "dia": 1.2,
+     "native_clearance_z": -0.6595499999999992,
+     "native_contact_rows": [
+      [
+       [
+        [
+         -3.4202014332593182,
+         1.0,
+         -9.396926207858106
+        ],
+        [
+         0.3420201433259318,
+         0.0,
+         0.9396926207858126
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -2.4675739769052183,
+         1.0,
+         -9.690772862290178
+        ],
+        [
+         0.24675739769052182,
+         0.0,
+         0.9690772862290199
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -1.4904226617636325,
+         1.0,
+         -9.88830826225098
+        ],
+        [
+         0.14904226617636324,
+         0.0,
+         0.9888308262251002
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -0.49845885660843425,
+         1.0,
+         -9.987569212189129
+        ],
+        [
+         0.04984588566084343,
+         0.0,
+         0.998756921218915
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         0.4984588566059531,
+         1.0,
+         -9.987569212189253
+        ],
+        [
+         -0.049845885660595314,
+         0.0,
+         0.9987569212189275
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.4904226617611767,
+         1.0,
+         -9.88830826225135
+        ],
+        [
+         -0.14904226617611765,
+         0.0,
+         0.9888308262251371
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         2.4675739769028113,
+         1.0,
+         -9.690772862290792
+        ],
+        [
+         -0.2467573976902811,
+         0.0,
+         0.9690772862290812
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         3.4202014332569832,
+         1.0,
+         -9.396926207858957
+        ],
+        [
+         -0.34202014332569824,
+         0.0,
+         0.9396926207858977
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      ],
+      [
+       [
+        [
+         3.4202014332569832,
+         0.0,
+         -9.396926207858957
+        ],
+        [
+         -0.34202014332569824,
+         0.0,
+         0.9396926207858977
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         2.4675739769028113,
+         0.0,
+         -9.690772862290792
+        ],
+        [
+         -0.2467573976902811,
+         0.0,
+         0.9690772862290812
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         1.4904226617611767,
+         0.0,
+         -9.88830826225135
+        ],
+        [
+         -0.14904226617611765,
+         0.0,
+         0.9888308262251371
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         0.4984588566059531,
+         0.0,
+         -9.987569212189253
+        ],
+        [
+         -0.049845885660595314,
+         0.0,
+         0.9987569212189275
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -0.49845885660843425,
+         0.0,
+         -9.987569212189129
+        ],
+        [
+         0.04984588566084343,
+         0.0,
+         0.998756921218915
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -1.4904226617636325,
+         0.0,
+         -9.88830826225098
+        ],
+        [
+         0.14904226617636324,
+         0.0,
+         0.9888308262251002
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -2.4675739769052183,
+         0.0,
+         -9.690772862290178
+        ],
+        [
+         0.24675739769052182,
+         0.0,
+         0.9690772862290199
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       [
+        [
+         -3.4202014332593182,
+         0.0,
+         -9.396926207858106
+        ],
+        [
+         0.3420201433259318,
+         0.0,
+         0.9396926207858126
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      ]
+     ],
+     "native_source": {
+      "access_links": [
+       [
+        [
+         [
+          8.798845367533774,
+          1.0,
+          -9.395100068875832
+         ],
+         [
+          8.798845367533774,
+          -5.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -5.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -17.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -17.0,
+          -0.6595499999999997
+         ]
+        ],
+        [
+         [
+          9.20115463246404,
+          1.0,
+          -9.395100068876628
+         ],
+         [
+          9.20115463246404,
+          -5.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -5.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -17.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -17.0,
+          -0.6595499999999997
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          9.20115463246404,
+          0.0,
+          -9.395100068876628
+         ],
+         [
+          9.20115463246404,
+          -6.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -6.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -18.0,
+          -9.395100068876628
+         ],
+         [
+          -8.79884536753596,
+          -18.0,
+          -0.6595499999999997
+         ]
+        ],
+        [
+         [
+          8.798845367533774,
+          0.0,
+          -9.395100068875832
+         ],
+         [
+          8.798845367533774,
+          -6.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -6.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -18.0,
+          -9.395100068875832
+         ],
+         [
+          -9.201154632466226,
+          -18.0,
+          -0.6595499999999997
+         ]
+        ]
+       ]
+      ],
+      "axis_search": true,
+      "ball_center_interpolation": true,
+      "cavity_bounds_mm": [
+       [
+        -13.0,
+        -16.0,
+        -12.0
+       ],
+       [
+        13.0,
+        15.0,
+        -3.6999999999999993
+       ]
+      ],
+      "cavity_tool": {
+       "holder_diameter_mm": 1.6,
+       "holder_length_mm": 1,
+       "stickout_mm": 2.5
+      },
+      "exchange_placement": {
+       "offset_mm": [
+        0,
+        0,
+        0
+       ],
+       "rotation": [
+        [
+         1,
+         0,
+         0
+        ],
+        [
+         0,
+         1,
+         0
+        ],
+        [
+         0,
+         0,
+         1
+        ]
+       ]
+      },
+      "face": "Face1",
+      "initial_ac_deg": [
+       0.0,
+       0.0
+      ],
+      "link_max_turns": 4,
+      "link_search": true,
+      "link_side_mm": 30,
+      "machine_travel": {
+       "limits": [
+        [
+         -200,
+         200
+        ],
+        [
+         -200,
+         200
+        ],
+        [
+         -200,
+         200
+        ],
+        [
+         -5,
+         5
+        ],
+        [
+         -180,
+         180
+        ]
+       ],
+       "origin_mm": [
+        0,
+        0,
+        0
+       ],
+       "park": [
+        0,
+        0,
+        55,
+        0,
+        0
+       ],
+       "pivot_mm": [
+        0,
+        0,
+        0
+       ]
+      },
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "settings": {
+       "allow": 0,
+       "chord": 0.04,
+       "dia": 1.2,
+       "safe": 1,
+       "step": 1.2
+      },
+      "sha256": "32547c5f35d23ac5d63a48b94e23c9d2e8e0e1c9b65c6052eeb10e21235cb091",
+      "source_name": "search-baffled-exit.step",
+      "surface_type": "Part::GeomCylinder"
+     },
+     "native_step_mm": 1.2,
+     "safe": 1
+    },
+    "pivot_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "post": "linuxcnc",
+    "spindle_rpm": 3000,
+    "version": 1
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/43e3b806adef9aa2.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#4",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/cc4881ee517a5fba.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/6e78e8a8d671ce70.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#5",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/8f12127b56864a93.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/837a0bf5b4e82107.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#6",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/69ed56319e911448.json"
+   },
+   "error": "native side exit intersects remaining stock; clear the access channel first"
+  },
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#7",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/bd65c420c3688384.json"
+   },
+   "error": "native side exit route enters fixture or machine clearance"
+  },
+  {
+   "id": "SideExit.test_baffles_need_multiple_verified_turns#8",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0fec5c2f3edb321f.json"
+   },
+   "error": "native side exit exceeds the prepared turn allowance"
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#13",
+   "command": "plan",
+   "input": {
+    "entry_feed_mm_min": 80,
+    "feed_mm_min": 240,
+    "limits": {
+     "A": [
+      -20.0,
+      20.0
+     ],
+     "C": [
+      -180.0,
+      180.0
+     ],
+     "X": [
+      -200.0,
+      200.0
+     ],
+     "Y": [
+      -200.0,
+      200.0
+     ],
+     "Z": [
+      -200.0,
+      200.0
+     ]
+    },
+    "method": "native_ball_uv",
+    "parameters": {
+     "allow": 0,
+     "chord": 0.04,
+     "dia": 1.2,
+     "native_clearance_z": 13.84045,
+     "native_contact_rows": [
+      [
+       [
+        [
+         9.986295347546157,
+         1.0,
+         -0.5233595624292761
+        ],
+        [
+         0.9986295347545747,
+         0.0,
+         -0.052335956242927716
+        ],
+        [
+         0.25881904510252074,
+         0.0,
+         0.9659258262890683
+        ]
+       ],
+       [
+        [
+         9.999619230642123,
+         1.0,
+         0.08726535498374097
+        ],
+        [
+         0.9999619230641713,
+         0.0,
+         0.008726535498373988
+        ],
+        [
+         0.25881904510252074,
+         0.0,
+         0.9659258262890683
+        ]
+       ]
+      ],
+      [
+       [
+        [
+         9.999619230642123,
+         0.0,
+         0.08726535498374097
+        ],
+        [
+         0.9999619230641713,
+         0.0,
+         0.008726535498373988
+        ],
+        [
+         0.25881904510252074,
+         0.0,
+         0.9659258262890683
+        ]
+       ],
+       [
+        [
+         9.986295347546157,
+         0.0,
+         -0.5233595624292761
+        ],
+        [
+         0.9986295347545747,
+         0.0,
+         -0.052335956242927716
+        ],
+        [
+         0.25881904510252074,
+         0.0,
+         0.9659258262890683
+        ]
+       ]
+      ]
+     ],
+     "native_source": {
+      "access_axes": [
+       [
+        [
+         [
+          0.0,
+          0.0,
+          1.0
+         ],
+         [
+          0.0,
+          0.0,
+          1.0
+         ]
+        ],
+        [
+         [
+          0.0,
+          0.0,
+          1.0
+         ],
+         [
+          0.0,
+          0.0,
+          1.0
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.0,
+          0.0,
+          1.0
+         ],
+         [
+          0.0,
+          0.0,
+          1.0
+         ]
+        ],
+        [
+         [
+          0.0,
+          0.0,
+          1.0
+         ],
+         [
+          0.0,
+          0.0,
+          1.0
+         ]
+        ]
+       ]
+      ],
+      "access_links": [
+       [
+        [
+         [
+          11.375867633079725,
+          1.0,
+          -1.156878125605059
+         ],
+         [
+          11.375867633079725,
+          1.0,
+          13.84045
+         ]
+        ],
+        [
+         [
+          11.390044844268571,
+          1.0,
+          -0.5071457353563253
+         ],
+         [
+          11.390044844268571,
+          1.0,
+          13.84045
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          11.390044844268571,
+          0.0,
+          -0.5071457353563253
+         ],
+         [
+          11.390044844268571,
+          0.0,
+          13.84045
+         ]
+        ],
+        [
+         [
+          11.375867633079725,
+          0.0,
+          -1.156878125605059
+         ],
+         [
+          11.375867633079725,
+          0.0,
+          13.84045
+         ]
+        ]
+       ]
+      ],
+      "axis_search": true,
+      "ball_center_interpolation": true,
+      "cavity_bounds_mm": [
+       [
+        -30.0,
+        -20.0,
+        -13.0
+       ],
+       [
+        30.0,
+        20.0,
+        10.8
+       ]
+      ],
+      "cavity_tool": {
+       "holder_diameter_mm": 1.6,
+       "holder_length_mm": 1,
+       "stickout_mm": 2.5
+      },
+      "exchange_placement": {
+       "offset_mm": [
+        0,
+        0,
+        0
+       ],
+       "rotation": [
+        [
+         1,
+         0,
+         0
+        ],
+        [
+         0,
+         1,
+         0
+        ],
+        [
+         0,
+         0,
+         1
+        ]
+       ]
+      },
+      "face": "Face1",
+      "initial_ac_deg": [
+       0.0,
+       90.0
+      ],
+      "link_axis_search": true,
+      "link_search": true,
+      "link_side_mm": 3,
+      "machine_travel": {
+       "limits": [
+        [
+         -200,
+         200
+        ],
+        [
+         -200,
+         200
+        ],
+        [
+         -200,
+         200
+        ],
+        [
+         -20,
+         20
+        ],
+        [
+         -180,
+         180
+        ]
+       ],
+       "origin_mm": [
+        0,
+        0,
+        0
+       ],
+       "park": [
+        0,
+        0,
+        55,
+        0,
+        0
+       ],
+       "pivot_mm": [
+        0,
+        0,
+        0
+       ]
+      },
+      "model_axes": [
+       [
+        1,
+        0,
+        0
+       ],
+       [
+        0,
+        1,
+        0
+       ],
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "model_origin_mm": [
+       0,
+       0,
+       0
+      ],
+      "settings": {
+       "allow": 0,
+       "chord": 0.04,
+       "dia": 1.2,
+       "safe": 1,
+       "step": 1.2
+      },
+      "sha256": "d791c8c806bafa1933d136b4830b538968c815136a8b56b3ad62de0d91fdc6eb",
+      "source_name": "search-swivel.step",
+      "surface_type": "Part::GeomCylinder"
+     },
+     "native_step_mm": 1.2,
+     "safe": 1
+    },
+    "pivot_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "post": "linuxcnc",
+    "spindle_rpm": 3000,
+    "version": 1
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/814701333187ca38.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#14",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/7e224b5da9fb9d29.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/569f531814085e72.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#15",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/17aeb6baad5d38ca.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/df0b503a040a0658.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#16",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/9f837e9ffd9783f5.json"
+   },
+   "error": "native side exit intersects remaining stock; clear the access channel first"
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#17",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/7a7c2da355d891f7.json"
+   },
+   "error": "native side exit route enters fixture or machine clearance"
+  },
+  {
+   "id": "SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting#18",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/9f6f4324e4d4ba98.json"
+   },
+   "error": "native side exit axes changed; prepare this face again"
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#22",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/064b84ea6801c722.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/73156095b772b544.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#23",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/064b84ea6801c722.json"
+   },
+   "error": "native side exits require part stock verification"
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#24",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/908b14bb3c9b6c5e.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/e7530b66d32b8133.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#25",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/908b14bb3c9b6c5e.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/fd49365588e0e9b6.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#26",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/2eb2ba2fd86c2dbc.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a4d5e615356f758c.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#27",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/6049ccea4837d29e.json"
+   },
+   "error": "native side exits require verified remaining stock or imported milling stock"
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#28",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/78de143661d6c3e8.json"
+   },
+   "error": "native side exit intersects remaining stock; clear the access channel first"
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#29",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/22205b5b6fd899f8.json"
+   },
+   "error": "native side exit route enters fixture or machine clearance"
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#30",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/7f77b1ea3c9fece7.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/5f4c6e0d7f6583ca.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links#31",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/06cc7fc459d8c937.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/a60ac919c8956be1.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#37",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/recorded/61993cac0904ad61.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/c712097da0bfd9ca.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#38",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/db501c4c2cf79b77.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/58b5f2a17a864dc4.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#39",
+   "command": "replay-nc",
+   "input": {
+    "$file": "acceptance/inputs/recorded/0505426c8b80117d.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "fingerprint": "acceptance/golden/recorded/3e70397a56bf3ec1.fp.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#40",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/2bdda437dd417da7.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/recorded/58b5f2a17a864dc4.json"
+    }
+   ]
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#41",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/2bf264c17c1ebfa1.json"
+   },
+   "error": "native scene fixtures changed; prepare this face again"
+  },
+  {
+   "id": "SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes#42",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/recorded/149613a91b5bc091.json"
+   },
+   "error": "native scene fixtures changed; prepare this face again"
+  }
+ ]
+}

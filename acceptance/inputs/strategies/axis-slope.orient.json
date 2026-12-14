@@ -1,0 +1,83 @@
+{
+ "surface": {
+  "version": 1,
+  "strategy": "ball_parallel",
+  "post": "linuxcnc",
+  "triangles_mm": [
+   [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     0,
+     7.279405
+    ],
+    [
+     20,
+     12,
+     7.279405
+    ]
+   ],
+   [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     12,
+     7.279405
+    ],
+    [
+     0,
+     12,
+     0
+    ]
+   ]
+  ],
+  "ball_diameter_mm": 6,
+  "stepover_mm": 3,
+  "step_mm": 2,
+  "allowance_mm": 0,
+  "stock_top_mm": 12,
+  "clearance_mm": 3,
+  "feed_mm_min": 600,
+  "entry_feed_mm_min": 200,
+  "spindle_rpm": 8000
+ },
+ "pivot_mm": [
+  0,
+  0,
+  0
+ ],
+ "limits": {
+  "X": [
+   -250,
+   250
+  ],
+  "Y": [
+   -250,
+   250
+  ],
+  "Z": [
+   -250,
+   250
+  ],
+  "A": [
+   -100,
+   100
+  ],
+  "C": [
+   -360,
+   360
+  ]
+ },
+ "lead_deg": 10,
+ "lead_reference": "travel",
+ "max_tilt_deg": 45,
+ "max_rotary_step_deg": 180
+}

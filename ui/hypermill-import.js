@@ -1,10 +1,10 @@
-// hyperMILL job lists come from the local workbench or the Rust core
+// hyperMILL job lists come from the native engine (local workbench) or the same Rust code
 // (WebAssembly in the offline page); the page only transfers the DWG and turns the
 // returned jobs into feature-tree drafts that the user still reviews and computes.
 async function hyperMillJoblist(file) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) {
-    const res = await fetch("/hypermill", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file});
+    const res = await streamFetch("/hypermill", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "X-AxisCAM-Name": encodeURIComponent(file.name)}, body: file}, "匯入 hyperMILL 圖檔");
     const data = await res.json();
     if (!res.ok) throw Error(data.error || "hyperMILL 工單匯入失敗");
     return data;

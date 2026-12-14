@@ -49,15 +49,15 @@ function projectButton(parent,label,fn){
   const b=el("button",label);b.type="button";parent.append(b);
   b.onclick=async()=>{try{await fn();}catch(e){note(e.message,true);}};return b;
 }
+// Stages of the header workflow: setup, tools, cad (operations in the viewport), simulation
+// (the twin in the same viewport) and nc. "operations" is the operation list and "stock" the
+// per-cut material check; both open from inside a stage.
 function switchProjectStage(stage){
-  const useTwin = stage === "simulation" && (!!partDraft.milling_stock || isLathe(partDraft.machine.model));
-  if (useTwin) stage = "cad";
-  if (stage === "cad") {
-    sceneMode = false;
-    cadTwinMode = useTwin;
-    twinJumpOp = null;
-    treeSelection = null;
-  }
+  // The simulation stage opens with its results in the properties column.
+  // A workflow stage leaves the scene editor, which is a mode inside the operations stage.
+  sceneMode = false; sceneSelection = null;
+  if (stage === "simulation") { stage = "cad"; cadTwinMode = true; treeSelection = null; }
+  else if (stage === "cad") cadTwinMode = false;
   if(stage==="cad" && partDraft.tool_library_name && cadModel!==partDraft.cad){
     cadModel=partDraft.cad??null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;
   }
@@ -69,16 +69,17 @@ function projectToolbar(host){
     machine:p.machine_profile_name||p.machine.model.toUpperCase(),post:uiText(posts[projectPost(p)]),
     library:p.tool_library_name||uiText("專案內刀庫"),tools:p.tools.length,operations:p.operations.length
   })));
-  row.append(host.querySelector("h1"),info,actions);head.append(row);host.append(head);
+  row.append(info,actions);head.append(row);host.append(head);
+  projectHistoryButtons(actions);
   projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (bridge) projectButton(actions, "本機工件修訂", () => projectRevisionDialog(host, bridge.content));
-  if(page===12)projectButton(actions,"儲存工件專案",async()=>{
-    const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket&&actions.isConnected)saveWorkpieceFile(p);
-  }).classList.add("primary");
+  projectButton(actions,"儲存工件專案",async()=>{
+    const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
+  });
 }
 
 let lastProjectRevision = {id: "", number: 0};
@@ -156,7 +157,7 @@ function canReplaceProject(){
 function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true){
   if (!canReplaceProject()) return false;
   importSequence++;
-  lastProjectRevision=revision;
+  resetProjectHistory();lastProjectRevision=revision;
   treeSelection=null;
   cadTwinMode=false;
   twinJumpOp=null;

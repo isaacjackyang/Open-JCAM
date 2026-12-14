@@ -1,0 +1,1 @@
+{"version": 1, "method": "turn_thread", "parameters": {"radius": 14, "turn_len": 20, "pitch": 1, "starts": 1, "hand": "right", "thread_side": "outside", "thread_depth": 0.8, "down": 0.25, "safe": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

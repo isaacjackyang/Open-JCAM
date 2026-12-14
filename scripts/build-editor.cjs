@@ -22,7 +22,7 @@ return esbuild.buildSync({
 }).outputFiles[0].text;
 }
 const bundle=browserValidator(schema,'CAM_VALIDATE');
-const cadValidator=browserValidator(JSON.parse(read("axiscam/part.schema.json")).properties.cad,'CAM_VALIDATE_CAD');
+const cadValidator=browserValidator(JSON.parse(read("schemas/part.schema.json")).properties.cad,'CAM_VALIDATE_CAD');
 const license = read("node_modules/ajv/LICENSE").replaceAll("*/", "* /");
 const viewport = esbuild.buildSync({
   entryPoints: [path.join(root, "ui/viewport.js")],
@@ -65,13 +65,16 @@ const script = [
   "const CAM_EXAMPLE=" + JSON.stringify(example) + ";",
   "/*! Ajv validator runtime\n" + license + "\n*/",
   bundle,cadValidator,
-  browserValidator(JSON.parse(read("axiscam/part.schema.json")),"CAM_VALIDATE_PART"),
-  browserValidator(JSON.parse(read("axiscam/part.schema.json")).properties.tools,"CAM_VALIDATE_TOOLS"),
-  browserValidator(JSON.parse(read("axiscam/part.schema.json")).properties.machine,"CAM_VALIDATE_MACHINE"),
+  browserValidator(JSON.parse(read("schemas/part.schema.json")),"CAM_VALIDATE_PART"),
+  browserValidator(JSON.parse(read("schemas/part.schema.json")).properties.tools,"CAM_VALIDATE_TOOLS"),
+  browserValidator(JSON.parse(read("schemas/part.schema.json")).properties.machine,"CAM_VALIDATE_MACHINE"),
   browserValidator({type:"object",additionalProperties:false,properties:Object.fromEntries(Object.entries(schema.properties.options.properties).filter(([,v])=>v["x-scope"]==="machine"))},"CAM_VALIDATE_MACHINE_OPTIONS"),
   "const CAM_SCHEMA = " + JSON.stringify(schema) + ";",
   "const CAM_MOTION=" + read("examples/five-axis.motion.json") + ";",
   read("ui/dxf.js"),
+  // The progress stage names, numbered as the WebAssembly core reports them.
+  "const CAM_PROGRESS_STAGES=" + JSON.stringify(JSON.parse("[" + /PROGRESS_STAGES: &\[&str\] = &\[([^\]]*)\]/.exec(read("rust/src/lib.rs"))[1].replace(/,\s*$/, "") + "]")) + ";",
+  read("ui/progress.js"),
   read("ui/machining.js"),
   read("ui/axes.js"),
   "const CAM_TURN=" +
@@ -82,7 +85,7 @@ const script = [
   read("ui/millturn.js"),
   "const CAM_SURFACE=" + read("examples/crown.surface.json") + ";",
   "const CAM_ORIENTATION=" + read("examples/freeform.orientation.json") + ";",
-  "const CAM_CAVITY="+read("examples/cavity.orientation.json")+";",read("ui/ac-post.js"),read("ui/orientation.js"), read("ui/stl.js"), read("ui/surface.js"), "const CAM_METHODS="+read("axiscam/methods.json")+";",read("ui/equidistant.js"),read("ui/tool-selection.js"),read("ui/method-fields.js"),read("ui/methods.js"),"const CAM_PART="+read("examples/sloped-plate.part.json")+";const CAM_SLEEVE="+read("examples/sleeve.part.json")+";const CAM_INDEXED="+read("examples/indexed-side.part.json")+";const CAM_FOURTH="+read("examples/fourth-axis.part.json")+";const CAM_COLLISION="+read("examples/sleeve-collision.part.json")+";",read("ui/setting-guides.js"),read("ui/holder-step.js"),read("ui/view-cube.js"),read("ui/cad-view.js"),read("ui/cad-project.js"),read("ui/auto-machining.js"),read("ui/cad-rebind.js"),read("ui/cycle-time.js"),"const CAM_MATERIALS="+read("axiscam/materials.json")+";",read("ui/cutting-data.js"),read("ui/part-forms.js"),read("ui/pass-playback.js"),read("ui/stock-replay.js"),read("ui/exact-stock.js"),read("ui/link-settings.js"),read("ui/machining-region.js"),read("ui/parts.js"),read("ui/machine-profiles.js"),read("ui/workpiece-project.js"),read("ui/scene-placement.js"),read("ui/fixture-scene.js"),read("ui/param-guides.js"),read("ui/feature-tree.js"),read("ui/hypermill-import.js"),read("ui/telemetry.js"),read("ui/twin-view.js"),read("ui/lathe.js"),read("ui/editor.js"),
+  "const CAM_CAVITY="+read("examples/cavity.orientation.json")+";",read("ui/ac-post.js"),read("ui/orientation.js"), read("ui/stl.js"), read("ui/surface.js"), "const CAM_METHODS="+read("data/methods.json")+";",read("ui/equidistant.js"),read("ui/tool-selection.js"),read("ui/method-fields.js"),read("ui/methods.js"),"const CAM_PART="+read("examples/sloped-plate.part.json")+";const CAM_SLEEVE="+read("examples/sleeve.part.json")+";const CAM_INDEXED="+read("examples/indexed-side.part.json")+";const CAM_FOURTH="+read("examples/fourth-axis.part.json")+";const CAM_COLLISION="+read("examples/sleeve-collision.part.json")+";",read("ui/setting-guides.js"),read("ui/holder-step.js"),read("ui/view-cube.js"),read("ui/cad-measure.js"),read("ui/cad-features.js"),read("ui/cad-view.js"),read("ui/cad-project.js"),read("ui/auto-machining.js"),read("ui/cad-rebind.js"),read("ui/cycle-time.js"),"const CAM_MATERIALS="+read("data/materials.json")+";",read("ui/cutting-data.js"),read("ui/part-forms.js"),read("ui/pass-playback.js"),read("ui/stock-replay.js"),read("ui/exact-stock.js"),read("ui/link-settings.js"),read("ui/machining-region.js"),read("ui/parts.js"),read("ui/machine-profiles.js"),read("ui/workpiece-project.js"),read("ui/project-history.js"),read("ui/scene-placement.js"),read("ui/fixture-scene.js"),read("ui/param-guides.js"),read("ui/feature-tree.js"),read("ui/hypermill-import.js"),read("ui/telemetry.js"),read("ui/twin-view.js"),read("ui/lathe.js"),read("ui/editor.js"),
 ].join("\n");
 const html = read("ui/index.html").replace(
   "<!-- BUNDLE -->",

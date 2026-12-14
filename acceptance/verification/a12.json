@@ -1,0 +1,329 @@
+{
+ "basis": "A12 (SDD §11, §12 G6): the four required dialects (Siemens SINUMERIK, FANUC, Mitsubishi, GRBL) and the LinuxCNC reference print the same XYZ part with lines and arcs, and an independent interpreter (rust/tests/dialects.rs) reads each program back against the planned trace: positions, millimetre units, XY plane, feed per minute, work offset and each block's feed. Stock GRBL 1.1 refuses indexing, automatic tool change and machine-specific M codes.",
+ "cases": [
+  {
+   "id": "grbl-tool-change",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "append",
+      "path": "/operations",
+      "value": {
+       "id": "arc_t2",
+       "setup": "top",
+       "tool": "T2",
+       "job": {
+        "version": 1,
+        "method": "xy_arc",
+        "parameters": {
+         "arc_center": [
+          0,
+          0
+         ],
+         "radius": 12,
+         "sweep_deg": 270,
+         "depth": 4,
+         "down": 2,
+         "chord": 0.02,
+         "safe": 4,
+         "dia": 4,
+         "arc_start_deg": 0
+        },
+        "post": "grbl",
+        "feed_mm_min": 240,
+        "entry_feed_mm_min": 80,
+        "spindle_rpm": 3000
+       }
+      }
+     }
+    ]
+   },
+   "error": "stock GRBL requires one preset tool per program",
+   "note": "A second tool needs an automatic tool change, which stock GRBL 1.1 does not have: the post refuses instead of splitting silently."
+  },
+  {
+   "id": "grbl-indexing",
+   "command": "post",
+   "input": {
+    "$file": "examples/fourth-axis.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "grbl"
+     }
+    ]
+   },
+   "error": "this multi-axis or synchronous program requires the virtual LinuxCNC profile",
+   "note": "An XYZA part with an indexed operation: GRBL has no rotary axis."
+  },
+  {
+   "id": "grbl-machine-m-code",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "set",
+      "path": "/machine/macros",
+      "value": [
+       {
+        "id": "air_blast",
+        "code": 110,
+        "input": -1,
+        "level": 1,
+        "timeout_s": 5
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": "/operations/0/before",
+      "value": [
+       "air_blast"
+      ]
+     }
+    ]
+   },
+   "error": "OEM hooks need the configured LinuxCNC macro profile",
+   "note": "A machine-specific M code before an operation: GRBL refuses custom M codes."
+  },
+  {
+   "id": "post-siemens",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "siemens"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "siemens"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/post",
+     "equals": "siemens"
+    },
+    {
+     "path": "/readback/verification",
+     "equals": "part_machine_word_readback"
+    },
+    {
+     "path": "/nc",
+     "contains": "G17"
+    },
+    {
+     "path": "/nc",
+     "contains": "G710"
+    },
+    {
+     "path": "/nc",
+     "contains": "G3 X0.0000000 Y12.0000000 I-12.0000000 J0.0000000 F240.0000000"
+    }
+   ],
+   "note": "The arc pocket and slot print as native XY arcs and lines in millimetres; rust/tests/dialects.rs reads every block back with an independent interpreter."
+  },
+  {
+   "id": "post-fanuc",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "fanuc"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "fanuc"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/post",
+     "equals": "fanuc"
+    },
+    {
+     "path": "/readback/verification",
+     "equals": "part_machine_word_readback"
+    },
+    {
+     "path": "/nc",
+     "contains": "G17"
+    },
+    {
+     "path": "/nc",
+     "contains": "G21"
+    },
+    {
+     "path": "/nc",
+     "contains": "G3 X0.0000000 Y12.0000000 I-12.0000000 J0.0000000 F240.0000000"
+    }
+   ],
+   "note": "The arc pocket and slot print as native XY arcs and lines in millimetres; rust/tests/dialects.rs reads every block back with an independent interpreter."
+  },
+  {
+   "id": "post-mitsubishi",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "mitsubishi"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "mitsubishi"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/post",
+     "equals": "mitsubishi"
+    },
+    {
+     "path": "/readback/verification",
+     "equals": "part_machine_word_readback"
+    },
+    {
+     "path": "/nc",
+     "contains": "G17"
+    },
+    {
+     "path": "/nc",
+     "contains": "G21"
+    },
+    {
+     "path": "/nc",
+     "contains": "G3 X0.0000000 Y12.0000000 I-12.0000000 J0.0000000 F240.0000000"
+    }
+   ],
+   "note": "The arc pocket and slot print as native XY arcs and lines in millimetres; rust/tests/dialects.rs reads every block back with an independent interpreter."
+  },
+  {
+   "id": "post-grbl",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "grbl"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "grbl"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/post",
+     "equals": "grbl"
+    },
+    {
+     "path": "/readback/verification",
+     "equals": "part_machine_word_readback"
+    },
+    {
+     "path": "/nc",
+     "contains": "G17"
+    },
+    {
+     "path": "/nc",
+     "contains": "G21"
+    },
+    {
+     "path": "/nc",
+     "contains": "G3 X0.0000000 Y12.0000000 I-12.0000000 J0.0000000 F240.0000000"
+    }
+   ],
+   "note": "The arc pocket and slot print as native XY arcs and lines in millimetres; rust/tests/dialects.rs reads every block back with an independent interpreter."
+  },
+  {
+   "id": "post-linuxcnc",
+   "command": "post",
+   "input": {
+    "$file": "acceptance/inputs/verification/a12.part.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/operations/0/job/post",
+      "value": "linuxcnc"
+     },
+     {
+      "op": "set",
+      "path": "/operations/1/job/post",
+      "value": "linuxcnc"
+     }
+    ]
+   },
+   "expect": [
+    {
+     "path": "/post",
+     "equals": "linuxcnc"
+    },
+    {
+     "path": "/readback/verification",
+     "equals": "part_machine_word_readback"
+    },
+    {
+     "path": "/nc",
+     "contains": "G17"
+    },
+    {
+     "path": "/nc",
+     "contains": "G21"
+    },
+    {
+     "path": "/nc",
+     "contains": "G3 X0.0000000 Y12.0000000 I-12.0000000 J0.0000000 F240.0000000"
+    }
+   ],
+   "note": "The arc pocket and slot print as native XY arcs and lines in millimetres; rust/tests/dialects.rs reads every block back with an independent interpreter."
+  }
+ ]
+}

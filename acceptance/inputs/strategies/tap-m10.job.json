@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "post": "linuxcnc",
+ "feed_mm_min": 400,
+ "entry_feed_mm_min": 150,
+ "spindle_rpm": 600,
+ "method": "tap",
+ "parameters": {
+  "holes": [
+   [
+    20,
+    15
+   ]
+  ],
+  "depth": 12,
+  "pitch": 1.5,
+  "hand": "right",
+  "safe": 5,
+  "hole_dia": 10,
+  "pilot": 8.5
+ }
+}

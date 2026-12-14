@@ -1,0 +1,989 @@
+{
+ "capabilities": {
+  "tools": {}
+ },
+ "serverInfo": {
+  "name": "Open-JCAM",
+  "version": "0.10.0"
+ },
+ "tools": [
+  {
+   "description": "Store immutable binary data locally and return its SHA-256 and byte size.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "data_base64": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "data_base64"
+    ],
+    "type": "object"
+   },
+   "name": "store_asset"
+  },
+  {
+   "description": "Read a base64-encoded byte range from a previously stored asset.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "max_bytes": {
+      "default": 262144,
+      "maximum": 262144,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "sha256": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sha256"
+    ],
+    "type": "object"
+   },
+   "name": "get_asset"
+  },
+  {
+   "description": "Read the latest or a specified workpiece revision, or save a new revision with an expected base.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_revision": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "project": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "project_id": {
+      "type": "string"
+     },
+     "revision_number": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "type": "object"
+   },
+   "name": "project_revision"
+  },
+  {
+   "description": "Start CAM from an inline project or a saved revision. Retained requests keep their job ID across MCP sessions.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "command": {
+      "enum": [
+       "plan",
+       "simulate",
+       "estimate-time",
+       "post",
+       "replay-nc",
+       "exact-stock",
+       "toolpath-report"
+      ],
+      "type": "string"
+     },
+     "project": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "request_id": {
+      "type": "string"
+     },
+     "result_mode": {
+      "default": "inline",
+      "enum": [
+       "inline",
+       "summary",
+       "assets"
+      ],
+      "type": "string"
+     },
+     "retain": {
+      "default": false,
+      "type": "boolean"
+     },
+     "revision": {
+      "additionalProperties": false,
+      "properties": {
+       "project_id": {
+        "type": "string"
+       },
+       "revision_number": {
+        "maximum": 2147483647,
+        "minimum": 1,
+        "type": "integer"
+       }
+      },
+      "required": [
+       "project_id",
+       "revision_number"
+      ],
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "request_id",
+     "command"
+    ],
+    "type": "object"
+   },
+   "name": "start_job"
+  },
+  {
+   "description": "Read CAM progress or a final result inline, as a summary, or as ordered JSON assets.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "type": "string"
+     },
+     "result_mode": {
+      "default": "inline",
+      "enum": [
+       "inline",
+       "summary",
+       "assets"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "name": "get_job"
+  },
+  {
+   "description": "Cancel a running local CAM job without publishing a partial result.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "name": "cancel_job"
+  },
+  {
+   "description": "Inspect remaining B-rep stock at a tool position.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "display_mm": {
+      "default": 0.05,
+      "type": "number"
+     },
+     "project": {
+      "type": "object"
+     },
+     "step": {
+      "minimum": 0,
+      "type": "number"
+     },
+     "sweep_mm": {
+      "default": 0.05,
+      "maximum": 1,
+      "minimum": 0.001,
+      "type": "number"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "exact_stock"
+  },
+  {
+   "description": "Import IGES at a chosen chord tolerance.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "deflection_mm": {
+      "default": 0.05,
+      "type": "number"
+     },
+     "iges_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "source_name": {
+      "default": "model.igs",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_iges"
+  },
+  {
+   "description": "List workpiece grades and material profiles.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "machining_materials"
+  },
+  {
+   "description": "Calculate cutting conditions for an ordered part.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "recommend_cutting_data"
+  },
+  {
+   "description": "Return reversible stock events.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "stock_history"
+  },
+  {
+   "description": "Estimate motion, tool changes and waits for an ordered part.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "estimate_machining_time"
+  },
+  {
+   "description": "Read base64 STEP Part 21 bytes into named faces and edges.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "deflection_mm": {
+      "default": 0.05,
+      "type": "number"
+     },
+     "source_name": {
+      "default": "model.step",
+      "type": "string"
+     },
+     "step_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_step"
+  },
+  {
+   "description": "Prepare engagement-controlled adaptive clearing for a pocket: a simple polygon boundary with optional island polygons (mm), diameter_mm, radial_step_mm, depth_mm, stepdown_mm and optional side_mm, tolerance_mm, clearance_mm, post, feed_mm_min, entry_feed_mm_min and spindle_rpm. Returns an adaptive_pocket project ready for plan_toolpath and postprocess, and a report of the replayed clearing: maximum contact angle, plunge area, wall stock, cleared and uncleared area. Supply prepared paths to check them instead.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "source": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "source"
+    ],
+    "type": "object"
+   },
+   "name": "prepare_adaptive_pocket"
+  },
+  {
+   "description": "Prepare a five-axis ball job for a native STEP or IGES cylinder, sphere, or trimmed spline. Supply asset_sha256, face and optional source_name, model_axes, model_origin_mm, exchange_placement, dia, step, allow, chord and safe. Set rest_axial=true with tool_assembly to prepare axial links for voxel_rest. Set link_search=true with axis_search, machine_travel and optional link_side_mm and link_max_turns to plan a side exit. Set link_axis_search=true to allow one verified change of tool axis per access link. Side exits require a part with imported 3D stock or stock from earlier verified operations. With axis_search and machine_travel, supply optional fixture_bounds_mm to include clearance-expanded scene fixture bounds [minXYZ, maxXYZ] in setup coordinates.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "request": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "prepare_native_face"
+  },
+  {
+   "description": "Match selected face and edge IDs between original STEP or IGES revisions.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "request": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "compare_cad_geometry"
+  },
+  {
+   "description": "Get the ordered part and machine profile contract.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "part_schema"
+  },
+  {
+   "description": "Fit common A/C pivot from rotary measurements.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "measurements": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "measurements"
+    ],
+    "type": "object"
+   },
+   "name": "calibrate_pivot"
+  },
+  {
+   "description": "Get mesh-to-A/C input schema.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "surface_motion_schema"
+  },
+  {
+   "description": "Generate mesh tool axes and solve XYZAC samples.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "plan_surface_motion"
+  },
+  {
+   "description": "Simulate ball stock from checked LinuxCNC XYZAC text.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "simulate_nc_stock"
+  },
+  {
+   "description": "List executable feature strategies and input parameters.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "method": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "machining_methods"
+  },
+  {
+   "description": "Get mesh surface finishing schema.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "surface_schema"
+  },
+  {
+   "description": "Read back linear NC from a project and NC text.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "verify_nc"
+  },
+  {
+   "description": "Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "replay_rotary_nc"
+  },
+  {
+   "description": "Measure ball-tip volumetric swept material.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "motion": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "motion"
+    ],
+    "type": "object"
+   },
+   "name": "simulate_ball_stock"
+  },
+  {
+   "description": "Check XYZC tool and spindle interlocks.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "sequence": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "sequence"
+    ],
+    "type": "object"
+   },
+   "name": "audit_millturn"
+  },
+  {
+   "description": "Get the XYZC event sequence schema.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "millturn_schema"
+  },
+  {
+   "description": "List executable virtual machining capabilities.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "list_capabilities"
+  },
+  {
+   "description": "Get XYZ machining project schema.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "project_schema"
+  },
+  {
+   "description": "Compute feature, centerline or mesh tool locations, joint angles and synchronized phases.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "plan_toolpath"
+  },
+  {
+   "description": "Measure removed volume in a sampled heightfield.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "simulate"
+  },
+  {
+   "description": "Generate and verify supported virtual milling, turning, tapping or rotary NC.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     },
+     "store_nc": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "postprocess"
+  },
+  {
+   "description": "Get virtual table kinematics input schema.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "table_motion_schema"
+  },
+  {
+   "description": "Resolve cutter poses to virtual XYZAC axis samples.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "motion": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "motion"
+    ],
+    "type": "object"
+   },
+   "name": "solve_table_motion"
+  },
+  {
+   "description": "Post and verify like postprocess, applying measured offsets and lengths from the physical tool library, and keep the project, the NC program, the engine and recipe versions and the planned tool usage in the local revision library. The result adds a trace with the revision number and the project and NC SHA-256.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "project": {
+      "type": "object"
+     },
+     "store_nc": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "postprocess_traced"
+  },
+  {
+   "description": "Find the library revisions, post, engine and recipes that produced an NC program. With project, also report what has changed since: geometry, operations, tools or settings.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "project": {
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "trace_nc"
+  },
+  {
+   "description": "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "verify_traced"
+  },
+  {
+   "description": "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. The run identifier makes a repeated call charge nothing; operations limits the charge to the named operations of an interrupted run.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "nc": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "nc_asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "operations": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "run": {
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "run"
+    ],
+    "type": "object"
+   },
+   "name": "record_run"
+  },
+  {
+   "description": "Read the physical tool library: remaining life, offset number, gauge length and stickout of each measured tool. With update, set fields of tools by id or remove tools first.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "update": {
+      "additionalProperties": false,
+      "properties": {
+       "remove": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "set": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "gauge_length_mm": {
+           "exclusiveMinimum": 0,
+           "maximum": 3000,
+           "type": "number"
+          },
+          "id": {
+           "minLength": 1,
+           "type": "string"
+          },
+          "offset": {
+           "maximum": 999,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "remaining_min": {
+           "maximum": 100000,
+           "minimum": 0,
+           "type": "number"
+          },
+          "stickout_mm": {
+           "exclusiveMinimum": 0,
+           "maximum": 3000,
+           "type": "number"
+          }
+         },
+         "required": [
+          "id"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "tool_library"
+  },
+  {
+   "description": "Report a feature job's planned toolpath: move counts, cut and rapid length, descents and the steepest descent angle, and where it applies the stock removed, left and gouged, hole, edge or ruled-surface checks, or the ball finishing stock with previous ball operations. A surface project with tool axes returns its tool axis report.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "previous": {
+      "items": {
+       "type": "object"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "project": {
+      "type": "object"
+     },
+     "stock_mm": {
+      "default": 0.5,
+      "minimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "toolpath_report"
+  },
+  {
+   "description": "Import a binary or ASCII STL from base64 or a stored asset (up to 32 MiB) in mm or inch. Small meshes return faces for picking; larger ones are cached by the native mesh engine and return a preview with the cache handle.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "default": "model.stl",
+      "type": "string"
+     },
+     "preview_triangles": {
+      "maximum": 2000000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "stl_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "unit": {
+      "default": "mm",
+      "enum": [
+       "mm",
+       "inch"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_stl"
+  },
+  {
+   "description": "Read a hyperMILL job list from a DWG drawing (R14 to 2000, 2004, or 2010 to 2018) given as base64 or a stored asset: the jobs, their tools and the operations they list, as the workbench imports them.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "dwg_base64": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "default": "drawing.dwg",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "name": "import_hypermill"
+  },
+  {
+   "description": "Bring a part, project or job saved by an earlier Open-JCAM release to the current format. Returns the migrated document and the steps applied; a document from a newer release is refused.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "document": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "document"
+    ],
+    "type": "object"
+   },
+   "name": "migrate_project"
+  },
+  {
+   "description": "Check a machine commissioning record: controller identity, axis directions, measured travel, rotary centre probe points, work zero checks, OEM M codes and I/O, measured tool offsets, and dry runs and test cuts of programs from the revision library posted for this machine. Returns each item as pass, fail or missing, the measured machine profile and the tool library update; with save and no failed item, stores the record and updates the machine and tool libraries.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "record": {
+      "type": "object"
+     },
+     "save": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "record"
+    ],
+    "type": "object"
+   },
+   "name": "commission_machine"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":66.99132174514874,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.032,"feed_per_tooth_mm":0.016,"flutes":2,"material_id":"AISI 304 退火","parameters":{"down":0.88,"step":0.88},"rates":{"entry_feed_mm_min":54.58944,"feed_mm_min":170.592,"spindle_rpm":5331.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":67.0}]}

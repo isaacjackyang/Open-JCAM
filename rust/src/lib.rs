@@ -1,5 +1,14 @@
 mod ac_nc;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bigmesh;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod meshcam;
+#[cfg(not(target_arch = "wasm32"))]
+mod steep_shallow;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod zmap;
 mod access;
+pub mod adaptive;
 mod feature_nc;
 mod direction;
 mod feature_stock;
@@ -9,6 +18,7 @@ pub mod hypermill;
 mod live_stock;
 mod milling_stock;
 pub mod methods;
+pub mod migrate;
 pub mod orient;
 mod parts;
 mod readback;
@@ -18,6 +28,7 @@ mod stock_history;
 pub mod stl;
 pub mod surface;
 mod surface_stock;
+mod toolpath_report;
 pub mod table;
 pub mod turn;
 pub mod volume;
@@ -25,8 +36,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-pub const SCHEMA: &str = include_str!("../../axiscam/project.schema.json");
+/// Progress stage names in the order the browser build numbers them (see browser::execute);
+/// scripts/build-editor.cjs hands the same list to the page. The last one is "other".
+pub const PROGRESS_STAGES: &[&str] = &[
+    "operation", "trace", "fixtures", "mesh", "read", "faces", "edges", "preview", "weld", "write", "facets",
+    "audit", "chuck-stock", "milling-stock", "postprocess", "readback", "stock", "surface", "simulate",
+    "sample", "compare", "boolean", "cad-read", "cad-transfer", "cad-mesh", "cad-faces", "plan", "other",
+];
+pub const SCHEMA: &str = include_str!("../../schemas/project.schema.json");
 type Result<T> = std::result::Result<T, String>;
+
+/// Checks a machine description against the part schema's machine contract.
+pub fn validate_machine(machine: &Value) -> Result<()> {
+    let schema: Value = serde_json::from_str(parts::SCHEMA).map_err(|e| e.to_string())?;
+    validate(&schema["properties"]["machine"], machine, "$.machine")
+}
 
 // Validate the portable project schema. Its complete vocabulary is exercised by parity tests.
 fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
@@ -37,7 +61,21 @@ fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
     {
         return bad("unsupported value");
     }
-    match spec["type"].as_str() {
+    // A list of types (inline facets or a cached-mesh handle) validates as the one the data has.
+    let kind = match &spec["type"] {
+        Value::Array(list) => {
+            let have = match data {
+                Value::Object(_) => "object",
+                Value::Array(_) => "array",
+                Value::String(_) => "string",
+                Value::Number(_) => "number",
+                _ => "other",
+            };
+            Some(list.iter().filter_map(Value::as_str).find(|&t| t == have).ok_or_else(|| format!("{at}: unsupported type"))?)
+        }
+        other => other.as_str(),
+    };
+    match kind {
         Some("object") => {
             let obj = data
                 .as_object()
@@ -73,7 +111,7 @@ fn validate(spec: &Value, data: &Value, at: &str) -> Result<()> {
                 .as_f64()
                 .ok_or_else(|| format!("{at}: expected number"))?;
             if !n.is_finite()
-                || (spec["type"] == "integer" && n.fract() != 0.0)
+                || (kind == Some("integer") && n.fract() != 0.0)
                 || spec["minimum"].as_f64().is_some_and(|m| n < m)
                 || spec["maximum"].as_f64().is_some_and(|m| n > m)
             {
@@ -278,7 +316,7 @@ struct LinearOutput<'a> {
 impl LinearOutput<'_> {
     fn post(&self, moves: &[Move], feature: f64) -> Result<Value> {
         let profiles: Value =
-            serde_json::from_str(include_str!("../../axiscam/posts.json")).unwrap();
+            serde_json::from_str(include_str!("../../data/posts.json")).unwrap();
         let profile = profiles
             .get(self.post_name)
             .ok_or("unsupported NC dialect")?;
@@ -348,7 +386,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "exact-stock-descriptor" {
         let part = input.get("project").unwrap_or(input);
-        let plan = parts::motion_plan(part)?;
+        let plan = methods::progress_span(0.0, 0.9, || parts::motion_plan(part))?;
         let mut d = methods::workflow(
             "exact_geometry",
             &[
@@ -370,7 +408,16 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
         return Ok(d);
     }
     if command == "materials" {
-        return Ok(serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap());
+        return Ok(serde_json::from_str(include_str!("../../data/materials.json")).unwrap());
+    }
+    if command == "migrate" {
+        return migrate::migrate(input);
+    }
+    if command == "toolpath-report" {
+        return toolpath_report::report(input);
+    }
+    if command == "prepare-adaptive" {
+        return adaptive::prepare(input);
     }
     if command == "part-schema" {
         return Ok(serde_json::from_str(parts::SCHEMA).unwrap());
@@ -383,9 +430,17 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "replay-nc" {
         if let Some(project) = input.get("project") {
+            // The viewport can afford a finer display grid. Preserve the CLI and rest-stock defaults.
+            if input["fine_preview"] == true {
+                let nc = input.get("nc").map(|n| n.as_str().ok_or("invalid NC")).transpose()?;
+                return parts::replay_resolution(project, nc, true);
+            }
             return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
         }
         return parts::replay_nc(input, None);
+    }
+    if command == "stock-probe" {
+        return milling_stock::probe(input);
     }
     if command == "stock-history" {
         return stock_history::history(input);
@@ -585,19 +640,15 @@ mod browser {
     }
     #[link(wasm_import_module = "env")]
     extern "C" {
-        fn progress(stage: u32, done: f64, total: f64);
+        fn progress(stage: u32, done: f64, total: f64, fraction: f64);
     }
     #[no_mangle]
     pub extern "C" fn execute() -> usize {
-        super::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64| {
-            let code = match stage {
-                "operation" => 0,
-                "trace" => 1,
-                "fixtures" => 2,
-                _ => 3,
-            };
+        super::methods::set_progress(Some(Box::new(|stage: &str, done: f64, total: f64, fraction: f64| {
+            // The page names stage i by super::PROGRESS_STAGES[i]; the last one is "other".
+            let code = super::PROGRESS_STAGES.iter().position(|s| *s == stage).unwrap_or(super::PROGRESS_STAGES.len() - 1);
             // SAFETY: the page supplies env.progress as a plain numeric callback.
-            unsafe { progress(code, done, total) }
+            unsafe { progress(code as u32, done, total, fraction) }
         })));
         let result = INPUT.with_borrow(|buf| -> Result<Value, String> {
             let request: Value = serde_json::from_slice(buf).map_err(|e| e.to_string())?;
@@ -629,7 +680,7 @@ mod progress_tests {
     fn plan_reports_operations_then_trace() {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        crate::methods::set_progress(Some(Box::new(move |stage: &str, done: f64, total: f64| {
+        crate::methods::set_progress(Some(Box::new(move |stage: &str, done: f64, total: f64, _fraction: f64| {
             sink.borrow_mut().push((stage.to_owned(), done, total))
         })));
         let part: serde_json::Value = serde_json::from_str(include_str!("../../examples/sloped-plate.part.json")).unwrap();

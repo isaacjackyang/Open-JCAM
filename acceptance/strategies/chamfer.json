@@ -1,0 +1,477 @@
+{
+ "basis": "Edge strategies (SDD §12 G5): chamfer and deburr with a cone of included angle A (half angle h). air_side names the free side of the edge; tip_offset moves the tool axis that far into the air so the flank, not the tip, touches the edge, and the tip goes lower by tip_offset / tan(h). Convex turns roll round the vertex; concave turns cut to the offset corner, then dip to the vertex at the centred depth -bevel / tan(h) and back, which keeps the chamfer width into the corner. lead arc enters and leaves on quarter arcs in the air, clear of the cone at the top face by 1 mm; a closed edge starts in the middle of its longest side and runs past its start by the lead radius. allow raises the cone by allow / sin(h). toolpath-report sweeps the cone along the cut moves and measures the chamfer width square to each straight side, the nearest tip approach to the edge, how far a plunge cuts into the material and, for closed edges, top-face points cut past the target width or left uncut inside it.",
+ "cases": [
+  {
+   "id": "chamfer-offset-arc",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/tip_clearance_mm",
+     "near": 0.5,
+     "tol": 0.002
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "equals": 0.0
+    },
+    {
+     "path": "/moves/entry",
+     "equals": 1
+    },
+    {
+     "path": "/moves/retract",
+     "equals": 1
+    }
+   ],
+   "note": "Outside edge of a 40 x 30 rectangle: the tip runs 0.5 mm off the edge in the air, rolls round the convex corners and enters and leaves on quarter arcs, so nothing plunges on the edge and the chamfer is 1 mm all round."
+  },
+  {
+   "id": "chamfer-centre",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/air_side",
+       "value": "center"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/tip_offset",
+       "value": 0
+      },
+      {
+       "op": "set",
+       "path": "/parameters/lead",
+       "value": "straight"
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/tip_clearance_mm",
+     "near": 0.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    }
+   ],
+   "note": "The tip on the edge with a straight plunge, as before air_side existed: the plunge cuts the full chamfer width into the material."
+  },
+  {
+   "id": "chamfer-offset-straight",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/lead",
+       "value": "straight"
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/tip_clearance_mm",
+     "near": 0.5,
+     "tol": 0.002
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    }
+   ],
+   "note": "Without the arc the cone still plunges at the start of the edge."
+  },
+  {
+   "id": "chamfer-pocket",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/air_side",
+       "value": "left"
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "Pocket edge: the free side is inside. At each concave corner the tool cuts to the offset corner, dips to the vertex with the tip on the edge to finish the corner, and comes back, so the corners are neither cut past the chamfer nor left."
+  },
+  {
+   "id": "chamfer-concave",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-l.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "An L-shaped outside edge with one concave corner."
+  },
+  {
+   "id": "chamfer-open",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-open.job.json"
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "An open edge leads in at its start and out at its end."
+  },
+  {
+   "id": "chamfer-allowance",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/allow",
+       "value": 0.1
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 0.8585786,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 0.8585786,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 0.8585786,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    }
+   ],
+   "note": "An allowance of 0.1 mm on the 90 degree chamfer face leaves a width of 1 - 0.1 * sqrt(2) = 0.8586 mm for the finishing pass."
+  },
+  {
+   "id": "chamfer-60",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/parameters/angle",
+       "value": 60
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 1.0,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 1.0,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    }
+   ],
+   "note": "A 60 degree tool goes deeper for the same width."
+  },
+  {
+   "id": "deburr-offset-arc",
+   "command": "toolpath-report",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+     "patch": [
+      {
+       "op": "set",
+       "path": "/method",
+       "value": "deburr"
+      },
+      {
+       "op": "set",
+       "path": "/parameters/bevel",
+       "value": 0.3
+      }
+     ]
+    }
+   },
+   "expect": [
+    {
+     "path": "/edge/target_mm",
+     "near": 0.3,
+     "tol": 1e-06
+    },
+    {
+     "path": "/edge/chamfer_min_mm",
+     "near": 0.3,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/chamfer_max_mm",
+     "near": 0.3,
+     "tol": 0.001
+    },
+    {
+     "path": "/edge/overcut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/uncut_mm",
+     "max": 0.001
+    },
+    {
+     "path": "/edge/entry_in_material_mm",
+     "equals": 0.0
+    }
+   ],
+   "note": "Deburring is the same pass with a small break."
+  },
+  {
+   "id": "chamfer-offset-no-side",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/air_side",
+      "value": "center"
+     },
+     {
+      "op": "set",
+      "path": "/parameters/lead",
+      "value": "straight"
+     }
+    ]
+   },
+   "error": "tip offset needs the side the tool may move to"
+  },
+  {
+   "id": "chamfer-arc-no-side",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/air_side",
+      "value": "center"
+     },
+     {
+      "op": "set",
+      "path": "/parameters/tip_offset",
+      "value": 0
+     }
+    ]
+   },
+   "error": "arc leads need the side the tool may move to"
+  },
+  {
+   "id": "chamfer-allowance-too-large",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/strategies/chamfer-rect.job.json",
+    "patch": [
+     {
+      "op": "set",
+      "path": "/parameters/allow",
+      "value": 1.5
+     }
+    ]
+   },
+   "error": "allowance consumes the chamfer"
+  }
+ ]
+}

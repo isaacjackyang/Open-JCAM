@@ -1,83 +1,99 @@
-//! The workbench and Python share this single-row SQLite library.
-//! BEGIN IMMEDIATE serializes the revision check and the update across processes.
-use axiscam::project_store::data_directory;
+//! The local workbench's machine profiles, kept across ports and sessions in
+//! `OPEN_JCAM_DATA_DIR/machines.sqlite3` (the file the Python host wrote, read unchanged).
+
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
-fn record(update: &Value) -> Result<Value, String> {
-    let profiles = update["profiles"]
-        .as_array()
-        .ok_or("無效的機台設定檔清單")?;
-    let mut ids = HashSet::new();
-    let mut names = HashSet::new();
-    for p in profiles {
-        if p["kind"] != "machine_profile"
-            || p["version"] != 1
-            || ["id", "name", "architecture", "post"]
-                .iter()
-                .any(|&k| p[k].as_str().is_none_or(|s| s.trim().is_empty()))
-            || !p["machine"].is_object()
-            || !p["options"].is_object()
-            || !p["m_codes"].is_array()
-        {
-            return Err("無效的機台設定檔".into());
-        }
-        if !ids.insert(p["id"].as_str().unwrap()) || !names.insert(p["name"].as_str().unwrap()) {
-            return Err("機台識別碼及名稱必須唯一".into());
-        }
-    }
-    let selected = &update["defaultId"];
-    if !selected.is_null() && selected.as_str().is_none_or(|s| !ids.contains(s)) {
-        return Err("無效的預設機台".into());
-    }
-    Ok(json!({"profiles":profiles,"defaultId":selected}))
+/// Why an update was refused: a newer revision was saved elsewhere, or the request is invalid.
+pub enum Refusal {
+    Conflict(String),
+    Invalid(String),
 }
 
-pub fn library(update: Option<&Value>) -> Result<Value, String> {
-    let dir = data_directory()?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let error = |e: rusqlite::Error| e.to_string();
-    let mut db = Connection::open(dir.join("machines.sqlite3")).map_err(error)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(error)?;
-    db.execute("CREATE TABLE IF NOT EXISTS library (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)",[]).map_err(error)?;
-    let mode = if update.is_some() {
-        TransactionBehavior::Immediate
-    } else {
-        TransactionBehavior::Deferred
+impl From<rusqlite::Error> for Refusal {
+    fn from(e: rusqlite::Error) -> Self {
+        Refusal::Invalid(e.to_string())
+    }
+}
+
+fn invalid(message: &str) -> Refusal {
+    Refusal::Invalid(message.into())
+}
+
+fn open() -> Result<Connection, Refusal> {
+    let home = axiscam::project_store::data_directory().map_err(Refusal::Invalid)?;
+    std::fs::create_dir_all(&home).map_err(|e| Refusal::Invalid(e.to_string()))?;
+    let db = Connection::open(home.join("machines.sqlite3"))?;
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS library (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)",
+        [],
+    )?;
+    Ok(db)
+}
+
+fn with_revision(data: &str, revision: i64) -> Result<Value, Refusal> {
+    let mut record: Value = serde_json::from_str(data).map_err(|e| Refusal::Invalid(e.to_string()))?;
+    let map = record.as_object_mut().ok_or_else(|| invalid("無效的機台庫"))?;
+    map.insert("revision".into(), json!(revision));
+    Ok(record)
+}
+
+const EMPTY: &str = r#"{"profiles": [], "defaultId": null}"#;
+
+/// The current library with its revision.
+pub fn read() -> Result<Value, Refusal> {
+    let db = open()?;
+    let row: Option<(i64, String)> =
+        db.query_row("SELECT revision, data FROM library WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let (revision, data) = row.unwrap_or((0, EMPTY.into()));
+    with_revision(&data, revision)
+}
+
+fn valid_profile(profile: &Value) -> bool {
+    let text = |k: &str| profile.get(k).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+    profile.get("kind").and_then(Value::as_str) == Some("machine_profile")
+        && profile.get("version").and_then(Value::as_i64) == Some(1)
+        && profile.get("version").is_some_and(|v| v.is_i64() || v.is_u64())
+        && ["id", "name", "architecture", "post"].into_iter().all(text)
+        && profile.get("machine").is_some_and(Value::is_object)
+        && profile.get("options").is_some_and(Value::is_object)
+        && profile.get("m_codes").is_some_and(Value::is_array)
+}
+
+/// Saves the profiles when `revision` is the one stored, and returns the new record.
+pub fn update(update: &Value) -> Result<Value, Refusal> {
+    let mut db = open()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row: Option<(i64, String)> =
+        tx.query_row("SELECT revision, data FROM library WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let revision = row.map(|r| r.0).unwrap_or(0);
+    let given = update.get("revision").filter(|v| v.is_i64() || v.is_u64()).and_then(Value::as_i64);
+    let Some(given) = given else {
+        return Err(invalid("無效的機台庫修訂"));
     };
-    let tx = db.transaction_with_behavior(mode).map_err(error)?;
-    let row: Option<(i64, String)> = tx
-        .query_row("SELECT revision, data FROM library WHERE id=1", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()
-        .map_err(error)?;
-    let (revision, data) = row.unwrap_or_else(|| (0, r#"{"profiles":[],"defaultId":null}"#.into()));
-    let mut result = if let Some(update) = update {
-        if update["revision"].as_i64().ok_or("無效的機台庫修訂")? != revision {
-            return Err("REVISION_CONFLICT: 機台庫已被其他工作台更新，請重新載入後再編輯。".into());
+    if given != revision {
+        return Err(Refusal::Conflict("機台庫已被其他工作台更新，請重新載入後再編輯。".into()));
+    }
+    let profiles = update.get("profiles").and_then(Value::as_array).ok_or_else(|| invalid("無效的機台設定檔清單"))?;
+    let (mut ids, mut names) = (HashSet::new(), HashSet::new());
+    for profile in profiles {
+        if !valid_profile(profile) {
+            return Err(invalid("無效的機台設定檔"));
         }
-        let saved = record(update)?;
-        tx.execute(
-            "INSERT OR REPLACE INTO library VALUES (1, ?, ?)",
-            (
-                revision.checked_add(1).ok_or("無效的機台庫修訂")?,
-                saved.to_string(),
-            ),
-        )
-        .map_err(error)?;
-        saved
-    } else {
-        serde_json::from_str(&data).map_err(|e| e.to_string())?
-    };
-    tx.commit().map_err(error)?;
-    result
-        .as_object_mut()
-        .ok_or("無效的機台設定檔清單")?
-        .insert(
-            "revision".into(),
-            json!(revision + i64::from(update.is_some())),
-        );
-    Ok(result)
+        let (id, name) = (profile["id"].as_str().unwrap(), profile["name"].as_str().unwrap());
+        if !ids.insert(id) || !names.insert(name) {
+            return Err(invalid("機台識別碼及名稱必須唯一"));
+        }
+    }
+    let selected = update.get("defaultId").cloned().unwrap_or(Value::Null);
+    if !selected.is_null() && !selected.as_str().is_some_and(|s| ids.contains(s)) {
+        return Err(invalid("無效的預設機台"));
+    }
+    let record = json!({"profiles": profiles, "defaultId": selected});
+    let text = record.to_string();
+    tx.execute("INSERT OR REPLACE INTO library VALUES (1, ?1, ?2)", rusqlite::params![revision + 1, text])?;
+    tx.commit()?;
+    with_revision(&text, revision + 1)
 }

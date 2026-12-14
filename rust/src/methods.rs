@@ -13,21 +13,81 @@ static CATALOG_DATA: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CAT
 
 type Env = Map<String, Value>;
 type Point = [f64; 3];
-pub const CATALOG: &str = include_str!("../../axiscam/methods.json");
-const PROGRAM: &str = include_str!("recipes.json");
+pub const CATALOG: &str = include_str!("../../data/methods.json");
+// Compiled from rust/recipes/*.recipe by build.rs.
+const PROGRAM: &str = include_str!(concat!(env!("OUT_DIR"), "/recipes.json"));
 // Planning stages reported by the recipes as progress(stage, done, total). The CLI writes
 // them to stderr and the browser build forwards them to the page; both are optional.
-type ProgressSink = Box<dyn Fn(&str, f64, f64)>;
-thread_local! {static PROGRESS: std::cell::RefCell<Option<ProgressSink>> = const { std::cell::RefCell::new(None) };}
-pub fn set_progress(sink: Option<ProgressSink>) {
-    PROGRESS.with_borrow_mut(|p| *p = sink);
+// Each report also carries the share of the whole call that is done (0 to 1): a step that
+// knows its part of the call runs inside `progress_span(lo, hi, ..)`, which maps the reports
+// made inside onto that part of the bar. Within a span an `operation` report i of n gives
+// operation i the slice [i/n, (i+1)/n] of the first 90 %, and the reports made while it runs
+// fill that slice; `trace` and `fixtures` fill the last 10 %. The share never goes back.
+type ProgressSink = Box<dyn Fn(&str, f64, f64, f64)>;
+struct Track {
+    sink: Option<ProgressSink>,
+    spans: Vec<(f64, f64)>,
+    unit: Option<(f64, f64)>,
+    last: f64,
 }
-pub(crate) fn report_progress(stage: &str, done: f64, total: f64) {
-    PROGRESS.with_borrow(|p| {
-        if let Some(sink) = p {
-            sink(stage, done, total)
-        }
+thread_local! {static PROGRESS: std::cell::RefCell<Track> = const { std::cell::RefCell::new(Track {sink: None, spans: Vec::new(), unit: None, last: 0.0}) };}
+pub fn set_progress(sink: Option<ProgressSink>) {
+    PROGRESS.with_borrow_mut(|p| *p = Track {sink, spans: Vec::new(), unit: None, last: 0.0});
+}
+fn share(done: f64, total: f64) -> f64 {
+    if total > 0.0 && done.is_finite() { (done / total).clamp(0.0, 1.0) } else { 0.0 }
+}
+pub fn report_progress(stage: &str, done: f64, total: f64) {
+    let fraction = PROGRESS.with_borrow_mut(|p| {
+        p.sink.as_ref()?;
+        let (a, b) = p.spans.last().copied().unwrap_or((0.0, 1.0));
+        let at = |lo: f64, hi: f64, f: f64| a + (b - a) * (lo + (hi - lo) * f);
+        let f = share(done, total);
+        let overall = match stage {
+            "operation" => {
+                let n = total.max(1.0);
+                p.unit = (done < total).then(|| (at(0.0, 0.9, done / n), at(0.0, 0.9, (done + 1.0) / n)));
+                at(0.0, 0.9, f)
+            }
+            "trace" => { p.unit = None; at(0.9, 0.97, f) }
+            "fixtures" => { p.unit = None; at(0.97, 1.0, f) }
+            _ => match p.unit {
+                Some((u0, u1)) => u0 + (u1 - u0) * f,
+                None => at(0.0, 1.0, f),
+            },
+        };
+        p.last = p.last.max(overall);
+        Some(p.last)
     });
+    if let Some(fraction) = fraction {
+        PROGRESS.with_borrow(|p| {
+            if let Some(sink) = &p.sink {
+                sink(stage, done, total, fraction)
+            }
+        });
+    }
+}
+/// Reports the fraction `f` of a step that fills [lo, hi] of the enclosing span.
+pub fn report_part(stage: &str, lo: f64, hi: f64, f: f64) {
+    report_progress(stage, lo + (hi - lo) * f.clamp(0.0, 1.0), 1.0);
+}
+/// Runs `work` as the part [lo, hi] of the enclosing span (the whole call at the top).
+pub fn progress_span<T>(lo: f64, hi: f64, work: impl FnOnce() -> T) -> T {
+    let saved = PROGRESS.with_borrow_mut(|p| {
+        let (a, b) = match p.unit { Some(u) => u, None => p.spans.last().copied().unwrap_or((0.0, 1.0)) };
+        p.spans.push((a + (b - a) * lo, a + (b - a) * hi));
+        p.unit.take()
+    });
+    let out = work();
+    PROGRESS.with_borrow_mut(|p| {
+        if let Some((_, hi)) = p.spans.pop() {
+            if p.sink.is_some() {
+                p.last = p.last.max(hi);
+            }
+        }
+        p.unit = saved;
+    });
+    out
 }
 const MAX_MOVES: usize = 40000;
 fn projected_outline(tris: &Value) -> Result<Value> {
@@ -81,6 +141,14 @@ fn indexed<'a>(v: &'a Value, key: &Value) -> Result<&'a Value> {
     a.get(i as usize)
         .ok_or_else(|| "index out of bounds".into())
 }
+/// SHA-256 of the compiled recipe library this engine runs: the algorithm version a traced NC
+/// program records next to the engine version.
+pub fn program_sha256() -> String {
+    let mut h = crate::stl::Sha256::new();
+    h.update(PROGRAM.as_bytes());
+    h.hex()
+}
+
 pub fn schema(method: &str) -> Result<Value> {
     let cat = &*CATALOG_DATA;
     let spec = cat["methods"]
@@ -92,6 +160,13 @@ pub fn schema(method: &str) -> Result<Value> {
         fields[key] = cat["fields"][key].clone();
         if let Some(value) = spec["defaults"].get(key) {
             fields[key]["default"] = value.clone();
+        }
+    }
+    // Optional fields take their catalog default when a project leaves them out.
+    if let Some(options) = spec["options"].as_array() {
+        for k in options {
+            let key = k.as_str().unwrap();
+            fields[key] = cat["fields"][key].clone();
         }
     }
     let mut props = cat["common"].clone();
@@ -133,6 +208,9 @@ pub fn schema(method: &str) -> Result<Value> {
     }
     if method == "surface_equidistant" {
         fields["drive_facets"] = json!({"type":"array","items":{"type":"integer","minimum":0,"maximum":14999},"minItems":1,"maxItems":15000});
+    }
+    if method == "face" {
+        fields["face_origin"] = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
     }
     props["parameters"] = json!({"type":"object","additionalProperties":false,"properties":fields,"required":spec["fields"]});
     if matches!(
@@ -264,6 +342,18 @@ impl Machine {
             .push(json!({"kind":kind,"xyz":xyz,"path":self.path}));
         Ok(())
     }
+    /// Call a recipe function with owned arguments, which move into its frame uncopied.
+    fn invoke(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        let funcs = &*RECIPES;
+        let Some(f) = funcs.get(name) else {
+            return self.call(name, &args);
+        };
+        let mut env = Env::new();
+        for (k, v) in f[0].as_array().unwrap().iter().zip(args) {
+            env.insert(k.as_str().unwrap().into(), v);
+        }
+        Ok(self.block(&f[1], &mut env)?.unwrap_or(Value::Null))
+    }
     fn call(&mut self, name: &str, args: &[Value]) -> Result<Value> {
         let x = |i: usize| number(&args[i]);
         match name {
@@ -298,6 +388,10 @@ impl Machine {
                 let m = self.moves.last_mut().unwrap();
                 m["arc_end"] = args[3].clone();
                 m["arc_tolerance_mm"] = args[4].clone();
+                Ok(Value::Null)
+            }
+            "keep_target" => {
+                self.target_grid = Some(args[0].clone());
                 Ok(Value::Null)
             }
             "take_moves" => {
@@ -337,6 +431,20 @@ impl Machine {
                 .find(|v| v["id"] == args[1])
                 .cloned()
                 .ok_or("missing record reference".into()),
+            // A value as message text: whole numbers without a decimal point, others to 3 places.
+            "text" => Ok(json!(match &args[0] {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => {
+                    let v = n.as_f64().unwrap_or(0.);
+                    if v.fract() == 0. && v.abs() < 1e15 {
+                        format!("{}", v as i64)
+                    } else {
+                        let t = format!("{v:.3}");
+                        t.trim_end_matches('0').trim_end_matches('.').to_owned()
+                    }
+                }
+                other => other.to_string(),
+            })),
             "unique" => {
                 let mut seen = std::collections::HashSet::new();
                 let field = args[1].as_str().unwrap();
@@ -360,7 +468,7 @@ impl Machine {
             "child_stock" => crate::feature_stock::simulate_plan(&args[0], &args[1]),
             "speed_profile" => {
                 let data: Value =
-                    serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap();
+                    serde_json::from_str(include_str!("../../data/materials.json")).unwrap();
                 data["speed_levels"]
                     .get(args[0].as_str().ok_or("invalid speed level")?)
                     .cloned()
@@ -368,7 +476,7 @@ impl Machine {
             }
             "material_profile" => {
                 let data: Value =
-                    serde_json::from_str(include_str!("../../axiscam/materials.json")).unwrap();
+                    serde_json::from_str(include_str!("../../data/materials.json")).unwrap();
                 let grade = &data["grades"][args[0].as_str().ok_or("invalid material")?];
                 let mut profile =
                     data["profiles"][grade["family"].as_str().ok_or("unknown material")?].clone();
@@ -429,13 +537,27 @@ impl Machine {
                 finite(n)
             }
             _ => {
-                let f = RECIPES.get(name).ok_or("unknown recipe function")?;
+                let f = RECIPES.get(name).ok_or_else(||format!("unknown recipe function {name}"))?;
                 let mut env = Env::new();
                 for (k, v) in f[0].as_array().unwrap().iter().zip(args) {
                     env.insert(k.as_str().unwrap().into(), v.clone());
                 }
                 Ok(self.block(&f[1], &mut env)?.unwrap_or(Value::Null))
             }
+        }
+    }
+    /// A variable, or a chain of indexes into one, resolved by reference without copying.
+    fn place<'e>(&mut self, e: &Value, env: &'e Env) -> Result<Option<&'e Value>> {
+        match e[0].as_str().unwrap() {
+            "var" => Ok(env.get(e[1].as_str().unwrap())),
+            "index" => {
+                let Some(base) = self.place(&e[1], env)? else {
+                    return Ok(None);
+                };
+                let key = self.expr(&e[2], env)?;
+                indexed(base, &key).map(Some)
+            }
+            _ => Ok(None),
         }
     }
     fn expr(&mut self, e: &Value, env: &Env) -> Result<Value> {
@@ -459,19 +581,45 @@ impl Machine {
                 }
             }
             "index" => {
-                let key = self.expr(&e[2], env)?;
-                if e[1][0] == "var" {
-                    let a = env
-                        .get(e[1][1].as_str().unwrap())
-                        .ok_or("missing variable")?;
-                    Ok(indexed(a, &key)?.clone())
-                } else {
-                    Ok(indexed(&self.expr(&e[1], env)?, &key)?.clone())
+                if let Some(v) = self.place(e, env)? {
+                    return Ok(v.clone());
                 }
+                let key = self.expr(&e[2], env)?;
+                Ok(indexed(&self.expr(&e[1], env)?, &key)?.clone())
             }
             "choose" => {
                 let k = if self.expr(&e[1], env)? == true { 2 } else { 3 };
                 self.expr(&e[k], env)
+            }
+            "call" if matches!(e[1].as_str(), Some("len" | "getv" | "lookup")) => {
+                // Read-only builtins look into variables in place: copying a plan with a
+                // hundred thousand moves on every call would make recipe loops quadratic.
+                let Some(base) = self.place(&e[2], env)? else {
+                    let mut vals = Vec::new();
+                    for v in &e.as_array().unwrap()[2..] {
+                        vals.push(self.expr(v, env)?);
+                    }
+                    return self.call(e[1].as_str().unwrap(), &vals);
+                };
+                match e[1].as_str().unwrap() {
+                    "len" => Ok(json!(base.as_array().ok_or("expected array")?.len())),
+                    "getv" => {
+                        let key = self.expr(&e[3], env)?;
+                        match base.get(key.as_str().unwrap()) {
+                            Some(v) => Ok(v.clone()),
+                            None => self.expr(&e[4], env),
+                        }
+                    }
+                    _ => {
+                        let id = self.expr(&e[3], env)?;
+                        base.as_array()
+                            .ok_or("expected records")?
+                            .iter()
+                            .find(|v| v["id"] == id)
+                            .cloned()
+                            .ok_or("missing record reference".into())
+                    }
+                }
             }
             "call" | "list" => {
                 // Reading a field or a length must not copy the whole toolpath
@@ -496,7 +644,7 @@ impl Machine {
                     vals.push(self.expr(v, env)?);
                 }
                 if tag == "call" {
-                    self.call(e[1].as_str().unwrap(), &vals)
+                    self.invoke(e[1].as_str().unwrap(), vals)
                 } else {
                     Ok(Value::Array(vals))
                 }
@@ -522,6 +670,9 @@ impl Machine {
                         l == r
                     };
                     return Ok(json!(same == (tag == "==")));
+                }
+                if let ("+", Value::String(a), Value::String(b)) = (tag, &l, &r) {
+                    return Ok(json!(format!("{a}{b}")));
                 }
                 let (a, b) = (number(&l)?, number(&r)?);
                 match tag {
@@ -554,7 +705,7 @@ impl Machine {
                         .get_mut(s[1].as_str().unwrap())
                         .and_then(Value::as_array_mut)
                         .ok_or("expected list")?;
-                    if list.len() >= 100000 {
+                    if list.len() >= 4_000_000 {
                         return Err("recipe list budget exceeded".into());
                     }
                     list.push(v);
@@ -579,7 +730,7 @@ impl Machine {
                 }
                 "for" => {
                     let n = number(&self.expr(&s[2], env)?)?;
-                    if !(0. ..=100000.).contains(&n) || n.fract() != 0. {
+                    if !(0. ..=4000000.).contains(&n) || n.fract() != 0. {
                         return Err("invalid or excessive loop count".into());
                     }
                     self.spend(n as usize)?;
@@ -763,7 +914,7 @@ pub(crate) fn merge(lo: f64, hi: f64, mut a: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 pub fn plan(job: &Value) -> Result<Value> {
     let mut result = crate::direction::apply(planned(job)?, job)?;
     if job["cut_direction"] == "zigzag"
-        && job["zigzag_retract"] != true
+        && job["zigzag_retract"] == false
         && matches!(
             job["method"].as_str(),
             Some("surface_equidistant" | "mesh_scallop" | "mesh_rest_corner")
@@ -785,6 +936,25 @@ fn planned(job: &Value) -> Result<Value> {
             return Err("bull nose radius must be smaller than half the tool diameter".into());
         }
     }
+    if p["surface_mesh"].is_object() || p["mesh"].is_object() {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cat: Value = serde_json::from_str(CATALOG).unwrap();
+            return crate::meshcam::plan(job, &cat["methods"][method]);
+        }
+        #[cfg(target_arch = "wasm32")]
+        return Err("large STL meshes are machined by the desktop workbench's native engine".into());
+    }
+    if method == "mesh_steep_shallow" && p["zones"] == "contour" {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cat: Value = serde_json::from_str(CATALOG).unwrap();
+            let s = crate::steep_shallow::inline_surface(&p["surface_mesh"])?;
+            return crate::steep_shallow::plan(job, &cat["methods"][method], &s);
+        }
+        #[cfg(target_arch = "wasm32")]
+        return Err("contour zoning is planned by the native engine".into());
+    }
     if method == "mesh_scallop" {
         return crate::scallop_mesh::plan(&job["parameters"]);
     }
@@ -798,19 +968,26 @@ fn planned(job: &Value) -> Result<Value> {
     }
     let cat = &*CATALOG_DATA;
     let spec = &cat["methods"][method];
-    let mut ctx = Machine::new(2_000_000);
+    let mut ctx = Machine::new(40_000_000);
     let rows = cat["cut_direction"]["row_routines"]
         .as_array()
         .unwrap()
         .contains(&spec["routine"]);
-    let zigzag = rows && job["cut_direction"] == "zigzag";
-    let connect = zigzag && job["zigzag_retract"] != true;
+    // Older projects omitted the selector. Keep their original direction pass and retracts.
+    let zigzag = rows && job["cut_direction"] == "zigzag" && job["zigzag_retract"].is_boolean();
+    let connect = zigzag && job["zigzag_retract"] == false;
     let p = &job["parameters"];
     let reversed = match spec["routine"].as_str().unwrap() {
-        "terrain" => json!(terrain::plan(&mut ctx, p, method, zigzag, connect)?),
+        "terrain" if p["ramp_deg"].as_f64().unwrap_or(90.) >= 90. && p["link_mm"].as_f64().unwrap_or(0.) == 0. => json!(terrain::plan(&mut ctx, p, method, zigzag, connect)?),
         "mesh_patterns" => json!(projection::plan(&mut ctx, p, method, zigzag, connect)?),
         routine => {
             let mut args = vec![p.clone(), json!(method)];
+            if routine == "planar" || routine == "terrain" {
+                args[0]["_cut_direction"] = job.get("cut_direction").cloned().unwrap_or(json!("planned"));
+                if zigzag {
+                    args[0]["link_mm"] = if connect { p.get("step").cloned().unwrap_or(json!(0)) } else { json!(0) };
+                }
+            }
             if rows {
                 args.push(json!(zigzag));
                 args.push(json!(connect));
@@ -869,7 +1046,7 @@ fn planned(job: &Value) -> Result<Value> {
 }
 
 pub(crate) fn machine_program(job: &Value, result: Value) -> Result<Value> {
-    let mut vm = Machine::new(2_000_000);
+    let mut vm = Machine::new(40_000_000);
     vm.call(
         "machine_program",
         &[
@@ -887,6 +1064,10 @@ pub(crate) fn machine_program(job: &Value, result: Value) -> Result<Value> {
 }
 
 pub(crate) fn workflow(name: &str, args: &[Value]) -> Result<Value> {
-    let mut vm = Machine::new(4_000_000);
-    vm.call(name, args)
+    workflow_owned(name, args.to_vec())
+}
+/// A workflow recipe on arguments the caller hands over, so large plans are not copied again.
+pub(crate) fn workflow_owned(name: &str, args: Vec<Value>) -> Result<Value> {
+    let mut vm = Machine::new(40_000_000);
+    vm.invoke(name, args)
 }

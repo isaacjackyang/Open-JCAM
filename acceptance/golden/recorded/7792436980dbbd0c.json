@@ -1,0 +1,1 @@
+{"operations":[{"actual_vc_m_min":37.69911184307752,"automatic":true,"cutting_diameter_mm":4,"feed_per_rev_mm":0.04,"feed_per_tooth_mm":0.02,"flutes":2,"material_id":"CFRP 編織碳纖維／環氧層壓板","parameters":{"down":1.0,"step":0.8},"rates":{"entry_feed_mm_min":38.4,"feed_mm_min":120.0,"spindle_rpm":3000.0},"speed_level":"normal","substrate":"carbide","target_vc_m_min":80.0}]}

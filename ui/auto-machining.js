@@ -180,6 +180,8 @@ async function automaticToolpaths(part, setup, retract, options={}) {
   function add(code,method,tool,params,parent=null) {
     if(part.operations.length+ops.length>=128)throw Error(uiText("工序超過 128 道，請減少工序或改用小刀投影。"));
     const job=newMethod(method);
+    // The automatic stages specify their own entry, linking and XY projection rules.
+    for(const option of CAM_METHODS.methods[method].options ?? [])delete job.parameters[option];
     Object.assign(job,{post:projectPost(part),cut_direction:"zigzag",zigzag_retract:retract});
     const op={id:"AUTO"+n+"-"+(singleMode?"U":"")+code,setup:setup.id,job};
     assignToolChoice(part,op,{mode:"auto",id:tool.id});

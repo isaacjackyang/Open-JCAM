@@ -1,0 +1,59 @@
+{
+ "basis": "Method groove_id (XZ_radius) with its catalog defaults. The plan and schema goldens were recorded when the native engine matched the Python reference core within 1e-7 (tests/test_methods.py, 2026-12-04); posted NC must read back through the engine's verifier.",
+ "cases": [
+  {
+   "id": "plan",
+   "command": "plan",
+   "input": {
+    "$file": "acceptance/inputs/methods/groove_id.job.json"
+   },
+   "expect": [
+    {
+     "path": "/moves",
+     "len_min": 1
+    },
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/groove_id.plan.json"
+    }
+   ]
+  },
+  {
+   "id": "schema",
+   "command": "method-schema",
+   "input": {
+    "$file": "acceptance/inputs/methods/groove_id.job.json"
+   },
+   "expect": [
+    {
+     "path": "",
+     "golden": "acceptance/golden/methods/groove_id.schema.json"
+    }
+   ]
+  },
+  {
+   "id": "post-verify",
+   "command": "verify",
+   "input": {
+    "project": {
+     "$file": "acceptance/inputs/methods/groove_id.job.json"
+    },
+    "nc": {
+     "$run": {
+      "command": "post",
+      "input": {
+       "$file": "acceptance/inputs/methods/groove_id.job.json"
+      },
+      "pointer": "/nc"
+     }
+    }
+   },
+   "expect": [
+    {
+     "path": "/verification",
+     "exists": true
+    }
+   ]
+  }
+ ]
+}

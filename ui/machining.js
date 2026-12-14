@@ -11,10 +11,48 @@ function cancelView() {
   liveView = null;
 }
 // The Rust core reports planning stages through the imported env.progress(stage, done, total).
+// A part or job on a large STL names the desktop engine's mesh cache, which the in-page
+// WebAssembly core cannot read: the local workbench runs those commands natively.
+function usesMeshCache(project) {
+  const p = project?.project ?? project;
+  const q = p?.parameters;
+  return !!(p?.cad?.mesh?.cache || q?.mesh?.mesh_cache || q?.surface_mesh?.mesh_cache);
+}
+async function desktopCall(command, project, onProgress) {
+  const bridge = document.querySelector('meta[name="axiscam-step"]');
+  if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 START_UI.cmd（或 open-jcam serve） 開啟。"));
+  const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "Content-Type": "application/json"}, body: JSON.stringify({command, project})});
+  if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buffer = "", result = null;
+  const take = line => {
+    if (!line.trim()) return;
+    const msg = JSON.parse(line);
+    if (msg.progress) onProgress?.(msg.progress);
+    else result = msg;
+  };
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, {stream: true});
+    let cut;
+    while ((cut = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, cut)); buffer = buffer.slice(cut + 1); }
+  }
+  take(buffer);
+  if (!result) throw Error(uiText("原生引擎沒有回應"));
+  if (result.error) throw Error(result.error);
+  return result.value;
+}
+// Every engine call reports its progress: to the caller's panel when it passes onProgress,
+// otherwise to a row in the floating progress tray.
 function nativeCall(command, project, onProgress) {
+  return withProgress(CALL_TITLES[command] ?? "計算中", onProgress, report => engineCall(command, project, report), command);
+}
+function engineCall(command, project, onProgress) {
+  if (usesMeshCache(project) && !command.startsWith("import-")) return desktopCall(command, project, onProgress);
   if (!worker) {
-    const source = `let modulePromise,current=0;const stages=["operation","trace","fixtures","other"];
-      const imports={env:{progress:(s,done,total)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total}})}};
+    const source = `let modulePromise,current=0;const stages=${JSON.stringify(CAM_PROGRESS_STAGES)};
+      const imports={env:{progress:(s,done,total,fraction)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total,fraction}})}};
       onmessage=async({data:{id,command,project}})=>{try{
       modulePromise??=WebAssembly.instantiate(Uint8Array.from(atob('${CAM_WASM}'),c=>c.charCodeAt(0)),imports);
       const e=(await modulePromise).instance.exports,b=new TextEncoder().encode(JSON.stringify({command,project})),p=e.reserve(b.length);current=id;

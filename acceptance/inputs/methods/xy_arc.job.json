@@ -1,0 +1,1 @@
+{"version": 1, "method": "xy_arc", "parameters": {"arc_center": [0, 0], "radius": 14, "arc_start_deg": 0, "sweep_deg": 270, "depth": 4, "down": 2, "chord": 0.02, "safe": 4, "dia": 4}, "post": "linuxcnc", "feed_mm_min": 240, "entry_feed_mm_min": 80, "spindle_rpm": 3000}

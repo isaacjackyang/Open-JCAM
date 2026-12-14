@@ -13,6 +13,33 @@ struct Shape {
     tip_radius_mm: f64,
     angle_deg: f64,
 }
+
+/// Height of a bull-nose cutter's lower surface above its tip at radial distance `rho`.
+fn bull_drop(rho: f64, r: f64, corner: f64) -> f64 {
+    let core = r - corner;
+    if rho <= core {
+        return 0.;
+    }
+    let e = rho - core;
+    corner - (corner * corner - e * e).max(0.).sqrt()
+}
+
+/// Lowest bull-nose tip over a grid centre along a straight move; the
+/// tip plus lower-surface offset is convex in the path parameter.
+#[allow(clippy::too_many_arguments)]
+fn bull_tip(z0: f64, vz: f64, length: f64, along: f64, off: f64, start: f64, end: f64, r: f64, corner: f64) -> f64 {
+    let height = |s: f64| z0 + s * vz / length + bull_drop(off.hypot(s - along), r, corner);
+    let (mut a, mut b) = (start, end);
+    for _ in 0..60 {
+        let third = (b - a) / 3.;
+        if height(a + third) <= height(b - third) {
+            b -= third;
+        } else {
+            a += third;
+        }
+    }
+    height((a + b) / 2.).min(height(start)).min(height(end))
+}
 #[derive(Deserialize)]
 struct Geometry {
     setup: String,
@@ -66,7 +93,7 @@ impl Grid {
 }
 pub fn history(request: &Value) -> Result<Value> {
     let part = request.get("project").unwrap_or(request);
-    let plan = parts::plan(part)?;
+    let plan = methods::progress_span(0.0, 0.5, || parts::plan(part))?;
     let mut descriptor = methods::workflow(
         "stock_geometry",
         &[
@@ -161,7 +188,11 @@ fn sample(d: &Geometry) -> Result<Value> {
     let mut frames = Vec::new();
     let mut contacts = Vec::new();
     let mut updates = 0;
-    for &(step, n, owner, a, b, cutting) in &d.segments {
+    let segments = d.segments.len();
+    for (k, (step, n, owner, a, b, cutting)) in d.segments.iter().copied().enumerate() {
+        if k % 256 == 0 {
+            methods::report_part("stock", 0.5, 1.0, k as f64 / segments.max(1) as f64);
+        }
         if a[2].min(b[2]) >= hi[2] {
             continue;
         }
@@ -261,6 +292,14 @@ fn sample(d: &Geometry) -> Result<Value> {
                 if shape.shape == "v" {
                     let rho=off.hypot(s-along);
                     z += if rho<=tangent {nose-(nose*nose-rho*rho).max(0.).sqrt()} else {rho*cot-shift};
+    }
+                if shape.shape == "flat" && shape.corner_radius_mm > 0. {
+                    let c = shape.corner_radius_mm;
+                    z = if length > 0. {
+                        bull_tip(a[2], vz, length, along, off, start, end, r, c)
+                    } else {
+                        a[2].min(b[2]) + bull_drop(off.abs(), r, c)
+                    };
                 }
                 z = z.max(lo[2]);
                 if z < actual[i] - 1e-9 {

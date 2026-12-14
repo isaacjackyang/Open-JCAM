@@ -96,14 +96,94 @@ function acPostPanel(host, project, isCurrent) {
       stale(true);
     };
   }
+  // Optional per-axis limits. A blank field falls back to the shared
+  // linear or rotary limit; a blank acceleration means no acceleration model.
+  for (const [group, k, name, min] of [
+    ["axis_velocity", "X", "X 軸速限 (mm/min)", 1],
+    ["axis_velocity", "Y", "Y 軸速限 (mm/min)", 1],
+    ["axis_velocity", "Z", "Z 軸速限 (mm/min)", 1],
+    ["axis_velocity", "A", "A 軸速限 (°/min)", 1],
+    ["axis_velocity", "C", "C 軸速限 (°/min)", 1],
+    ["axis_acceleration", "X", "X 軸加速度 (mm/s²)", 0.01],
+    ["axis_acceleration", "Y", "Y 軸加速度 (mm/s²)", 0.01],
+    ["axis_acceleration", "Z", "Z 軸加速度 (mm/s²)", 0.01],
+    ["axis_acceleration", "A", "A 軸加速度 (°/s²)", 0.01],
+    ["axis_acceleration", "C", "C 軸加速度 (°/s²)", 0.01],
+  ]) {
+    const l = el("label", name),
+      input = el("input");
+    input.type = "number";
+    input.setAttribute("form", "ac-orientation-form");
+    input.step = "any";
+    input.min = min;
+    input.max = 100000;
+    input.placeholder = "未設定";
+    input.value = project.ac_post?.[group]?.[k] ?? "";
+    l.append(input);
+    settings.append(l);
+    input.oninput = () => {
+      project.ac_post ??= {};
+      const values = { ...(project.ac_post[group] ?? {}) };
+      if (input.value === "" || !Number.isFinite(input.valueAsNumber)) delete values[k];
+      else values[k] = input.valueAsNumber;
+      if (Object.keys(values).length) project.ac_post[group] = values;
+      else delete project.ac_post[group];
+      stale(true);
+    };
+  }
+  {
+    const cone = el("label", "奇異區圓錐角 (°)"),
+      coneInput = el("input"),
+      policy = el("label", "奇異區切削"),
+      pick = el("select");
+    coneInput.type = "number";
+    coneInput.required = true;
+    coneInput.setAttribute("form", "ac-orientation-form");
+    coneInput.step = "any";
+    coneInput.min = 0;
+    coneInput.max = 30;
+    coneInput.value = project.ac_post?.singularity_cone_deg ?? 2;
+    for (const [value, text] of [
+      ["axis_limited", "依 C 軸速限降速"],
+      ["reject", "拒絕並停止產生"],
+    ]) {
+      const o = el("option", text);
+      o.value = value;
+      pick.append(o);
+    }
+    pick.value = project.ac_post?.singularity_policy ?? "axis_limited";
+    cone.append(coneInput);
+    policy.append(pick);
+    settings.append(cone, policy);
+    coneInput.oninput = () => {
+      project.ac_post ??= {};
+      project.ac_post.singularity_cone_deg = coneInput.valueAsNumber;
+      stale(true);
+    };
+    pick.onchange = () => {
+      project.ac_post ??= {};
+      project.ac_post.singularity_policy = pick.value;
+      stale(true);
+    };
+  }
   function report(r) {
+    const m = r.motion_limits;
     return (
       r.feed_blocks +
       " 個 G93 進給段 · 指令總時間 " +
       r.programmed_seconds.toFixed(3) +
       " s · 段內偏差上界 " +
       r.max_interpolation_bound_mm.toFixed(6) +
-      " mm"
+      " mm" +
+      (m
+        ? " · 受軸速／加速度限制 " +
+          m.axis_limited_blocks +
+          " 段 · 奇異區 " +
+          m.singular_blocks +
+          " 段（切削 " +
+          m.singular_cut_blocks +
+          " 段）"
+        : "")
     );
   }
   async function perform(command) {
