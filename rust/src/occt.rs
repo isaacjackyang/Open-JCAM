@@ -75,7 +75,22 @@ pub fn is_iges(data: &[u8], name: &str) -> Result<bool, String> {
     if data.is_empty() || data.len() > MAX_BYTES || !valid {
         return Err("expected an IGES or STEP Part 21 file within 32 MiB".into());
     }
+    // Both supported exchange formats are text. A valid header alone does
+    // not make a binary-damaged record safe to pass to the native reader.
+    if data.iter().any(|&c| c.is_ascii_control() && !matches!(c, b'\t' | b'\r' | b'\n' | 0x0c)) {
+        return Err("invalid control character in STEP or IGES data".into());
+    }
     Ok(iges)
+}
+
+#[test]
+fn reject_non_text_exchange_before_calling_the_reader() {
+    assert!(is_iges(b"ISO-10303-21;\r\nHEADER;\t", "model.step").is_ok());
+    assert!(is_iges(b"ISO-10303-21;\r\nHEADER;\x13", "model.step").is_err());
+    let mut iges = [b' '; 80];
+    iges[72] = b'S';
+    iges[78] = 0;
+    assert!(is_iges(&iges, "model.igs").is_err());
 }
 
 /// Removes a temporary folder however the import ends.
