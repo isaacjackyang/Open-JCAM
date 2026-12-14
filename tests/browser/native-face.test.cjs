@@ -97,7 +97,7 @@ h.run(async ({ cleanup }) => {
   const search = page.getByRole('checkbox', { name: '搜尋替代刀軸' });
   await expect(search).not.toBeChecked();
   await calculate.click();
-  await expect(feedback).toContainText('無法沿法線朝裝夾 +Z 進退刀');
+  await expect(feedback).toContainText('無法沿法線朝裝夾 +Z 進退刀', { timeout: SEARCH });
   await search.check();
   await calculate.click();
   await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });

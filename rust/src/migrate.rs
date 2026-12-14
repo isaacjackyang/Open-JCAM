@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 type Result<T> = std::result::Result<T, String>;
 
 /// The current format version of each document kind.
-pub const FORMATS: &[(&str, u64)] = &[("part", 1), ("project", 1), ("job", 1)];
+pub const FORMATS: &[(&str, u64)] = &[("part", 1), ("project", 1), ("job", 1), ("lathe", 1)];
 
 /// One version step: rewrites a document of `kind` at version `from` to `from + 1`, recording
 /// each change. A release that raises a format version adds its step here, with old documents
@@ -22,6 +22,8 @@ const STEPS: &[(&str, u64, Step)] = &[];
 fn kind(doc: &Value) -> Result<&'static str> {
     if doc["kind"] == "part" {
         Ok("part")
+    } else if doc["kind"] == "lathe" {
+        Ok("lathe")
     } else if doc.get("kind").is_some() {
         Err(format!("cannot migrate documents of kind {}", doc["kind"]))
     } else if doc.get("setup").is_some() {

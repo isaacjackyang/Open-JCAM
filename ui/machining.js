@@ -49,6 +49,14 @@ function nativeCall(command, project, onProgress) {
   return withProgress(CALL_TITLES[command] ?? "計算中", onProgress, report => engineCall(command, project, report), command);
 }
 function engineCall(command, project, onProgress) {
+  // Adaptive roughing uses the native planner even for small, inline meshes.
+  const input = project?.project ?? project;
+  if (input?.method === "mesh_adaptive" || input?.operations?.some?.(op => op.job?.method === "mesh_adaptive")) {
+    if (!document.querySelector('meta[name="axiscam-step"]')) {
+      throw Error(uiText("三角網格三維自適應開粗需在桌面工作台計算，請用 START_UI.cmd 或 open-jcam serve 開啟。"));
+    }
+    return desktopCall(command, project, onProgress);
+  }
   if (usesMeshCache(project) && !command.startsWith("import-")) return desktopCall(command, project, onProgress);
   if (!worker) {
     const source = `let modulePromise,current=0;const stages=${JSON.stringify(CAM_PROGRESS_STAGES)};

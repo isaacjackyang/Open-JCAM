@@ -2,13 +2,13 @@
 
 ## v0.10 可執行工法
 
-共 77 個工法識別碼，另有中心線銑削、一般 STL 球刀平行掃描與網格法線五軸點銑的既有專案入口。下表的識別碼可直接用在工法專案。機台軸系為虛擬配置。
+共 78 個工法識別碼，另有中心線銑削、一般 STL 球刀平行掃描與網格法線五軸點銑的既有專案入口。下表的識別碼可直接用在工法專案。機台軸系為虛擬配置。
 
 | 分類 | 數量 | 工法識別碼與操作名稱 |
 |---|---:|---|
 | 平面與 2.5D 銑削 | 14 | XY 圓弧中心線 `xy_arc`、 矩形面銑 `face`、矩形內外輪廓 `rect_profile`、封閉帶島口袋 `pocket`、開口帶島口袋 `open_pocket`、直線寬槽與鍵槽 `slot`、V 刀變深刻字 `engrave`、直邊倒角 `chamfer`、直邊去毛邊 `deburr`（兩者可設避讓側 `air_side`、刀尖偏移 `tip_offset`、圓弧進退 `lead` 與留量 `allow`）、開口 T 形槽 `t_slot`、開口燕尾槽 `dovetail`、平面殘料清除 `rest_flat`、多邊形內外輪廓 `poly_profile`、任意簡單多邊形帶島口袋 `poly_pocket` |
 | 孔與螺紋加工 | 13 | 定點鑽 `spot`、直鑽 `drill`、鉸孔 `ream`、定徑精搪 `bore`、平底沉座孔 `counterbore`、擴孔 `enlarge`、全退排屑鑽 `peck`、斷屑鑽 `chip_break`、沉頭孔 `countersink`、螺旋銑孔 `helix_bore`（可設圓弧進退 `lead`、留量 `side` 與預鑽孔 `pilot`）、內螺紋銑削 `thread_mill`（可設圓弧進退 `lead` 與徑向分刀 `radial_passes`）、同步攻牙 `tap`（設 `hole_dia` 時檢查預鑽孔）、外螺紋銑削 `thread_external` |
-| 三軸粗加工與半精加工 | 8 | 帶島自適應開粗 `adaptive_pocket`（刀路由 `open-jcam prepare-adaptive` 或 MCP `prepare_adaptive_pocket` 依外框與島產生，每一步限制新切面積與接觸角）、高度格分層開粗 `zrough`（`zrough`、`semi`、`rest_rough`、`rest_flat`、`mesh_rough` 及 `pocket`、`open_pocket`、`face` 可設斜線進刀角 `ramp_deg` 與不抬刀連接上限 `link_mm`，`open-jcam toolpath-report` 回報下刀角、垂直下刀、過切與殘留體積）、前工序高度格殘料開粗 `rest_rough`、高度格半精加工 `semi`、圓腔接觸角限制環切 `adaptive_ring`、直槽擺線粗加工 `trochoid`、直槽插銑粗加工 `plunge_mill`、三角網格分層開粗 `mesh_rough` |
+| 三軸粗加工與半精加工 | 9 | 帶島自適應開粗 `adaptive_pocket`（刀路由 `open-jcam prepare-adaptive` 或 MCP `prepare_adaptive_pocket` 依外框與島產生，每一步限制新切面積與接觸角）、高度格分層開粗 `zrough`（`zrough`、`semi`、`rest_rough`、`rest_flat`、`mesh_rough` 及 `pocket`、`open_pocket`、`face` 可設斜線進刀角 `ramp_deg` 與不抬刀連接上限 `link_mm`，`open-jcam toolpath-report` 回報下刀角、垂直下刀、過切與殘留體積）、前工序高度格殘料開粗 `rest_rough`、高度格半精加工 `semi`、圓腔接觸角限制環切 `adaptive_ring`、直槽擺線粗加工 `trochoid`、直槽插銑粗加工 `plunge_mill`、三角網格分層開粗 `mesh_rough`、三角網格三維自適應開粗 `mesh_adaptive`（原生引擎；每層以高於該層的格子為牆、方料為開放毛坯，限制每步新切面積與接觸角） |
 | 三軸曲面精加工 | 14 | 一般網格放射 `mesh_radial`、螺旋 `mesh_spiral`、淺陡分區 `mesh_steep_shallow`（`zones: "contour"` 時陡區等高、淺區平行，可設分區重疊 `overlap_mm` 與沿面連接 `link_mm`）、 三角網格殘脊上限精加工 `mesh_scallop`、 三角網格沿面等距 `surface_equidistant`、 球冠等高精加工 `waterline`、球冠等殘脊精加工 `scallop`、球冠放射精加工 `radial`、球冠螺旋精加工 `spiral`、球冠淺陡分區 `steep_shallow`、雙導線曲面流線精加工 `flow`、對稱 V 谷筆式清角 `pencil`、V 谷前刀殘料精修 `pencil_rest`、三角網格自動殘料清角 `mesh_rest_corner`（`multi_pencil` 為多刀加角線，`link_mm` 沿面連接刀段） |
 | 分度與連續多軸 | 12 | 3+1 分度鑽孔 `index4`、3+2 定位鑽孔 `index5`、四軸圓柱包覆 `wrap_a`、連續四軸旋轉面輪廓 `rotary_a`、直紋面側刃銑削 `swarf`、五軸空間修邊 `trim5`（兩者可設刀具側別 `tool_side`、圓弧進退 `lead`、側壁留量 `side`、徑向分刀 `radial_passes` 與前工序餘量 `wall_stock`）、外露球面倒扣五軸點銑 `undercut_ball`、原生曲面五軸球刀精修 `native_ball_uv`、3+1 分度帶島口袋 `index4_pocket`、3+2 定位帶島口袋 `index5_pocket`、3+1 分度面銑 `index4_face`、3+2 定位面銑 `index5_face` |
 | 車削與 XYZC 車銑 | 16 | 車端面 `turn_face`、外徑輪廓粗精車 `turn_od`、內孔輪廓粗精搪 `turn_id`、外徑車槽 `groove_od`、內孔車槽 `groove_id`、端面車槽 `groove_face`、切斷 `part`、同步多頭車螺紋 `turn_thread`、端面動力刀鑽孔 `live_axial`、徑向動力刀鑽孔 `live_radial`、C 軸圓柱展開插補 `wrap_c`、C 軸端面極座標銑削 `polar`、端面動力刀帶島口袋 `live_face_pocket`、端面動力刀鍵槽 `live_face_slot`、徑向動力刀鍵槽 `live_radial_slot`、徑向動力刀銑平面 `live_radial_flat` |
@@ -19,7 +19,7 @@
 |---|---|
 | 平面 | 多邊形口袋支援簡單閉合外框及互不相交的島。輪廓偏置支援矩形及任意簡單多邊形，凹角取刀具可達的交點，外凸角以刀心圓弧繞過，刀具放不進的窄縫會拒絕。開放口袋為矩形單端開口。特形槽須預開槽且兩端可從毛坯外進出。 |
 | 孔與螺紋 | 鑽頭、鉸刀與搪刀以刀尖終點編程，定徑加工由實際刀具提供刃形與直徑。沉頭孔使用刀尖角換算深度。同步攻牙需預鑽與主軸回授。 |
-| 粗加工與半精加工 | 方料頂面為 Z=0。三角網格依目標方格裁剪，保留每格最高面及指定基底。可交接保守剩料上界，邊界格可能重切。圓腔環切使用已知預孔；擺線與插銑使用直槽特徵。 |
+| 粗加工與半精加工 | 方料頂面為 Z=0。三角網格依目標方格裁剪，保留每格最高面及指定基底。可交接保守剩料上界，邊界格可能重切。網格自適應開粗的跨距須小於刀徑，刀心可在方料外側一個刀徑內移動，只由原生引擎規劃。圓腔環切使用已知預孔；擺線與插銑使用直槽特徵。 |
 | 曲面精加工 | 等高、等殘脊、分區、放射及螺旋以解析球冠為工件。流線使用兩組對應導線，筆式精修使用對稱 V 谷。一般上表面 STL 球刀平行加工位於「曲面精加工」。 |
 | 分度與同動 | 定位面的 XY 座標由裝夾定義，固定角度可鑽孔、面銑或加工口袋。連續 A 軸保留展開角。側刃加工使用共面直紋帶，空間修邊依指定導線。倒扣試件為對外開放的球面帶。零件專案可設 indexed_ac_options，針對選定 STEP 面搜尋固定分度角並驗證整片可達性；曲面五軸另以有限刀軸候選與整段包絡檢查搜尋深腔連續姿態。 |
 | 車銑 | 單主軸、單刀塔 X/Y/Z/C 虛擬機。車刀 X 以半徑表示，粗精車支援 Z 單調折線及錐面。刀尖圓弧補償待開發。動力刀支援端面、徑向與 C 軸插補，輸出刀位。OEM 主軸交接與實機動力刀 NC 待配機。 |

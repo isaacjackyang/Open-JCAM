@@ -43,11 +43,11 @@ h.run(async ({ cleanup }) => {
   await expect(page.getByRole('heading', { name: 'CAD machining workspace' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Coordinate axes: X, Y, Z' })).toBeVisible();
   // The entire navigation tree and newly rendered pages in English.
-  // Five workflow stages and ten menu entries, each page with an English heading.
+  // Five workflow stages and eleven menu entries, each page with an English heading.
   const workspace = page.locator('#workspace');
   const stages = await workspace.locator('.ws-stage').evaluateAll((bs) => bs.map((b) => b.querySelector(':scope>span:not([aria-hidden])').textContent));
   const entries = await workspace.locator('.ws-menu button').allTextContents();
-  h.assert(stages.length === 5 && entries.length === 10, `${stages.length} stages and ${entries.length} menu entries`);
+  h.assert(stages.length === 5 && entries.length === 11, `${stages.length} stages and ${entries.length} menu entries`);
   for (const [open, titles] of [[h.stage, stages], [h.menu, entries]]) {
     for (const title of titles) {
       await open(page, title);

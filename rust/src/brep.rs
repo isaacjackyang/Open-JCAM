@@ -13,6 +13,11 @@ extern "C" {
     fn ojc_cone(r1: f64, r2: f64, h: f64, p: *const f64, d: *const f64, angle: f64) -> u64;
     fn ojc_round_bottom(id: u64, z: f64, radius: f64) -> u64;
     fn ojc_sphere(r: f64, p: *const f64) -> u64;
+    fn ojc_revolve(id: u64, c: *const f64, axis: *const f64, deg: f64) -> u64;
+    fn ojc_torus_face(
+        center: *const f64, axis: *const f64, xdir: *const f64, major: f64, minor: f64, uv: *const f64, counts: *const i32,
+        pieces: i32,
+    ) -> u64;
     fn ojc_arc3(a: *const f64, b: *const f64, c: *const f64) -> u64;
     fn ojc_line(a: *const f64, b: *const f64) -> u64;
     fn ojc_circle(r: f64, c: *const f64, n: *const f64) -> u64;
@@ -23,10 +28,12 @@ extern "C" {
     fn ojc_solid_from_faces(faces: *const u64, n: i32) -> u64;
     fn ojc_solid_from_shell(shell: u64) -> u64;
     fn ojc_reversed(id: u64) -> u64;
+    fn ojc_nurbs(id: u64) -> u64;
     fn ojc_translated(id: u64, v: *const f64) -> u64;
     fn ojc_rotated(id: u64, c: *const f64, axis: *const f64, deg: f64) -> u64;
     fn ojc_transformed(id: u64, m: *const f64) -> u64;
     fn ojc_cut(stock: u64, tools: *const u64, n: i32) -> u64;
+    fn ojc_cut_fuzzy(stock: u64, tools: *const u64, n: i32, fuzzy: f64) -> u64;
     fn ojc_fuse(parts: *const u64, n: i32) -> u64;
     fn ojc_common(a: u64, b: u64) -> u64;
     fn ojc_volume(id: u64) -> f64;
@@ -45,6 +52,7 @@ extern "C" {
     fn ojc_read(path: *const c_char, iges: i32) -> u64;
     fn ojc_sewn(id: u64) -> u64;
     fn ojc_length(id: u64) -> f64;
+    fn ojc_edge_tolerance(id: u64) -> f64;
     fn ojc_is_degenerated(id: u64) -> i32;
     fn ojc_curve_type(id: u64) -> *const c_char;
     fn ojc_edge_points(id: u64, n: i32, out: *mut f64) -> i32;
@@ -54,11 +62,20 @@ extern "C" {
     fn ojc_vertex(p: *const f64) -> u64;
     fn ojc_plane(length: f64, width: f64, p: *const f64, d: *const f64, xd: *const f64) -> u64;
     fn ojc_compound(ids: *const u64, n: i32) -> u64;
+    #[cfg(test)]
+    fn ojc_write_step(id: u64, path: *const c_char) -> i32;
     fn ojc_section(a: u64, b: u64) -> u64;
     fn ojc_shape_type(id: u64) -> i32;
     fn ojc_child_count(id: u64) -> i32;
     fn ojc_child(id: u64, i: i32) -> u64;
     fn ojc_is_inside(id: u64, p: *const f64, tolerance: f64, check_face: i32) -> i32;
+    fn ojc_is_inside_many(id: u64, p: *const f64, n: i32, tolerance: f64, check_face: i32, out: *mut i32) -> i32;
+    fn ojc_classifier(id: u64) -> *mut std::ffi::c_void;
+    fn ojc_classify(classifier: *mut std::ffi::c_void, p: *const f64, tolerance: f64, check_face: i32) -> i32;
+    fn ojc_classifier_free(classifier: *mut std::ffi::c_void);
+    fn ojc_distance_to(to: u64) -> *mut std::ffi::c_void;
+    fn ojc_distance_from(query: *mut std::ffi::c_void, from: u64) -> f64;
+    fn ojc_distance_free(query: *mut std::ffi::c_void);
     fn ojc_distance(a: u64, b: u64) -> f64;
     fn ojc_face_contains(id: u64, u: f64, v: f64, tolerance: f64) -> i32;
     fn ojc_edge_range(id: u64, out: *mut f64) -> i32;
@@ -99,6 +116,39 @@ impl Drop for Shape {
     }
 }
 
+/// A solid classifier that keeps its explored faces between queries (not shared across threads).
+pub struct Classifier(*mut std::ffi::c_void);
+
+impl Drop for Classifier {
+    fn drop(&mut self) {
+        unsafe { ojc_classifier_free(self.0) }
+    }
+}
+
+impl Classifier {
+    /// The same answer as Shape::is_inside on the solid it was built from.
+    pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
+        Ok(status(unsafe { ojc_classify(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
+    }
+}
+
+/// Distances to one fixed shape (not shared across threads).
+pub struct DistanceTo(*mut std::ffi::c_void);
+
+impl Drop for DistanceTo {
+    fn drop(&mut self) {
+        unsafe { ojc_distance_free(self.0) }
+    }
+}
+
+impl DistanceTo {
+    /// The same value as from.distance(fixed shape).
+    pub fn from(&self, from: &Shape) -> Result<f64> {
+        let d = unsafe { ojc_distance_from(self.0, from.0) };
+        if d < 0.0 { Err(error()) } else { Ok(d) }
+    }
+}
+
 fn wrap(id: u64) -> Result<Shape> {
     if id == 0 { Err(error()) } else { Ok(Shape(id)) }
 }
@@ -136,6 +186,33 @@ impl Shape {
     pub fn sphere(r: f64, p: V) -> Result<Shape> {
         wrap(unsafe { ojc_sphere(r, p.as_ptr()) })
     }
+    /// The face on the torus about `axis` through `center` (u measured from `xdir`) over the
+    /// parameter rectangle u0..u1, v0..v1.
+    pub fn torus_patch(center: V, axis: V, xdir: V, major: f64, minor: f64, range: [f64; 4]) -> Result<Shape> {
+        wrap(unsafe {
+            ojc_torus_face(center.as_ptr(), axis.as_ptr(), xdir.as_ptr(), major, minor, range.as_ptr(), std::ptr::null(), 0)
+        })
+    }
+    /// The face on that torus bounded by a counterclockwise loop in (u, v): each piece runs from
+    /// its first point to the first point of the next, straight for two points and interpolated
+    /// through more.
+    pub fn torus_face(center: V, axis: V, xdir: V, major: f64, minor: f64, pieces: &[Vec<[f64; 2]>]) -> Result<Shape> {
+        let counts: Vec<i32> = pieces.iter().map(|p| p.len() as i32 + 1).collect();
+        let mut uv = Vec::new();
+        for p in pieces {
+            for q in p {
+                uv.extend_from_slice(q);
+            }
+            // The closing point is read from the next piece.
+            uv.extend_from_slice(&[0.0, 0.0]);
+        }
+        // The C++ side takes each piece's own points plus a placeholder for its end.
+        wrap(unsafe {
+            ojc_torus_face(
+                center.as_ptr(), axis.as_ptr(), xdir.as_ptr(), major, minor, uv.as_ptr(), counts.as_ptr(), counts.len() as i32,
+            )
+        })
+    }
     /// Part.Arc(a, b, c).toShape().
     pub fn arc3(a: V, b: V, c: V) -> Result<Shape> {
         wrap(unsafe { ojc_arc3(a.as_ptr(), b.as_ptr(), c.as_ptr()) })
@@ -166,8 +243,18 @@ impl Shape {
     pub fn solid_from_shell(shell: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_solid_from_shell(shell.0) })
     }
-    /// Part.read for a STEP or IGES file.
+    /// Part.read for a STEP or IGES file. The file is first read in a child process (see
+    /// occt::isolated), since Open CASCADE's readers can fault on malformed data.
     pub fn read(path: &std::path::Path, iges: bool) -> Result<Shape> {
+        if iges {
+            crate::occt::check_iges(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+        }
+        let text = path.to_str().ok_or("temporary path is not UTF-8")?;
+        crate::occt::isolated(&["read", text, if iges { "1" } else { "0" }], if iges { "IGES" } else { "STEP" })?;
+        Self::read_unchecked(path, iges)
+    }
+    /// Part.read in this process, for a file the reader child has read.
+    pub fn read_unchecked(path: &std::path::Path, iges: bool) -> Result<Shape> {
         let c = CString::new(path.to_str().ok_or("temporary path is not UTF-8")?).map_err(|e| e.to_string())?;
         wrap(unsafe { ojc_read(c.as_ptr(), iges as i32) })
     }
@@ -177,8 +264,16 @@ impl Shape {
         wrap(unsafe { ojc_fuse(v.as_ptr(), v.len() as i32) })
     }
 
+    /// Revolved about the axis through `c` by `deg`: an edge into a face, a face into a solid.
+    pub fn revolve(&self, c: V, axis: V, deg: f64) -> Result<Shape> {
+        wrap(unsafe { ojc_revolve(self.0, c.as_ptr(), axis.as_ptr(), deg) })
+    }
     pub fn extrude(&self, v: V) -> Result<Shape> {
         wrap(unsafe { ojc_extrude(self.0, v.as_ptr()) })
+    }
+    /// Its curves and surfaces converted to NURBS.
+    pub fn nurbs(&self) -> Result<Shape> {
+        wrap(unsafe { ojc_nurbs(self.0) })
     }
     pub fn reversed(&self) -> Result<Shape> {
         wrap(unsafe { ojc_reversed(self.0) })
@@ -196,6 +291,11 @@ impl Shape {
     pub fn cut(&self, tools: &[&Shape]) -> Result<Shape> {
         let v = ids(tools);
         wrap(unsafe { ojc_cut(self.0, v.as_ptr(), v.len() as i32) })
+    }
+    /// The cut with geometry within `fuzzy` counted as touching.
+    pub fn cut_fuzzy(&self, tools: &[&Shape], fuzzy: f64) -> Result<Shape> {
+        let v = ids(tools);
+        wrap(unsafe { ojc_cut_fuzzy(self.0, v.as_ptr(), v.len() as i32, fuzzy) })
     }
     pub fn common(&self, other: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_common(self.0, other.0) })
@@ -251,6 +351,11 @@ impl Shape {
         let v = unsafe { ojc_length(self.0) };
         if v < 0.0 { Err(error()) } else { Ok(v) }
     }
+    /// The tolerance recorded on an edge (the approximation error of a section curve).
+    pub fn edge_tolerance(&self) -> Result<f64> {
+        let v = unsafe { ojc_edge_tolerance(self.0) };
+        if v < 0.0 { Err(error()) } else { Ok(v) }
+    }
     pub fn is_degenerated(&self) -> bool {
         unsafe { ojc_is_degenerated(self.0) == 1 }
     }
@@ -303,6 +408,12 @@ impl Shape {
         let ids: Vec<u64> = parts.iter().map(|s| s.0).collect();
         wrap(unsafe { ojc_compound(ids.as_ptr(), ids.len() as i32) })
     }
+    /// The shape as a STEP file (regenerates examples in ignored tests).
+    #[cfg(test)]
+    pub fn write_step(&self, path: &std::path::Path) -> Result<()> {
+        let c = CString::new(path.to_str().ok_or("path is not UTF-8")?).map_err(|e| e.to_string())?;
+        status(unsafe { ojc_write_step(self.0, c.as_ptr()) }).map(|_| ())
+    }
     pub fn section(&self, other: &Shape) -> Result<Shape> {
         wrap(unsafe { ojc_section(self.0, other.0) })
     }
@@ -318,9 +429,31 @@ impl Shape {
     pub fn is_inside(&self, p: V, tolerance: f64, check_face: bool) -> Result<bool> {
         Ok(status(unsafe { ojc_is_inside(self.0, p.as_ptr(), tolerance, check_face as i32) })? == 1)
     }
+    /// A classifier loaded once, for is_inside queries spread over a computation.
+    pub fn classifier(&self) -> Result<Classifier> {
+        let c = unsafe { ojc_classifier(self.0) };
+        if c.is_null() { Err(error()) } else { Ok(Classifier(c)) }
+    }
+    /// is_inside for each point, with one classifier for the whole batch.
+    pub fn inside_many(&self, points: &[V], tolerance: f64, check_face: bool) -> Result<Vec<bool>> {
+        if points.is_empty() {
+            return Ok(Vec::new());
+        }
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        let mut out = vec![0i32; points.len()];
+        status(unsafe {
+            ojc_is_inside_many(self.0, flat.as_ptr(), points.len() as i32, tolerance, check_face as i32, out.as_mut_ptr())
+        })?;
+        Ok(out.into_iter().map(|v| v == 1).collect())
+    }
     /// Whether the surface parameter (u, v) of a face lies inside or on its trimming boundary.
     pub fn face_contains(&self, u: f64, v: f64, tolerance: f64) -> Result<bool> {
         Ok(status(unsafe { ojc_face_contains(self.0, u, v, tolerance) })? == 1)
+    }
+    /// Distances from many shapes to this one, keeping this shape's prepared data between them.
+    pub fn distance_to(&self) -> Result<DistanceTo> {
+        let d = unsafe { ojc_distance_to(self.0) };
+        if d.is_null() { Err(error()) } else { Ok(DistanceTo(d)) }
     }
     /// FreeCAD's distToShape(other)[0].
     pub fn distance(&self, other: &Shape) -> Result<f64> {

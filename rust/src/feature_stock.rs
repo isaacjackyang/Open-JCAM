@@ -6,7 +6,7 @@ pub fn simulate(job: &Value) -> Result<Value> {
 pub fn simulate_plan(job: &Value, plan: &Value) -> Result<Value> {
     if !matches!(
         job["method"].as_str(),
-        Some("mesh_rough" | "zrough" | "rest_rough" | "semi" | "rest_flat")
+        Some("mesh_rough" | "mesh_adaptive" | "zrough" | "rest_rough" | "semi" | "rest_flat")
     ) {
         return Err("height-grid stock simulation requires a height-grid operation".into());
     }

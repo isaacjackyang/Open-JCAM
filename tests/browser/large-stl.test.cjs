@@ -37,6 +37,10 @@ h.run(async ({ cleanup }) => {
   page.setDefaultTimeout(120000);
   const wait = { timeout: 120000 };
   await page.goto(server.url);
+  // Even a small inline mesh needs the desktop engine for adaptive roughing.
+  const adaptive = h.example('mesh_adaptive');
+  const grid = await page.evaluate(async job => (await nativeCall('simulate', job)).stock_grid, adaptive);
+  h.assert(Array.isArray(grid) && grid.length > 0, 'native adaptive stock grid');
   const cached = (model) => h.fs.existsSync(h.path.join(data, 'meshes', `${model.mesh.cache}.ojm`));
   // TEST.stl holds 250366 facets: the local workbench hands it to the native mesh engine.
   const stl = h.path.join(h.ROOT, 'examples/TEST.stl');

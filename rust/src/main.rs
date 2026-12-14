@@ -18,6 +18,8 @@ mod trace_store;
 mod serve;
 mod retained_jobs;
 mod step;
+mod surface_import;
+mod lathe_cad;
 use axiscam::asset_store;
 use serde_json::Value;
 use std::io::{self, Read};
@@ -42,12 +44,10 @@ fn finish(code: i32) -> ! {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    // The Open CASCADE reader child (occt::isolated), whatever name the executable was run under.
     #[cfg(feature = "occt")]
-    if args.get(1).map(String::as_str) == Some("--read-exchange") {
-        match occt::read_exchange(&args[2..]) {
-            Ok(report) => { println!("{report}"); finish(0) }
-            Err(error) => { eprintln!("{error}"); finish(2) }
-        }
+    if args.get(1).map(String::as_str) == Some(occt::READ_WORKER) {
+        finish(occt::worker(&args[2..]));
     }
     // Called as `open-jcam-mcp` (a copy, hard link or symbolic link of this executable), it is the
     // MCP server: agents that register a command without arguments, such as Hermes, use that name.
@@ -86,7 +86,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -140,6 +140,14 @@ fn main() {
             };
             let cad: Value = serde_json::from_str(&std::fs::read_to_string(cad).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             return axiscam::bigmesh::attach_cad_mesh(cad, std::path::Path::new(facets), &axiscam::bigmesh::Options::default());
+        }
+        if command == "lathe-profile" || command == "import-lathe" {
+            // A turned part's revolved profile from an STL, STEP or IGES model, and a lathe job.
+            return lathe_cad::command(command, &args[2..]);
+        }
+        if command == "import-surface" {
+            // An STL, STEP or IGES model as a standalone ball finishing surface project.
+            return surface_import::command(&args[2..]);
         }
         if command == "import-stl" {
             let path = args.get(2).ok_or("import-stl requires an STL file")?;
@@ -246,6 +254,9 @@ fn main() {
         if command == "materials" || command == "methods" || command == "part-schema" {
             return axiscam::run(command, &Value::Null);
         }
+        if command == "lathe-schema" {
+            return axiscam::lathe::run(command, &Value::Null);
+        }
         let text = if let Some(path) = args.get(2) {
             std::fs::read_to_string(path).map_err(|e| e.to_string())?
         } else {
@@ -265,7 +276,7 @@ fn main() {
         if command == "project-revision" {
             return axiscam::project_store::revision(&project);
         }
-        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc") {
+        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc" | "replay-gcode") {
             if let Some(option) = args.get(3) {
                 if args.len() != 5 {
                     return Err("provide only one NC file or asset option".into());

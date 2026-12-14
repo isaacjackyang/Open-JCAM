@@ -2,7 +2,7 @@
 //! of `axiscam.step_import.sample_native`, `axiscam/step_reader.py`'s `sample_face` and its
 //! helpers, and `axiscam/ac_kinematics.py`'s virtual-table travel.
 
-use crate::brep::{Kind, Shape, V};
+use crate::brep::{Classifier, DistanceTo, Kind, Shape, V};
 use axiscam::methods::{progress_span, report_progress};
 use serde_json::{json, Map, Value};
 use std::cmp::Ordering;
@@ -762,6 +762,7 @@ fn trimmed_spline_rows(shape: &Shape, index: usize, frame: &Frame, o: &Options, 
         allowance: o.allow + o.chord + o.nc_margin,
         required_gap: o.dia / 2.0 + o.allow + o.nc_margin + 1e-7,
         point_tol: 1e-5f64.min(o.chord / 10.0),
+        edge_tol: 0.0,
         remaining: 1024,
         clearance,
     };
@@ -802,6 +803,9 @@ struct Spline<'a> {
     allowance: f64,
     required_gap: f64,
     point_tol: f64,
+    /// The point tolerance on the edge being followed: an approximated section curve (a plane
+    /// through a torus is a quartic) strays from the face by up to its recorded tolerance.
+    edge_tol: f64,
     remaining: i64,
     clearance: f64,
 }
@@ -813,10 +817,12 @@ impl Spline<'_> {
         let section_point = edge.edge_value(t)?;
         let (u, v) = self.face.surface_parameter(section_point)?;
         let (point, axis) = self.face.face_point(u, v)?;
-        // The 3D classifier can miss a point on a trimmed spline face's boundary (a section
-        // edge ends there); the UV classifier of the face decides those.
-        if dist(point, section_point) > self.point_tol
-            || !(self.face.is_inside(point, self.point_tol, true)? || self.face.face_contains(u, v, self.point_tol)?)
+        // The contact is the surface point itself; the section point only has to lie within the
+        // edge's recorded tolerance of it. The 3D classifier can miss a point on a trimmed spline
+        // face's boundary (a section edge ends there); the UV classifier of the face decides those.
+        let tol = self.edge_tol;
+        if dist(point, section_point) > tol
+            || !(self.face.is_inside(point, tol, true)? || self.face.face_contains(u, v, tol)?)
         {
             return value("native spline section could not be evaluated on the trimmed face");
         }
@@ -864,6 +870,13 @@ impl Spline<'_> {
     }
 
     fn follow_edge(&mut self, edge: &Shape, backwards: bool) -> R<Vec<Contact>> {
+        let recorded = edge.edge_tolerance()?;
+        if recorded > self.o.chord / 10.0 {
+            return value("native spline section is too coarse for the chord tolerance");
+        }
+        // The recorded tolerance comes from samples of the curve and can fall short of the
+        // largest departure by a fifth; twice it still names the face the point belongs to.
+        self.edge_tol = self.point_tol.max(2.0 * recorded);
         let (t0, t1) = edge.edge_range()?;
         let (a, b) = (self.check_point(edge, t0)?, self.check_point(edge, t1)?);
         let mut contacts = vec![a];
@@ -996,8 +1009,10 @@ enum Phase {
 
 struct Cavity<'a> {
     o: &'a Options,
-    model: &'a Shape,
-    solids: Vec<Shape>,
+    /// One classifier per solid of the model, loaded once for every clearance query.
+    solids: Vec<Classifier>,
+    /// Distances to the model, which keep its sub-shapes and boxes between queries.
+    to_model: DistanceTo,
     r: f64,
     end: f64,
     tool: ToolAssembly,
@@ -1051,7 +1066,7 @@ impl Cavity<'_> {
                 return Ok(0.0);
             }
         }
-        Ok(region.distance(self.model)? - flattening)
+        Ok(self.to_model.from(&region)? - flattening)
     }
 
     fn has_gap(&mut self, points: [V; 3], required: f64) -> R<bool> {
@@ -1491,8 +1506,8 @@ fn check_cavity_access(model: &Shape, rows: Vec<Vec<Contact>>, o: &Options, clea
     }
     let mut cavity = Cavity {
         o,
-        model,
-        solids: model.subshapes(Kind::Solid)?,
+        solids: model.subshapes(Kind::Solid)?.iter().map(Shape::classifier).collect::<Result<_, _>>()?,
+        to_model: model.distance_to()?,
         r,
         end: tool.stickout,
         tool,
@@ -1649,7 +1664,8 @@ fn rest_axial_clearance(model: &Shape, rows: &[Vec<Contact>], o: &Options, corne
     let allowance = o.allow + o.chord + o.nc_margin;
     let margin = o.nc_margin + 1e-7;
     let holder = tool.holder_diameter / 2.0;
-    let solids = model.subshapes(Kind::Solid)?;
+    let solids = model.subshapes(Kind::Solid)?.iter().map(Shape::classifier).collect::<Result<Vec<_>, _>>()?;
+    let to_model = model.distance_to()?;
     let bounds = corner_bounds(corners);
     let bands = [(r, r), (tool.stickout, holder)];
     // Sample longer jobs across their full length while capping the OCCT work.
@@ -1677,7 +1693,7 @@ fn rest_axial_clearance(model: &Shape, rows: &[Vec<Contact>], o: &Options, corne
                         break;
                     }
                 }
-                if inside || Shape::line(a, b)?.distance(model)? < radius + margin {
+                if inside || to_model.from(&Shape::line(a, b)?)? < radius + margin {
                     ok = false;
                     break;
                 }
