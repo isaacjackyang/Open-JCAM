@@ -113,6 +113,11 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
         Some("project"),
     ),
     (
+        "replay_gcode",
+        "Execute arbitrary 3/4/5-axis G-code (outside CAM or hand edited) on the project's virtual machine; return collisions, overtravel, stock findings and warnings by NC line.",
+        Some("project"),
+    ),
+    (
         "simulate_ball_stock",
         "Measure ball-tip volumetric swept material.",
         Some("motion"),
@@ -191,6 +196,21 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     (
         "import_stl",
         "Import a binary or ASCII STL from base64 or a stored asset (up to 32 MiB) in mm or inch. Small meshes return faces for picking; larger ones are cached by the native mesh engine and return a preview with the cache handle.",
+        None,
+    ),
+    (
+        "import_surface_project",
+        "Convert an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset, into a standalone ball finishing surface project (ball_parallel) of at most 20000 facets, with the stock top and bottom at the model's highest and lowest points and the other settings from the crown example or a given template. STEP and IGES are tessellated at the chord tolerance.",
+        None,
+    ),
+    (
+        "import_lathe",
+        "Find the revolved profile of a turned part in an STL (unit mm or inch required), STEP or IGES model, given as base64 or a stored asset: its spindle axis (or the one along x, y or z), the front face, the outside and bore chains as lathe profile points [z, diameter, bulge] with exact lines and arcs from STEP or IGES and lines and arcs fitted to an STL section, and a lathe job (kind lathe) around it with stock, chuck, tools and operations from the shaft example or a given template. Plan, simulate, post and verify the job with plan_toolpath, simulate, postprocess and verify_nc.",
+        None,
+    ),
+    (
+        "lathe_schema",
+        "Get the two-axis XZ lathe job schema (kind lathe): stock, chuck, revolved profile, inserts, holders, drills and turning operations.",
         None,
     ),
     (
@@ -341,6 +361,32 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             }
             Ok(result)
         }
+        "replay_gcode" => {
+            let mut request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
+            for key in ["setup", "tool", "dialect"] {
+                if let Some(value) = args[key].as_str() {
+                    request[key] = json!(value);
+                }
+            }
+            let mut report = axiscam::run("replay-gcode", &request)?;
+            if !args["include_trace"].as_bool().unwrap_or(false) {
+                // The findings and checks without the per-sample motion and stock frames.
+                let data = report.as_object_mut().unwrap();
+                data.remove("plan");
+                if let Some(stock) = data.get_mut("milling_replay") {
+                    let events = stock["events"].as_array().map_or(0, Vec::len);
+                    let removed: u64 = stock["events"].as_array().into_iter().flatten()
+                        .flat_map(|e| e[1].as_array().cloned().unwrap_or_default().chunks(2)
+                            .map(|r| r[1].as_u64().unwrap_or(0).saturating_sub(r[0].as_u64().unwrap_or(0))).collect::<Vec<_>>())
+                        .sum();
+                    *stock = json!({
+                        "events": events, "removed_cells": removed, "shape": stock["initial"]["shape"],
+                        "bounds_mm": stock["initial"]["bounds_mm"], "rapid_samples": stock["rapid_samples"],
+                    });
+                }
+            }
+            Ok(report)
+        }
         "verify_nc" | "simulate_nc_stock" | "replay_rotary_nc" => {
             let command = match name {
                 "verify_nc" => "verify",
@@ -349,6 +395,10 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             };
             let request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
             let mut report = axiscam::run(command, &request)?;
+            if args["project"]["kind"] == "lathe" {
+                // The lathe readback carries its own replayed simulation.
+                return Ok(report);
+            }
             if name == "simulate_nc_stock" {
                 let cells = report.as_object_mut().unwrap().remove("removed").unwrap();
                 report["removed_cells"] = json!(cells.as_array().unwrap().len());
@@ -406,6 +456,9 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             axiscam::run("toolpath-report", &request)
         }
         "import_stl" => import_stl(args),
+        "import_surface_project" => crate::surface_import::mcp(args),
+        "import_lathe" => crate::lathe_cad::mcp(args),
+        "lathe_schema" => Ok(serde_json::from_str(axiscam::lathe::SCHEMA).unwrap()),
         "import_hypermill" => {
             let inline = args.get("dwg_base64").filter(|value| !value.is_null());
             let asset = args.get("asset_sha256").filter(|value| !value.is_null());
@@ -434,7 +487,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         }
         "simulate" => {
             let mut v = axiscam::run("simulate", &args["project"])?;
-            if args["project"]["kind"] == "part" {
+            if args["project"]["kind"] == "part" || args["project"]["kind"] == "lathe" {
                 return Ok(v);
             }
             if args["project"].get("method").is_some() {
@@ -506,6 +559,15 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                         "type":"object","properties":{
                             "project":{"type":"object"},"nc":{"type":["string","null"]},
                             "nc_asset_sha256":{"type":["string","null"]},
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "replay_gcode" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},"nc":{"type":["string","null"]},
+                            "nc_asset_sha256":{"type":["string","null"]},
+                            "setup":{"type":["string","null"]},"tool":{"type":["string","null"]},
+                            "dialect":{"type":["string","null"],"enum":["linuxcnc","fanuc","mitsubishi","siemens","grbl",null]},
+                            "include_trace":{"type":"boolean","default":false},
                         },"required":["project"],"additionalProperties":false,
                     }),
                     "exact_stock" => json!({
@@ -595,6 +657,29 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                             "unit":{"type":"string","enum":["mm","inch"],"default":"mm"},
                             "preview_triangles":{"type":"integer","minimum":1000,"maximum":2000000},
                         },"additionalProperties":false,
+                    }),
+                    "import_surface_project" => json!({
+                        "type":"object","properties":{
+                            "format":{"type":"string","enum":["stl","step","iges"]},
+                            "data_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "unit":{"type":["string","null"],"enum":["mm","inch",null]},
+                            "deflection_mm":{"type":"number","minimum":0.001,"maximum":1000,"default":0.05},
+                            "template":{"type":["object","null"]},
+                        },"required":["format"],"additionalProperties":false,
+                    }),
+                    "import_lathe" => json!({
+                        "type":"object","properties":{
+                            "format":{"type":"string","enum":["stl","step","iges"]},
+                            "data_base64":{"type":["string","null"]},
+                            "asset_sha256":{"type":["string","null"]},
+                            "name":{"type":["string","null"]},
+                            "unit":{"type":["string","null"],"enum":["mm","inch",null]},
+                            "axis":{"type":"string","enum":["auto","x","y","z"],"default":"auto"},
+                            "front":{"type":"string","enum":["auto","+","-"],"default":"auto"},
+                            "tolerance_mm":{"type":"number","minimum":0.0001,"maximum":1,"default":0.002},
+                            "template":{"type":["object","null"]},
+                        },"required":["format"],"additionalProperties":false,
                     }),
                     "import_hypermill" => json!({
                         "type":"object","properties":{

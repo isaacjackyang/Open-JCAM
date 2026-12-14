@@ -4,6 +4,8 @@ pub mod bigmesh;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod meshcam;
 #[cfg(not(target_arch = "wasm32"))]
+mod mesh_adaptive;
+#[cfg(not(target_arch = "wasm32"))]
 mod steep_shallow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod zmap;
@@ -12,6 +14,8 @@ pub mod adaptive;
 mod feature_nc;
 mod direction;
 mod feature_stock;
+mod gcode;
+pub mod lathe;
 mod fixture;
 mod geodesic;
 pub mod hypermill;
@@ -381,6 +385,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     if command == "import-stl" {
         return stl::import(input);
     }
+    if command == "import-lathe" {
+        return lathe::extract::import(input);
+    }
     if command == "import-hypermill" {
         return hypermill::import(input);
     }
@@ -413,6 +420,12 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     if command == "migrate" {
         return migrate::migrate(input);
     }
+    if input["kind"] == "lathe" {
+        return lathe::run(command, input);
+    }
+    if input.get("project").is_some_and(|p| p["kind"] == "lathe") {
+        return lathe::run(command, input);
+    }
     if command == "toolpath-report" {
         return toolpath_report::report(input);
     }
@@ -438,6 +451,9 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
             return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
         }
         return parts::replay_nc(input, None);
+    }
+    if command == "replay-gcode" {
+        return gcode::replay(input);
     }
     if command == "stock-probe" {
         return milling_stock::probe(input);

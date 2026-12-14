@@ -46,18 +46,23 @@ fn take<'a>(lines: &[&'a str], i: &mut usize, ok: impl Fn(&str) -> bool) -> Resu
 }
 
 pub fn read_stl(raw: &[u8], unit: &str) -> Result<Vec<Triangle>, String> {
+    read_facets(raw, unit, MAX_BYTES, MAX_FACETS)
+}
+
+/// The facets of an STL file of at most `max_bytes` and `max_facets`, scaled to mm.
+pub fn read_facets(raw: &[u8], unit: &str, max_bytes: usize, max_facets: usize) -> Result<Vec<Triangle>, String> {
     let scale = match unit {
         "mm" => 1.0,
         "inch" => 25.4,
         _ => return Err("STL unit must be mm or inch".into()),
     };
-    if raw.is_empty() || raw.len() > MAX_BYTES {
-        return Err("STL must be a non-empty file within 20 MB".into());
+    if raw.is_empty() || raw.len() > max_bytes {
+        return Err(format!("STL must be a non-empty file within {} MB", max_bytes / 1_000_000));
     }
     let mut facets: Vec<Triangle> = Vec::new();
     let mut add = |tri: [[f64; 3]; 3]| -> Result<(), String> {
-        if facets.len() >= MAX_FACETS {
-            return Err("STL exceeds 20000 facets".into());
+        if facets.len() >= max_facets {
+            return Err(format!("STL exceeds {max_facets} facets"));
         }
         let mut out = [[0.0; 3]; 3];
         for (i, p) in tri.iter().enumerate() {

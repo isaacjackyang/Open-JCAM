@@ -19,13 +19,99 @@ extern "C" {
     fn ojc_set_progress(sink: Option<extern "C" fn(*const c_char, f64, f64)>);
 }
 
-/// Forwards the bridge's import progress to the engine's progress reports.
-extern "C" fn import_progress(stage: *const c_char, done: f64, total: f64) {
+/// The internal command under which the engine reads a STEP or IGES file in a child process.
+pub const READ_WORKER: &str = "occt-read-worker";
+/// Marks a progress line on the reader child's standard error.
+const PROGRESS: &str = "\u{1}progress\t";
+
+/// In the reader child: writes the bridge's import progress to standard error for the parent.
+extern "C" fn worker_progress(stage: *const c_char, done: f64, total: f64) {
     if stage.is_null() {
         return;
     }
     let stage = unsafe { CStr::from_ptr(stage) }.to_string_lossy();
-    axiscam::methods::report_progress(&stage, done, total);
+    eprintln!("{PROGRESS}{stage}\t{done}\t{total}");
+}
+
+/// The reader child (`open-jcam occt-read-worker ...`): `import <source> <iges> <deflection>
+/// <solid> <component> <facets>` prints the bridge's import JSON; `read <path> <iges>` reads the
+/// shape. Returns the exit code: 0, or 2 with the message on standard error.
+pub fn worker(args: &[String]) -> i32 {
+    let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+    match arg(0) {
+        "import" => {
+            let (Ok(source), Ok(component), Ok(facets)) = (c_path(Path::new(arg(1))), c_path(Path::new(arg(5))), c_path(Path::new(arg(6))))
+            else {
+                eprintln!("invalid Open CASCADE reader paths");
+                return 2;
+            };
+            let (deflection, solid) = (arg(3).parse().unwrap_or(f64::NAN), arg(4).parse().unwrap_or(0));
+            unsafe { ojc_set_progress(Some(worker_progress)) };
+            let raw = unsafe { ojc_import(source.as_ptr(), (arg(2) == "1") as i32, deflection, solid, component.as_ptr(), facets.as_ptr()) };
+            if raw.is_null() {
+                eprintln!("Open CASCADE bridge returned nothing");
+                return 2;
+            }
+            print!("{}", unsafe { CStr::from_ptr(raw) }.to_string_lossy());
+            unsafe { ojc_free(raw) };
+            0
+        }
+        "read" => match crate::brep::Shape::read_unchecked(Path::new(arg(1)), arg(2) == "1") {
+            Ok(_) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        },
+        _ => {
+            eprintln!("unknown Open CASCADE reader request");
+            2
+        }
+    }
+}
+
+/// Runs an Open CASCADE read in a child process of this executable. Its STEP and IGES readers
+/// can fault on malformed data (a null entity reference, a write past a sized table); then only
+/// the child ends and the file is refused. Progress reports are forwarded as they arrive.
+pub fn isolated(args: &[&str], kind: &str) -> Result<String, String> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe)
+        .arg(READ_WORKER)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start the Open CASCADE reader: {e}"))?;
+    let mut stdout = child.stdout.take().ok_or("no reader output")?;
+    let out = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let mut message = Vec::new();
+    for line in BufReader::new(child.stderr.take().ok_or("no reader messages")?).lines().map_while(Result::ok) {
+        match line.strip_prefix(PROGRESS) {
+            Some(rest) => {
+                let f: Vec<&str> = rest.split('\t').collect();
+                if let [stage, done, total] = f[..] {
+                    if let (Ok(done), Ok(total)) = (done.parse(), total.parse()) {
+                        axiscam::methods::report_progress(stage, done, total);
+                    }
+                }
+            }
+            None => message.push(line),
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let text = out.join().unwrap_or_default();
+    match status.code() {
+        Some(0) => Ok(text),
+        Some(2) if !message.is_empty() => Err(message.join("\n").trim().to_owned()),
+        _ => Err(format!("Open CASCADE stopped while reading this {kind} file; the file is malformed or not supported")),
+    }
 }
 
 /// The largest STEP or IGES file a project carries.
@@ -33,13 +119,9 @@ pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 /// The finest CAD chord tolerance: the 0.001 mm NC resolution.
 pub const MIN_DEFLECTION_MM: f64 = 0.001;
 
-fn take(p: *mut c_char) -> Result<Value, String> {
-    if p.is_null() {
-        return Err("Open CASCADE bridge returned nothing".into());
-    }
-    let text = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
-    unsafe { ojc_free(p) };
-    let mut value: Value = serde_json::from_str(&text).map_err(|e| format!("Open CASCADE bridge: {e}"))?;
+/// The bridge's JSON document, or its error.
+fn parse_bridge(text: &str) -> Result<Value, String> {
+    let mut value: Value = serde_json::from_str(text).map_err(|e| format!("Open CASCADE bridge: {e}"))?;
     match value.get_mut("error").map(Value::take) {
         Some(Value::String(message)) => Err(message),
         Some(_) => Err("Open CASCADE failed".into()),
@@ -80,6 +162,9 @@ pub fn is_iges(data: &[u8], name: &str) -> Result<bool, String> {
     if data.iter().any(|&c| c.is_ascii_control() && !matches!(c, b'\t' | b'\r' | b'\n' | 0x0c)) {
         return Err("invalid control character in STEP or IGES data".into());
     }
+    if iges {
+        check_iges(data)?;
+    }
     Ok(iges)
 }
 
@@ -91,6 +176,78 @@ fn reject_non_text_exchange_before_calling_the_reader() {
     iges[72] = b'S';
     iges[78] = 0;
     assert!(is_iges(&iges, "model.igs").is_err());
+}
+
+/// The fixed ASCII form of an IGES file, checked before Open CASCADE reads it: its reader sizes
+/// the directory from the file and writes past it when the sections disagree (a truncated
+/// directory entry corrupts the heap). Each record has 80 columns with the section letter in
+/// column 73 and its sequence number in 74 to 80; sections run Start, Global, Directory,
+/// Parameter, Terminate; the terminate record counts them; directory entries come in pairs whose
+/// parameter data lies inside the parameter section.
+pub fn check_iges(data: &[u8]) -> Result<(), String> {
+    let bad = |line: usize, what: &str| Err(format!("malformed IGES at line {line}: {what}"));
+    let mut lines: Vec<&[u8]> = data.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).collect();
+    while lines.last().is_some_and(|l| l.iter().all(u8::is_ascii_whitespace)) {
+        lines.pop();
+    }
+    const ORDER: &[u8] = b"SGDPT";
+    let mut counts = [0usize; 5];
+    let mut section = 0;
+    for (i, l) in lines.iter().enumerate() {
+        let n = i + 1;
+        if l.len() < 80 || !l[80..].iter().all(|&b| b == b' ' || b == b'\t') {
+            return bad(n, "every record must have 80 columns");
+        }
+        let Some(k) = ORDER.iter().position(|&s| s == l[72]) else {
+            return bad(n, "column 73 must hold the section letter S, G, D, P or T");
+        };
+        if k < section {
+            return bad(n, "sections must run Start, Global, Directory, Parameter, Terminate");
+        }
+        section = k;
+        counts[k] += 1;
+        if field(&l[73..80]) != Some(counts[k] as i64) {
+            return bad(n, "sequence numbers must count each section from 1");
+        }
+    }
+    if counts[0] == 0 || counts[4] != 1 {
+        return bad(lines.len(), "the file needs a Start section and one Terminate record at its end");
+    }
+    let terminate = lines[lines.len() - 1];
+    for (k, &letter) in ORDER[..4].iter().enumerate() {
+        let entry = &terminate[8 * k..8 * k + 8];
+        if entry[0] != letter || field(&entry[1..]) != Some(counts[k] as i64) {
+            return bad(lines.len(), "the Terminate record must count the Start, Global, Directory and Parameter lines");
+        }
+    }
+    let (directory, parameters) = (counts[0] + counts[1], counts[0] + counts[1] + counts[2]);
+    if counts[2] % 2 != 0 {
+        return bad(parameters, "directory entries take two lines each");
+    }
+    for d in (directory..parameters).step_by(2) {
+        let (a, b) = (lines[d], lines[d + 1]);
+        let kind = field(&a[..8]);
+        if kind.is_none_or(|k| k < 0) || field(&b[..8]) != kind {
+            return bad(d + 1, "a directory entry must name its entity type on both lines");
+        }
+        let start = field(&a[8..16]).unwrap_or(0);
+        let length = field(&b[24..32]).unwrap_or(0);
+        if start < 1 || length < 1 || start + length - 1 > counts[3] as i64 {
+            return bad(d + 1, "a directory entry's parameter data must lie inside the Parameter section");
+        }
+    }
+    for p in parameters..parameters + counts[3] {
+        let back = field(&lines[p][64..72]).unwrap_or(0);
+        if back < 1 || back % 2 == 0 || back > counts[2] as i64 {
+            return bad(p + 1, "a parameter record must point back to a directory entry");
+        }
+    }
+    Ok(())
+}
+
+/// An IGES integer field: blank (None) or a right-justified integer.
+fn field(text: &[u8]) -> Option<i64> {
+    std::str::from_utf8(text).ok()?.trim().parse().ok()
 }
 
 /// Removes a temporary folder however the import ends.
@@ -116,11 +273,16 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
     std::fs::create_dir_all(&folder.0).map_err(|e| e.to_string())?;
     let source = folder.0.join(if iges { "model.igs" } else { "model.step" });
     std::fs::write(&source, data).map_err(|e| e.to_string())?;
-    let component = folder.0.join("output/component.step");
-    let facets = folder.0.join("output/facets.bin");
-    let mut report = axiscam::methods::progress_span(0.0, 0.6, || {
-        isolated_read(&folder.0, iges, deflection, solid)
-    })?;
+    let component = folder.0.join("component.step");
+    let facets = folder.0.join("facets.bin");
+    // The Open CASCADE read and tessellation, in the reader child, take the first 60 % of the
+    // import, the mesh cache and preview the rest.
+    let text = |p: &Path| p.to_str().map(str::to_owned).ok_or("temporary folder path is not UTF-8");
+    let (source_s, component_s, facets_s) = (text(&source)?, text(&component)?, text(&facets)?);
+    let (deflection_s, solid_s) = (deflection.to_string(), solid.to_string());
+    let request = ["import", &source_s, if iges { "1" } else { "0" }, &deflection_s, &solid_s, &component_s, &facets_s];
+    let output = axiscam::methods::progress_span(0.0, 0.6, || isolated(&request, if iges { "IGES" } else { "STEP" }))?;
+    let mut report = parse_bridge(&output)?;
     let (bytes, kind, source_name) = if solid > 0 {
         let bytes = std::fs::read(&component).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_BYTES {
@@ -139,65 +301,4 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
         report["exchange_base64"] = json!(axiscam::asset_store::encode(&bytes));
     }
     axiscam::methods::progress_span(0.6, 1.0, || axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default()))
-}
-
-/// Open CASCADE can terminate on damaged exchange records before throwing a C++
-/// exception. Keep parsing outside the process that owns the project and mesh
-/// cache. The parent owns the scratch directory even when the reader aborts.
-fn isolated_read(folder: &Path, iges: bool, deflection: f64, solid: u32) -> Result<Value, String> {
-    use std::io::{BufRead, BufReader};
-    use std::process::{Command, Stdio};
-    let report = folder.join("report.json");
-    let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
-        .arg("--read-exchange").arg(folder)
-        .arg(if iges { "iges" } else { "step" })
-        .arg(deflection.to_string()).arg(solid.to_string())
-        .stdin(Stdio::null())
-        .stdout(std::fs::File::create(&report).map_err(|e| e.to_string())?)
-        .stderr(Stdio::piped())
-        .spawn().map_err(|e| format!("cannot start CAD reader: {e}"))?;
-    let mut error = String::new();
-    for line in BufReader::new(child.stderr.take().unwrap()).split(b'\n') {
-        let line = line.map_err(|e| e.to_string())?;
-        if let Ok((stage, done, total)) = serde_json::from_slice::<(String, f64, f64)>(&line) {
-            axiscam::methods::report_progress(&stage, done, total);
-        } else if !line.is_empty() {
-            error = String::from_utf8_lossy(&line).trim().to_owned();
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(if status.code() == Some(2) && !error.is_empty() {
-            error
-        } else {
-            format!("Open CASCADE stopped while reading STEP/IGES ({status})")
-        });
-    }
-    let file = std::fs::File::open(report).map_err(|e| e.to_string())?;
-    serde_json::from_reader(BufReader::new(file)).map_err(|e| format!("invalid CAD reader result: {e}"))
-}
-
-/// Internal reader. Write only into a new output directory and never publish
-/// cache entries from the worker. Progress goes to stderr, the report to stdout.
-pub fn read_exchange(args: &[String]) -> Result<Value, String> {
-    let [folder, format, chord, index] = args else { return Err("invalid CAD reader arguments".into()) };
-    let folder = Path::new(folder);
-    let iges = format == "iges";
-    let deflection = chord.parse::<f64>().map_err(|_| "invalid CAD tolerance")?;
-    let solid = index.parse::<i32>().map_err(|_| "invalid solid index")?;
-    if !(MIN_DEFLECTION_MM..=1000.).contains(&deflection) || solid < 0 {
-        return Err("invalid CAD reader parameters".into());
-    }
-    let source = c_path(&folder.join(if iges { "model.igs" } else { "model.step" }))?;
-    let output = folder.join("output");
-    std::fs::create_dir(&output).map_err(|e| e.to_string())?;
-    let component = c_path(&output.join("component.step"))?;
-    let facets = c_path(&output.join("facets.bin"))?;
-    axiscam::methods::set_progress(Some(Box::new(|stage, done, total, _| {
-        eprintln!("{}", json!([stage, done, total]));
-    })));
-    unsafe { ojc_set_progress(Some(import_progress)) };
-    let raw = unsafe { ojc_import(source.as_ptr(), iges as i32, deflection, solid, component.as_ptr(), facets.as_ptr()) };
-    unsafe { ojc_set_progress(None) };
-    take(raw)
 }

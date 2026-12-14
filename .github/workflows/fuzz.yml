@@ -20,8 +20,8 @@ permissions:
 
 jobs:
   robustness:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    runs-on: windows-latest
+    timeout-minutes: 300
     env:
       OPEN_JCAM_FUZZ_ITERATIONS: ${{ inputs.iterations || '20000' }}
       OPEN_JCAM_FUZZ_SEED: ${{ inputs.seed || github.run_number }}

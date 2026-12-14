@@ -17,8 +17,16 @@ pub const MAX_MOVES: usize = 3_000_000;
 /// Cells along X or Y of a native roughing heightfield.
 pub const MAX_GRID: usize = 2000;
 /// Methods that accept a cached-mesh handle.
-pub const METHODS: [&str; 7] =
-    ["mesh_rough", "mesh_radial", "mesh_spiral", "mesh_steep_shallow", "surface_equidistant", "mesh_scallop", "mesh_rest_corner"];
+pub const METHODS: [&str; 8] = [
+    "mesh_rough",
+    "mesh_adaptive",
+    "mesh_radial",
+    "mesh_spiral",
+    "mesh_steep_shallow",
+    "surface_equidistant",
+    "mesh_scallop",
+    "mesh_rest_corner",
+];
 /// How many times the inline budgets the recipe planners get on a cached mesh: size budgets
 /// (refined triangles, grid nodes, cutter locations), which bound memory, and contact-test
 /// budgets, which only bound time on the desktop.
@@ -473,7 +481,12 @@ pub(crate) fn par_map<R: Send>(n: usize, f: impl Fn(usize) -> Result<R> + Sync) 
 /// As `par_map`; with a stage, the calling thread reports how many of the n items are done
 /// while the workers run (progress reports belong to the calling thread).
 pub(crate) fn par_map_report<R: Send>(stage: Option<&str>, n: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
-    let threads = worker_threads().min(n.max(1));
+    par_map_threads(stage, n, worker_threads(), f)
+}
+
+/// As `par_map_report` on at most `threads` workers, for stages whose items each need much memory.
+pub(crate) fn par_map_threads<R: Send>(stage: Option<&str>, n: usize, threads: usize, f: impl Fn(usize) -> Result<R> + Sync) -> Result<Vec<R>> {
+    let threads = threads.min(n.max(1));
     if threads <= 1 {
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
@@ -855,7 +868,7 @@ fn contains_xy(tri: &Tri, x: f64, y: f64) -> bool {
 }
 
 /// The target heightfield: per cell the highest model point over it (recipe mesh_top).
-fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
+pub(crate) fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
     let origin = vec3(&p["mesh_origin"], "mesh origin")?;
     let (nx, ny) = (number(&p["nx"], "nx")? as usize, number(&p["ny"], "ny")? as usize);
     if nx > MAX_GRID || ny > MAX_GRID {
@@ -942,21 +955,10 @@ fn heightfield(p: &Value, s: &Surface) -> Result<Vec<Vec<f64>>> {
         .collect())
 }
 
-/// Level-by-level raster clearing of a heightfield (recipe terrain for mesh roughing).
-/// A fine native grid has a distinct height in almost every cell, so besides the step-down
-/// levels only heights shared by at least a cutter footprint of cells get a level of their own.
-fn rough(p: &Value, g: &[Vec<f64>]) -> Result<Vec<Value>> {
-    let (ny, nx) = (g.len(), g[0].len());
-    let c = number(&p["cell"], "cell")?;
-    let r = number(&p["dia"], "dia")? / 2.0;
-    let step = number(&p["step"], "step")?;
-    let down = number(&p["down"], "down")?;
-    let side = number(&p["side"], "side")?;
-    let floor = number(&p["floor"], "floor")?;
-    let safe = number(&p["safe"], "safe")?;
-    if !(step <= 2.0 * r && nx as f64 * c > 2.0 * r && ny as f64 * c > 2.0 * r) {
-        return Err("incompatible grid or cutter size".into());
-    }
+/// The depths below the stock top that a heightfield is cleared at, shallowest first: the
+/// step-down levels and, since a fine native grid has a distinct height in almost every cell,
+/// only the heights shared by at least a cutter footprint of cells.
+pub(crate) fn levels(g: &[Vec<f64>], c: f64, r: f64, down: f64, floor: f64) -> Result<Vec<f64>> {
     let mut deepest: f64 = 0.0;
     let mut counts: std::collections::BTreeMap<u64, usize> = std::collections::BTreeMap::new();
     for row in g {
@@ -977,6 +979,23 @@ fn rough(p: &Value, g: &[Vec<f64>]) -> Result<Vec<Value>> {
     }
     levels.sort_by(f64::total_cmp);
     levels.dedup();
+    Ok(levels)
+}
+
+/// Level-by-level raster clearing of a heightfield (recipe terrain for mesh roughing).
+fn rough(p: &Value, g: &[Vec<f64>]) -> Result<Vec<Value>> {
+    let (ny, nx) = (g.len(), g[0].len());
+    let c = number(&p["cell"], "cell")?;
+    let r = number(&p["dia"], "dia")? / 2.0;
+    let step = number(&p["step"], "step")?;
+    let down = number(&p["down"], "down")?;
+    let side = number(&p["side"], "side")?;
+    let floor = number(&p["floor"], "floor")?;
+    let safe = number(&p["safe"], "safe")?;
+    if !(step <= 2.0 * r && nx as f64 * c > 2.0 * r && ny as f64 * c > 2.0 * r) {
+        return Err("incompatible grid or cutter size".into());
+    }
+    let levels = levels(g, c, r, down, floor)?;
     let rows = ((ny as f64 * c - 2.0 * r) / step).ceil() as usize;
     let reach = r + side;
     let mut moves = Moves::new();
@@ -1088,6 +1107,14 @@ pub fn plan(job: &Value, spec: &Value) -> Result<Value> {
         drop(s);
         let moves = rough(p, &grid)?;
         result["target_grid"] = json!(grid);
+        moves
+    } else if method == "mesh_adaptive" {
+        let grid = heightfield(p, &s)?;
+        drop(s);
+        let (moves, report) = crate::mesh_adaptive::clear(p, &grid)?;
+        result["target_grid"] = json!(grid);
+        result["adaptive"] = report;
+        result["cut_direction"] = json!("climb");
         moves
     } else {
         // Every cut keeps a ball of this radius clear of all loaded facets by this margin.
