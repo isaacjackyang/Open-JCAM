@@ -100,10 +100,12 @@ function cuttingPanel(host, part, op, button, pending, machineBox) {
   },part.machine);
   feedLimit.oninput=limit.oninput=pending;
   button(overrides,"套用零件機台上限",async()=>{
+    const revision = partTicket;
     const draft=structuredClone(part);
     if(!limit.reportValidity() || !feedLimit.reportValidity())return;
     draft.machine.max_spindle_rpm=limit.valueAsNumber;draft.machine.max_cutting_feed_mm_min=feedLimit.valueAsNumber;
-    await nativeCall("plan",draft);openPart(draft,partSelected);
+    await nativeCall("plan",draft);
+    if (revision === partTicket && overrides.isConnected) openPart(draft,partSelected);
   });
   const { profiles, grades } = CAM_MATERIALS;
   choices(
@@ -210,9 +212,11 @@ function cuttingPanel(host, part, op, button, pending, machineBox) {
         preview();
       };
   button(panel, "套用材料與切削條件", async () => {
+    const revision = partTicket;
     const draft = await candidate();
+    if (revision !== partTicket || !panel.isConnected) return;
     await nativeCall("plan", draft);
-    openPart(draft, partSelected);
+    if (revision === partTicket && panel.isConnected) openPart(draft, partSelected);
   });
   button(panel, "取消材料修改", () => openPart(part, partSelected));
   panel.append(
@@ -225,7 +229,7 @@ function cuttingPanel(host, part, op, button, pending, machineBox) {
 }
 
 // Standalone method files store the calculated numeric values. Ordered parts also store the grade.
-function methodCuttingPanel(host, job, spec, onApply) {
+function methodCuttingPanel(host, job, spec, inputs, selectedTool, onApply) {
   const section = el("details"),
     grid = el("div", undefined, "grid");
   section.append(el("summary", "依材料帶入工法起始值"),settingGuide("speed"), grid);
@@ -279,7 +283,7 @@ function methodCuttingPanel(host, job, spec, onApply) {
           job.parameters.hole_dia ??
           4),
   );
-  if (saved.diameter_mm !== undefined) diameter.value = saved.diameter_mm;
+  if (spec.tool_role==="turn" && saved.diameter_mm !== undefined) diameter.value = saved.diameter_mm;
   const flutes = num("試算刃數", saved.flutes ?? 2);
   const machineBox=el("details"),limitGrid=el("div",undefined,"grid");
   machineBox.append(el("summary","這份工法檔的試算機台"),limitGrid);section.append(machineBox);
@@ -291,16 +295,42 @@ function methodCuttingPanel(host, job, spec, onApply) {
   const apply = el("button", "將試算值帶入工法"),
     result = el("output");
   section.append(apply, result);
+  let revision = 0;
+  function invalidateTrial() {
+    revision++;
+    result.textContent = "";
+    apply.disabled = false;
+  }
+  function syncTrial(tool) {
+    selectedTool=tool;
+    const input=inputs.get("dia");
+    if(spec.tool_role!=="turn") {
+      diameter.value=input.value;
+      diameter.readOnly=input.readOnly;
+    }
+    if(input.readOnly && tool){
+      flutes.value=tool.flutes ?? 2;
+      sub.value=tool.substrate ?? "carbide";
+    }
+    invalidateTrial();
+  }
+  syncTrial(selectedTool);
+  inputs.get("dia").addEventListener("tool-change",e=>syncTrial(e.detail));
+  host.addEventListener("input",invalidateTrial);
   apply.onclick = async () => {
+    const version = ++revision;
     try {
       if ([diameter, flutes, rpm, rate].some((n) => !n.reportValidity()))
         return;
+      apply.disabled = true;
+      result.textContent = "計算中…";
       const part = structuredClone(
         spec.tool_role === "turn" ? CAM_SLEEVE : CAM_PART,
       );
       delete part.cad;
       const tool = part.tools[0];
-      tool.role = spec.tool_role;
+      if(selectedTool)Object.assign(tool,structuredClone(selectedTool));
+      else tool.role = spec.tool_role;
       tool.substrate = sub.value;
       tool.flutes = +flutes.value;
       if (spec.tool_role === "turn")
@@ -321,7 +351,7 @@ function methodCuttingPanel(host, job, spec, onApply) {
       part.machine.max_cutting_feed_mm_min = +rate.value;
       part.machine.linear_rate = +rate.value;
       const row = (await nativeCall("cutting-data", part)).operations[0];
-      if (!section.isConnected) return;
+      if (!section.isConnected || revision !== version) return;
       if ("dia" in job.parameters) row.parameters.dia = +diameter.value;
       job.cutting_setup = {
         speed_level: level.value,
@@ -343,7 +373,9 @@ function methodCuttingPanel(host, job, spec, onApply) {
         row.rates.feed_mm_min.toFixed(1) +
         " mm/min";
     } catch (e) {
-      result.textContent = e.message;
+      if (version === revision) result.textContent = e.message;
+    } finally {
+      if (version === revision) apply.disabled = false;
     }
   };
 }

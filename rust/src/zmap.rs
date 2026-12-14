@@ -33,7 +33,7 @@ impl Profile {
         let radius = tool["diameter_mm"].as_f64()? / 2.0;
         match tool["role"].as_str()? {
             "ball" => Some(Profile::Mill { radius, corner: radius }),
-            "flat" => Some(Profile::Mill { radius, corner: tool["corner_radius_mm"].as_f64().unwrap_or(0.0).min(radius) }),
+            "flat" | "bull" => Some(Profile::Mill { radius, corner: tool["corner_radius_mm"].as_f64().unwrap_or(0.0).min(radius) }),
             "drill" => {
                 let half = tool["point_angle_deg"].as_f64().unwrap_or(118.0).to_radians() / 2.0;
                 Some(Profile::Point { radius, slope: 1.0 / half.tan() })

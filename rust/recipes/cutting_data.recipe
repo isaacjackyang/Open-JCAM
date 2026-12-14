@@ -43,6 +43,8 @@ def cutting_values(ctx, part, op, tool):
         per_rev = 3 * chip
     if (
         role == "form"
+        or role == "t_slot"
+        or role == "v"
         or method == "slot"
         or method == "live_face_slot"
         or method == "live_radial_slot"

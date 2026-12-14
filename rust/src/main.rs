@@ -42,6 +42,13 @@ fn finish(code: i32) -> ! {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    #[cfg(feature = "occt")]
+    if args.get(1).map(String::as_str) == Some("--read-exchange") {
+        match occt::read_exchange(&args[2..]) {
+            Ok(report) => { println!("{report}"); finish(0) }
+            Err(error) => { eprintln!("{error}"); finish(2) }
+        }
+    }
     // Called as `open-jcam-mcp` (a copy, hard link or symbolic link of this executable), it is the
     // MCP server: agents that register a command without arguments, such as Hermes, use that name.
     let as_mcp = args.first().and_then(|a| std::path::Path::new(a).file_stem()).is_some_and(|s| s == "open-jcam-mcp");

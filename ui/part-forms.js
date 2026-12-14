@@ -1,14 +1,6 @@
 // Edit an isolated record. References are updated together after project validation.
 function partForms(host, part, button, markDirty, machineBox, keys) {
-  const roles = {
-    flat: "平刀",
-    ball: "球刀",
-    form: "成形刀",
-    drill: "鑽刀",
-    turn: "車刀",
-    live_axial: "軸向動力刀",
-    live_radial: "徑向動力刀",
-  };
+  const roles = treeToolRoles;
   const specs = [
     {
       key: "tools",
@@ -18,6 +10,11 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         ["slot", "刀位", "number"],
         ["role", "刀具類型", roles],
         ["diameter_mm", "刀徑 mm", "number"],
+        ["corner_radius_mm", "刀尖圓角 R (mm)", "optionalNumber"],
+        ["v_angle_deg", "刀具夾角 (°)", "optionalNumber"],
+        ["tip_radius_mm", "刀尖 R (mm，0 為尖端)", "optionalNumber"],
+        ["neck_diameter_mm", "刀頸直徑 (mm)", "optionalNumber"],
+        ["head_thickness_mm", "刀頭軸向厚度 (mm)", "optionalNumber"],
         ["flutes","有效刃數","number"],
         ["substrate","刀具材質",{carbide:"硬質合金",hss:"高速鋼"}],
         ["flute_mm", "有效刃長 mm", "number"],
@@ -208,6 +205,33 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         });
       }
       if(spec.key==="tools"){
+        const role = panel.querySelector('[name="role"]');
+        const profile = document.createElement("div");
+        role.parentElement.after(profile);
+        function refreshProfile() {
+          const values={};
+          panel.querySelector('[name="point_angle_deg"]').parentElement.hidden=role.value==="v";
+          for (const [name,kind] of Object.entries(profileRoles)) {
+            const input=panel.querySelector('[name="'+name+'"]');
+            input.parentElement.hidden=kind!==role.value;
+            input.disabled=kind!==role.value;
+            if (!input.disabled && !input.dataset.initialized) {
+              if (name==="v_angle_deg" && !input.value) input.value=90;
+              if (name==="tip_radius_mm" && !input.value) input.value=0;
+              input.dataset.initialized="true";
+            }
+            if (!input.disabled) values[name]=input.valueAsNumber;
+          }
+          const dia=panel.querySelector('[name="diameter_mm"]').valueAsNumber;
+          drawCutterSection(profile,role.value,dia,values);
+        }
+        panel.addEventListener("input",refreshProfile);
+        refreshProfile();
+        read.push(obj=>{
+          if(obj.role==="v")delete obj.point_angle_deg;
+          for (const [name,kind] of Object.entries(profileRoles)) if(obj.role!==kind)delete obj[name];
+          checkCutterProfile(obj);
+        });
         const step=holderStepEditor(panel,template,()=>panel.oninput());
         read.push(obj=>step.apply(obj));
         const sections = cuttingSectionsEditor(panel, template, () => panel.oninput());
@@ -246,7 +270,7 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
           old &&
           old.id !== next.id &&
           spec.key === "macros" &&
-          part.machine.model === "xyzc" &&
+          isLathe(part.machine.model) &&
           [
             "orient",
             "engage_c",
@@ -268,6 +292,8 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
                 if (op[hook])
                   op[hook] = op[hook].map((v) => (v === old.id ? next.id : v));
           }
+        if(spec.key==="tools" && old)for(const op of draft.operations)
+          if(op.tool===next.id)applyCutterProfile(op.job,next);
         await validateWorkpiece(draft);
         openPart(draft, partSelected);
       });
@@ -388,7 +414,7 @@ function checkCuttingSections(tool) {
 
 function operationSettings(host, part, op, button, markDirty, cutting) {
   const section = el("details"),
-    grid = el("div", undefined, "grid");
+    grid = el("div", undefined, "operation-method");
   section.append(el("summary", "工序切削參數與機台動作"), settingGuide("speed"),grid);
   host.append(section);
   const draft = structuredClone(op),
@@ -404,53 +430,35 @@ function operationSettings(host, part, op, button, markDirty, cutting) {
     "live_stop",
   ]);
   const updates = [];
-  function numeric(owner, key, title, def) {
-    const l = el("label", title),
-      f = el("input");
-    f.type = "number";
-    f.required = true;
-    f.step = def.type === "integer" ? "1" : "any";
-    if (def.minimum !== undefined) f.min = def.minimum;
-    if (def.maximum !== undefined) f.max = def.maximum;
-    f.value = owner[key];
-    f.disabled = Object.hasOwn(cutting.rates,key)||Object.hasOwn(cutting.parameters,key);
-    if(f.disabled)f.title="依所選材料計算，可切換成手動設定";
-    l.append(f);
-    grid.append(l);
-    updates.push(() => {
-      if (!f.reportValidity()) throw Error("請檢查" + title);
-      owner[key] = Number(f.value);
-    });
+  const errors = new Map(), index = partSelected;
+  const strategy = methodGroup(grid, "加工策略"), rates = methodGroup(grid, "切削參數");
+  const geometry = methodGroup(grid, "加工幾何");
+  let applyButton;
+  function changed() {
+    applyButton.disabled = errors.size > 0;
+    markDirty();
   }
-  for (const key of ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"])
-    numeric(
-      draft.job,
-      key,
-      CAM_METHODS.common[key].title || key,
-      CAM_METHODS.common[key],
-    );
+  function field(owner,key,def) {
+    const locked = Object.hasOwn(cutting.rates,key) || Object.hasOwn(cutting.parameters,key);
+    const group = methodCutKeys.has(key) ? rates : ["array","object"].includes(def.type) ? geometry : strategy;
+    methodField(group, owner, key, def, errors, changed, {locked});
+  }
+  cutDirectionRows(rates,draft.job,changed);
+  for (const key of methodRates) field(draft.job,key,CAM_METHODS.common[key]);
+  const bound = !!op.source_sha256 || ["faces","boundary_edges","hole_edges","edge"].some(k => op[k]?.length);
   for (const key of spec.fields) {
-    const def = CAM_METHODS.fields[key];
     if (key === "dia" || op.job.method === "native_ball_uv") continue;
-    if (def.enum) {
-      const l = el("label", def.title || key),
-        f = el("select");
-      choices(f, Object.fromEntries(def.enum.map((v) => [v, def["x-labels"]?.[v] ?? v])), p[key]);
-      l.append(f);
-      grid.append(l);
-      updates.push(() => {
-        p[key] = f.value;
-      });
-    } else if (["number", "integer"].includes(def.type))
-      numeric(p, key, def.title || key, def);
+    if (bound && treeDerivedFields.has(key)) continue;
+    if ((op.stock_from && key === "top") || ((op.stock_from || op.voxel_rest) && key === "stock_grid")) continue;
+    field(p,key,CAM_METHODS.fields[key]);
   }
-  const width = { mm: p.width_path?.[0][2] };
   if (op.edge && p.width_path) {
-    numeric(width, "mm", "刻字線寬 mm", { minimum: 0.001 });
-    updates.push(() => {
-      p.width_path[0][2] = width.mm;
-    });
+    const width = {mm:p.width_path[0][2]};
+    field(width,"mm",{type:"number",title:"刻字線寬 mm",minimum:0.001});
+    updates.push(() => { p.width_path[0][2] = width.mm; });
   }
+  for (const group of [strategy,geometry]) group.hidden = !group.querySelector(".orca-row");
+  paramGuideSwitch(grid, draft.job.method, strategy);
   for (const [hook, title] of [
     ["before", "工序前"],
     ["after", "工序後"],
@@ -493,13 +501,15 @@ function operationSettings(host, part, op, button, markDirty, cutting) {
       else delete draft[hook];
     });
   }
-  section.oninput = markDirty;
-  button(section, "套用工序設定", async () => {
+  applyButton = button(section, "套用工序設定", async () => {
+    const revision = partTicket;
+    if (errors.size) return;
     for (const apply of updates) apply();
     const project = structuredClone(part);
-    project.operations[partSelected] = draft;
+    project.operations[index] = draft;
     await nativeCall("plan", project);
-    openPart(project, partSelected);
+    if (section.isConnected && revision === partTicket) openPart(project,index);
   });
+  applyButton.disabled = errors.size > 0;
   button(section, "取消工序修改", () => openPart(part, partSelected));
 }

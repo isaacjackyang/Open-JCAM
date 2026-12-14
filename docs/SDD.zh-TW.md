@@ -28,6 +28,19 @@ lang: zh-TW
 
 **開發方式**　採規格驅動開發（Spec-Driven Development）。先定義行為、失敗情境、單位、公差和可重跑案例，再寫設計決議與程式。新功能只在 Rust 實作。驗收基準採解析解、獨立參考解譯器、量測或公開參考資料；封存的 Python 結果與 FreeCAD 只曾在移除前作交叉比對，不得充當唯一基準。共享 CAD 函式庫須標明來源，該函式庫的結果不能充當獨立基準。
 
+### 工作台的 Rust 執行路徑
+
+| 功能 | Rust 模組 |
+|---|---|
+| 本機 HTTP 服務與機台庫 | `serve.rs`、`machine_library.rs` |
+| 專案版本與 CAD 資產 | `project_store.rs`、`asset_store.rs` |
+| STL 拓樸與 hyperMILL 工序 | `stl.rs`、`hypermill.rs` |
+| 網格、降層、餘料與精修 | `methods/terrain.rs`，含斜線進刀的工法由 `rust/recipes/recipes.recipe` 處理 |
+| 球刀放射、螺旋、陡緩面投影與曲面走刀銜接 | `methods/projection.rs`、`methods.rs` |
+| STEP、IGES、原生面與精確去料 | `step.rs`、`native_face.rs`、`exact.rs`，使用連結 Open CASCADE 的原生版本 |
+
+Rust 模組位於 `rust/src/`。建置時由 `rust/build.rs` 編譯共用工法。修改工法後須重建原生版、WebAssembly 與離線 HTML。
+
 ## 2　功能規格清單
 
 | 編號 | 使用者可交付的工作 | 可觀察的驗收結果 |

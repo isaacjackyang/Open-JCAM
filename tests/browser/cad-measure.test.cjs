@@ -97,6 +97,7 @@ h.run(async ({ cleanup }) => {
   // A new edit after undo clears the redo stack.
   await expect(redo).toBeEnabled();
   await expect(btn('rough')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
   await btn('移除選取工序').click();
   await expect(btn('rough')).toHaveCount(0);
   await expect(redo).toBeDisabled();

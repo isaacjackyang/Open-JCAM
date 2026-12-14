@@ -1,8 +1,7 @@
 // Prepare native cylinder and trimmed spline passes from the CAD feature tree.
 'use strict';
-// Native face preparation and the A/C axis search are CPU-bound; the Windows runner with the
-// MSVC-built kernel needs well over a minute for the larger searches.
-const SEARCH = 5 * 60 * 1000;
+// The continuous A/C search alone can exceed five minutes on hosted MSVC runners.
+const SEARCH = (process.platform === 'win32' ? 15 : 5) * 60 * 1000;
 const h = require('./harness.cjs');
 const { expect } = h;
 
@@ -101,7 +100,7 @@ h.run(async ({ cleanup }) => {
   await expect(feedback).toContainText('無法沿法線朝裝夾 +Z 進退刀');
   await search.check();
   await calculate.click();
-  await expect(status).toContainText('已計算 OP1 的刀路');
+  await expect(status).toContainText('已計算 OP1 的刀路', { timeout: SEARCH });
   const op = await page.evaluate('partDraft.operations[0].job.parameters');
   h.assert(op.native_source.axis_search, 'axis search on');
   expect(op.native_source.machine_travel.limits.slice(-2)).toEqual([[-62, 60], [-110, 5]]);
@@ -205,7 +204,7 @@ h.run(async ({ cleanup }) => {
   await expect(stock).toHaveValue('');
   await stock.selectOption('imported');
   await page.getByRole('button', { name: '重新計算刀路', exact: true }).click();
-  await expect(status).toContainText('已計算 Finish 的刀路');
+  await expect(status).toContainText('已計算 Finish 的刀路', { timeout: SEARCH });
   await expect(page.getByText(/依三維剩料保留 [1-6]／7 道候選刀路/)).toBeVisible();
   await expect(page.getByText(/已略過 [1-9]\d* 段道內空切/)).toBeVisible();
   h.assert(await page.evaluate('partDraft.operations[0].voxel_rest'), 'voxel rest on');

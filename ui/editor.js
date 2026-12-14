@@ -49,14 +49,16 @@ function semantics(c){
   for(const t of c.tools){
     const error=holderStepError(t);if(error)return error;
     if(ids.has(t.id)||slots.has(t.slot))return '刀具 ID 與實體刀位各自必須唯一。';
-    if(c.machine!=='xyzc'&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
+    if(c.machine==="xz"&&["live_axial","live_radial"].includes(t.type))return "XZ 車床不支援動力刀或 C 軸。";
+    if(!isLathe(c.machine)&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
     ids.add(t.id);slots.add(t.slot);
   }
   for(const m of c.m_codes){
     if(actions.has(m.action)||codes.has(m.code))return '同一配對中的動作識別碼與 M 碼各自必須唯一。';
     if(reserved.has(Number(m.code.slice(1))))return '此號碼已保留給控制器基本動作，請使用經機台文件確認的專用碼。';
-    if(c.machine!=='xyzc'&&['turning','c_indexed','c_interp'].includes(m.phase))return '此機台沒有指定的車銑狀態。';
-    if(c.machine==='xyzc'&&m.phase==='milling')return '請選車削、C 軸定位、插補或待機狀態。';
+    if(c.machine==="xz"&&["c_indexed","c_interp"].includes(m.phase))return "XZ 車床不支援動力刀或 C 軸。";
+    if(!isLathe(c.machine)&&['turning','c_indexed','c_interp'].includes(m.phase))return '此機台沒有指定的車銑狀態。';
+    if(isLathe(c.machine)&&m.phase==='milling')return '請選車削、C 軸定位、插補或待機狀態。';
     actions.add(m.action);codes.add(m.code);
   }
   return '';
@@ -123,44 +125,21 @@ function gotoPage(i) {
   if(i===11)projectStage="operations";
   page=i;render();
 }
-function workspaceNav(nav) {
-  nav.replaceChildren();
-  const home=el("button","工件專案","nav-home");home.setAttribute("aria-current",page===11||page===12?"page":"false");
-  home.onclick=()=>switchProjectStage(page===11?projectStage:"cad");nav.append(home);
-  for(const [name,pages] of navigation) {
-    const section=el("details"),summary=el("summary",name);
-    section.open=pages.includes(page) || (navExpanded.get(name) ?? !matchMedia("(max-width:740px)").matches);
-    section.append(summary);nav.append(section);
-    section.ontoggle=()=>{if(section.isConnected) navExpanded.set(name,section.open);};
-    for(const i of pages) {
-      const b=el("button",titles[i]);
-      b.setAttribute("aria-current",i===page?"page":"false");
-      b.onclick=()=>gotoPage(i);section.append(b);
-    }
-  }
-  if (false) {
-    const tree=el("details");tree.className="workpiece-tree";tree.open=true;tree.append(uiBind(el("summary"),"工序樹 · {name}",()=>({name:partDraft.name})));nav.children[0].after(tree);
-    for(const [i,op] of partDraft.operations.entries()) {
-      const b=uiBind(el("button"),"{id} · {method}",()=>({id:op.id,method:uiText(CAM_METHODS.methods[op.job.method]?.label||op.job.method)}));
-      if(page===11 && partSelected===i)b.setAttribute("aria-current","step");
-      b.onclick=()=>openPart(partDraft,i);tree.append(b);
-    }
-  }
-}
 function render(){
   cancelView();
+  if(document.body.dataset.page && document.body.dataset.page!==String(page))note("");
   nodes.machine.closest('.context').style.display=page>=11?'none':'';
   byId('save').hidden=page>=11;
   nodes.machine.parentElement.hidden=nodes.post.parentElement.hidden=page===1;
   choices(nodes.machine,Object.fromEntries(Object.entries(machines).map(([k,m])=>[k,m.name])),config.machine);
   choices(nodes.post,Object.fromEntries(Object.entries(posts).filter(([k])=>k!=='grbl'||config.machine==='xyz')),config.post);
   choices(nodes.operation,subset(modes,machines[config.machine].modes),config.operation);
-  workspaceNav(byId("nav"));workspaceTabs(byId("workspace"));
+  workspaceTabs(byId("workspace"));
   const content=byId('content');
   content.classList.toggle('orca-form',[0,1,2,3,4,11,13].includes(page));
   document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
-  const heading=el("h1",page===12?"CAD 加工工作區":titles[page]);content.replaceChildren(heading);
+  const heading=el("h1",page===12?(isLathe(partDraft.machine.model)?"車床工作區":"CAD 加工工作區"):titles[page]);content.replaceChildren(heading);
   if(page===11||page===12)heading.className="sr-only";
   if(page===11||page===12){recordProjectHistory();projectToolbar(content);}
   // Project pages place the illustrated guide in their properties column.
@@ -284,8 +263,9 @@ function edit(kind,index){
     }
     const l=el('label',fieldNames[k]),ctl=el(p.enum?'select':'input');ctl.name=k;
     if(p.enum){
-      let values=p.enum;if(k==='phase')values=values.filter(v=>config.machine==='xyzc'?v!=='milling':!['turning','c_indexed','c_interp'].includes(v));
-      if(k==='type'&&config.machine!=='xyzc')values=values.filter(v=>!['turn_insert','live_axial','live_radial'].includes(v));
+      let values=p.enum;if(k==='phase')values=values.filter(v=>isLathe(config.machine)?v!=='milling'&&(config.machine!=='xz'||!['c_indexed','c_interp'].includes(v)):!['turning','c_indexed','c_interp'].includes(v));
+      if(k==='type'&&config.machine==='xz')values=values.filter(v=>!['live_axial','live_radial'].includes(v));
+      if(k==='type'&&!isLathe(config.machine))values=values.filter(v=>!['turn_insert','live_axial','live_radial'].includes(v));
       choices(ctl,subset(words,values),old[k]??values[0]);
     }else{ctl.type=['integer','number'].includes(p.type)?'number':'text';if(ctl.type==='number'){ctl.step=p.type==='integer'?'1':'any';ctl.min=p.minimum??0;ctl.required=S.properties[kind].items.required.includes(k);if(p.maximum!==undefined)ctl.max=p.maximum;}if(p.minLength)ctl.required=true;if(p.pattern&&k!=='purpose'&&k!=='id')ctl.pattern=p.pattern;ctl.value=old[k]??p.default??'';}
     l.append(ctl);form.append(l);
@@ -334,53 +314,56 @@ async function importWorkbenchFile(file,projectOnly=false,placement,asset){const
       imported.project_post??=imported.operations?.[0]?.job?.post??"linuxcnc";
     }
     await validateWorkpieceFile(imported);
-    if(seq!==importSequence || (projectOnly && !canReplaceProject()))return;
-    resetProjectHistory();openPart(imported,0,projectOnly||!imported.operations.length?"cad":"operations");
-    savedProjectText=JSON.stringify(imported);note('已開啟 '+file.name);return;
+    if(seq!==importSequence || !replaceWorkpiece(imported,projectOnly||!imported.operations.length?"cad":"operations"))return;
+    note('已開啟 '+file.name);return;
   }
-  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;treeSelection=null;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
-  if(Object.hasOwn(imported,'method')){await nativeCall('plan',imported);openMethod(imported.method,imported);return;}
+  if(['step_topology','iges_topology'].includes(imported.kind)){if(!CAM_VALIDATE_CAD(imported))throw Error('STEP 拓樸格式錯誤 '+CAM_VALIDATE_CAD.errors[0].instancePath);cadModel=imported;treeSelection=null;sceneMode=false;cadTwinMode=false;twinJumpOp=null;if(partDraft.tool_library_name&&!partDraft.cad){partDraft.cad=imported;partTicket++;}cadDeflection=imported.deflection_mm;cadRevision++;page=12;render();note('已載入 '+imported.source+'，請選工法及加工幾何。');return;}
+  if(Object.hasOwn(imported,'method')){await nativeCall('plan',imported);if(seq!==importSequence)return;openMethod(imported.method,imported);return;}
   if(Object.hasOwn(imported,'surface')){
-    await nativeCall('orient',imported);openOrientation(imported,file.name);return;
+    await nativeCall('orient',imported);if(seq!==importSequence)return;openOrientation(imported,file.name);return;
   }
   if(imported.strategy==='ball_parallel'){
-    await nativeCall('surface',imported);
+    await nativeCall('surface',imported);if(seq!==importSequence)return;
     const next={...config,machine:'xyz',operation:'mill',post:imported.post};
     activateContext(next);
     surfaceDraft=imported;surfaceLabel=file.name;page=8;render();note('已開啟 '+file.name);return;
   }
   if(Object.hasOwn(imported,'events')){
-    await nativeCall('audit',imported);
+    await nativeCall('audit',imported);if(seq!==importSequence)return;
     const all=config.tools;
     // The audit file carries inventory references only. Preserve full tool dimensions from a matching setup.
-    const setup=config.machine==='xyzc'?config:null;
+    const setup=config.machine==="xyzc"?config:null;
     if(!setup)throw Error('請先匯入對應的 XYZC 完整設定，以還原刀具尺寸及機台 M 碼。');
     const same=(a,b,keys)=>keys.every(k=>a[k]===b[k]);
     if(imported.tools.some(t=>!all.some(r=>same(r,t,['id','type','slot','remaining_min'])))||imported.m_codes.some(m=>!config.m_codes.some(r=>same(r,m,['action','code','phase','completion','signal','mutex']))))throw Error('交接專案與目前刀具或 M 碼設定不同。');
     turnEvents=imported.events;page=7;render();note('已匯入 '+file.name);return;
   }
   if(Object.hasOwn(imported,'poses')){
-    await nativeCall('solve',imported);
+    await nativeCall('solve',imported);if(seq!==importSequence)return;
     const next={...config,machine:imported.machine,operation:imported.operation,post:'linuxcnc'};
     activateContext(next);
     motionDrafts.set(motionKey(),imported);page=6;render();note('已匯入 '+file.name);return;
   }
   const setup=isProject?imported.setup:imported,error=problem(setup);if(error)throw Error(error);
-  if(isProject){await nativeCall('plan',imported);geometryDraft=structuredClone(imported);page=5;}
+  if(isProject){await nativeCall('plan',imported);if(seq!==importSequence)return;geometryDraft=structuredClone(imported);page=5;}
   remember();config=setup;if(!isProject)page=0;remember();group='';search='';render();note('已匯入 '+file.name);
 }catch(err){if(seq===importSequence)note('匯入失敗。'+err.message,true);}}
 byId('file').onchange=e=>{if(e.target.files[0])importWorkbenchFile(e.target.files[0]);e.target.value='';};
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();document.body.classList.add('step-drag');}});
 document.addEventListener('drop',e=>{document.body.classList.remove('step-drag');if(!e.dataTransfer.files.length)return;e.preventDefault();const f=e.dataTransfer.files[0];if(e.dataTransfer.files.length!==1||!(/\.(step|stp|igs|iges|stl|cad\.json)$/i.test(f.name))){note('請一次拖入一個 STEP、IGES 或 STL 模型。',true);return;}importWorkbenchFile(f);});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('step-drag');});
 document.addEventListener('dragend',()=>document.body.classList.remove('step-drag'));
 byId('save').onclick=()=>{const error=problem(config);if(error){note(error,true);return;}
   const url=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download=key(config).replaceAll('/','-')+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);note('已匯出當前工序、刀庫及 M 碼設定。');};
 async function startWorkbench() {
-  // A model or project opened while the machine library loads stays open.
+  // A drop can start before the library responds. Record the untouched project
+  // now so the first CAD operation does not prompt to discard phantom edits.
   const seq=importSequence;
+  savedProjectText=JSON.stringify(partDraft);
   try {await loadMachineLibrary();if(preferredMachine())config=machineSetup(preferredMachine());}
   catch(e){libraryError=e.message;note("機台庫讀取失敗："+e.message,true);}
-  if(seq===importSequence){savedProjectText=JSON.stringify(partDraft);cadModel=partDraft.cad;page=12;}
+  if(seq===importSequence){cadModel=partDraft.cad;page=12;}
+  else if(cadModel)return; // Do not replace an active CAD editor during planning.
   render();
 }
 initializeUiLanguage();

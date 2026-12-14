@@ -8,7 +8,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const CELL_LIMIT: usize = 100_000;
+const CELL_LIMIT: usize = 1_500_000;
 type Point = [f64; 3];
 
 fn num(v: &Value) -> f64 {
@@ -98,7 +98,7 @@ pub(crate) fn validate_snapshot(part: &Value) -> Result<()> {
     Ok(())
 }
 
-fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
+fn initial_snapshot(part: &Value, reference: &Value, divisions: f64) -> Result<Value> {
     if let Some(snapshot) = part.get("milling_stock") {
         return Ok(snapshot.clone());
     }
@@ -135,7 +135,7 @@ fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
     let span = sub(hi, lo);
     let pitch = settings["pitch_mm"]
         .as_f64()
-        .unwrap_or(span[0].max(span[1]).max(span[2]) / 32.);
+        .unwrap_or(span[0].max(span[1]).max(span[2]) / divisions);
     let shape = span.map(|v| (v / pitch).ceil() as usize);
     let count = shape.into_iter().fold(1usize, usize::saturating_mul);
     if count > CELL_LIMIT {
@@ -155,14 +155,31 @@ fn initial_snapshot(part: &Value, reference: &Value) -> Result<Value> {
     Ok(result)
 }
 
+pub(crate) fn inspection_replay(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
+    // Keep the finer preview grid independent of in-process rest planning.
+    if part["milling_stock"].is_null() && part["inspection_stock"]["pitch_mm"].is_null() {
+        for divisions in [128., 80., 48.] {
+            match sample(part, operations, trace, false, divisions) {
+                Err(error) if error.ends_with("budget; increase the pitch") => continue,
+                result => return result,
+            }
+        }
+    }
+    replay(part, operations, trace, false)
+}
+
 pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservative: bool) -> Result<Value> {
+    sample(part, operations, trace, conservative, 32.)
+}
+
+fn sample(part: &Value, operations: &Value, trace: &Value, conservative: bool, divisions: f64) -> Result<Value> {
     let setups: BTreeMap<_, _> = part["setups"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| (s["id"].as_str().unwrap(), s))
         .collect();
-    let initial = initial_snapshot(part, setups[operations[0]["setup"].as_str().unwrap()])?;
+    let initial = initial_snapshot(part, setups[operations[0]["setup"].as_str().unwrap()], divisions)?;
     let tools: BTreeMap<_, _> = part["tools"]
         .as_array()
         .unwrap()
@@ -215,11 +232,16 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
         }
         let tool = tools[move_["tool"].as_str().unwrap()];
         let role = tool["role"].as_str().unwrap();
-        if !matches!(role, "flat" | "ball" | "drill") {
-            return Err("milling voxel replay requires a flat, ball, or drill tool".into());
+        if !matches!(role, "flat" | "ball" | "bull" | "t_slot" | "v" | "drill") {
+            return Err("unsupported milling cutter in voxel replay".into());
         }
         let radius = num(&tool["diameter_mm"]) / 2.;
-        let flute = num(&tool["flute_mm"]);
+        let flute = num(&tool[if role == "t_slot" { "head_thickness_mm" } else { "flute_mm" }]);
+        let tip_r = tool["tip_radius_mm"].as_f64().unwrap_or(0.);
+        let half = tool["v_angle_deg"].as_f64().unwrap_or(90.).to_radians()/2.;
+        let tangent = tip_r * half.cos();
+        let shift = tip_r * (1./half.sin()-1.);
+        let cot = 1./half.tan();
         let slope = if role == "drill" {
             1. / (tool["point_angle_deg"].as_f64().unwrap_or(118.) / 2.)
                 .to_radians()
@@ -228,7 +250,7 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
             0.
         };
         // A bull-nose end mill is a flat end mill with a torus corner.
-        let corner = if role == "flat" {
+        let corner = if matches!(role, "flat" | "bull") {
             tool["corner_radius_mm"].as_f64().unwrap_or(0.)
         } else {
             0.
@@ -266,11 +288,12 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
             let axis = convert(transform, axis, true);
             let end: Point = std::array::from_fn(|k| tip[k] + axis[k] * flute);
             let limits: [(usize, usize); 3] = std::array::from_fn(|k| {
+                let margin = radius * (1. - axis[k] * axis[k]).max(0.).sqrt() + 1e-8;
                 (
-                    ((tip[k].min(end[k]) - radius - lo[k]) / pitch[k])
+                    ((tip[k].min(end[k]) - margin - lo[k]) / pitch[k])
                         .floor()
                         .max(0.) as usize,
-                    ((tip[k].max(end[k]) + radius - lo[k]) / pitch[k])
+                    ((tip[k].max(end[k]) + margin - lo[k]) / pitch[k])
                         .ceil()
                         .max(0.)
                         .min(size[k] as f64) as usize,
@@ -280,7 +303,7 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
                 .iter()
                 .map(|&(a, b)| b.saturating_sub(a))
                 .product::<usize>();
-            if visits > 12_000_000 {
+            if visits > 30_000_000 {
                 return Err(
                     "milling voxel replay exceeds intersection budget; increase the pitch".into(),
                 );
@@ -306,7 +329,18 @@ pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservati
                         } else {
                             0.
                         };
-                        let cut = if conservative {
+                        let cut = if role == "v" {
+                            let pad = if conservative {cell_radius} else {0.};
+                            let rho = radial.sqrt()+pad;
+                            let height = if rho <= tangent {tip_r - (tip_r*tip_r-rho*rho).max(0.).sqrt()}
+                                         else {rho*cot - shift};
+                            rho <= radius && h+pad <= flute && h-pad >= height
+                        } else if role == "bull" {
+                            let pad = if conservative { cell_radius } else { 0. };
+                            let q = (radial.sqrt() + pad - (radius - corner)).max(0.);
+                            h >= pad && h+pad <= flute &&
+                                q*q + (corner - (h-pad)).max(0.).powi(2) <= corner*corner + 1e-9
+                        } else if conservative {
                             let inner = radius - cell_radius;
                             if inner <= 0. || h + cell_radius > flute {
                                 continue;

@@ -75,7 +75,22 @@ pub fn is_iges(data: &[u8], name: &str) -> Result<bool, String> {
     if data.is_empty() || data.len() > MAX_BYTES || !valid {
         return Err("expected an IGES or STEP Part 21 file within 32 MiB".into());
     }
+    // Both supported exchange formats are text. A valid header alone does
+    // not make a binary-damaged record safe to pass to the native reader.
+    if data.iter().any(|&c| c.is_ascii_control() && !matches!(c, b'\t' | b'\r' | b'\n' | 0x0c)) {
+        return Err("invalid control character in STEP or IGES data".into());
+    }
     Ok(iges)
+}
+
+#[test]
+fn reject_non_text_exchange_before_calling_the_reader() {
+    assert!(is_iges(b"ISO-10303-21;\r\nHEADER;\t", "model.step").is_ok());
+    assert!(is_iges(b"ISO-10303-21;\r\nHEADER;\x13", "model.step").is_err());
+    let mut iges = [b' '; 80];
+    iges[72] = b'S';
+    iges[78] = 0;
+    assert!(is_iges(&iges, "model.igs").is_err());
 }
 
 /// Removes a temporary folder however the import ends.
@@ -101,17 +116,11 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
     std::fs::create_dir_all(&folder.0).map_err(|e| e.to_string())?;
     let source = folder.0.join(if iges { "model.igs" } else { "model.step" });
     std::fs::write(&source, data).map_err(|e| e.to_string())?;
-    let component = folder.0.join("component.step");
-    let facets = folder.0.join("facets.bin");
-    // The Open CASCADE read and tessellation take the first 60 % of the import, the mesh cache
-    // and preview the rest.
-    unsafe { ojc_set_progress(Some(import_progress)) };
-    let (source, component_c, facets_c) = (c_path(&source)?, c_path(&component)?, c_path(&facets)?);
-    let raw = axiscam::methods::progress_span(0.0, 0.6, || unsafe {
-        ojc_import(source.as_ptr(), iges as i32, deflection, solid as i32, component_c.as_ptr(), facets_c.as_ptr())
-    });
-    unsafe { ojc_set_progress(None) };
-    let mut report = take(raw)?;
+    let component = folder.0.join("output/component.step");
+    let facets = folder.0.join("output/facets.bin");
+    let mut report = axiscam::methods::progress_span(0.0, 0.6, || {
+        isolated_read(&folder.0, iges, deflection, solid)
+    })?;
     let (bytes, kind, source_name) = if solid > 0 {
         let bytes = std::fs::read(&component).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_BYTES {
@@ -130,4 +139,65 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
         report["exchange_base64"] = json!(axiscam::asset_store::encode(&bytes));
     }
     axiscam::methods::progress_span(0.6, 1.0, || axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default()))
+}
+
+/// Open CASCADE can terminate on damaged exchange records before throwing a C++
+/// exception. Keep parsing outside the process that owns the project and mesh
+/// cache. The parent owns the scratch directory even when the reader aborts.
+fn isolated_read(folder: &Path, iges: bool, deflection: f64, solid: u32) -> Result<Value, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let report = folder.join("report.json");
+    let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .arg("--read-exchange").arg(folder)
+        .arg(if iges { "iges" } else { "step" })
+        .arg(deflection.to_string()).arg(solid.to_string())
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(&report).map_err(|e| e.to_string())?)
+        .stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("cannot start CAD reader: {e}"))?;
+    let mut error = String::new();
+    for line in BufReader::new(child.stderr.take().unwrap()).split(b'\n') {
+        let line = line.map_err(|e| e.to_string())?;
+        if let Ok((stage, done, total)) = serde_json::from_slice::<(String, f64, f64)>(&line) {
+            axiscam::methods::report_progress(&stage, done, total);
+        } else if !line.is_empty() {
+            error = String::from_utf8_lossy(&line).trim().to_owned();
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(if status.code() == Some(2) && !error.is_empty() {
+            error
+        } else {
+            format!("Open CASCADE stopped while reading STEP/IGES ({status})")
+        });
+    }
+    let file = std::fs::File::open(report).map_err(|e| e.to_string())?;
+    serde_json::from_reader(BufReader::new(file)).map_err(|e| format!("invalid CAD reader result: {e}"))
+}
+
+/// Internal reader. Write only into a new output directory and never publish
+/// cache entries from the worker. Progress goes to stderr, the report to stdout.
+pub fn read_exchange(args: &[String]) -> Result<Value, String> {
+    let [folder, format, chord, index] = args else { return Err("invalid CAD reader arguments".into()) };
+    let folder = Path::new(folder);
+    let iges = format == "iges";
+    let deflection = chord.parse::<f64>().map_err(|_| "invalid CAD tolerance")?;
+    let solid = index.parse::<i32>().map_err(|_| "invalid solid index")?;
+    if !(MIN_DEFLECTION_MM..=1000.).contains(&deflection) || solid < 0 {
+        return Err("invalid CAD reader parameters".into());
+    }
+    let source = c_path(&folder.join(if iges { "model.igs" } else { "model.step" }))?;
+    let output = folder.join("output");
+    std::fs::create_dir(&output).map_err(|e| e.to_string())?;
+    let component = c_path(&output.join("component.step"))?;
+    let facets = c_path(&output.join("facets.bin"))?;
+    axiscam::methods::set_progress(Some(Box::new(|stage, done, total, _| {
+        eprintln!("{}", json!([stage, done, total]));
+    })));
+    unsafe { ojc_set_progress(Some(import_progress)) };
+    let raw = unsafe { ojc_import(source.as_ptr(), iges as i32, deflection, solid, component.as_ptr(), facets.as_ptr()) };
+    unsafe { ojc_set_progress(None) };
+    take(raw)
 }

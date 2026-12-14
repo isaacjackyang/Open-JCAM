@@ -7,6 +7,8 @@ h.run(async ({ cleanup }) => {
   const browser = await h.launch();
   cleanup(() => browser.close());
   const page = await h.newPage(browser, { viewport: { width: 1400, height: 1000 } });
+  // Loading another example asks before discarding the edited project.
+  page.on('dialog', dialog => dialog.accept());
   await page.context().setOffline(true);
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'), 'utf8'));
   page.setDefaultTimeout(25000);

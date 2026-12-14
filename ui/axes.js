@@ -37,7 +37,7 @@ function axisView(content) {
     motionDrafts.set(motionKey(),structuredClone(CAM_MOTION));
     render();
   };
-  if (config.machine === "xyzc") {
+  if (isLathe(config.machine)) {
     content.append(
       el(
         "p",

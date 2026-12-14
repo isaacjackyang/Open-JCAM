@@ -144,6 +144,7 @@ async function rebindCadRevision(project, cad) {
             }
             delete next.source_deflection_mm;
           } else if (key === "surface_equidistant") {
+            if(original.job.parameters.drive_facets)throw Error("mesh patch requires reselection");
             const seeds = remapSurfaceSeeds(previous,cad,original.faces,next.faces,original.job.parameters.seed_edges);
             if (!seeds) throw Error("mesh seed requires reselection");
             next.job.parameters.seed_edges = seeds;

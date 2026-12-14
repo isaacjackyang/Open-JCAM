@@ -205,6 +205,20 @@ fn offsets() -> Vec<(i64, i64)> {
     v
 }
 
+fn inside_turn(tips: &[Vec<Option<f64>>], i: usize, j: usize, pitch: f64) -> bool {
+    let z = tips[j][i].unwrap();
+    let (i, j) = (i as i64, j as i64);
+    for (dj, di) in [(0, 1), (1, 0), (1, 1), (1, -1)] {
+        if let (Some(a), Some(b)) = (at(tips, j-dj, i-di), at(tips, j+dj, i+di)) {
+            let distance = pitch * (di as f64).hypot(dj as f64);
+            if (a-z).atan2(distance) + (b-z).atan2(distance) > 0.15 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn plan(p: &Value, progress: &mut dyn FnMut(&str, f64, f64)) -> Result<Value> {
     let mesh: Vec<Tri> =
         serde_json::from_value(p["surface_mesh"].clone()).map_err(|e| e.to_string())?;
@@ -221,7 +235,12 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
     let allow = num("allow")?;
     let step = num("surface_step")?;
     let least = num("rest_min")?;
-    if big <= r + 0.001 {
+    let same = p.get("previous_allow").is_some();
+    let extra = p["previous_allow"].as_f64().unwrap_or(allow) - allow;
+    if same && ((big-r).abs() > 1e-8 || extra <= 0.) {
+        return Err("same-tool cleanup requires equal diameters and a larger previous allowance".into());
+    }
+    if !same && big <= r + 0.001 {
         return Err("reference tool must be larger than the current tool".into());
     }
     if step > num("dia")? {
@@ -243,7 +262,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
     if nx * ny > NODE_LIMIT * scale {
         return Err("rest detection grid exceeds budget; increase the stepover".into());
     }
-    let mut field = Field::new(mesh, lo, big + allow + 0.001, allow);
+    let mut field = Field::new(mesh, lo, big + allow + extra + 0.001, allow);
     field.limit = CONTACT_LIMIT * work as u64;
     let xs: Vec<f64> = (0..nx).map(|i| lo[0] + i as f64 * g).collect();
     let ys: Vec<f64> = (0..ny).map(|j| lo[1] + j as f64 * g).collect();
@@ -256,7 +275,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
         }
         let mut b = Vec::with_capacity(nx);
         for &x in &xs {
-            b.push(field.tip(x, ys[j], big)?);
+            b.push(field.tip(x, ys[j], big + extra)?.map(|z| z + extra));
         }
         small.push(a);
         large.push(b);
@@ -272,6 +291,9 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
             let (Some(_), Some(l)) = (small[j][i], large[j][i]) else {
                 continue;
             };
+            if same && !inside_turn(&small, i, j, g) {
+                continue;
+            }
             let floor = envelope(&small, i, j, r, &near);
             if l - floor <= least {
                 continue;
@@ -341,7 +363,7 @@ pub fn plan_on(p: &Value, mesh: &[Tri], progress: &mut dyn FnMut(&str, f64, f64)
         // Pencil, or multi_pencil: parallel passes and the pencil line along the corner.
         strokes.extend(pencil_strokes(&rest, nx, ny));
     }
-    if strokes.is_empty() {
+    if strokes.is_empty() && !same {
         return Err("no rest material above the minimum thickness".into());
     }
     let mut paths: Vec<Vec<P>> = Vec::new();

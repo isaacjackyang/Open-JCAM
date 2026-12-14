@@ -98,6 +98,9 @@
             "enum": [
               "flat",
               "ball",
+              "bull",
+              "t_slot",
+              "v",
               "drill",
               "form",
               "turn",
@@ -110,6 +113,10 @@
             "minimum": 0.01,
             "maximum": 1000
           },
+          "tip_radius_mm": {"type": "number", "minimum": 0, "maximum": 500},
+          "v_angle_deg": {"type": "number", "minimum": 1, "maximum": 179},
+          "neck_diameter_mm": {"type": "number", "minimum": 0.01, "maximum": 1000},
+          "head_thickness_mm": {"type": "number", "minimum": 0.01, "maximum": 2000},
           "flute_mm": {
             "type": "number",
             "minimum": 0.01,
@@ -265,7 +272,7 @@
               "minLength": 1
             },
             "minItems": 1,
-            "maxItems": 256
+            "maxItems": 15000
           },
           "edge": {
             "type": "string",
@@ -604,6 +611,7 @@
               }
             }
           },
+          "manual_tool": {"type": "boolean"},
           "manual_cutting": {
             "type": "boolean",
             "default": false
@@ -642,6 +650,8 @@
             "xyz",
             "xyza",
             "xyzac",
+            "xz",
+            "xzc",
             "xyzc"
           ]
         },
@@ -840,6 +850,7 @@
               "minimum": 0.01,
               "maximum": 1000
             },
+            "grip_mm": {"type": "number", "minimum": 0, "maximum": 10000},
             "bore_mm": {
               "type": "number",
               "minimum": 0,
@@ -1153,8 +1164,8 @@
         "model_origin_mm": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-10000, "maximum":10000}},
         "model_axes": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-1.000001, "maximum":1.000001}}},
         "bounds_mm": {"type":"array", "minItems":2, "maxItems":2, "items":{"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":-100000, "maximum":100000}}},
-        "shape": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"integer", "minimum":1, "maximum":100000}},
-        "occupied": {"type":"array", "maxItems":200000, "items":{"type":"integer", "minimum":0, "maximum":100000}},
+        "shape": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"integer", "minimum":1, "maximum":1500000}},
+        "occupied": {"type":"array", "maxItems":1500000, "items":{"type":"integer", "minimum":0, "maximum":1500000}},
         "cad_sha256": {"type":"string", "minLength":1},
         "exchange_placement": {"type":"object","properties":{"rotation":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1.000001,"maximum":1.000001}}},"offset_mm":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-100000,"maximum":100000}}},"required":["rotation","offset_mm"],"additionalProperties":false}
       }
@@ -1285,7 +1296,7 @@
     "tool_library_name": {"type":"string","minLength":1,"maxLength":100},
     "project_post": {"enum":["linuxcnc","fanuc","siemens","mitsubishi","grbl"]},
     "machine_profile_architecture": {
-      "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xyzc"]
+      "enum": ["xyz", "xyz_a", "xyz_ac", "sim_a", "sim_ac", "xz", "xzc", "xyzc"]
     },
     "machine_profile_name": {
       "type": "string",

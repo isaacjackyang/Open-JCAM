@@ -18,7 +18,7 @@ h.run(async ({ cleanup }) => {
   const magazine = { kind: 'tool_library', version: 1, name: '一號銑床刀庫', tools: h.fixture('sloped-plate.part.json').tools };
   magazine.tools[0].id = 'EM4';
   await page.getByLabel('匯入刀庫設定檔').setInputFiles(h.file('mill.tools.json', magazine, 'application/json'));
-  await expect(page.getByLabel('專案刀庫')).toHaveValue('imported');
+  await expect(page.locator('dialog[open]').getByLabel('專案刀庫')).toHaveValue('imported');
   await btn('建立並切換工件').click();
   await expect(page.getByRole('heading', { name: 'P-101 底板' })).toBeVisible();
   await expect(btn('模擬')).toBeDisabled();

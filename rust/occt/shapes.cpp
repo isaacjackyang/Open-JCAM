@@ -10,6 +10,7 @@
 #include <GCPnts_UniformAbscissa.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -203,6 +204,27 @@ std::uint64_t ojc_cone(double r1, double r2, double h, const double* p, const do
     return guarded([&] {
         gp_Ax2 ax(pnt(p), dir(d));
         return BRepPrimAPI_MakeCone(ax, r1, r2, h, angle_deg * kPi / 180.0).Shape();
+    });
+}
+
+// Round the bottom of a cylindrical or stadium-shaped horizontal tool sweep.
+std::uint64_t ojc_round_bottom(std::uint64_t id, double z, double radius) {
+    return guarded([&]() -> TopoDS_Shape {
+        const auto& body = get(id);
+        TopTools_IndexedMapOfShape edges;
+        TopExp::MapShapes(body, TopAbs_EDGE, edges);
+        BRepFilletAPI_MakeFillet fillet(body);
+        for (int i = 1; i <= edges.Extent(); ++i) {
+            const auto& edge = TopoDS::Edge(edges(i));
+            BRepAdaptor_Curve c(edge);
+            if (std::abs(c.Value(c.FirstParameter()).Z() - z) > 1e-7 ||
+                std::abs(c.Value(c.LastParameter()).Z() - z) > 1e-7) continue;
+            fillet.Add(radius, edge);
+        }
+        if (!fillet.NbContours()) throw std::runtime_error("bull nose sweep has no bottom edge");
+        fillet.Build();
+        if (!fillet.IsDone()) throw std::runtime_error("bull nose fillet failed");
+        return fillet.Shape();
     });
 }
 

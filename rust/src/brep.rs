@@ -11,6 +11,7 @@ extern "C" {
     fn ojc_box(origin: *const f64, size: *const f64) -> u64;
     fn ojc_cylinder(r: f64, h: f64, p: *const f64, d: *const f64, angle: f64) -> u64;
     fn ojc_cone(r1: f64, r2: f64, h: f64, p: *const f64, d: *const f64, angle: f64) -> u64;
+    fn ojc_round_bottom(id: u64, z: f64, radius: f64) -> u64;
     fn ojc_sphere(r: f64, p: *const f64) -> u64;
     fn ojc_arc3(a: *const f64, b: *const f64, c: *const f64) -> u64;
     fn ojc_line(a: *const f64, b: *const f64) -> u64;
@@ -128,6 +129,9 @@ impl Shape {
     }
     pub fn cone(r1: f64, r2: f64, h: f64, p: V, d: V, angle_deg: f64) -> Result<Shape> {
         wrap(unsafe { ojc_cone(r1, r2, h, p.as_ptr(), d.as_ptr(), angle_deg) })
+    }
+    pub fn round_bottom(&self, z: f64, radius: f64) -> Result<Shape> {
+        wrap(unsafe { ojc_round_bottom(self.0, z, radius) })
     }
     pub fn sphere(r: f64, p: V) -> Result<Shape> {
         wrap(unsafe { ojc_sphere(r, p.as_ptr()) })

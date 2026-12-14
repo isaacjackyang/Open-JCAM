@@ -430,6 +430,11 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
     }
     if command == "replay-nc" {
         if let Some(project) = input.get("project") {
+            // The viewport can afford a finer display grid. Preserve the CLI and rest-stock defaults.
+            if input["fine_preview"] == true {
+                let nc = input.get("nc").map(|n| n.as_str().ok_or("invalid NC")).transpose()?;
+                return parts::replay_resolution(project, nc, true);
+            }
             return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
         }
         return parts::replay_nc(input, None);

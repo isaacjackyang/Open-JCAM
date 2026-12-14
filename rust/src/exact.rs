@@ -286,6 +286,57 @@ fn cutter(a: V, b: V, tool: &Value, arc: bool) -> R<Vec<Shape>> {
     let r = num(&tool["radius_mm"], "tool radius")?;
     let h = num(&tool["flute_mm"], "flute length")?;
     let d = sub(b, a);
+    if tool["shape"] == "bull" {
+        if arc || (d[2].abs() > 1e-7 && d[0].hypot(d[1]) > 1e-7) {
+            return Err("exact bull nose replay requires horizontal or axial segments".into());
+        }
+        // Extrude one planar wire. Sewing independent sweep faces gives the
+        // fillet builder inconsistent tangents at the semicircle junctions.
+        let travel = d[0].hypot(d[1]);
+        let body = if travel < 1e-7 {
+            Shape::cylinder(r, h + d[2].abs(), if d[2] < 0.0 { b } else { a }, Z)?
+        } else {
+            let forward = mul([d[0], d[1], 0.0], r / travel);
+            let side = cross(Z, forward);
+            let perimeter = Shape::wire(&[
+                &Shape::line(sub(a, side), sub(b, side))?,
+                &Shape::arc3(sub(b, side), add(b, forward), add(b, side))?,
+                &Shape::line(add(b, side), add(a, side))?,
+                &Shape::arc3(add(a, side), sub(a, forward), sub(a, side))?,
+            ])?;
+            Shape::face(&perimeter)?.extrude(mul(Z, h))?
+        };
+        let rounded = body.round_bottom(a[2].min(b[2]), num(&tool["corner_radius_mm"], "corner radius")?)?;
+        // OCCT's fillet builder may wrap its solid in a compound. A compound
+        // has no closed-shell flag. Validate the actual solid and its shells.
+        let mut solids = rounded.subshapes(Kind::Solid)?;
+        if solids.len() != 1 {
+            return Err(format!("expected one bull nose sweep solid, found {}", solids.len()));
+        }
+        let solid = solids.pop().unwrap();
+        if !solid.is_valid() || !solid.is_closed() {
+            return Err(format!("invalid bull nose sweep at {a:?} to {b:?}, valid={}, closed={}", solid.is_valid(), solid.is_closed()));
+        }
+        return Ok(vec![solid]);
+    }
+    if tool["shape"] == "v" {
+        if arc { return Err("exact V replay requires linear segments".into()); }
+        // The nose sphere meets the cone tangentially at (r0,z0).
+        let tip = num(&tool["tip_radius_mm"], "nose radius")?;
+        let half = num(&tool["angle_deg"], "included angle")?.to_radians() / 2.0;
+        let z0 = tip * (1.0 - half.sin());
+        let r0 = tip * half.cos();
+        let z1 = h.min(z0 + (r - r0) / half.tan());
+        let r1 = r.min(r0 + (z1 - z0) * half.tan());
+        let mut solids = tapered_sweep(add(a, mul(Z,z0)), add(b, mul(Z,z0)), r0, r1, z1-z0)?;
+        if tip > 0.0 {
+            solids.extend(sphere_sweep(add(a, mul(Z,tip)), add(b, mul(Z,tip)), tip)?);
+        }
+        if h-z1 > 1e-7 {
+            solids.extend(flat_sweep(add(a, mul(Z,z1)), add(b, mul(Z,z1)), r, h-z1)?);
+        }
+        return Ok(solids);
+    }
     if arc {
         return arc_sweep(a, b, &floats(&tool["arc_center"])?, r, h);
     }
@@ -964,6 +1015,9 @@ fn run_inner(d: &Value) -> R<Value> {
         let tools: Vec<Shared>;
         let mut next_stock;
         if rotary {
+            if tool["shape"] == "v" || tool["shape"] == "bull" || tool.get("neck_diameter_mm").is_some() {
+                return Err("profiled cutter exact replay requires a fixed tool axis".into());
+            }
             let axes = &d["rotary_axes"][seg.n as usize];
             let sweep = |extra: f64| {
                 rotary_sweeps(&seg.a, &seg.b, tool, axes, lo, hi, sweep_mm, 4096 - subdivisions, margin, fraction, extra)
@@ -1005,11 +1059,22 @@ fn run_inner(d: &Value) -> R<Value> {
             ends.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
             let key = json!([
                 tool["shape"], r, h, tool["angle_deg"], tool.get("tip_radius_mm"), tool.get("end_radius_mm"),
+                tool.get("corner_radius_mm"), tool.get("neck_diameter_mm"), tool.get("stickout_mm"),
                 tool.get("sections"), if arc { tool["arc_center"].clone() } else { json!([]) }, frame, ends
             ])
             .to_string();
             if !visited.insert(key) {
                 continue;
+            }
+            if let Some(diameter) = tool["neck_diameter_mm"].as_f64() {
+                let mut neck = closed_flat_sweep(add(v3(a), mul(Z,h)), add(v3(b), mul(Z,h)),
+                    diameter / 2.0, num(&tool["stickout_mm"], "stickout")? - h)?;
+                if let Some(m) = matrix {
+                    neck = neck.transformed(&m.flat())?;
+                }
+                if volume(&stock.common(&neck)?)? > volume_tolerance {
+                    return Err(format!("T-slot neck intersects remaining stock at trace step {}", seg.idx));
+                }
             }
             let mut solids = cutter(v3(a), v3(b), tool, arc)?;
             if let Some(m) = matrix {

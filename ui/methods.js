@@ -19,25 +19,46 @@ function newMethod(key) {
   if (['XYZC','XYZA','XYZAC','tool_pose'].includes(spec.axes)) Object.assign(job,structuredClone(CAM_METHODS.rotary_example));
   return job;
 }
-// Climb, conventional or zigzag applies to 3-axis milling passes; the cores turn passes
-// around after planning. Drilling, tapping, turning and load-controlled paths keep theirs.
-function cutDirectionApplies(key) {
+function cutDirectionModes(key) {
   const spec = CAM_METHODS.methods[key];
-  return !!spec && spec.axes === "XYZ" && spec.family !== 2 && !CAM_METHODS.cut_direction.exempt.includes(key);
+  // Fixed workplanes alternate local rows before the rotary transformation.
+  if (spec?.routine === "fixed_plane") return ["planned", "zigzag"];
+  if (spec?.axes !== "XYZ" || spec.family === 2 || CAM_METHODS.cut_direction.exempt.includes(key)) return [];
+  return CAM_METHODS.cut_direction.schema.enum;
 }
-function cutDirectionSelect(job, changed) {
+function cutDirectionApplies(key) {
+  return cutDirectionModes(key).length > 0;
+}
+function copyCutDirection(job, source) {
+  if (!cutDirectionModes(job.method).includes(source?.cut_direction)) return;
+  job.cut_direction = source.cut_direction;
+  if (job.cut_direction === "zigzag" && source.zigzag_retract !== undefined)
+    job.zigzag_retract = source.zigzag_retract;
+}
+function cutDirectionRows(section, job, changed) {
+  if (!cutDirectionApplies(job.method)) return;
   const def = CAM_METHODS.cut_direction.schema, control = el("select");
   control.setAttribute("aria-label", "切削方向");
-  choices(control, Object.fromEntries(def.enum.map(v => [v, def["x-labels"][v]])), job.cut_direction ?? "planned");
-  control.onchange = () => {
+  choices(control, Object.fromEntries(cutDirectionModes(job.method).map(v => [v, def["x-labels"][v]])), job.cut_direction ?? "planned");
+  propertyRow(section, "切削方向", control, undefined, "cut_direction", "切削方向");
+  const turn = el("select");
+  turn.setAttribute("aria-label", "折返方式");
+  choices(turn, {stay:"不提刀", retract:"提刀"}, job.cut_direction === "zigzag" && job.zigzag_retract !== false ? "retract" : "stay");
+  const row = propertyRow(section, "折返方式", turn, undefined, "zigzag_retract", "折返方式");
+  row.hidden = control.value !== "zigzag";
+  control.onchange = turn.onchange = () => {
     if (control.value === "planned") delete job.cut_direction; else job.cut_direction = control.value;
+    row.hidden = control.value !== "zigzag";
+    if (row.hidden) delete job.zigzag_retract;
+    else job.zigzag_retract = turn.value === "retract";
+    turn.dispatchEvent(new Event("guide-refresh"));
     changed();
   };
-  return control;
 }
-function openMethod(key, imported) {
+function openMethod(key, imported, toolChoice) {
   methodKey=key;
   const job=imported || methodDrafts.get(key) || newMethod(key);
+  if(toolChoice)methodToolChoices.set(job,{part:partDraft,state:toolChoice});
   methodDrafts.set(key,job);
   const s=CAM_METHODS.methods[key];
   const mode=({xyz:'mill',xyz_a:'index4',xyz_ac:'index5',sim_a:'sim4',sim_ac:'sim5'})[s.machine] ||
@@ -102,30 +123,38 @@ function methodPanel(host) {
   family.onchange=()=>openMethod(members(Number(family.value))[0][0]);
   method.onchange=()=>openMethod(method.value);
   bar.append(family,method);host.append(bar,el('p',spec.scope));
+  const layout=el("div",undefined,"method-workspace"), settings=el("div",undefined,"method-settings"), results=el("div",undefined,"method-results");
+  layout.append(settings,results);host.append(layout);
+  settings.append(el("h2","編輯加工參數與幾何"),settingGuide((["","region","drilling","rough","surface","rotary","turn"])[spec.family] || "workflow"));
   if(key==='mesh_rough'){
     const pick=el('input');pick.type='file';pick.accept='.stl';pick.setAttribute('aria-label','開粗工件 STL');
     const units=el('select');units.setAttribute('aria-label','開粗模型長度單位');choices(units,{mm:'毫米',inch:'英吋'},'mm');
-    const box=el('div',undefined,'row');box.append(el('label','匯入開粗工件 STL'),units,pick);host.append(box);
+    const box=el('div',undefined,'row');box.append(el('label','匯入開粗工件 STL'),units,pick);settings.append(box);
+    units.onchange=()=>{pick.value="";clear();};
     pick.onchange=async()=>{
+      const file=pick.files[0], version=ticket;
+      if(!file)return;
+      const active=()=>version===ticket && box.isConnected && pick.files[0]===file;
       try{
-        const mesh=readStl(await pick.files[0].arrayBuffer(),units.value);
+        const data=await file.arrayBuffer();
+        if(!active())return;
+        const mesh=readStl(data,units.value);
         const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
         for(const tri of mesh)for(const pt of tri)for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],pt[i]);hi[i]=Math.max(hi[i],pt[i]);}
         const cell=Math.max(job.parameters.cell,(hi[0]-lo[0])/48,(hi[1]-lo[1])/48);
         const draft=structuredClone(job);
         Object.assign(draft.parameters,{mesh,mesh_origin:[lo[0],lo[1],hi[2]],cell,nx:Math.max(2,Math.min(48,Math.ceil((hi[0]-lo[0])/cell))),ny:Math.max(2,Math.min(48,Math.ceil((hi[1]-lo[1])/cell))),base:Math.min(-.001,lo[2]-hi[2])});
         await nativeCall('plan',draft);
-        if(host.contains(box)){openMethod(key,draft);note('已依模型包圍盒設定毛坯原點與基底。');}
-      }catch(e){note(e.message,true);}finally{pick.value='';}
+        if(active()){openMethod(key,draft);note('已依模型包圍盒設定毛坯原點與基底。');}
+      }catch(e){if(active())note(e.message,true);}finally{if(active())pick.value='';}
     };
   }
-  let drawPatch=null,seedEditor=null,cutSettings=null;
+  let drawPatch=null,seedEditor=null;
   if(['surface_equidistant','mesh_scallop'].includes(key)){
-    drawPatch=surfaceBoundaryPanel(host,job,edges=>{
+    drawPatch=surfaceBoundaryPanel(results,job,edges=>{
       seedEditor.value=JSON.stringify(edges);
       seedEditor.dispatchEvent(new Event('input'));
     });
-    cutSettings=el('div',undefined,'grid');host.append(cutSettings);
   }
   const run=el('button','計算工法刀路','primary'),save=el('button','儲存工法專案'),loc=el('button','下載刀位'),post=el('button','回讀並匯出工法 NC');
   const gridStock=['mesh_rough','zrough','semi','rest_rough','rest_flat'].includes(key),stock=el('button','計算工序剩料'),rest=el('button','用較小刀清除剩料');
@@ -136,38 +165,46 @@ function methodPanel(host) {
     output.disabled=!partDraft.operations.length;
   }
   const preview=el('div'),feedback=el('p');feedback.setAttribute('role','status');
-  host.append(actions,feedback,preview);
-  const details=el('details'),summary=el('summary','編輯加工參數與幾何'),grid=el('div',undefined,'grid');
-  details.append(summary,settingGuide((["","region","drilling","rough","surface","rotary","turn"])[spec.family] || "workflow"),grid);host.append(details);
+  results.prepend(actions,feedback);results.append(preview);
+  const toolHost=el("div");settings.append(toolHost);
+  const strategy=methodGroup(settings,"加工策略"), cutting=methodGroup(settings,"切削參數");
+  const geometry=methodGroup(settings,"加工幾何");
   let latest=null,report=null,ticket=0;
   const pendingErrors=new Map();
   function clear(){
     ticket++;latest=null;report=null;preview.replaceChildren();if(drawPatch)drawPatch();
+    for(const button of actions.querySelectorAll("[aria-busy]"))button.removeAttribute("aria-busy");
     loc.disabled=post.disabled=stock.disabled=rest.disabled=true;
     add.disabled=save.disabled=run.disabled=pendingErrors.size>0;
     feedback.textContent=pendingErrors.size?[...pendingErrors.values()][0]:'參數已變更，請重新計算刀路。';
   }
   const inputs=new Map();
+  if(methodToolChoices.get(job)?.part!==partDraft)
+    methodToolChoices.set(job,{part:partDraft,state:initialToolChoice(partDraft,job)});
+  delete job.tool_selection;
+  const state=methodToolChoices.get(job).state;
+  const toolPicker=toolSelector(toolHost,partDraft,job,state,pendingErrors,tool=>{
+    if(tool && inputs.has("channel") && job.method.endsWith("_slot"))
+      inputs.get("channel").value=job.parameters.channel;
+    clear();
+  },{
+    methods:Object.entries(CAM_METHODS.methods).filter(([k])=>k!=="native_ball_uv"),
+    onMethod:(next,choice)=>openMethod(next,null,choice)
+  });
+  inputs.set("dia",toolPicker.dia);
   function field(owner,name,def){
-    const label=el('label',def.title||name),complex=[def.type].flat().some(t=>t==='array'||t==='object');
-    const control=el(def.enum?'select':complex?'textarea':'input');
-    if(def.enum)choices(control,Object.fromEntries(def.enum.map(v=>[v,def['x-labels']?.[v]??v])),owner[name]);
-    else if(complex){control.rows=3;control.value=JSON.stringify(owner[name]);}
-    else {control.type='number';control.step=def.type==='integer'?1:'any';control.value=owner[name]??def.default;if(def.minimum!==undefined)control.min=def.minimum;if(def.maximum!==undefined)control.max=def.maximum;}
-    inputs.set(name,control);
-    control.oninput=()=>{
-      try{
-        if(!complex&&!def.enum&&(!control.value||!control.validity.valid))throw Error('請檢查數值範圍');
-        const val=complex?JSON.parse(control.value):def.enum?control.value:Number(control.value);
-        owner[name]=val;pendingErrors.delete(name);
-      }catch(e){pendingErrors.set(name,(def.title||name)+' · '+e.message);}
-      control.setAttribute('aria-invalid',String(pendingErrors.has(name)));clear();
-    };
-    label.append(control);(cutSettings&&["surface_step","scallop","dia","allow"].includes(name)?cutSettings:grid).append(label);if(['mesh_scallop','surface_equidistant'].includes(key)&&name==="seed_edges")seedEditor=control;
+    if(isToolDimension(key,name))return;
+    const group=methodCutKeys.has(name)?cutting:["array","object"].includes(def.type)?geometry:strategy;
+    const input=methodField(group,owner,name,def,pendingErrors,k=>{
+      if(k==="hole_dia" || k==="prepared")toolPicker.refresh();
+      clear();
+    });
+    inputs.set(name,input);
+    if(name==="seed_edges")seedEditor=input;
   }
+  cutDirectionRows(cutting,job,clear);
   if (key !== "native_ball_uv") for(const k of [...spec.fields,...(spec.options||[])])field(job.parameters,k,CAM_METHODS.fields[k]);
   for(const k of ['feed_mm_min','entry_feed_mm_min','spindle_rpm'])field(job,k,CAM_METHODS.common[k]);
-  if(cutDirectionApplies(key)){const label=el('label','切削方向');label.append(cutDirectionSelect(job,clear));grid.append(label);}
   if(job.limits){
     field(job,'pivot_mm',{type:'array',title:'旋轉中心 XYZ (mm)'});
     field(job,'limits',{type:'object',title:'XYZ 行程 (mm) 與 A/C 角度 (°)'});
@@ -176,15 +213,20 @@ function methodPanel(host) {
     field(job,'linear_mm_min',{title:'直線軸速限 (mm/min)',type:'number',minimum:1,maximum:100000,default:3000});
     field(job,'rotary_deg_min',{title:'旋轉軸速限 (°/min)',type:'number',minimum:1,maximum:100000,default:900});
   }
-  methodCuttingPanel(host,job,spec,row=>{
+  for(const group of [geometry,strategy])group.hidden=!group.querySelector(".orca-row");
+  paramGuideSwitch(settings,key,toolHost);
+  methodCuttingPanel(settings,job,spec,inputs,toolPicker.refresh(),row=>{
     for(const [name,value] of Object.entries({...row.rates,...row.parameters})){
       const input=inputs.get(name);if(input){input.value=value;input.dispatchEvent(new Event('input'));}
     }
   });
   const download=(name,data)=>downloadText(name,JSON.stringify(data,null,2),'application/json');
   function action(button,fn){button.onclick=async()=>{
-    const id=++ticket,active=()=>id===ticket&&host.contains(actions);
+    if(button.hasAttribute("aria-busy"))return;
+    const id=ticket,active=()=>id===ticket&&host.contains(actions);
+    button.setAttribute("aria-busy","true");
     try{await fn(active);}catch(e){if(active()){feedback.textContent=e.message;note(e.message,true);}}
+    finally{if(active())button.removeAttribute("aria-busy");}
   };}
   action(run,async active=>{
     latest=null;report=null;loc.disabled=post.disabled=stock.disabled=rest.disabled=true;preview.replaceChildren();
@@ -194,7 +236,14 @@ function methodPanel(host) {
     if(drawPatch){drawPatch(result.surface_passes);feedback.textContent+=' · '+result.surface_passes.length+' 條接觸線 · 球刀最大抬升 '+result.max_ball_lift_mm.toFixed(3)+' mm';}
     methodPreview(preview,result.moves,result.coordinates,job);note('工法刀路已更新。');
   });
-  action(save,async active=>{await nativeCall('plan',job);if(active())download(key+'.method.json',job);});
+  action(save,async active=>{
+    const tool=resolveToolChoice(partDraft,job,state);
+    const saved=structuredClone(job);
+    saved.tool_selection={mode:state.mode,slot:tool.slot,diameter_mm:tool.diameter_mm};
+    if(state.mode==="auto")saved.tool_selection.tool_id=tool.id;
+    await nativeCall("plan",saved);
+    if(active())download(key+'.method.json',saved);
+  });
   action(loc,async()=>download(key+'.moves.json',latest));
   action(post,async active=>{const result=await nativeCall('post',job);await nativeCall('verify',{project:job,nc:result.nc});if(active()){downloadText(key+'-'+job.post+'.'+result.extension,result.nc,'text/plain');note('工法 NC 草稿已回讀。');}});
   action(stock,async active=>{const result=await nativeCall('simulate',job);if(active()){report=result;rest.disabled=job.parameters.dia<=CAM_METHODS.fields.dia.minimum;feedback.textContent='取樣移除量 '+result.removed_mm3.toFixed(3)+' mm³ · 已計算每格剩料上界。';}});
@@ -203,19 +252,24 @@ function methodPanel(host) {
     next.parameters=Object.fromEntries(CAM_METHODS.methods.rest_rough.fields.filter(k=>k in job.parameters).map(k=>[k,structuredClone(job.parameters[k])]));
     next.parameters.top=structuredClone(latest.target_grid||job.parameters.top);
     next.parameters.stock_grid=structuredClone(report.stock_grid);
+    delete next.tool_selection;
     next.parameters.dia=Math.max(CAM_METHODS.fields.dia.minimum,job.parameters.dia/2);
     next.parameters.step=Math.min(next.parameters.dia/2,job.parameters.step);
     openMethod('rest_rough',next);
   });
-  const toolSelect=el("select");
-  if(partDraft.tool_library_name){
-    const label=el("label");label.append(uiBind(el("span"),"加入「{part}」使用的刀具",()=>({part:partDraft.name})));
-    const tools=partDraft.tools.filter(t=>t.role===spec.tool_role);
-    choices(toolSelect,{"":"依工法刀徑配對",...Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" mm"]))},"");
-    label.append(toolSelect);actions.append(label);toolSelect.onchange=()=>ticket++;
-    projectButton(actions,"返回目前工件",()=>switchProjectStage("operations"));
+  const rateSource=el("select");
+  let selectionVersion=0;
+  if(partDraft.tool_library_name)projectButton(actions,"返回目前工件",()=>switchProjectStage("operations"));
+  if(partDraft.material_id){
+    const label=el("label","加入工序時的切削條件");
+    choices(rateSource,{auto:"依材料與實際刀具推算",manual:"沿用工法設定"},"auto");
+    rateSource.onchange=()=>selectionVersion++;
+    label.append(rateSource);actions.append(label);
   }
   const add=el("button","加入零件工序");actions.append(add);
-  action(add,active=>appendMethodToPart(job,toolSelect.value,active));
+  action(add,active=>{
+    const version=selectionVersion;
+    return appendMethodToPart(job,state,()=>version===selectionVersion && active(),rateSource.value==="manual");
+  });
   clear();run.click();
 }

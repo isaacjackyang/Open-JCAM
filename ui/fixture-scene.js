@@ -70,7 +70,7 @@ function fixtureScene(stage,inspector){
   function field(parent,title,input){const l=el("label",title);l.append(input);parent.append(l);return input;}
   function number(parent,title,v,lo,hi){const n=el("input");n.type="number";n.step="any";n.required=true;n.min=lo;n.max=hi;n.value=v;return field(parent,title,n);}
   settings.append(el("h3","自動避讓"),fields);
-  const chuck=part.machine.model === "xyzc";
+  const chuck=isLathe(part.machine.model);
   const strategy=field(fields,"遇到治具時",el("select"));
   choices(strategy,chuck?{lift:"依裝夾方向沿 X 或 Z 退刀"}:{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},chuck?"lift":cfg.strategy);
   strategy.disabled=chuck;
@@ -161,6 +161,7 @@ function fixtureScene(stage,inspector){
     const poseButtons=el("div",undefined,"row");editor.append(poseButtons);
     projectButton(poseButtons,assembly&&!o?"移動整個組立":"移動物件",()=>place("move",o));
     projectButton(poseButtons,assembly&&!o?"旋轉整個組立":"旋轉物件",()=>place("rotate",o));
+    if(cad && !assembly && !o && !isLathe(part.machine.model))autoMachiningButton(poseButtons,cad);
     const index=solids.findIndex(s=>"primary-"+s.id===sceneSelection);
     if(assembly && index>=0 && !staged){
       editor.append(uiVerbatim(el("h3",cad.source+" · "+solids[index].id)));

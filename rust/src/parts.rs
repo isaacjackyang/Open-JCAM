@@ -39,6 +39,9 @@ fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
         trace = routed["trace"].take();
         call("verify_fixture_trace", [part.clone(), reports.clone(), trace.clone()])?;
     }
+    if matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc")) {
+        call("check_lathe_axes", [part["machine"].clone(), trace.clone()])?;
+    }
     Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
 }
 pub fn estimate_time(part: &Value) -> Result<Value> {
@@ -82,15 +85,18 @@ fn controller_tcp(part: &Value) -> bool {
 }
 pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
     let mut planned = plan(part)?;
-    if controller_tcp(part) {
+    if controller_tcp(part) || lathe(part) {
         let (_, trace) = read_motion(part, &planned, None, true)?;
         planned["trace"] = trace;
     }
     Ok(planned)
 }
+fn lathe(part: &Value) -> bool {
+    matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc" | "xyzc"))
+}
 fn checked_program(part: &Value) -> Result<Program> {
     let mut p = methods::progress_span(0.0, 0.6, || plan(part))?;
-    let tcp = controller_tcp(part);
+    let tcp = controller_tcp(part) || lathe(part);
     if !tcp {
         methods::progress_span(0.6, 0.8, || check_enclosure(part, &p))?;
     }
@@ -129,7 +135,7 @@ impl Program {
 }
 
 fn is_siemens_transformation_word(word: &str) -> bool {
-    matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR")
+    matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR" | "DIAMOF")
 }
 
 fn program(groups: Value, macros: &Value) -> Result<Program> {
@@ -163,6 +169,13 @@ fn program(groups: Value, macros: &Value) -> Result<Program> {
                 ]);
                 p.is_word.extend([false; 3]);
                 serial += 1;
+            } else if row[0][0] == "JCAM_WAIT" {
+                p.lines.push(format!("JCAM_WAIT P{:.0} L{:.0} Q{:.7}",
+                    row[1][1].as_f64().ok_or("invalid PLC input")?,
+                    row[2][1].as_f64().ok_or("invalid PLC level")?,
+                    row[3][1].as_f64().ok_or("invalid PLC timeout")?));
+                p.words.push(row.clone());
+                p.is_word.push(true);
             } else if let Some(word) = row[0][0]
                 .as_str()
                 .filter(|word| is_siemens_transformation_word(word))
@@ -367,7 +380,16 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
         let no = positions[i];
         let result = if p.is_word[i] {
             let row = words.next().unwrap();
-            if is_siemens_transformation_word(&p.lines[i]) {
+            if row[0][0] == "JCAM_WAIT" {
+                if !line.eq_ignore_ascii_case(&p.lines[i]) {
+                    Err(format!("line {no}: invalid virtual PLC wait"))
+                } else {
+                    if let Some(rows) = decoded.as_mut() {
+                        rows[i] = row.as_array().unwrap().clone();
+                    }
+                    Ok(())
+                }
+            } else if is_siemens_transformation_word(&p.lines[i]) {
                 if line.eq_ignore_ascii_case(&p.lines[i]) {
                     if let Some(rows) = decoded.as_mut() {
                         rows[i].push(json!([line.to_ascii_uppercase(), 0]));
@@ -433,7 +455,7 @@ pub fn post(part: &Value) -> Result<Value> {
               "verification":"virtual_part_program","readback":read,"nc":nc}))
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
-    if controller_tcp(part) {
+    if controller_tcp(part) || lathe(part) {
         let mut planned = methods::progress_span(0.0, 0.6, || plan(part))?;
         let (verification, trace) = methods::progress_span(0.6, 0.8, || read_motion(part, &planned, Some(nc), true))?;
         planned["trace"] = trace;
@@ -464,7 +486,7 @@ fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         call("verify_rotary_fixture_nc", [part.clone(), plan["operations"].clone(), trace.clone()])?;
     }
-    if controller_tcp(part) {
+    if controller_tcp(part) || lathe(part) {
         if verify_access {
             call("verify_native_rtcp_links", [part.clone(), plan["operations"].clone(), trace.clone()])?;
         }
@@ -483,11 +505,14 @@ pub(crate) fn milling_stock_before(part: &Value, reports: Value, conservative: b
 }
 
 pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
+    replay_resolution(part, nc, false)
+}
+
+pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -> Result<Value> {
     let mut plan = methods::progress_span(0.0, 0.4, || plan(part))?;
     let posts: &[&str] = match part["machine"]["model"].as_str() {
         Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
-        Some("xyza" | "xyzac") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
-        Some("xyzc") => &["linuxcnc"],
+        Some("xyza" | "xyzac" | "xz" | "xzc" | "xyzc") => &["linuxcnc", "fanuc", "mitsubishi", "siemens"],
         _ => &[],
     };
     if !plan["operations"].as_array().unwrap().iter()
@@ -496,7 +521,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
     let (simulation, verification) = methods::progress_span(0.4, 0.6, || -> Result<(Value, Value)> {
-        Ok(if controller_tcp(part) {
+        Ok(if controller_tcp(part) || lathe(part) {
             let (verification, trace) = read_motion(part, &plan, nc, true)?;
             plan["trace"] = trace;
             (check_enclosure(part, &plan)?, verification)
@@ -517,7 +542,7 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
     let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
-    if part["machine"]["model"] == "xyzc" && !part["machine"]["turn_blank"].is_null() {
+    if lathe(part) && !part["machine"]["turn_blank"].is_null() {
         methods::report_progress("chuck-stock", 0., 1.);
         let replay = methods::progress_span(0.8, 1.0, || crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]));
         match replay {
@@ -532,7 +557,14 @@ pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
             || part["operations"].as_array().unwrap().iter().any(|op| op["voxel_rest_source"] == "in_process")))
     {
         methods::report_progress("milling-stock", 0., 1.);
-        let replay = methods::progress_span(0.8, 1.0, || crate::milling_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"], false));
+        let replay = methods::progress_span(0.8, 1.0, || {
+            let p = &result["plan"];
+            if preview {
+                crate::milling_stock::inspection_replay(part, &p["operations"], &p["trace"])
+            } else {
+                crate::milling_stock::replay(part, &p["operations"], &p["trace"], false)
+            }
+        });
         match replay {
             Ok(stock) => result["milling_replay"] = stock,
             Err(error) => result["milling_replay_error"] = json!(error),

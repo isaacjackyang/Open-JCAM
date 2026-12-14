@@ -4,6 +4,13 @@ use crate::{surface, table, validate, Result};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
+mod projection;
+mod terrain;
+
+use std::sync::LazyLock;
+static RECIPES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(PROGRAM).unwrap());
+static CATALOG_DATA: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CATALOG).unwrap());
+
 type Env = Map<String, Value>;
 type Point = [f64; 3];
 pub const CATALOG: &str = include_str!("../../data/methods.json");
@@ -143,7 +150,7 @@ pub fn program_sha256() -> String {
 }
 
 pub fn schema(method: &str) -> Result<Value> {
-    let cat: Value = serde_json::from_str(CATALOG).unwrap();
+    let cat = &*CATALOG_DATA;
     let spec = cat["methods"]
         .get(method)
         .ok_or("unknown machining method")?;
@@ -164,8 +171,43 @@ pub fn schema(method: &str) -> Result<Value> {
     }
     let mut props = cat["common"].clone();
     props["method"] = json!({"const":method});
+    if cat["v_methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|k| k == method)
+    {
+        fields["tip_radius_mm"] = json!({"type":"number","minimum":0,"maximum":500});
+        fields["v_diameter_mm"] = json!({"type":"number","minimum":0.01,"maximum":1000});
+    }
+    if cat["bull_methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|k| k == method)
+    {
+        fields["corner_radius_mm"] = json!({"type":"number","minimum":0.001,"maximum":500});
+    }
     if method == "mesh_rough" {
         fields["cad_drive_count"] = json!({"type":"integer","minimum":1,"maximum":20000});
+    }
+    if matches!(method, "mesh_rough" | "rest_rough" | "rest_flat") {
+        fields["grid_origin_mm"] = cat["fields"]["mesh_origin"].clone();
+        fields["layer_only"] = json!({"type":"boolean"});
+    }
+    if method == "rest_flat" {
+        fields["corner_band_mm"] = json!({"type":"number","minimum":0.01,"maximum":10000});
+        fields["follow_grid"] = json!({"type":"boolean"});
+    }
+    if method == "mesh_rest_corner" {
+        fields["previous_allow"] = cat["fields"]["allow"].clone();
+    }
+    if method == "mesh_steep_shallow" {
+        fields["down"] = cat["fields"]["down"].clone();
+        fields["stock_top_mm"] = json!({"type":"number","minimum":-100000,"maximum":100000});
+    }
+    if method == "surface_equidistant" {
+        fields["drive_facets"] = json!({"type":"array","items":{"type":"integer","minimum":0,"maximum":14999},"minItems":1,"maxItems":15000});
     }
     if method == "face" {
         fields["face_origin"] = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
@@ -181,8 +223,10 @@ pub fn schema(method: &str) -> Result<Value> {
         }
     }
     let required: Vec<_> = props.as_object().unwrap().keys().cloned().collect();
+    props["tool_selection"] = cat["tool_selection_schema"].clone();
     props["cutting_setup"] = cat["cutting_setup_schema"].clone();
     props["cut_direction"] = cat["cut_direction"]["schema"].clone();
+    props["zigzag_retract"] = cat["cut_direction"]["retract_schema"].clone();
     if matches!(spec["axes"].as_str(), Some("XYZA" | "XYZAC")) {
         for (k, v) in [("linear_mm_min", 3000), ("rotary_deg_min", 900)] {
             props[k] = json!({"type":"number","minimum":1,"maximum":100000,"default":v});
@@ -190,14 +234,93 @@ pub fn schema(method: &str) -> Result<Value> {
     }
     Ok(json!({"type":"object","additionalProperties":false,"required":required,"properties":props}))
 }
-struct Machine<'a> {
-    program: &'a Value,
+struct Machine {
     moves: Vec<Value>,
     target_grid: Option<Value>,
     remaining: usize,
     path: usize,
 }
-impl Machine<'_> {
+fn spans(lo: f64, hi: f64, blocked: Vec<[f64; 2]>, wanted: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    let blocked = merge(lo, hi, blocked);
+    let mut out = Vec::new();
+    for [mut a, z] in merge(lo, hi, wanted) {
+        for &[l, h] in &blocked {
+            if l >= z {
+                break;
+            }
+            if h <= a {
+                continue;
+            }
+            if l > a {
+                out.push([a, l]);
+            }
+            a = a.max(h);
+        }
+        if a < z {
+            out.push([a, z]);
+        }
+    }
+
+    out
+}
+
+impl Machine {
+    fn new(remaining: usize) -> Self {
+        Self {
+            remaining,
+            moves: Vec::new(),
+            target_grid: None,
+            path: 0,
+        }
+    }
+    fn steps(&mut self, count: usize) -> Result<std::ops::Range<usize>> {
+        if count > 100000 {
+            return Err("invalid or excessive loop count".into());
+        }
+        self.spend(count)?;
+        Ok(0..count)
+    }
+    fn ball_chord(
+        &mut self,
+        mesh: &[[Point; 3]],
+        a: Point,
+        b: Point,
+        r: f64,
+        allow: f64,
+    ) -> Result<[f64; 2]> {
+        let reach = r + allow + 0.001;
+        self.spend(mesh.len())?;
+        let near: Vec<_> = mesh
+            .iter()
+            .copied()
+            .filter(|f| {
+                (0..2).all(|k| {
+                    f.iter().any(|q| q[k] <= a[k].max(b[k]) + reach)
+                        && f.iter().any(|q| q[k] >= a[k].min(b[k]) - reach)
+                })
+            })
+            .collect();
+        self.spend(near.len() * 8)?;
+        let height = |q: Point| {
+            near.iter()
+                .map(|f| surface::contact(q[0], q[1], f, reach))
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let z0 = height(a);
+        let z1 = height(b);
+        let lift = near
+            .iter()
+            .map(|f| {
+                surface::Facet::new(*f).swept_contact([a[0], a[1], z0], [b[0], b[1], z1], reach)
+                    - z0
+            })
+            .fold(0., f64::max);
+        if !z0.is_finite() || !z1.is_finite() {
+            return Err("curve outside mesh".into());
+        }
+
+        Ok([z0 + lift - r, z1 + lift - r])
+    }
     fn spend(&mut self, n: usize) -> Result<()> {
         self.remaining = self
             .remaining
@@ -221,7 +344,7 @@ impl Machine<'_> {
     }
     /// Call a recipe function with owned arguments, which move into its frame uncopied.
     fn invoke(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
-        let funcs = self.program;
+        let funcs = &*RECIPES;
         let Some(f) = funcs.get(name) else {
             return self.call(name, &args);
         };
@@ -260,46 +383,6 @@ impl Machine<'_> {
                 self.moves.last_mut().unwrap()["axis"] = args[2].clone();
                 Ok(Value::Null)
             }
-            "ball_chord" => {
-                let a = point(&args[1])?;
-                let b = point(&args[2])?;
-                let r = x(3)?;
-                let reach = r + x(4)? + 0.001;
-                let mesh: Vec<[Point; 3]> =
-                    serde_json::from_value(args[0].clone()).map_err(|e| e.to_string())?;
-                self.spend(mesh.len())?;
-                let near: Vec<_> = mesh
-                    .into_iter()
-                    .filter(|f| {
-                        (0..2).all(|k| {
-                            f.iter().any(|q| q[k] <= a[k].max(b[k]) + reach)
-                                && f.iter().any(|q| q[k] >= a[k].min(b[k]) - reach)
-                        })
-                    })
-                    .collect();
-                self.spend(near.len() * 8)?;
-                let height = |q: Point| {
-                    near.iter()
-                        .map(|f| surface::contact(q[0], q[1], f, reach))
-                        .fold(f64::NEG_INFINITY, f64::max)
-                };
-                let z0 = height(a);
-                let z1 = height(b);
-                let lift = near
-                    .iter()
-                    .map(|f| {
-                        surface::Facet::new(*f).swept_contact(
-                            [a[0], a[1], z0],
-                            [b[0], b[1], z1],
-                            reach,
-                        ) - z0
-                    })
-                    .fold(0., f64::max);
-                if !z0.is_finite() || !z1.is_finite() {
-                    return Err("curve outside mesh".into());
-                }
-                Ok(json!([z0 + lift - r, z1 + lift - r]))
-            }
             "arc_move" => {
                 self.put("cut", [x(0)?, x(1)?, x(2)?])?;
                 let m = self.moves.last_mut().unwrap();
@@ -318,32 +401,15 @@ impl Machine<'_> {
             "voxel_rest_plan" => {
                 crate::milling_stock::clip_rest(&args[0], &args[1], &args[2], &args[3], x(4)?)
             }
-            "milling_stock_before" => crate::parts::milling_stock_before(&args[0], args[1].clone(), args[2] == true),
+            "milling_stock_before" => {
+                crate::parts::milling_stock_before(&args[0], args[1].clone(), args[2] == true)
+            }
             "spans" => {
                 let lo = x(0)?;
                 let hi = x(1)?;
-                let mut out = Vec::new();
                 let blocked = serde_json::from_value(args[2].clone()).map_err(|e| e.to_string())?;
-                let blocked = merge(lo, hi, blocked);
                 let wanted = serde_json::from_value(args[3].clone()).map_err(|e| e.to_string())?;
-                for [mut a, z] in merge(lo, hi, wanted) {
-                    for &[l, h] in &blocked {
-                        if l >= z {
-                            break;
-                        }
-                        if h <= a {
-                            continue;
-                        }
-                        if l > a {
-                            out.push([a, l]);
-                        }
-                        a = a.max(h);
-                    }
-                    if a < z {
-                        out.push([a, z]);
-                    }
-                }
-                Ok(json!(out))
+                Ok(json!(spans(lo, hi, blocked, wanted)))
             }
             "guides" => {
                 self.guides(args)?;
@@ -418,7 +484,7 @@ impl Machine<'_> {
                 Ok(profile)
             }
             "can_clip" => {
-                let cat: Value = serde_json::from_str(CATALOG).unwrap();
+                let cat = &*CATALOG_DATA;
                 Ok(json!(
                     cat["methods"][args[0].as_str().ok_or("unknown method")?]["machining_region"]
                         == true
@@ -426,8 +492,12 @@ impl Machine<'_> {
             }
             "projected_outline" => projected_outline(&args[0]),
             "tool_class" | "method_machine" => {
-                let field = if name == "tool_class" { "tool_role" } else { "machine" };
-                let cat: Value = serde_json::from_str(CATALOG).unwrap();
+                let field = if name == "tool_class" {
+                    "tool_role"
+                } else {
+                    "machine"
+                };
+                let cat = &*CATALOG_DATA;
                 cat["methods"]
                     .get(args[0].as_str().ok_or("invalid method")?)
                     .map(|v| v[field].clone())
@@ -467,8 +537,7 @@ impl Machine<'_> {
                 finite(n)
             }
             _ => {
-                let funcs = self.program;
-                let f = funcs.get(name).ok_or("unknown recipe function")?;
+                let f = RECIPES.get(name).ok_or_else(||format!("unknown recipe function {name}"))?;
                 let mut env = Env::new();
                 for (k, v) in f[0].as_array().unwrap().iter().zip(args) {
                     env.insert(k.as_str().unwrap().into(), v.clone());
@@ -553,6 +622,22 @@ impl Machine<'_> {
                 }
             }
             "call" | "list" => {
+                // Reading a field or a length must not copy the whole toolpath
+                // (or the complete CAD mesh) for each cutter position.
+                if tag == "call" && e[2][0] == "var" && (e[1] == "getv" || e[1] == "len") {
+                    let value = env
+                        .get(e[2][1].as_str().unwrap())
+                        .ok_or("missing variable")?;
+                    if e[1] == "len" {
+                        return Ok(json!(value.as_array().ok_or("expected array")?.len()));
+                    }
+                    let key = self.expr(&e[3], env)?;
+                    let default = self.expr(&e[4], env)?;
+                    return Ok(value
+                        .get(key.as_str().ok_or("expected field name")?)
+                        .cloned()
+                        .unwrap_or(default));
+                }
                 let start = if tag == "call" { 2 } else { 1 };
                 let mut vals = Vec::new();
                 for v in &e.as_array().unwrap()[start..] {
@@ -662,6 +747,8 @@ impl Machine<'_> {
         Ok(None)
     }
     fn guides(&mut self, args: &[Value]) -> Result<()> {
+        let connect = args[7] == true;
+        let mut strip = Vec::new();
         let a: Vec<Point> = serde_json::from_value(args[0].clone()).map_err(|e| e.to_string())?;
         let b: Vec<Point> = serde_json::from_value(args[1].clone()).map_err(|e| e.to_string())?;
         let (diam, allow, safe, step, spacing) = (
@@ -745,6 +832,17 @@ impl Machine<'_> {
             if j % 2 == 1 {
                 pts.reverse();
             }
+            if connect {
+                // Include the boundary rulings in the swept contact check.
+                strip.append(&mut pts);
+                if strip.len() > MAX_MOVES {
+                    return Err("guide exceeds cutter location budget".into());
+                }
+                if j < rows {
+                    continue;
+                }
+                pts = std::mem::take(&mut strip);
+            }
             self.spend(10usize.saturating_mul(pts.len()).saturating_mul(tris.len()))?;
             for p in &mut pts {
                 p[2] = tris
@@ -814,12 +912,30 @@ pub(crate) fn merge(lo: f64, hi: f64, mut a: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 }
 /// Plan a job, then apply its cutting direction (climb, conventional or zigzag).
 pub fn plan(job: &Value) -> Result<Value> {
-    crate::direction::apply(planned(job)?, job)
+    let mut result = crate::direction::apply(planned(job)?, job)?;
+    if job["cut_direction"] == "zigzag"
+        && job["zigzag_retract"] == false
+        && matches!(
+            job["method"].as_str(),
+            Some("surface_equidistant" | "mesh_scallop" | "mesh_rest_corner")
+        )
+    {
+        let p = &job["parameters"];
+        let step = number(result.get("step_used_mm").unwrap_or(&p["surface_step"]))?;
+        let moves = result["moves"].take();
+        result["moves"] = projection::link_rows(p, moves, step)?;
+    }
+    Ok(result)
 }
 fn planned(job: &Value) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     validate(&schema(method)?, job, "$")?;
     let p = &job["parameters"];
+    if let Some(corner) = p["corner_radius_mm"].as_f64() {
+        if 2. * corner >= number(&p["dia"])? {
+            return Err("bull nose radius must be smaller than half the tool diameter".into());
+        }
+    }
     if p["surface_mesh"].is_object() || p["mesh"].is_object() {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -846,33 +962,54 @@ fn planned(job: &Value) -> Result<Value> {
         return crate::geodesic::plan(&job["parameters"]);
     }
     if method == "mesh_rest_corner" {
-        return crate::rest_corner::plan(&job["parameters"], &mut |s, d, t| report_progress(s, d, t));
+        return crate::rest_corner::plan(&job["parameters"], &mut |s, d, t| {
+            report_progress(s, d, t)
+        });
     }
-    let cat: Value = serde_json::from_str(CATALOG).unwrap();
+    let cat = &*CATALOG_DATA;
     let spec = &cat["methods"][method];
-    let program = serde_json::from_str(PROGRAM).unwrap();
-    let mut ctx = Machine {
-        program: &program,
-        moves: Vec::new(),
-        target_grid: None,
-        remaining: 2000000,
-        path: 0,
+    let mut ctx = Machine::new(40_000_000);
+    let rows = cat["cut_direction"]["row_routines"]
+        .as_array()
+        .unwrap()
+        .contains(&spec["routine"]);
+    // Older projects omitted the selector. Keep their original direction pass and retracts.
+    let zigzag = rows && job["cut_direction"] == "zigzag" && job["zigzag_retract"].is_boolean();
+    let connect = zigzag && job["zigzag_retract"] == false;
+    let p = &job["parameters"];
+    let reversed = match spec["routine"].as_str().unwrap() {
+        "terrain" if p["ramp_deg"].as_f64().unwrap_or(90.) >= 90. && p["link_mm"].as_f64().unwrap_or(0.) == 0. => json!(terrain::plan(&mut ctx, p, method, zigzag, connect)?),
+        "mesh_patterns" => json!(projection::plan(&mut ctx, p, method, zigzag, connect)?),
+        routine => {
+            let mut args = vec![p.clone(), json!(method)];
+            if routine == "planar" || routine == "terrain" {
+                args[0]["_cut_direction"] = job.get("cut_direction").cloned().unwrap_or(json!("planned"));
+                if zigzag {
+                    args[0]["link_mm"] = if connect { p.get("step").cloned().unwrap_or(json!(0)) } else { json!(0) };
+                }
+            }
+            if rows {
+                args.push(json!(zigzag));
+                args.push(json!(connect));
+            }
+            ctx.call(routine, &args)?
+        }
     };
-    // Recipes that order their own passes see the requested cutting direction.
-    let mut parameters = job["parameters"].clone();
-    if matches!(spec["routine"].as_str(), Some("terrain" | "planar")) {
-        parameters["_cut_direction"] = job.get("cut_direction").cloned().unwrap_or(json!("planned"));
-    }
-    ctx.call(spec["routine"].as_str().unwrap(), &[parameters, json!(method)])?;
     let axes = &spec["axes"];
     let mut result = json!({"method":method,"machine":spec["machine"],"coordinates":axes,"verification":"virtual_feature_geometry"});
+    if zigzag {
+        result["cut_direction"] = json!("zigzag");
+        result["reversed_passes"] = reversed;
+    }
     if let Some(grid) = ctx.target_grid.take() {
         result["target_grid"] = grid;
     }
     if axes == "tool_pose" {
         let poses:Vec<_>=ctx.moves.iter().map(|m|json!({"kind":if matches!(m["kind"].as_str(), Some("rapid" | "approach" | "retract")){"position"}else{"cut"},"tip_mm":m["xyz"],"axis":m["axis"]})).collect();
         let mut motion = json!({"machine":"sim_ac","operation":"sim5","poses":poses,"pivot_mm":job["pivot_mm"],"limits":job["limits"]});
-        if method == "native_ball_uv" && job["parameters"]["native_source"]["ball_center_interpolation"] == true {
+        if method == "native_ball_uv"
+            && job["parameters"]["native_source"]["ball_center_interpolation"] == true
+        {
             motion["ball_center_offset_mm"] = json!(number(&job["parameters"]["dia"])? / 2.0);
         }
         if method == "native_ball_uv" {
@@ -909,14 +1046,7 @@ fn planned(job: &Value) -> Result<Value> {
 }
 
 pub(crate) fn machine_program(job: &Value, result: Value) -> Result<Value> {
-    let program = serde_json::from_str(PROGRAM).unwrap();
-    let mut vm = Machine {
-        program: &program,
-        moves: Vec::new(),
-        target_grid: None,
-        remaining: 40_000_000,
-        path: 0,
-    };
+    let mut vm = Machine::new(40_000_000);
     vm.call(
         "machine_program",
         &[
@@ -938,13 +1068,6 @@ pub(crate) fn workflow(name: &str, args: &[Value]) -> Result<Value> {
 }
 /// A workflow recipe on arguments the caller hands over, so large plans are not copied again.
 pub(crate) fn workflow_owned(name: &str, args: Vec<Value>) -> Result<Value> {
-    let program = serde_json::from_str(PROGRAM).unwrap();
-    let mut vm = Machine {
-        program: &program,
-        moves: Vec::new(),
-        target_grid: None,
-        remaining: 40_000_000,
-        path: 0,
-    };
+    let mut vm = Machine::new(40_000_000);
     vm.invoke(name, args)
 }

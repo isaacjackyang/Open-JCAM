@@ -229,12 +229,6 @@ fn no_panic<T>(name: &str, input: &[u8], f: impl FnOnce() -> T) -> T {
     }
 }
 
-fn quiet_panics() {
-    // The expected panics are caught and reported with their input; keep the default hook's
-    // backtraces out of the test output.
-    std::panic::set_hook(Box::new(|_| {}));
-}
-
 fn binary_cube() -> Vec<u8> {
     let v = |x: f32, y: f32, z: f32| [x, y, z];
     let p = [v(0., 0., 0.), v(10., 0., 0.), v(10., 10., 0.), v(0., 10., 0.), v(0., 0., 10.), v(10., 0., 10.), v(10., 10., 10.), v(0., 10., 10.)];
@@ -255,7 +249,6 @@ fn binary_cube() -> Vec<u8> {
 
 #[test]
 fn mutated_stl_never_panics() {
-    quiet_panics();
     let seeds = [std::fs::read(root().join("examples/crown.stl")).unwrap(), binary_cube()];
     let mut rng = Rng::new(1);
     let dir = std::env::temp_dir().join(format!("open-jcam-fuzz-stl-{}", std::process::id()));
@@ -280,7 +273,6 @@ fn mutated_stl_never_panics() {
 
 #[test]
 fn mutated_dwg_never_panics() {
-    quiet_panics();
     let seed = std::fs::read(root().join("tests/browser/fixtures/jobs.dwg")).unwrap();
     let mut rng = Rng::new(2);
     for _ in 0..iterations(150) {
@@ -295,7 +287,6 @@ fn load(path: &str) -> Value {
 
 #[test]
 fn mutated_nc_never_panics() {
-    quiet_panics();
     let projects = [
         load("acceptance/inputs/methods/drill.job.json"),
         load("acceptance/inputs/project/magazine.part.json"),
@@ -318,7 +309,6 @@ fn mutated_nc_never_panics() {
 
 #[test]
 fn mutated_projects_never_panic() {
-    quiet_panics();
     let projects = [
         load("acceptance/inputs/methods/drill.job.json"),
         load("acceptance/inputs/project/magazine.part.json"),
