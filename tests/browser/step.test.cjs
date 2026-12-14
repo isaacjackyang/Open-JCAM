@@ -13,6 +13,14 @@ h.run(async ({ cleanup }) => {
   const page = await h.newPage(browser, { viewport: { width: 1400, height: 1000 } });
   page.setDefaultTimeout(60000);
   const wait = { timeout: 60000 };
+  // Force a file drop before the initial machine library request completes.
+  // Creating OP1 must not prompt to discard changes to the untouched example.
+  let releaseLibrary;
+  const dropped = new Promise(resolve => { releaseLibrary = resolve; });
+  await page.route('**/machine-library', async route => {
+    await dropped;
+    await route.continue();
+  }, { times: 1 });
   await page.goto(server.url);
   const btn = (label) => page.getByRole('button', { name: label, exact: true });
   const top = () => page.getByLabel('STEP 視角').selectOption('top');
@@ -36,6 +44,7 @@ h.run(async ({ cleanup }) => {
     t.items.add(new File([text], name));
     document.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t }));
   }, ['drill-plate.step', h.fs.readFileSync(file, 'utf8')]);
+  releaseLibrary();
   await expect(page.getByRole('heading', { name: 'drill-plate.step' })).toBeVisible(wait);
   await page.getByLabel('STEP 加工工法').selectOption('drill');
   await page.getByLabel('自裝夾 Z0 量至刀尖的深度 mm').fill('2.5');
