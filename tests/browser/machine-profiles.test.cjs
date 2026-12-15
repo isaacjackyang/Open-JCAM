@@ -29,6 +29,12 @@ h.run(async ({ cleanup }) => {
   await expect(page.getByText('找不到符合的設定。')).toBeVisible();
   await btn('管理機台設定檔').click();
   await name.fill('小型銑床');
+  await btn('主軸頭形狀').click();
+  const head = page.getByRole('dialog');
+  await head.getByLabel('啟用外形與干涉檢查').check();
+  await head.getByLabel('前端直徑 mm').fill('32');
+  await head.getByLabel('後端直徑 mm').fill('46');
+  await btn('套用主軸頭').click();
   await page.getByLabel('機台配置', { exact: true }).selectOption('compact');
   await page.getByLabel('機台後處理風格').selectOption('fanuc');
   await btn('儲存機台設定檔').click();
@@ -36,6 +42,7 @@ h.run(async ({ cleanup }) => {
   await btn('設為新專案預設機台').click();
   await expect(status).toContainText('新專案將使用「小型銑床」');
   const original = await download('匯出機台設定檔');
+  expect(original.machine.spindle_head.sections[0].size_mm).toEqual([32,46]);
   const stale = await page.evaluate(async () => (await fetch('/machine-library', {
     method: 'POST', headers: { 'Content-Type': 'application/json',
       'X-AxisCAM-Key': document.querySelector('meta[name="axiscam-step"]').content },
@@ -117,6 +124,7 @@ h.run(async ({ cleanup }) => {
   await controller('三菱 RTCP 試驗機', 'mitsubishi', 'mitsubishi_m800v_type1', '三菱 M800V／M80V Type 1');
   let code = await posted();
   h.assert(code.includes('G43.4 H1 P1'), 'Mitsubishi tool length compensation');
+  await btn('特徵樹').click();
   await btn('工序清單').click();
   await page.getByText('整件刀庫', { exact: true }).click();
   await page.getByLabel('整件刀庫項目').selectOption({ index: 0 });

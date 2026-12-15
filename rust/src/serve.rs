@@ -20,7 +20,7 @@ const HEADER_LIMIT: usize = 64 * 1024;
 /// Engine commands the page may hand to the native engine for parts on a cached large mesh,
 /// which the in-page WebAssembly core cannot read.
 const NATIVE_COMMANDS: &[&str] = &[
-    "plan", "post", "simulate", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
+    "plan", "post", "simulate", "inspect-part", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
     "volume", "cutting-data", "orient", "surface", "solve",
 ];
 const POSTS: &[&str] = &[
@@ -323,13 +323,15 @@ fn import_cad(request: &Request, data: Vec<u8>) -> Result<Vec<u8>, Failure> {
         return Err("expected an IGES or STEP Part 21 file within 32 MiB".into());
     }
     let name = if request.path == "/iges" { "model.igs" } else { "model.step" };
+    let display = request.header("X-AxisCAM-Display") == Some("1") && solid == 0;
     let out = run_json(
         "import-cad",
         &json!({"step_base64": axiscam::asset_store::encode(&data), "source_name": name,
-                "deflection_mm": deflection, "solid": solid, "include_original": digest.is_none()}),
+                "deflection_mm": deflection, "solid": solid, "include_original": digest.is_none() && !display,
+                "display_only": display}),
     )?;
     match digest {
-        Some(digest) if solid == 0 => {
+        Some(digest) if solid == 0 && !display => {
             let mut topology = parse(&out)?;
             if let Some(map) = topology.as_object_mut() {
                 map.insert("exchange_asset_sha256".into(), json!(digest));
@@ -480,10 +482,21 @@ fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
     let command = command.ok_or("unsupported native engine command")?;
     let folder = Scratch::new("native")?;
     let source = folder.0.join("project.json");
-    let project = job.get("project").cloned().unwrap_or(Value::Null);
+    let project = &job["project"];
     std::fs::write(&source, serde_json::to_vec(&project).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let result = folder.0.join("result.json");
-    let mut child = Command::new(engine()?)
+    // Child isolation is unchanged. Pass one bounded opaque preview through
+    // the private scratch directory, never through a browser-supplied path.
+    static LAST_PREVIEW: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+    let cache = folder.0.join("preview.bin");
+    let preview = matches!(command,"stock-history"|"replay-nc"|"replay-gcode") && project["reuse_preview"]==true;
+    let mut process = Command::new(engine()?);
+    if preview {
+        let bytes = std::mem::take(&mut *LAST_PREVIEW.lock().unwrap());
+        if !bytes.is_empty() { let _ = std::fs::write(&cache,bytes); }
+        process.env("OPEN_JCAM_PREVIEW_BUFFER",&cache);
+    }
+    let mut child = process
         .args([command.as_ref(), source.as_os_str(), "--progress".as_ref()])
         .stdin(Stdio::null())
         .stdout(std::fs::File::create(&result).map_err(|e| e.to_string())?)
@@ -502,6 +515,11 @@ fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
     let status = child.wait().map_err(|e| e.to_string())?;
     if !status.success() {
         return Err(if last.is_empty() { "native engine failed".into() } else { last });
+    }
+    if preview {
+        if let Ok(bytes) = std::fs::read(&cache) {
+            *LAST_PREVIEW.lock().unwrap() = bytes;
+        }
     }
     std::fs::read(&result).map_err(|e| e.to_string())
 }

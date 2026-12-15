@@ -261,6 +261,15 @@ impl Drop for Scratch {
 /// Import STEP or IGES bytes as an Open-JCAM CAD topology. Every tessellation goes to the
 /// native mesh cache; within the inline limits the faces also keep their exact triangles.
 pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_original: bool) -> Result<Value, String> {
+    read_model(data, name, deflection, solid, include_original, false)
+}
+
+/// Viewport refinement does not create a second machining mesh on disk.
+pub fn import_display(data: &[u8], name: &str, deflection: f64) -> Result<Value, String> {
+    read_model(data, name, deflection, 0, false, true)
+}
+
+fn read_model(data: &[u8], name: &str, deflection: f64, solid: u32, include_original: bool, display: bool) -> Result<Value, String> {
     if !(deflection.is_finite() && (MIN_DEFLECTION_MM..=1000.0).contains(&deflection)) {
         return Err("CAD chord tolerance must be between 0.001 and 1000 mm".into());
     }
@@ -300,5 +309,11 @@ pub fn import(data: &[u8], name: &str, deflection: f64, solid: u32, include_orig
     if solid > 0 || include_original {
         report["exchange_base64"] = json!(axiscam::asset_store::encode(&bytes));
     }
-    axiscam::methods::progress_span(0.6, 1.0, || axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default()))
+    axiscam::methods::progress_span(0.6, 1.0, || {
+        if display {
+            axiscam::bigmesh::display_cad_mesh(report, &facets)
+        } else {
+            axiscam::bigmesh::attach_cad_mesh(report, &facets, &axiscam::bigmesh::Options::default())
+        }
+    })
 }

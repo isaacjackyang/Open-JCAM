@@ -131,6 +131,9 @@ impl Job {
         let mut free = (1u32..).filter(|n| !given.contains(n));
         for t in list {
             let mut tool = Tool::from_json(t)?;
+            if t.get("mount_side").is_none() {
+                tool.front = machine["turret"] == "front";
+            }
             if t.get("station").is_none() {
                 // The next turret station no tool claims.
                 tool.station = free.next().unwrap();
@@ -487,27 +490,45 @@ pub struct Pass<'a> {
 /// Replays the passes on the stock: material removed, collisions of holders and jaws, rapid
 /// moves through material, and how the result compares with the drawing.
 pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
+    replay_at(job, project, passes, None)
+}
+
+fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) -> R<Value> {
     let p = &job.part;
     let size = (p.stock_r).max(p.front - p.back);
     // By default cells a little under size / 8000 that put the stock's far end and the finished
     // front face z 0 on cell boundaries.
     let h0 = (size / 8000.0).clamp(0.002, 0.02);
-    let h = num(&project["simulation"], "cell_mm", -p.back / (-p.back / h0).ceil())?;
+    let h = preview.unwrap_or(num(&project["simulation"], "cell_mm", -p.back / (-p.back / h0).ceil())?);
+    if preview.is_some() && (!(0.0005..=1.).contains(&h) || size / h > 12_000.000_001) {
+        return Err("lathe preview exceeds section budget; increase grid pitch".into());
+    }
     let tol = num(&project["simulation"], "chord_mm", 2e-5)?;
     let mut stock = Stock::new(p.stock_r, p.bore_r, p.back, p.front, h);
     let start = stock.volume();
     let mut sweep_error: f64 = 0.0;
     let mut sims = Vec::new();
     let mut stages = Vec::new();
+    // Keep the exact sampled section, including empty columns after parting.
+    // Only changed columns are sent to the player. No extra sweeps are run.
+    let stride = if preview.is_some() { 1 } else { stock.cols.len().div_ceil(2600) };
+    let mut section: Vec<_> = stock.cols.iter().step_by(stride).cloned().collect();
+    let initial: Vec<_> = section.iter().enumerate()
+        .map(|(i, spans)| json!([stock.z(i * stride), spans])).collect();
+    let mut frames = Vec::new();
+    let mut step = 0usize;
     let mut all_hits = Vec::new();
     let jaw_lo = [p.chuck_z - job.chuck_len, p.stock_r];
     let jaw_hi = [p.chuck_z, job.chuck_r];
     for (k, o) in passes.iter().enumerate() {
         crate::methods::report_progress("simulate", k as f64, passes.len() as f64);
         let mut removed = 0.0;
+        let headstock = crate::spindle::meridians(&project["machine"]["headstock"], p.back, o.tool.front);
         let mut hits: Vec<Value> = Vec::new();
         let mut count = 0usize;
         for (mi, m) in o.moves.iter().enumerate() {
+            step += 1;
+            let mut dirty = stock.cols.len()..0;
             let (steps, sag) = pieces(m, tol);
             sweep_error = sweep_error.max(sag);
             let event = |kind: &str, b: P| {
@@ -520,6 +541,12 @@ pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
             for &(a, b) in &steps {
                 for shape in &o.tool.shapes {
                     let region = Region::swept(shape, a, b);
+                    if headstock.iter().any(|section| region.touches_profile(section, project["machine"]["headstock"]["clearance_mm"].as_f64().unwrap_or(0.))) {
+                        count += 1;
+                        if hits.len() < 50 {
+                            hits.push(event("headstock", b));
+                        }
+                    }
                     if region.touches_rect(jaw_lo, jaw_hi, 0.0) {
                         count += 1;
                         if hits.len() < 50 {
@@ -528,6 +555,11 @@ pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
                     }
                     if shape.cutting {
                         let (vol, len) = stock.cut(&region);
+                        if vol > 0.0 {
+                            let cols = stock.col_range(&region);
+                            dirty.start = dirty.start.min(cols.start);
+                            dirty.end = dirty.end.max(cols.end);
+                        }
                         removed += vol;
                         if m.kind == MoveKind::Rapid && len > 1e-6 {
                             count += 1;
@@ -550,6 +582,17 @@ pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
                     }
                 }
             }
+            let mut changes = Vec::new();
+            for i in dirty.start.div_ceil(stride)..dirty.end.div_ceil(stride) {
+                let spans = &stock.cols[i * stride];
+                if spans != &section[i] {
+                    section[i].clone_from(spans);
+                    changes.push(json!([i, spans]));
+                }
+            }
+            if !changes.is_empty() {
+                frames.push(json!([step, changes]));
+            }
         }
         all_hits.extend(hits.iter().cloned());
         stages.push(json!({"operation": o.id, "section": stock.section(1500).into_iter().map(|(z, iv)| json!([sim::round6(z), iv])).collect::<Vec<_>>()}));
@@ -568,6 +611,7 @@ pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
         "collisions": all_hits,
         "compare": cmp,
         "stages": stages,
+        "playback": {"initial": initial, "pitch_mm": stock.h * stride as f64, "frames": frames},
     }))
 }
 
@@ -575,12 +619,45 @@ fn passes_of<'a>(ops: &'a [OpResult<'a>]) -> Vec<Pass<'a>> {
     ops.iter().map(|o| Pass { id: o.op["id"].clone(), tool: o.tool, moves: &o.plan.moves, lines: None }).collect()
 }
 
+// A section pitch changes the sweep grid, never the exact (unrounded) moves.
+// Only the workbench preview holds one bounded set of moves. NC checks and
+// machining keep using plan_all directly.
+thread_local! {
+    static SECTION: std::cell::RefCell<Option<(String, Vec<(Plan, f64)>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn section_preview(job: &Job, project: &Value, pitch: Option<f64>) -> R<Value> {
+    let key = crate::stl::sha256_hex(&serde_json::to_vec(project).unwrap());
+    let previous = SECTION.with_borrow_mut(Option::take);
+    let ops = match previous {
+        Some((id, plans)) if id == key => job.ops.iter().zip(plans).map(|(op,(plan,minutes))| {
+            let tool = job.tool(op["tool"].as_str().ok_or("missing tool")?)?;
+            Ok(OpResult {op,tool,plan,minutes})
+        }).collect::<R<Vec<_>>>()?,
+        _ => plan_all(job)?.0,
+    };
+    let mut out = report(job,&ops);
+    out["simulation"] = replay_at(job, project, &passes_of(&ops), pitch)?;
+    if ops.iter().map(|o|o.plan.moves.len()).sum::<usize>() <= 100_000 {
+        let plans = ops.into_iter().map(|o|(o.plan,o.minutes)).collect();
+        SECTION.with_borrow_mut(|slot| *slot=Some((key,plans)));
+    }
+    Ok(out)
+}
+
 /// Plans every operation and replays it on the stock.
-pub fn simulate(project: &Value) -> R<Value> {
+pub fn simulate(input: &Value) -> R<Value> {
+    let project = input.get("project").unwrap_or(input);
+    let preview = input.get("preview_pitch_mm")
+        .map(|v| v.as_f64().ok_or("invalid lathe preview pitch")).transpose()?;
     let job = Job::parse(project)?;
+    if input.get("project").is_some() && input["reuse_preview"]==true {
+        return section_preview(&job, project, preview);
+    }
     let (ops, _) = plan_all(&job)?;
     let mut out = report(&job, &ops);
-    out["simulation"] = replay(&job, project, &passes_of(&ops))?;
+    out["simulation"] = replay_at(&job, project, &passes_of(&ops), preview)?;
     Ok(out)
 }
 
@@ -592,6 +669,12 @@ fn dialect(job: &Job) -> R<post::Dialect> {
 pub fn post_nc(project: &Value) -> R<Value> {
     let job = Job::parse(project)?;
     let (ops, _) = plan_all(&job)?;
+    if crate::spindle::enabled(&project["machine"]["headstock"]) {
+        let report = replay(&job, project, &passes_of(&ops))?;
+        if let Some(hit) = report["collisions"].as_array().unwrap().iter().find(|h| h["kind"] == "headstock") {
+            return Err(format!("headstock collision: {hit}"));
+        }
+    }
     post::post(&job, &ops, dialect(&job)?)
 }
 

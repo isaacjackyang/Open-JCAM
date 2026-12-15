@@ -178,10 +178,6 @@ impl Writer {
     }
 }
 
-fn spindle_code(job: &Job) -> &'static str {
-    // A rear turret holds right-hand tools upside down: M3. A front turret: M4.
-    if job.machine["turret"] == "front" { "M4" } else { "M3" }
-}
 
 fn tool_call(t: &Tool, d: Dialect) -> String {
     match d {
@@ -199,7 +195,6 @@ pub fn post(job: &Job, ops: &[OpResult], d: Dialect) -> R<Value> {
     }
     let mut w = Writer { d, lines: Vec::new(), motion: None, feed: None, at: None };
     let max = job.part.max_rpm;
-    let spin = spindle_code(job);
     w.lines.push("%".into());
     match d {
         Dialect::LinuxCnc => {
@@ -226,6 +221,7 @@ pub fn post(job: &Job, ops: &[OpResult], d: Dialect) -> R<Value> {
     });
     let mut index = Vec::new();
     for (k, o) in ops.iter().enumerate() {
+        let spin = if o.tool.front { "M4" } else { "M3" };
         let id = o.op["id"].as_str().unwrap_or("?");
         let head = format!("({} {} {})", comment(id, d), comment(o.op["method"].as_str().unwrap_or(""), d), comment(&o.tool.id, d));
         if d == Dialect::Fanuc {

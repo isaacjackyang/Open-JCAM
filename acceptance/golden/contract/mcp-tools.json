@@ -92,6 +92,7 @@
      "command": {
       "enum": [
        "plan",
+       "inspect-part",
        "simulate",
        "estimate-time",
        "post",
@@ -280,10 +281,19 @@
    "name": "recommend_cutting_data"
   },
   {
-   "description": "Return reversible stock events.",
+   "description": "Return reversible XYZ stock events. Optional playback uses the workbench sampling path. preview_pitch_mm changes only the display grid.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
+     "playback": {
+      "default": false,
+      "type": "boolean"
+     },
+     "preview_pitch_mm": {
+      "maximum": 100,
+      "minimum": 0.001,
+      "type": "number"
+     },
      "project": {
       "type": "object"
      }
@@ -390,7 +400,7 @@
    "name": "compare_cad_geometry"
   },
   {
-   "description": "Get the ordered part and machine profile contract.",
+   "description": "Get the ordered part and machine profile contract including dual channels, spindle geometry and mill-turn tool mounting.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {},
@@ -519,7 +529,7 @@
    "name": "verify_nc"
   },
   {
-   "description": "Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history.",
+   "description": "Verify and replay NC including virtual dual-channel programs. For stock playback set preview_grid [radial, axial] on chuck parts or preview_pitch_mm on milling parts. Check simulation and readback before using results.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -534,6 +544,22 @@
        "string",
        "null"
       ]
+     },
+     "preview_grid": {
+      "description": "[radial, axial] bins with 4 * radial^2 * axial <= 1500000",
+      "items": {
+       "maximum": 256,
+       "minimum": 2,
+       "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+     },
+     "preview_pitch_mm": {
+      "maximum": 100,
+      "minimum": 0.001,
+      "type": "number"
      },
      "project": {
       "type": "object"
@@ -664,6 +690,26 @@
    "name": "project_schema"
   },
   {
+   "description": "Plan a kind=part project and run the full interference simulation together. Returns operation IDs, tools, methods, trace count, safety issues, coverage and any dual-channel schedule. Set include_trace for the complete plan. Use simulate for standalone lathe jobs.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "include_trace": {
+      "default": false,
+      "type": "boolean"
+     },
+     "project": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "type": "object"
+   },
+   "name": "inspect_part"
+  },
+  {
    "description": "Compute feature, centerline or mesh tool locations, joint angles and synchronized phases.",
    "inputSchema": {
     "additionalProperties": false,
@@ -680,10 +726,15 @@
    "name": "plan_toolpath"
   },
   {
-   "description": "Measure removed volume in a sampled heightfield.",
+   "description": "Simulate material removal and applicable interference checks. Standalone lathe jobs accept preview_pitch_mm for section resolution. For kind=part use inspect_part to include the plan.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
+     "preview_pitch_mm": {
+      "maximum": 1,
+      "minimum": 0.0005,
+      "type": "number"
+     },
      "project": {
       "type": "object"
      }

@@ -1,6 +1,8 @@
 // Edit an isolated record. References are updated together after project validation.
 function partForms(host, part, button, markDirty, machineBox, keys) {
-  const roles = treeToolRoles;
+  const roles = isLathe(part.machine.model)
+    ? Object.fromEntries(treeMethodChoices(part).map(([,m])=>[m.tool_role,treeToolRoles[m.tool_role]]))
+    : treeToolRoles;
   const specs = [
     {
       key: "tools",
@@ -9,6 +11,9 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         ["id", "刀具識別碼"],
         ["slot", "刀位", "number"],
         ["role", "刀具類型", roles],
+        ...(isLathe(part.machine.model) ? [
+          ["mount_side", "刀具安裝側", TOOL_MOUNTS], ["handedness", "刀具方向", TOOL_HANDS],
+        ] : []),
         ["diameter_mm", "刀徑 mm", "number"],
         ["corner_radius_mm", "刀尖圓角 R (mm)", "optionalNumber"],
         ["v_angle_deg", "刀具夾角 (°)", "optionalNumber"],
@@ -35,7 +40,7 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
       initial: () => ({
         id: "",
         slot: Math.max(0, ...part.tools.map((t) => t.slot)) + 1,
-        role: "flat",
+        role: isLathe(part.machine.model)?"turn":"flat",
         diameter_mm: 4,
         flute_mm: 10,
         stickout_mm: 20,
@@ -144,7 +149,7 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         read = [];
       for (const [key, label, type] of spec.fields) {
         const item = el("label", label),
-          value = template[key] ?? ({flutes:2,substrate:"carbide",holder_chamfer_mm:0,holder_chamfer_angle_deg:45})[key];
+          value = template[key] ?? ({mount_side:"rear",handedness:"right",flutes:2,substrate:"carbide",holder_chamfer_mm:0,holder_chamfer_angle_deg:45})[key];
         panel.append(item);
         if (type === "vector" || type === "matrix") {
           const vectors = type === "matrix" ? value : [value],

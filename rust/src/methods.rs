@@ -128,6 +128,28 @@ fn point(v: &Value) -> Result<Point> {
 fn dist(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
 }
+// Only the exact, already decoded G1 X Y Z F form is stateless. Modal
+// changes and auxiliary words stay in the interpreter, as do all endpoint
+// checks, feed errors, line attribution and the accumulation of elapsed time.
+fn xyz_feed([group,setup,prev]: [&Value;3]) -> Option<Value> {
+    let [row] = group["rows"].as_array()?.as_slice() else {return None};
+    let [g,x,y,z,f] = row.as_array()?.as_slice() else {return None};
+    if g[0]!="G" || g[1].as_f64()?!=1. || x[0]!="X" || y[0]!="Y" || z[0]!="Z" || f[0]!="F" {
+        return None;
+    }
+    let feed=f[1].as_f64()?;
+    if feed<=0. {return None;}
+    let mut q=prev.clone();
+    let mut delta=[0.;3];
+    for (k,word) in [x,y,z].iter().enumerate() {
+        let coord=word[1].as_f64()?+setup["origin_mm"][k].as_f64()?;
+        delta[k]=coord-prev[k].as_f64()?;
+        q[k]=finite(coord).ok()?;
+    }
+    let travel=delta[0].hypot(delta[1]).hypot(delta[2]);
+    Some(Value::Array(vec![q,finite(60.*travel/feed).ok()?,group["line_numbers"][0].clone()]))
+}
+
 fn indexed<'a>(v: &'a Value, key: &Value) -> Result<&'a Value> {
     if let Some(k) = key.as_str() {
         return v.get(k).ok_or_else(|| format!("missing field {k}"));
@@ -455,7 +477,8 @@ impl Machine {
                     .all(|r| seen.insert(r[field].to_string()))))
             }
             "child_plan" => {
-                let mut plan = crate::methods::plan(&args[0])?;
+                let left = args.get(1).and_then(Value::as_str) == Some("left");
+                let mut plan = plan_with_hand(&args[0], left)?;
                 if plan["coordinates"] == "tool_pose" {
                     plan["samples"] = crate::ac_nc::samples_for_part(&args[0])?;
                 }
@@ -513,6 +536,9 @@ impl Machine {
                 }
                 Ok(json!(a))
             }
+            // Preserve integer sample IDs when an audit advances by a whole run.
+            "next_index" => args[0].as_u64().and_then(|i|i.checked_add(1))
+                .map(Value::from).ok_or_else(||"invalid trace index".into()),
             "ceil" => finite(x(0)?.ceil()),
             "floor" => finite(x(0)?.floor()),
             "abs" => finite(x(0)?.abs()),
@@ -620,6 +646,25 @@ impl Machine {
                             .ok_or("missing record reference".into())
                     }
                 }
+            }
+            "call" if e[1]=="xyz_feed" => {
+                let mut args = [&Value::Null; 3];
+                for (i,slot) in args.iter_mut().enumerate() {
+                    *slot=self.place(&e[i+2],env)?.ok_or("expected NC input")?;
+                }
+                Ok(xyz_feed(args).unwrap_or(Value::Null))
+            }
+            "call" if e[1]=="clear_linear_run" => {
+                // Read these inputs by reference, especially the full trace.
+                let mut args = [&Value::Null; 7];
+                for (i,slot) in args.iter_mut().enumerate() {
+                    *slot=self.place(&e[i+2],env)?.ok_or("expected clearance input")?;
+                }
+                let result=crate::linear_clearance::run(args).unwrap_or(Value::Null);
+                if let Some(end)=result[0].as_u64() {
+                    self.spend(end as usize - number(args[1])? as usize)?;
+                }
+                Ok(result)
             }
             "call" | "list" => {
                 // Reading a field or a length must not copy the whole toolpath
@@ -912,7 +957,10 @@ pub(crate) fn merge(lo: f64, hi: f64, mut a: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 }
 /// Plan a job, then apply its cutting direction (climb, conventional or zigzag).
 pub fn plan(job: &Value) -> Result<Value> {
-    let mut result = crate::direction::apply(planned(job)?, job)?;
+    plan_with_hand(job, false)
+}
+fn plan_with_hand(job: &Value, left: bool) -> Result<Value> {
+    let mut result = crate::direction::apply(planned(job, left)?, job)?;
     if job["cut_direction"] == "zigzag"
         && job["zigzag_retract"] == false
         && matches!(
@@ -927,7 +975,7 @@ pub fn plan(job: &Value) -> Result<Value> {
     }
     Ok(result)
 }
-fn planned(job: &Value) -> Result<Value> {
+fn planned(job: &Value, left: bool) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     validate(&schema(method)?, job, "$")?;
     let p = &job["parameters"];
@@ -991,6 +1039,9 @@ fn planned(job: &Value) -> Result<Value> {
         "mesh_patterns" => json!(projection::plan(&mut ctx, p, method, zigzag, connect)?),
         routine => {
             let mut args = vec![p.clone(), json!(method)];
+            if routine == "turn_profile" {
+                args[0]["_left"] = json!(left);
+            }
             if routine == "planar" || routine == "terrain" {
                 args[0]["_cut_direction"] = job.get("cut_direction").cloned().unwrap_or(json!("planned"));
                 if zigzag {

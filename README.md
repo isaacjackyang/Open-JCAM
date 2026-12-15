@@ -4,7 +4,7 @@
 
 Open-JCAM 是開源多軸 CAD/CAM 工作台。匯入 STEP、IGES 或 STL 後，可在模型上選面、指派刀具、規劃工序，再用模擬檢查材料切除與干涉。工作台採用 Rust 和 Open CASCADE，也能透過 MCP 讓 AI Agent 呼叫同一套本機引擎。
 
-[下載發行版](#下載發行版) · [工序與選刀](#工序與選刀) · [自動加工](#自動加工) · [車床模式](#車床模式) · [AI 與 MCP](#用-ai-agent-做-cam)
+[下載發行版](#下載發行版) · [雙通道加工](#雙通道加工) · [精度與干涉](#精度與干涉檢查) · [工序與選刀](#工序與選刀) · [自動加工](#自動加工) · [車床模式](#車床模式) · [AI 與 MCP](#用-ai-agent-做-cam)
 
 ## 切削模擬
 
@@ -13,13 +13,56 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台。匯入 STEP、IGES 或 STL 後，�
 | [![平刀分兩層銑出 270° 圓弧槽，再換鑽頭加工四角和中心孔](docs/demos/milling.gif)](docs/demos/milling.gif) | [![車刀沿圓棒車端面、粗車與精車，最後切斷階梯軸](docs/demos/turning.gif)](docs/demos/turning.gif) |
 | [開啟銑床範例](docs/demos/arc-plate.part.json) | [開啟車床範例](examples/lathe-shaft.lathe.json) |
 
-兩段動畫擷取自工作台的模擬回放，已加速並在完工時停留。銑床用顏色區分先後切出的表面，車床用剖面顯示刀尖、目標輪廓與剩餘材料。點選動畫可放大觀看。
+| XYZC 車銑同切 · 工件旋轉 | XYZC 雙銑同切 · C 軸固定 |
+| :---: | :---: |
+| [![CH1 車外徑，CH2 同時銑端面，下方顯示兩刀的位置](docs/demos/dual-turn-mill.gif)](docs/demos/dual-turn-mill.gif) | [![端面口袋與徑向平面同步加工](docs/demos/dual-twin-mill.gif)](docs/demos/dual-twin-mill.gif) |
+| [開啟車銑同切範例](examples/xyzc-dual-turn-mill.part.json) | [開啟雙銑同切範例](examples/xyzc-dual-twin-mill.part.json) |
+
+點選動畫可放大觀看。下排兩段可從畫面底部對照 CH1 和 CH2 的刀位。銑床依工法分色。兩層圓弧槽的槽底和側壁同色，五個鑽孔共用另一色。車床可即時查看三維去料，切換「XZ 剖面」後可對照刀尖、目標輪廓與剩餘材料。
 
 **在 Windows 試跑**
 
 1. 解壓縮發行版，雙擊 `START_UI.cmd`，使用期間保留命令視窗。
 2. **銑床**　下載上方的 `arc-plate.part.json`，按「開啟工件專案」載入，切到「數位雙生模擬」並按「播放」。拖動「模擬刀位」滑桿，可逐步查看 T1 平刀銑槽、T4 鑽頭鑽孔的過程。
-3. **車床**　在「機台資源與工具」選「車床」，工作台會自動載入階梯軸。按「播放」查看四道工序，也可以把滑桿移到第 81 步，觀察精車刀尖如何沿斜面走刀。
+3. **車床**　選「B 車床」可建立 XZ 工件。要重現上方動畫，請開啟 `lathe-shaft.lathe.json` 或從「機台資源與工具」選「車床」。按「播放」查看四道工序，移到第 81 步可觀察精車刀尖沿斜面走刀。
+4. **車銑複合**　在工件名稱左側切到「C 車銑複合」，選「自動車銑」。核對外徑、車削長度、端面與徑向孔的位置及尺寸，按「計算並驗證」→「加入並模擬」。展開「逐刀去料量」，點選色塊所在列可跳到該刀最後去料的位置。
+
+工作臺可隨時切換 **A 銑床 3–5 軸**、**B 車床 XZ** 和 **C 車銑複合 XZC／XYZC**。每種模式在目前分頁保留各自的工件與復原紀錄。關閉或重新整理前，請分別儲存需要保留的工件。C 模式預設為虛擬 XYZC，新增工件時也可選 XZC。[車銑軸套範例](examples/sleeve.part.json)涵蓋外徑車削、端面鑽孔與 C 軸圓柱插補。
+
+### 雙通道加工
+
+在 **C 車銑複合 → 工序 → 雙通道加工** 勾選一組相鄰工序，設定 CH2 啟動延遲和兩組刀具之間的最小間隙，再選「套用並模擬」。CH1 使用原刀座，CH2 使用對向滑座。兩刀共用一件圓棒，各自移動，兩邊都退回後才進入下一組。「全部分開加工」會恢復原工序順序。
+
+| 範例 | 工件運動 | 觀察重點 |
+| --- | --- | --- |
+| [車銑同切 · XYZC](examples/xyzc-dual-turn-mill.part.json) | 工件連續旋轉 | 外徑車刀和端面銑刀各走自己的刀路。銑削範圍會隨工件旋轉。 |
+| [雙銑同切 · XYZC](examples/xyzc-dual-twin-mill.part.json) | 固定 C 角度 | 一支刀銑端面口袋，另一支在圓棒側面銑平面。 |
+| [車削與環槽](examples/dual-turn-mill.part.json) | 工件連續旋轉 | 外徑車削和偏心端面刀同時進給，偏心刀切出環槽。去料以整圈包絡估算，不計主軸瞬時相位。需要分度孔時請分開加工。 |
+| [雙動力刀分度](examples/dual-twin-mill.part.json) | 共用 C 軸分度 | 端面和徑向動力刀分別進給。分度要求不同時會等待，無法同步時會提示重新配對。 |
+
+這些範例使用同一裝夾、不同刀號、C0 停靠。模擬會列出同時進給秒數與各通道去料量，檢查兩組刀具、刀把、已定義的主軸頭及滑座之間的掃掠干涉。雙通道匯出的 `.dual.jsonl` 供 Open-JCAM 驗證與回放，實機仍需相符的控制器後處理、通道握手及 PLC 互鎖。
+
+## 精度與干涉檢查
+
+**模型與選取**的「顯示精細度」控制 CAD 曲面的顯示。放大圓角時可以提高精細度，保留已選的面和刀路。**數位雙生模擬**的「模擬精度」則控制去料格距。三種模式都能選自動、快速、標準、高精度、極高精度或自訂。輸入如 `0.01 mm` 的目標格距後，先看實際格距、預估記憶體及運算負荷。超過模擬上限時，工作臺會提示調整。
+
+| 車銑複合工作臺 | 實體切削與格距設定 |
+| :---: | :---: |
+| [![車銑複合的裝夾、刀庫和工法](docs/demos/mill-turn.png)](docs/demos/mill-turn.png) | [![模擬精度工具列與分色去料](docs/demos/simulation-precision.png)](docs/demos/simulation-precision.png) |
+| 雙通道排程與去料量 | 目前刀位的工件剖面 |
+| [![雙通道同時進給與各通道去料量](docs/demos/dual-channel.png)](docs/demos/dual-channel.png) | [![刀位時間軸和剖面檢視](docs/demos/twin-workspace.png)](docs/demos/twin-workspace.png) |
+
+**試看一次碰撞**　開啟[軸套干涉範例](examples/sleeve-collision.part.json)，點選「干涉檢查」的紅色項目。回放會跳到碰撞刀位，顯示接觸的兩個機件。請一併確認檢查範圍，未設定外形的主軸頭會標示為未檢查。
+
+[![刀把與夾爪發生干涉，右側列出碰撞配對，下方標示對應刀位](docs/demos/interference.png)](docs/demos/interference.png)
+
+在「主軸頭形狀」依實測尺寸設定各段直徑、長度和安全間隙。車銑複合可分別指定端面與徑向銑削主軸的軸向、XYZ 偏移和旋轉角度。點選圖片可放大查看。
+
+| CAD 顯示精細度與選面 | 獨立銑削主軸 |
+| :---: | :---: |
+| [![階梯軸上以綠色標示選取的面](docs/demos/cad-display-detail.png)](docs/demos/cad-display-detail.png) | [![銑削主軸的軸向、位置和截面](docs/demos/milling-spindle.png)](docs/demos/milling-spindle.png) |
+
+[查看主軸頭分段外形編輯器](docs/demos/spindle-profile.png) · [Windows 效能與精度實測](docs/performance-windows.zh-TW.md)
 
 ## 工序與選刀
 
@@ -29,7 +72,9 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台。匯入 STEP、IGES 或 STL 後，�
 
 **手動選刀**時，由左至右選刀型、選直徑、輸入刀號。圖中的 V 型刀夾角為 60°，刀尖 R 為 0.25 mm，設為 0 即為尖刀。選「自動對應」則從專案刀庫帶入刀具與刀號。
 
-![V 型刀設定與剖面預覽，直徑 4 mm、刀號 T17、刀尖 R0.25](docs/demos/v-tool.png)
+| 圓鼻刀 · T12 | T 型刀 · T14 | V 型刀 · T17 |
+| :---: | :---: | :---: |
+| ![圓鼻刀，刀尖圓角 R0.5](docs/demos/bull-tool.png) | ![T 型刀，刀頸直徑 1.8 mm、刀頭厚度 1.6 mm](docs/demos/t-slot-tool.png) | ![V 型刀，夾角 60°、刀尖 R0.25](docs/demos/v-tool.png) |
 
 ## 自動加工
 
@@ -41,7 +86,9 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台。匯入 STEP、IGES 或 STL 後，�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 49 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 50 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+
+**試跑雙通道**　附上[車銑同切範例](examples/xyzc-dual-turn-mill.part.json)，請 Agent 用 `inspect_part` 比較同時加工與分開加工的運動時間，列出干涉項目和未檢查的機件。範例的模擬運動時間為同時加工 **74.04 秒**、分開加工 **102.16 秒**，兩刀同時進給 **22.90 秒**。
 
 **試跑一個圓弧工件。** 連接 MCP 後，把[圓弧範例專案](examples/arc.part.json)附給 Agent，輸入以下要求。
 
@@ -64,7 +111,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 49 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 50 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -141,7 +188,7 @@ CAD 畫面勾選「量測」後，點模型上的面或邊，或從「量測對�
 
 `open-jcam replay-nc examples/indexed-side.part.json` 可回讀自動產生的 NC，另加 `--nc path/to/part.ngc` 可載入既有程式。Rust CLI 接受相同命令。回放支援 LinuxCNC、FANUC、三菱與 Siemens 虛擬樣板的線性運動和 XY 圓弧。原版 GRBL 支援單刀三軸子集。LinuxCNC 試件另以獨立解譯器核對。實測機台時序與 OEM 設定的驗收見 SDD。[驗收與待辦](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
 
-虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面和 Z 截面會隨刀位顯示剩料。可調速、逐條播放、一步一刀位、退回或直接看單條結果，切除面按刀路分色。同步細節顯示從 S、K、M3／M4 推算的帶方向轉數。
+虛擬 LinuxCNC XYZC 也可使用同一頁籤。軸套範例可顯示車削與動力刀工序、受控 C 軸角度、並從逐條細節查到換刀、主軸及 M66 等動作所在行。同步車螺紋使用 G33，支援該循環的銑床樣板也可回放 G33.1 的下刀與返回。3D 車銑畫面和 Z 截面會隨刀位顯示剩料。可調速、逐條播放、一步一刀位、退回或直接看單條結果，切除面按工法分色。同步細節顯示從 S、K、M3／M4 推算的帶方向轉數。
 
 可執行 `open-jcam replay-nc examples/reclamp-thread.part.json` 試看車削、動力刀、翻面和 G33 的去料。Rust CLI 接受同一指令，MCP 使用 `replay_rotary_nc`。XYZC 的 `chuck_replay` 以 `initial_rows` 保存毛坯，以 `events` 保存 NC 刀位對應的切除區間。NC 回讀完成後，缺少毛坯或逐段計算超出預算時，仍可播放軸值。
 
@@ -153,7 +200,9 @@ CAD 畫面勾選「量測」後，點模型上的面或邊，或從「量測對�
 
 ### 車床模式
 
-「進階工具 → 車床」開啟二軸 XZ 車床頁面（直徑程式，完成端面為 z 0），預設載入階梯軸範例並在頁面內計算。左側剖面圖顯示卡爪、圖面輪廓、目前工序後的剩餘材料、刀路與刀片形狀，碰撞、過切與殘料最大處另有標記；滾輪縮放、拖曳平移、雙擊復位，滑桿或播放鍵逐步回放。右側分頁可編輯工序（端面、外徑／內孔粗精車、車槽、切斷、螺紋、鑽孔）、刀具（ISO 刀片形狀、刀角半徑、刀桿與伸出）、毛坯、卡爪與輪廓，修改後按「計算刀路與模擬」重算。「NC 輸出」分頁選 LinuxCNC 或 FANUC 0i-TF 產生程式，可下載、載入外部或手改的 NC，按「讀回並重跑模擬」逐段比對刀路，不一致時指出行號並以讀回的程式重跑去料。「從模型建立」讀 STL（頁面內計算，需指定單位）或 STEP／IGES（需以 `START_UI.cmd` 啟動，由內建 Open CASCADE 取得精確圓弧），自動找主軸與正面、擷取外徑與內孔，建立含毛坯、刀具與工序的車床工作；倒勾、端面凹槽與非迴轉特徵會拒絕或警告。「儲存車床工作」下載 `.lathe.json`，可再由頁首開啟。
+「進階工具 → 車床」開啟二軸 XZ 車床頁面（直徑程式，完成端面為 z 0），預設載入階梯軸範例並在頁面內計算。左側預設即時顯示實體切削，拖動滑桿可查看任一刀位的剩餘材料。按「XZ 剖面」查看卡爪、圖面輪廓、刀路與刀片形狀，以及碰撞、過切與殘料標記。按「實體切削」返回三維畫面。
+
+右側分頁可編輯工序（端面、外徑／內孔粗精車、車槽、切斷、螺紋、鑽孔）、刀具（ISO 刀片形狀、刀角半徑、刀桿與伸出）、毛坯、卡爪與輪廓，修改後按「計算刀路與模擬」重算。「NC 輸出」分頁選 LinuxCNC 或 FANUC 0i-TF 產生程式，可下載、載入外部或手改的 NC，按「讀回並重跑模擬」逐段比對刀路，不一致時指出行號並以讀回的程式重跑去料。「從模型建立」讀 STL（頁面內計算，需指定單位）或 STEP／IGES（需以 `START_UI.cmd` 啟動，由內建 Open CASCADE 取得精確圓弧），自動找主軸與正面、擷取外徑與內孔，建立含毛坯、刀具與工序的車床工作；倒勾、端面凹槽與非迴轉特徵會拒絕或警告。「儲存車床工作」下載 `.lathe.json`，可再由頁首開啟。
 
 ![階梯軸在第 81 步精車，右側顯示 T2 刀片與切削條件，下方顯示工時、移除體積、過切和殘料](docs/demos/turning-panel.png)
 
@@ -211,7 +260,7 @@ CLI 與 MCP 以相同資料格式回傳 `milling_replay.initial`、`events` 與 
 
 沒有模型時，在「零件專案」按「新建無模型零件」，即可從 60 × 30 × 10 mm 虛擬方料與一道可編輯的直槽工序開始。在「模擬毛坯」輸入長、寬、高、最小 X／Y 與頂面 Z，按「套用虛擬毛坯」即可執行選定模式。方料位置採用裝夾座標，兩種模擬共用這組設定，且會隨零件專案保存。
 
-在「零件專案 → 切削模擬模式」選「精確 · 實體布林切除」後按「逐刀去料與清角檢查」。逐條播放時以本機 Open CASCADE 計算當前刀具位置的實體去料，完工畫面可檢查毛坯、成品外殘料與成品缺料。此模式從方料扣除有限刃長的刀具掃掠體。支援固定 XYZ 的平刀、圓鼻刀、球刀、軸向鑽頭，以及平刀與圓鼻刀的 XY 圓弧。圓鼻刀的直線、斜線、下刀與圓弧都以環面掃掠體精確扣除；路徑半徑幾乎等於刀具半徑的圓弧、核心無法切除的段落會回報錯誤，這些情況請改用體素或高度格回放。每次布林都核對毛坯內一組保留點：沒被任何刀具碰到的點必須仍是材料，否則重試，不輸出錯誤的體積。掃掠起點與先前刀痕相切或重合時，先把掃掠體外擴不到 0.1 µm 再切，仍不行才改用不超過 0.1 µm 的模糊布林；外擴量與模糊值分別記在 `tangency_offset_mm` 與 `boolean_fuzzy_mm`。[圓鼻刀精確實體](docs/SDD.zh-TW.md#圓鼻刀)虛擬 3+1 與 3+2 分度加工可將固定姿態的刀具掃掠轉回第一道工序的裝夾座標，各道工序共用同一份毛坯，切削面逐刀分色。毛坯來源沿用「模擬毛坯」設定或 CAD 包圍盒。實體模式的顯示弦差僅用於繪圖，方格尺寸不參與體積計算。定位時切到材料也會列入去料並回報接觸段數。
+在「零件專案 → 切削模擬模式」選「精確 · 實體布林切除」後按「逐刀去料與清角檢查」。逐條播放時以本機 Open CASCADE 計算當前刀具位置的實體去料，完工畫面可檢查毛坯、成品外殘料與成品缺料。此模式從方料扣除有限刃長的刀具掃掠體。支援固定 XYZ 的平刀、圓鼻刀、球刀、軸向鑽頭，以及平刀與圓鼻刀的 XY 圓弧。圓鼻刀的直線、斜線、下刀與圓弧都以環面掃掠體精確扣除；路徑半徑幾乎等於刀具半徑的圓弧、核心無法切除的段落會回報錯誤，這些情況請改用體素或高度格回放。每次布林都核對毛坯內一組保留點：沒被任何刀具碰到的點必須仍是材料，否則重試，不輸出錯誤的體積。掃掠起點與先前刀痕相切或重合時，先把掃掠體外擴不到 0.1 µm 再切，仍不行才改用不超過 0.1 µm 的模糊布林；外擴量與模糊值分別記在 `tangency_offset_mm` 與 `boolean_fuzzy_mm`。[圓鼻刀精確實體](docs/SDD.zh-TW.md#圓鼻刀)虛擬 3+1 與 3+2 分度加工可將固定姿態的刀具掃掠轉回第一道工序的裝夾座標，各道工序共用同一份毛坯，切削面按工法分色。毛坯來源沿用「模擬毛坯」設定或 CAD 包圍盒。實體模式的顯示弦差僅用於繪圖，方格尺寸不參與體積計算。定位時切到材料也會列入去料並回報接觸段數。
 
 固定刀軸的 V 刀刻字、倒角、去毛邊、錐孔倒角、T 槽及燕尾槽也可在精確模式播放。錐刀依整件刀庫的刀尖角、刀徑及有效刃長建立實體。舊刀具省略刀尖角時沿用工序的角度。T 槽和燕尾槽依工序刀頭尺寸切除，並可承接同專案中前道加工的直槽。 [成形刀精確去料驗收](docs/SDD.zh-TW.md#固定刀軸成形刀實體去料)
 
@@ -294,7 +343,7 @@ cargo build --release --features occt --manifest-path rust/Cargo.toml
 第一次建置會從隨附原始碼編譯 Open CASCADE（4 核心約 20 分鐘，之後重用 `rust/target/release/OCCT`），執行檔約 35 MB。建好後，工作台、CLI 與 MCP 的 STEP／IGES 匯入、精確去料、原生面取樣與 CAD 版本比對都在引擎內完成，不必安裝 FreeCAD：
 
 - 匯入沿用 FreeCAD 的編號與名稱：面、邊、實體依 `TopExp::MapShapes` 的順序編號，曲面與曲線用 FreeCAD 的型別名稱，邊以相同的弦差離散，三角化也採同樣的參數（角度 0.1 rad）。範例 cylindrical-cap 與 sloped-plate 在 0.05 mm 下，面、邊與每個三角形都和 FreeCAD 產生的參考檔完全相同。範例匯入只需 10～70 ms；TEST.step 以 0.001 mm 讀成 21 萬面約 4.5 秒。
-- 精確去料是 `exact_worker.py` 的 Rust 移植，包括刀具掃掠實體、同動旋轉的內外包絡與體積範圍、各面工序上色，以及與 CAD 目標的殘料、過切比較。全部 20 項解析體積驗收都通過。刀具起點和先前切面重合時，OCCT 偶爾會把整塊毛坯切空；切除量超過刀具體積總和的結果會被拒絕，改從原始毛坯重切。
+- 精確去料是 `exact_worker.py` 的 Rust 移植，包括刀具掃掠實體、同動旋轉的內外包絡與體積範圍、各面依工法上色，以及與 CAD 目標的殘料、過切比較。全部 20 項解析體積驗收都通過。刀具起點和先前切面重合時，OCCT 偶爾會把整塊毛坯切空；切除量超過刀具體積總和的結果會被拒絕，改從原始毛坯重切。
 
 - 原生五軸曲面的面取樣（`prepare-native-face`）移植自 `step_reader.py`：球面、圓柱與迴轉面依 UV 取樣，平面、圓錐、環面與樣條面以裝夾 XZ 截面追蹤，凹面與替代刀軸的間隙檢查、A／C 行程分支、側移進退刀、治具與道內重接也一併在引擎內計算。
 - CAD 版本比對（`compare-cad`）移植自 `cad_rebind_worker.py`：依曲面或曲線型別、外框、面積或長度、方向與修剪後的覆蓋範圍對應新舊面、邊。
@@ -313,7 +362,7 @@ FreeCAD 路徑已在 G4 移除，Open CASCADE 是唯一的 CAD 核心。移除�
 
 在支援的定軸銑削工序展開「限制加工範圍」，可畫多邊形、選 STEP 面或封閉邊鏈，也可用兩點直線保留單側。選「整個刀徑」會計入刀半徑與追加間距。「下刀、進刀與退刀」各有獨立選項。直線、切線圓弧、垂直、斜坡及螺旋的參數會進入同一份刀路、估時及 NC。
 
-在「逐刀去料與清角檢查」按「下一條刀路」，會沿這條刀路切削，到終點自動停止。可暫停、繼續或選 0.25× 至 4× 的模擬播放速度。切換「快速 · 直接看單條結果」後，每按一次就顯示下一條完成後的累積毛坯；「上一條刀路」可回看。兩種播放方式皆適用於上表面網格和精確實體。倍率控制畫面進度，機台進給由工序設定。切削面依最後實際去料的走刀自動上色。在「清角與過切」模式輸入公差，點「定位最大殘料」或直接點圖查看差值。檢查結果取決於素材尺寸、網格間距及目標面的解析度，可在檢查面板調整。此模式量測單一裝夾的 XYZ 上表面。
+在「逐刀去料與清角檢查」按「下一條刀路」，會沿這條刀路切削，到終點自動停止。可暫停、繼續或選 0.25× 至 4× 的模擬播放速度。切換「快速 · 直接看單條結果」後，每按一次就顯示下一條完成後的累積毛坯；「上一條刀路」可回看。兩種播放方式皆適用於上表面網格和精確實體。倍率控制畫面進度，機台進給由工序設定。切削面依最後實際去料的工法自動上色。在「清角與過切」模式輸入公差，點「定位最大殘料」或直接點圖查看差值。檢查結果取決於素材尺寸、網格間距及目標面的解析度，可在檢查面板調整。此模式量測單一裝夾的 XYZ 上表面。
 
 CLI 提供 `materials`、`cutting-data PART.json` 與 `stock-history PART.json`。MCP 對應工具為 `machining_materials`、`recommend_cutting_data` 與 `stock_history`。
 
@@ -589,7 +638,7 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 | 查詢能力、工法與專案格式 | `list_capabilities`、`machining_methods`、`project_schema`、`part_schema` |
 | 匯入或比對 CAD、取得切削條件 | `import_step`、`import_iges`、`import_stl`、`import_hypermill`、`compare_cad_geometry`、`machining_materials`、`recommend_cutting_data` |
 | 規劃刀路、估算工時 | `plan_toolpath`、`estimate_machining_time`、`surface_schema`、`surface_motion_schema`、`plan_surface_motion`、`prepare_native_face`、`prepare_adaptive_pocket`、`toolpath_report` |
-| 模擬切削、檢查去料結果 | `simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
+| 模擬切削、檢查去料結果 | `inspect_part`、`simulate`、`stock_history`、`exact_stock`、`simulate_ball_stock` |
 | 檢查旋轉台運動與車銑互鎖 | `table_motion_schema`、`solve_table_motion`、`calibrate_pivot`、`millturn_schema`、`audit_millturn` |
 | 輸出與回讀 NC、從 NC 模擬去料、回放外部 G-code | `postprocess`、`verify_nc`、`simulate_nc_stock`、`replay_rotary_nc`、`replay_gcode` |
 | 讀寫本機工件修訂、遷移舊格式 | `project_revision`、`migrate_project` |
@@ -600,9 +649,19 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 
 `compare_cad_geometry` 的 `request` 與 CLI `compare-cad` 共用 `previous`、`current`、`faces`、`edges`。前兩項帶 `kind`、`sha256` 和 `exchange_base64` 或 `exchange_asset_sha256`，可加上 `exchange_placement`。回傳逐一選取的 `matched`、`changed` 或 `ambiguous`，只有唯一匹配附新版 ID。
 
-規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。CLI 提供完整材料網格，MCP 的模擬工具回傳統計摘要。
+規劃整件刀路時，將完整工件 JSON 傳入 `plan_toolpath` 的 `project` 參數。回讀時，將同一份專案與 `postprocess` 傳回的 `nc` 文字交給 `verify_nc`。
 
-呼叫 `start_job` 時傳入 `request_id`、`command` 與完整的 `project` 或指定的 `revision`，兩種來源擇一。命令可選 `plan`、`simulate`、`estimate-time`、`post`、`replay-nc`、`exact-stock` 或 `toolpath-report`。以下是在既有工件 `shaft` 的第 2 修訂產生 NC 的參數。
+把 `kind=part` 的工件交給 `inspect_part` 的 `project` 參數，一次取得工序、刀位數與完整模擬結果。雙通道工件還會列出排程。需要完整刀路時，將 `include_trace` 設為 `true`。輸出前先核對 `simulation.issues` 和 `simulation.coverage`。大型工件可透過 `start_job` 在背景執行，將 `command` 設為 `inspect-part`。
+
+| 預覽內容 | MCP 參數 |
+| --- | --- |
+| XYZ 去料 | `stock_history` 可設 `playback` 和 `preview_pitch_mm`。 |
+| 獨立 `.lathe.json` 車床剖面 | `simulate` 可設 `preview_pitch_mm`。 |
+| NC 回讀去料 | 將工件和 NC 傳給 `replay_rotary_nc`。銑床體素設 `preview_pitch_mm`，夾頭圓棒設 `preview_grid`，例如 `[48, 64]` 代表徑向 48 格、軸向 64 格。 |
+
+這些設定只用於該次預覽。引擎保留原工件的刀路與 NC 驗證流程。
+
+呼叫 `start_job` 時傳入 `request_id`、`command` 與完整的 `project` 或指定的 `revision`，兩種來源擇一。命令可選 `plan`、`inspect-part`、`simulate`、`estimate-time`、`post`、`replay-nc`、`exact-stock` 或 `toolpath-report`。以下是在既有工件 `shaft` 的第 2 修訂產生 NC 的參數。
 
 ```json
 {"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}

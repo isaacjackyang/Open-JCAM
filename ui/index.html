@@ -130,9 +130,6 @@ header{flex-wrap:nowrap;gap:10px}
 .brand small{display:none}
 .ws-bar{overflow:visible}
 .ws-group{padding:0 3px;border-color:#39505e;gap:0}
-.ws-group:first-child{counter-reset:step}
-.ws-group:first-child button::before{counter-increment:step;content:counter(step,decimal-leading-zero);font:600 11px ui-monospace,monospace;color:#8faab7;margin-right:6px}
-.ws-group:first-child button[aria-current=step]::before{color:#66e8d2}
 .ws-tab,.ws-more>summary{padding-inline:9px}
 .ws-tab[aria-current=step],.ws-tab[aria-current=page],.ws-more.current>summary{background:#254554}
 .ws-menu{max-height:calc(100dvh - 12px);overflow:auto}
@@ -569,6 +566,46 @@ body[data-page="12"] .cad-layout.with-tree{grid-template-columns:232px minmax(0,
 body[data-page="11"] section.panel>article,body[data-page="12"] section.panel>article,body[data-page="14"] section.panel>article{height:auto}
 body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.project-layout,.lathe-layout{display:block}.lathe-view{height:55vh}
 .cad-layout>*,.project-layout>*{margin-bottom:8px}.cad-layout>.cad-stage{height:70vh}}
+.machine-modes{display:flex;flex:none;gap:2px;padding:2px;border-radius:6px;background:#eaf0f1}
+.method-legend:not([hidden]){display:flex;flex-wrap:wrap;gap:5px 12px;margin:6px 0;font-size:12px}
+.method-legend>span{display:inline-flex;gap:5px;align-items:center}
+.method-legend i{flex:none;box-shadow:inset 0 0 0 1px #0002}
+#content .machine-modes button{color:#354d54;border:0;background:transparent;border-radius:4px;font-weight:600}
+#content .machine-modes button:hover{background:#d5e5e5}
+#content .machine-modes button[aria-pressed=true]{color:white;background:#126a64}
+#content>.project-head .project-head-row>nav+div{flex:1;overflow:hidden}
+.compound-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.compound-tools button{font-size:12px;text-align:left;padding:6px 8px;line-height:1.4}
+.compound-panel h3{font-size:13px;margin:14px 0 5px;color:var(--accent-dark)}
+.compound-panel h2{margin:0 0 5px}
+.compound-panel p{margin:5px 0}
+.compound-panel .compound-op{display:block;width:100%;margin-top:4px;text-align:left;font-size:12px}
+.compound-batch{width:min(680px,95vw);max-height:92vh;overflow:auto}
+.compound-batch fieldset{margin:10px 0;border:1px solid var(--line);border-radius:5px}
+.compound-batch legend label{display:flex;align-items:center;gap:6px;font-weight:600}
+.compound-batch .grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.compound-batch .grid[hidden]{display:none}
+.compound-batch .grid :is(input,select){width:100%;min-width:0}
+.compound-batch .grid label{min-width:0}
+.chuck-passes button{width:100%;display:flex;align-items:center;gap:7px;margin:3px 0;font-size:12px}
+.chuck-passes button span:last-child{margin-left:auto}
+@media(max-width:1250px){#content>.project-head .project-head-row{flex-wrap:wrap;gap:5px}#content>.project-head .row{flex-wrap:wrap}}
+.spindle-editor{width:min(850px,95vw);max-height:94vh;color:var(--ink);padding:22px;border:1px solid var(--line);border-radius:10px}
+.spindle-editor::backdrop{background:#122a32a6}
+.spindle-layout{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;margin-top:16px}
+.spindle-editor canvas{width:100%;height:auto;display:block;border-radius:6px}
+.spindle-editor .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.spindle-editor .grid>*{min-width:0}
+.spindle-editor .row{gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-start}
+.spindle-editor h2{font-size:18px;margin:0 0 12px}
+.spindle-editor form>.row:first-of-type{border-bottom:1px solid var(--line);padding-bottom:12px}
+.spindle-editor .spindle-layout label.row{margin:0 0 8px}
+.spindle-editor input[type=checkbox]{width:auto;min-height:auto}
+.spindle-editor button[aria-pressed=true]{background:#deeadc;border-color:#356a49;color:#144b3c}
+.spindle-editor form>.row:last-child{justify-content:end}
+.spindle-steps{margin:10px 0}
+.spindle-steps button{font-size:13px;padding:5px 9px}
+@media(max-width:740px){.spindle-layout{grid-template-columns:1fr}.spindle-editor canvas{max-height:170px;object-fit:contain;background:#182931}}
 </style></head><body>
 <header><div class="brand"><svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14 2 26 8.5 14 15 2 8.5Z M2 8.5v11L14 26l12-6.5v-11M14 15v11"/><path d="m8 5.25 12 6.5v6.5" stroke="white"/></svg>Open-<i>JCAM</i><small>加工工作台</small></div><div id="workspace" role="navigation" aria-label="工作區"></div><div class="row"><label class="language-choice">語言<select id="ui-language" translate="no"></select></label><button id="load">開啟模型或專案</button><input id="file" type="file" accept=".json,.step,.stp,.igs,.iges,.stl,application/json" hidden><button id="save" class="primary">匯出設定</button></div></header>
 <main><div class="context"><label>機台架構<select id="machine"></select></label><label>後處理方言<select id="post"></select></label><label>工序模式<select id="op"></select></label></div>

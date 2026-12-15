@@ -2,7 +2,7 @@
 let cadTwinMode = false, twinDetail = false, twinJumpOp = null;
 const twinCache = new WeakMap();
 const twinState = new WeakMap();
-const twinShow = {machine: true, slowSpindle:false, holder: true, stock: true, path: true, cadWithStock: "ghost", cadNoStock: "solid"};
+const twinShow = {machine: true, head:true, slowSpindle:false, holder: true, stock: true, path: true, cadWithStock: "ghost", cadNoStock: "solid"};
 const planDurations = new Map();
 
 // Staged progress for core calls. The cores report planning stages (operation i of n,
@@ -106,6 +106,45 @@ function twinRevolve(id, tip, axes, profile, rgb, segments = 64, caps = true) {
     }
   }
   return {id, surface: id, rgb, triangles_mm: triangles};
+}
+// Local Z points from the tip to the turret, local Y follows the spindle.
+function twinCutter(tool, tip, axes, rgb) {
+  if (tool.role === "live_axial" || tool.role === "live_radial") {
+    // Flute relief winds in the selected direction, inside the cutting envelope.
+    const radius = tool.diameter_mm/2, length = tool.flute_mm;
+    const end = tool.point_angle_deg ? Math.min(length, radius/Math.tan(tool.point_angle_deg*Math.PI/360)) : 0;
+    const face = twinRevolve("tool",tip,axes,[[length,radius],[tool.stickout_mm,radius]],rgb,48);
+    const hand = tool.handedness === "left" ? -1 : 1, flutes = Math.max(1,tool.flutes ?? 2);
+    const ring = h => Array.from({length:48},(_,i)=>{
+      const a = i*Math.PI/24, angle = a+hand*(h-end)*.58/radius;
+      const r = radius*(1-.22*Math.max(0,Math.sin(flutes*a))**2);
+      return tip.map((v,k)=>v+h*axes[2][k]+r*(Math.cos(angle)*axes[0][k]+Math.sin(angle)*axes[1][k]));
+    });
+    let previous = Array(48).fill(tip);
+    for(let j=0;j<=20;j++){
+      const current = ring(end+(length-end)*j/20);
+      for(let k=0;k<48;k++){
+        const next=(k+1)%48;
+        if(j)face.triangles_mm.push([previous[k],previous[next],current[next]]);
+        face.triangles_mm.push([previous[k],current[next],current[k]]);
+      }
+      previous=current;
+    }
+    return face;
+  }
+  if (tool.role !== "turn") return twinRevolve("tool", tip, axes, cutterProfile(tool), rgb);
+  const d = Math.min(tool.diameter_mm, tool.stickout_mm), sign = tool.handedness === "left" ? -1 : 1;
+  const at = ([x,y,z]) => tip.map((v,i) => v + x*axes[0][i] + sign*y*axes[1][i] + z*axes[2][i]);
+  const face = twinBox("tool", [-d*.42,-d*.18,d*.55], [d*.42,d*.62,tool.stickout_mm], rgb, at);
+  const nose = [[0,0],[d*.67,d*.18],[d*.78,d*.93],[d*.11,d*.75]];
+  const side = x => nose.map(([y,z])=>at([x*d,y,z]));
+  const a=side(-.18), b=side(.18);
+  face.triangles_mm.push([a[0],a[1],a[2]],[a[2],a[3],a[0]],[b[2],b[1],b[0]],[b[0],b[3],b[2]]);
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    face.triangles_mm.push([a[i],b[i],b[j]],[a[i],b[j],a[j]]);
+  }
+  return face;
 }
 function holderProfile(tool) {
   const base = tool.stickout_mm, r = tool.holder_diameter_mm / 2, chamfer = tool.holder_chamfer_mm ?? 0;
@@ -277,7 +316,7 @@ function chuckPlayback(part, stock) {
   }
   const reference = part.setups.find(setup => setup.id === stock.setup);
   return {reference, lo, hi, size, cell:[dx, dx, dz], cellVolume:dx * dx * dz,
-    frames:playbackFrames(stock.events, flip), initialOwners};
+    frames:playbackFrames(stock.events, flip), initialOwners, fractions:stock.event_fractions, eventPasses:stock.event_passes, cuts:stock.passes};
 }
 
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
@@ -298,42 +337,47 @@ const canReplayNC = part => {
 // Any G-code, from an outside CAM system or edited by hand, runs on a milling machine's twin.
 const canReplayGcode = part => ["xyz", "xyza", "xyzac"].includes(part.machine.model);
 // A twin issue: a contact between two bodies, or an axis past its travel.
-const issueLabel = hit => hit.pair ? hit.pair.join(" / ") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("干涉");
+const issueLabel = hit => hit.pair ? hit.pair.map(id=>{
+  const name=({...spindleTitles,stock:"初始毛坯",workpiece:"工件"})[id];
+  return name?uiText(name):id;
+}).join(" / ")+(hit.section && (hit.pair[0]==="spindle_head" || Object.hasOwn(millingHeads,hit.pair[0]))?" · "+uiText("第 {n} 段",{n:hit.section}):"") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("干涉");
 
-async function loadTwin(part, progress, nc, foreign = false) {
+async function loadTwin(part, progress, nc, foreign = false, precision = null) {
   const cached = twinCache.get(part);
-  if (cached?.ticket === partTicket && cached.nc === nc && !!cached.foreign === foreign) return cached;
+  if (!precision && cached?.ticket === partTicket && cached.nc === nc && !!cached.foreign === foreign) return cached;
   const ticket = partTicket;
   if (foreign) {
     // The program's own words drive the machine: no planned toolpath is compared.
     progress.step("解譯 G-code 並模擬", 0, 1);
-    const replay = await nativeCall("replay-gcode", {project: part, nc}, p => progress.core(p));
+    const replay = await nativeCall("replay-gcode", {project: part, nc,...precisionRequest(precision)}, p => progress.core(p));
     let voxels = null, stockError = "";
     try { if (replay.milling_replay) voxels = millingPlayback(part, replay.milling_replay); }
     catch (e) { stockError = e.message; }
     const millingError = replay.milling_replay_error;
     stockError ||= millingStockMessages[millingError] ?? millingError ?? "";
     const twin = {ticket, plan: replay.plan, sim: replay.simulation, stock: null, voxels, stockError, replay, replayError: "", nc, foreign: true};
-    if (ticket === partTicket) twinCache.set(part, twin);
+    if (!precision && ticket === partTicket) twinCache.set(part, twin);
     return twin;
   }
   let replay, replayError = "";
   if (canReplayNC(part)) {
     progress.step("回讀 NC 機台軌跡", 0, 3);
     try {
-      replay = await nativeCall("replay-nc", {project: part, nc, fine_preview:true}, p => progress.core(p));
+      replay = await nativeCall("replay-nc", {project: part, nc, fine_preview:true,...precisionRequest(precision)}, p => progress.core(p));
     } catch (e) {
-      if (nc !== undefined) throw e;
+      if (precision || nc !== undefined || part.dual_channels) throw e;
       replayError = e.message;
     }
   }
   progress.step("規劃整件刀路", 0, 3, planDurations.get("twin-plan") ?? 0);
   let t = performance.now();
-  const plan = replay?.plan ?? await partPlan(part, p => progress.core(p));
+  const checked = replay ?? await nativeCall("inspect-part",part,p=>progress.core(p));
+  const plan = checked.plan;
+  if (!replay && ticket===partTicket) toolpathPlans.set(part,{ticket,result:plan});
   planDurations.set("twin-plan", performance.now() - t);
   progress.step("檢查刀把、刀具與治具干涉", 1, 3, planDurations.get("twin-sim") ?? 0);
   t = performance.now();
-  const sim = replay?.simulation ?? await nativeCall("simulate", part, p => progress.core(p));
+  const sim = checked.simulation;
   planDurations.set("twin-sim", performance.now() - t);
   progress.step("計算逐刀去料", 2, 3, planDurations.get("twin-stock") ?? 0);
   t = performance.now();
@@ -343,16 +387,15 @@ async function loadTwin(part, progress, nc, foreign = false) {
       voxels = chuckPlayback(part, replay.chuck_replay);
     } else if (replay?.milling_replay) {
       voxels = millingPlayback(part, replay.milling_replay);
-    } else if (!isLathe(part.machine.model) && !part.milling_stock && !(replay && hasRotaryTable(part))) {
-      try { stock = await nativeCall("stock-history", {project: part, playback: true}); }
-      catch (e) { if (!/budget|workload|excessive loop/.test(e.message)) throw e; stock = await nativeCall("stock-history", part); }
+    } else if (!precision && !isLathe(part.machine.model) && !part.milling_stock && !(replay && hasRotaryTable(part))) {
+      stock=await precisionHistory(part);
     }
   } catch (e) { stockError = e.message; }
   const millingError = replay?.milling_replay_error;
   stockError ||= replay?.chuck_replay_error ?? (millingStockMessages[millingError] ?? millingError ?? "");
   planDurations.set("twin-stock", performance.now() - t);
   const twin = {ticket, plan, sim, stock, voxels, stockError, replay, replayError, nc};
-  if (ticket === partTicket) twinCache.set(part, twin);
+  if (!precision && ticket === partTicket) twinCache.set(part, twin);
   return twin;
 }
 
@@ -360,8 +403,9 @@ function twinPanel(stage, inspector) {
   const part = partDraft, cad = part.cad ?? null;
   stage.append(el("h2", "數位雙生模擬", "sr-only"));
   const planned = part.operations.length > 0;
+  projectSpindleButton(stage.querySelector(":scope>.cad-actions")??stage,part,"cad");
   if (!planned && !canReplayGcode(part)) { stage.append(el("p", "工件還沒有已計算的刀路。請先在特徵樹新增並計算刀路。")); return; }
-  const progressHost = el("div");
+  const progressHost = el("div",undefined,"sim-progress");
   const body = el("section", undefined, "twin-body");
   let run = 0;
   let toolsHost = null, inspectorBody = null;
@@ -423,20 +467,59 @@ function twinPanel(stage, inspector) {
     }
     if (toolbar) toolbar.append(...tools.childNodes); else stage.append(tools);
   }
-  async function show(nc, foreign = false) {
-    const current = ++run;
+  function clearPlayback(){
+    twinState.get(part)?.stop?.();
     cancelView();
-    progressHost.replaceChildren();
+    stage.closest(".cad-layout")?.querySelector(".cad-inspector>.twin-side")?.remove();
+  }
+  async function show(nc, foreign = false, updating = null) {
+    const current = ++run;
+    clearPlayback();
+    const prior=twinState.get(part);
+    if(prior?.nc!==nc || !!prior?.foreign!==foreign)twinState.delete(part);
+    if(!updating)progressHost.replaceChildren();
     body.replaceChildren();
     if (inspectorBody) inspectorBody.replaceChildren();
-    const progress = progressPanel(progressHost);
+    const progress = updating ?? progressPanel(progressHost);
     try {
       const twin = await loadTwin(part, progress, nc, foreign);
       if (!body.isConnected || current !== run || twin.ticket !== partTicket) return;
-      progress.done(uiText("已完成模擬") + " · " + twin.plan.trace.length + " " + uiText("個機台位置") + " · " + twin.sim.issues.length + " " + uiText("個干涉"));
+      const events=twinEvents(twin.sim.issues);
+      const incomplete=!twin.sim.coverage.spindle||
+        (isLathe(part.machine.model)&&!spindleEnabled(part.machine.headstock))||
+        twin.sim.coverage.spindle.operations.some(o=>o.target===null || (hasMillingSpindle(part.machine)&&!o.head));
+      progress.done(uiText("已完成模擬") + " · " + twin.plan.trace.length + " " + uiText("個機台位置") +
+        (events.length?" · "+events.length+" "+uiText("個干涉事件"):"")+
+        (incomplete?" · "+uiText("檢查範圍不完整"):""));
+      progressHost.classList.toggle("limited",incomplete||events.length>0);
       const scene = el("div");
       body.append(scene);
-      twinScene(scene, part, cad, twin, inspectorBody);
+      twinScene(scene, part, cad, twin, events, async precision=>{
+        // Keep the current scene and camera until the new replay is usable.
+        twinState.get(part)?.stop?.();
+        const previous=progressHost.firstElementChild;
+        previous?.remove();
+        const update=progressPanel(progressHost);
+        try{
+          let next;
+          if(twin.stock){
+            update.step("計算逐刀去料",0,1);
+            const stock=await precisionHistory(part,precision,p=>update.core(p));
+            next={...twin,stock};
+          }else{
+            next=await loadTwin(part,update,nc,foreign,precision);
+            if(!next.voxels)throw Error(next.stockError || uiText("無法重建切削模擬"));
+          }
+          if(!scene.isConnected || current!==run || next.ticket!==partTicket){update.fail();return;}
+          next.precision=precision;
+          twinCache.set(part,next);
+          await show(nc,foreign,update);
+        }catch(error){
+          update.fail();
+          if(current===run && previous)progressHost.append(previous);
+          throw error;
+        }
+      });
     } catch (e) {
       progress.fail();
       if (body.isConnected && current === run) {
@@ -460,7 +543,7 @@ function twinPanel(stage, inspector) {
     } catch (e) {
       if (file.files[0] === selected && body.isConnected) {
         run++;
-        cancelView();
+        clearPlayback();
         if (inspectorBody) inspectorBody.replaceChildren();
         progressHost.replaceChildren();
         body.replaceChildren(el("p", e.message, "error"));
@@ -471,8 +554,8 @@ function twinPanel(stage, inspector) {
   }
   const toolbar = el("div", undefined, "row actions");
   if (planned && canReplayNC(part)) {
-    const file = el("input"), open = el("button", "載入並驗證 NC"), reset = el("button", "回讀目前工件的 NC");
-    file.type = "file"; file.accept = ".ngc,.nc,.mpf,.tap,.txt"; file.hidden = true;
+    const file = el("input"), open = el("button", part.dual_channels?"載入雙通道程式":"載入並驗證 NC"), reset = el("button", part.dual_channels?"回讀雙通道程式":"回讀目前工件的 NC");
+    file.type = "file"; file.accept = part.dual_channels?".jsonl":".ngc,.nc,.mpf,.tap,.txt"; file.hidden = true;
     open.onclick = () => file.click();
     reset.onclick = () => show();
     file.onchange = () => readNC(file, nc => show(nc));
@@ -488,8 +571,13 @@ function twinPanel(stage, inspector) {
     toolbar.append(open, file);
   }
   if (toolbar.childNodes.length) toolsHost.append(toolbar);
-  stage.append(progressHost, body);
-  if (planned) show();
+  const files=el("div",undefined,"sim-file-row");
+  if(!inspector)files.append(toolsHost);
+  files.append(progressHost);
+  stage.append(files, body);
+  const resume=twinState.get(part);
+  if(resume?.ticket===partTicket && resume.nc!==undefined)show(resume.nc,resume.foreign);
+  else if (planned) show();
   else body.append(el("p", "工件還沒有已計算的刀路。可載入外部 G-code 回放並模擬切削，或先在特徵樹新增並計算刀路。", "editor-hint"));
 }
 
@@ -529,11 +617,12 @@ function gcodeFindings(box, gcode, trace, go) {
   }
 }
 
-function twinScene(host, part, cad, twin, inspector) {
+function twinScene(host, part, cad, twin, events, applyPrecision) {
   const {plan, sim, stock, voxels} = twin, trace = plan.trace;
 
   const tools = new Map(part.tools.map(t => [t.id, t]));
   const reports = new Map(plan.operations.map(r => [r.id, r]));
+  const methods = methodPalette(plan.operations);
   const setupOf = id => part.setups.find(s => s.id === id) ?? part.setups[0];
   const work = setupOf(plan.operations[0]?.setup ?? part.operations[0]?.setup);
   const millTurn = isLathe(part.machine.model);
@@ -555,7 +644,9 @@ function twinScene(host, part, cad, twin, inspector) {
   const side = column ? el("section", undefined, "twin-side") : host;
   const addChip = text => side.append(el("p", text, "editor-hint"));
   if (column) { side.append(el("h3", "模擬結果")); column.insertBefore(side, column.querySelector(":scope>.stage-next-row")); }
-  if (twin.foreign) side.append(el("p", "資料來源：外部 G-code · 通用解譯器 · 時間為指令運動估計", "editor-hint"));
+  if (stock || voxels) side.append(methods.legend);
+  if (plan.schedule) dualSummary(side,plan.schedule,twin.replay?.chuck_replay);
+  else if (twin.foreign) side.append(el("p", "資料來源：外部 G-code · 通用解譯器 · 時間為指令運動估計", "editor-hint"));
   else if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
   else if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
   if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
@@ -590,13 +681,15 @@ function twinScene(host, part, cad, twin, inspector) {
     if (!voxels) side.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
   }
 
+  const headKeys=new Set(plan.operations.map(op=>toolHeadKey(part.machine,tools.get(op.tool))));
+  const hasHead=[...headKeys].some(key=>spindleEnabled(part.machine[key])), hasFixed=spindleEnabled(part.machine.headstock);
   const issuesAt = new Map();
   for (const hit of sim.issues) { if (!issuesAt.has(hit.sample)) issuesAt.set(hit.sample, []); issuesAt.get(hit.sample).push(hit); }
 
   // Tool tip in model coordinates for every trace sample that maps to a planned move.
   const tips = trace.map(m => {
     if (rotary) return machineTip(m.q);
-    if (twin.replay) {
+    if (twin.replay || hasHead) {
       const setup = setupAt(m);
       return setupToModel(setup, m.q.slice(0, 3).map((v, k) => v - setup.origin_mm[k]));
     }
@@ -611,7 +704,7 @@ function twinScene(host, part, cad, twin, inspector) {
   // Static machine solids: bodies fixed to the table, scene fixtures and an indicative worktable.
   const machineToModel = p => setupToModel(work, p.map((v, k) => v - work.origin_mm[k]));
   const statics = millTurn ? latheAssembly(part,work,machineAxes) : [];
-  if(millTurn)addChip(uiText("主軸與刀塔外觀為示意，干涉檢查以已配置的配對為準。"));
+  if(millTurn && !hasFixed && !hasHead)addChip(uiText("主軸與刀塔外觀為示意，干涉檢查以已配置的配對為準。"));
   for (const b of part.machine.bodies ?? []) {
     if (b.frame === "spindle" && !rotary) continue;
     const pts = b.convex_vertices_mm ?? [b.min_mm, b.max_mm];
@@ -628,8 +721,8 @@ function twinScene(host, part, cad, twin, inspector) {
   let heights = null, stockFrame = null, grid = null;
   if (stock) {
     const {nx, ny, bounds_mm: [lo, hi], cell_mm: [dx, dy]} = stock;
-    grid = {nx, ny, lo, hi, dx, dy, owners: new Int32Array(nx * ny).fill(-1),
-      colors: CAM_VIEW.cutFrameColors(stock.frames)};
+    grid = {nx, ny, lo, hi, dx, dy, dirty:{min:0,max:ny-1,left:0,right:nx-1}, owners: new Int32Array(nx * ny).fill(-1),
+      colors: stock.passes.map(p => methods.color(p.operation))};
     addChip(uiText("快速 · 上表面網格") + " · " + stock.cell_mm.map(v => v.toFixed(3)).join(" × ") + " mm");
     heights = new Float64Array(nx * ny).fill(hi[2]);
     stockFrame = setupOf(stock.setup);
@@ -658,13 +751,18 @@ function twinScene(host, part, cad, twin, inspector) {
   let frame = 0, applied = -1, cachedStockFaces = null, renderedStockFrame = -2;
   function applyStock(n) {
     if (!heights) return;
-    if (n < applied) { heights.fill(grid.hi[2]); grid.owners.fill(-1); frame = 0; applied = -1; }
+    if (n < applied) { grid.dirty.min=0; grid.dirty.max=grid.ny-1; grid.dirty.left=0; grid.dirty.right=grid.nx-1; heights.fill(grid.hi[2]); grid.owners.fill(-1); frame = 0; applied = -1; }
     const frames = stock.frames;
     while (frame < frames.length && frames[frame][0] <= n) {
       const delta = frames[frame][2];
       for (let i = 0; i < delta.length; i += 2) {
+        const y=(delta[i]/grid.nx)|0,x=delta[i]-y*grid.nx;
+        grid.dirty.left=Math.min(grid.dirty.left,x);
+        grid.dirty.right=Math.max(grid.dirty.right,x);
+        grid.dirty.min=Math.min(grid.dirty.min,y);
+        grid.dirty.max=Math.max(grid.dirty.max,y);
         heights[delta[i]] = delta[i + 1];
-        grid.owners[delta[i]] = frame;
+        grid.owners[delta[i]] = frames[frame][1];
       }
       frame++;
     }
@@ -700,16 +798,28 @@ function twinScene(host, part, cad, twin, inspector) {
     cachedStockFaces = [...buckets].map(([rgb, triangles_mm], i) => ({id: "stock" + i, surface: "stock", rgb, triangles_mm}));
     return cachedStockFaces;
   }
-  function toolFaces(n) {
-    const m = trace[n], tool = tools.get(m?.tool), tip = tips[n];
+  function channelHits(n, channel) {
+    const hits = new Set();
+    for(const hit of issuesAt.get(n)??[]){
+      if(hit.channel && hit.channel!==channel)continue;
+      for(const id of hit.pair??[]){
+        if(hit.state!=="channel_contact")hits.add(id);
+        else if(id.startsWith("CH"+channel+"/"))hits.add(id.slice(4));
+      }
+    }
+    return hits;
+  }
+  function toolFaces(n, tip, m=trace[n]) {
+    const tool = tools.get(m?.tool);
     if (!tool || !tip) return [];
     const r = reports.get(m.op), s = setupOf(r?.setup);
-    const radial = tool.role === "live_radial" || (tool.role === "turn" && r?.plan.fixture_routing?.mode === "chuck");
+    const radial = tool.role === "live_radial" || tool.role === "turn";
     const axes = millTurn && radial ?
       [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
-    const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair ?? []));
+    const hits = channelHits(n,m===trace[n]?1:2);
     const red = [235, 84, 70];
-    const out = [twinRevolve("tool", tip, axes, cutterProfile(tool), hits.has("shank") || hits.has("ball") || hits.has("tool") ? red : [222, 186, 102])];
+    const out = [twinCutter(tool, tip, axes, hits.has("shank") || hits.has("ball") || hits.has("tool") ? red : [222, 186, 102])];
+    if (twinShow.head) out.push(...toolHeadFaces(part.machine,tool,tip,axes,hits));
     if (twinShow.holder) out.push(twinRevolve("holder", tip, axes, holderProfile(tool), hits.has("holder") ? red : [150, 158, 170]));
     return out;
   }
@@ -730,19 +840,27 @@ function twinScene(host, part, cad, twin, inspector) {
       opSegments[opSegments.length - 1].last = i;
     }
   });
-  const trackColors = [[109, 201, 172], [103, 159, 211], [214, 167, 106], [161, 137, 211], [222, 138, 155], [143, 190, 109]];
   const blankColor = CAM_VIEW.cutColor(-1);
-  const voxelColors = voxels && CAM_VIEW.cutFrameColors(voxels.frames);
+  const voxelMethods = voxels && Int32Array.from(voxels.frames, ([step], i) =>
+    methods.index(voxels.cuts?.[voxels.eventPasses?.[i]]?.operation ?? trace[step].op));
   const voxelOwners = voxels ? (voxels.initialOwners?.slice() ?? new Int32Array(voxels.size.reduce((a,b) => a * b, 1)).fill(-1)) : null;
-  let voxelFrame = 0, voxelStep = -1, voxelMesh = [], meshFrame = -1;
+  let voxelFrame = 0, voxelStep = -1, voxelMesh = [], meshFrame = -1, volume=null;
   function applyVoxels(n) {
     if (n < voxelStep) {
       if (voxels.initialOwners) voxelOwners.set(voxels.initialOwners); else voxelOwners.fill(-1);
       voxelFrame = 0; meshFrame = -1;
+      volume?.reset();
     }
-    while (voxelFrame < voxels.frames.length && voxels.frames[voxelFrame][0] <= n) {
+    while (voxelFrame < voxels.frames.length &&
+           voxels.frames[voxelFrame][0] - 1 + (voxels.fractions?.[voxelFrame] ?? 1) <= n) {
       const gone = voxels.frames[voxelFrame][1];
-      for (const id of gone) voxelOwners[id] = voxelFrame;
+      const step=voxels.frames[voxelFrame][0];
+      const channel=voxels.cuts?.[voxels.eventPasses?.[voxelFrame]]?.channel;
+      if(volume && millTurn && channel!==2)volume.profile(step,gone);
+      for (const id of gone) {
+        voxelOwners[id] = voxelMethods[voxelFrame];
+        volume?.invalidate(id);
+      }
       voxelFrame++;
     }
     voxelStep = n;
@@ -786,7 +904,7 @@ function twinScene(host, part, cad, twin, inspector) {
       }
     }
     voxelMesh = [...facesByColor].map(([i, triangles_mm]) => ({
-      id: "voxel-stock-" + i, surface: "stock", rgb: i ? voxelColors[i - 1] : blankColor, triangles_mm,
+      id: "voxel-stock-" + i, surface: "stock", rgb: i ? methods.colors[i - 1] : blankColor, triangles_mm,
     }));
     return voxelMesh;
   }
@@ -801,13 +919,18 @@ function twinScene(host, part, cad, twin, inspector) {
       if (Math.ceil(step) < removedAt.length) removedAt[Math.ceil(step)] += v;
     }
   }
-  if (voxels) for (const [step, gone] of voxels.frames) removedAt[step] = gone.length * voxels.cellVolume;
+  const peerRemoval = plan.schedule && new Float64Array(trace.length);
+  if (voxels) voxels.frames.forEach(([step,gone],i)=>{
+    const volume=gone.length*voxels.cellVolume;
+    removedAt[step]+=volume;
+    if(peerRemoval && voxels.cuts[voxels.eventPasses[i]].channel===2)peerRemoval[step]+=volume;
+  });
   const categoriesOf = new Map([...reports].map(([id, r]) => [id, toolpathCategories(r.plan?.moves ?? [])]));
 
   // Initial step: feature tree jump target > saved step for this part > 0 (start of cut).
   let initialStep = 0;
   if (twinJumpOp) {
-    const idx = trace.findIndex(m => m.op === twinJumpOp);
+    const idx = trace.findIndex(m => m.op === twinJumpOp || m.peer?.op === twinJumpOp);
     if (idx >= 0) initialStep = idx;
     twinJumpOp = null;
   } else {
@@ -815,7 +938,7 @@ function twinScene(host, part, cad, twin, inspector) {
     if (saved?.ticket === partTicket) initialStep = Math.min(trace.length - 1, Math.max(0, saved.step));
   }
 
-  // Mode tabs & unified transport bar above the 3D viewport.
+  // Playback modes share the transport below the viewport.
   const modes = el("div", undefined, "stage-tabs twin-modes");
   modes.setAttribute("role", "tablist");
   modes.setAttribute("aria-label", "模擬模式");
@@ -829,6 +952,10 @@ function twinScene(host, part, cad, twin, inspector) {
         slider.value = passes.find(p => p.path !== null)?.first ?? 0;
       }
       syncMode(); paint(0, true);
+      if(detail){
+        host.closest(".sim-workbench")?.querySelector('[data-pane="right"][aria-pressed="false"]')?.click();
+        details.scrollIntoView({block:"nearest"});
+      }
     };
     modes.append(b);
   }
@@ -854,7 +981,8 @@ function twinScene(host, part, cad, twin, inspector) {
   opSelect.className = "twin-op-select";
   opSelect.setAttribute("aria-label", "跳至工序");
   opSegments.forEach((seg, i) => {
-    const opt = el("option", (i + 1) + " · " + seg.op + " · " + seg.tool);
+    const peer=trace[seg.first].peer;
+    const opt = el("option", (i + 1) + " · " + seg.op + " · " + seg.tool+(peer?" + "+peer.op+" · "+peer.tool:""));
     opt.value = String(i);
     uiVerbatim(opt);
     opSelect.append(opt);
@@ -867,6 +995,9 @@ function twinScene(host, part, cad, twin, inspector) {
   const speed = el("select");
   choices(speed, {"0.25": "0.25×", "0.5": "0.5×", 1: "1×", 2: "2×", 4: "4×", 16: "16×", 64: "64×"}, "4");
   speed.setAttribute("aria-label", "播放速度");
+  const resume=twinState.get(part);
+  if(resume?.ticket===partTicket && resume.speed)speed.value=resume.speed;
+  speed.onchange=()=>{const state=twinState.get(part);if(state)state.speed=speed.value;};
   const readout = el("output", undefined, "twin-readout");
   bar.append(jumpStart, stepPrev, play, stepNext, jumpEnd, opSelect, speed, readout);
 
@@ -877,12 +1008,12 @@ function twinScene(host, part, cad, twin, inspector) {
   slider.setAttribute("aria-label", "模擬刀位");
   const track = el("div", undefined, "twin-track");
   const denom = Math.max(1, trace.length - 1);
-  opSegments.forEach((seg, i) => {
+  opSegments.forEach(seg => {
     const chip = el("button", undefined, "twin-track-seg");
     chip.type = "button";
     const leftPct = (seg.first / trace.length) * 100;
     const widthPct = (seg.last - seg.first + 1) / trace.length * 100;
-    const rgb = trackColors[i % trackColors.length];
+    const rgb = methods.color(seg.op);
     chip.style.left = leftPct + "%";
     chip.style.width = widthPct + "%";
     chip.style.background = "rgb(" + rgb.join(",") + ")";
@@ -890,24 +1021,35 @@ function twinScene(host, part, cad, twin, inspector) {
     chip.setAttribute("aria-label", chip.title);
     chip.onclick = () => go(seg.first);
     track.append(chip);
+    const peer=trace[seg.first].peer;
+    if(peer){
+      const second=chip.cloneNode(false);
+      chip.style.height=second.style.height="50%";
+      second.style.top="50%";
+      second.style.background="rgb("+methods.color(peer.op).join(",")+")";
+      second.title="CH2 · "+peer.op+" ("+peer.tool+")";
+      second.setAttribute("aria-label",second.title);
+      second.onclick=chip.onclick;
+      track.append(second);
+    }
   });
   const seenIssueSamples = new Set();
-  for (const hit of sim.issues) {
+  for (const hit of events) {
     if (seenIssueSamples.has(hit.sample)) continue;
     seenIssueSamples.add(hit.sample);
     if (seenIssueSamples.size > 160) break;
     const mark = el("button", undefined, "twin-track-hit");
     mark.type = "button";
     mark.style.left = (hit.sample / denom) * 100 + "%";
-    mark.title = hit.op + " · " + hit.pair.join(" / ") + " · #" + hit.sample;
+    mark.title = hit.op + " · " + issueLabel(hit) + " · " + twinRange(hit);
     mark.setAttribute("aria-label", mark.title);
-    mark.onclick = () => go(hit.sample);
+    mark.onclick = () => inspect(hit);
     track.append(mark);
   }
   timeline.append(slider, track);
   host.append(timeline);
 
-  // 3D viewport right below the timeline!
+  // The workspace places the timeline and controls after this view.
   const view = el("section", undefined, "twin-view-host");
   host.append(view);
 
@@ -915,12 +1057,13 @@ function twinScene(host, part, cad, twin, inspector) {
   const hasCadFaces = !!(cad?.faces?.length);
   const currentCadMode = () => !hasCadFaces ? "off" : hasStock ? twinShow.cadWithStock : twinShow.cadNoStock;
 
-  // Visibility toggles & CAD overlay selector directly under the 3D viewport.
+  // The WebGL toolbar also hosts visibility and CAD overlays.
   const toggles = el("div", undefined, "twin-toggles");
   host.append(toggles);
   const toggleSpecs = [
     ["machine", millTurn ? "車銑機台構件" : "工作台／虎鉗／治具"],
     ...(millTurn && twin.replay ? [["slowSpindle", "主軸慢轉示意（非實際相位）"]] : []),
+    ...(hasHead || hasFixed ? [["head","主軸頭"]] : []),
     ["holder", "刀把"],
     ...(hasStock ? [["stock", millTurn && !voxels ? "初始毛坯" : "切削後毛坯"]] : []),
     ["path", "刀路"],
@@ -928,7 +1071,7 @@ function twinScene(host, part, cad, twin, inspector) {
   for (const [k, title] of toggleSpecs) {
     const l = el("label"), c = el("input");
     c.type = "checkbox"; c.checked = twinShow[k];
-    c.onchange = () => { twinShow[k] = c.checked; paint(0, true); };
+    c.onchange = () => { twinShow[k] = c.checked; paint(lastAlpha, true); };
     l.append(c, el("span", title));
     toggles.append(l);
   }
@@ -963,10 +1106,7 @@ function twinScene(host, part, cad, twin, inspector) {
     toggles.append(save);
   }
 
-  // Analysis host (right inspector column when available, else below toggles).
-
-
-  // Detail mode: stepper + full move details table in analysisHost so 3D viewport never shifts!
+  // Detailed moves use the inspector so their length never shifts the viewport.
   const stepper = el("div", undefined, "twin-stepper"), passSelect = el("select"), details = el("dl", undefined, "twin-details");
   passSelect.setAttribute("aria-label", "選擇刀路");
   choices(passSelect, Object.fromEntries(passes.map((p, i) => [i, "#" + (i + 1) + " · " + p.op + (p.path === null ? " · " + uiText("機台移動") : " · " + uiText("路徑") + " " + p.path) + " · " + p.tool])), "0");
@@ -987,6 +1127,20 @@ function twinScene(host, part, cad, twin, inspector) {
   stepper.append(passSelect);
   host.append(stepper);
   side.append(details);
+  if(voxels?.cuts?.length){
+    const cuts=el("details",undefined,"chuck-passes");
+    cuts.append(el("summary","逐刀去料量"));
+    cuts.ontoggle=()=>{
+      if(!cuts.open||cuts.childElementCount>1)return;
+      for(const cut of voxels.cuts){
+        const swatch=el("i",undefined,"twin-swatch");
+        swatch.style.background="rgb("+methods.color(cut.operation).join(",")+")";
+        const b=projectButton(cuts,"",()=>go(cut.last_step));
+        b.append(swatch,uiVerbatim(el("span",(cut.channel?"CH"+cut.channel+" · ":"")+cut.operation+" · "+cut.tool+" · #"+(cut.path+1))),el("span",cut.removed_mm3.toFixed(2)+" mm³"));
+      }
+    };
+    side.append(cuts);
+  }
   host.tabIndex = -1;
   host.addEventListener("keydown", e => {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
@@ -1020,11 +1174,30 @@ function twinScene(host, part, cad, twin, inspector) {
     const row = (title, value, cls) => { const dt = el("dt", title), dd = el("dd"); if (typeof value === "string") dd.append(uiVerbatim(el("span", value))); else dd.append(value); if (cls) dd.className = cls; details.append(dt, dd); };
     row("刀路", "#" + (passOf[n] + 1) + " / " + passes.length + " · " + m.op + (p.path === null ? "" : " · " + uiText("路徑") + " " + p.path) + " · " + uiText("刀位") + " " + (p.first + 1) + "–" + (p.last + 1));
     row("刀位", (n + 1) + " / " + trace.length + " · " + uiText("此條第") + " " + (n - p.first + 1) + " / " + (p.last - p.first + 1));
+    if(m.peer){
+      for(const [i,lane] of [m,m.peer].entries()){
+        const tool=tools.get(lane.tool), from=i?prev?.peer:prev;
+        const volume=i?peerRemoval[n]:removedAt[n]-peerRemoval[n];
+        row("CH"+(i+1),lane.op+" · "+lane.tool+" · Ø"+tool.diameter_mm+" · "+twinMotionName(lane.kind));
+        row("刀具安裝側",uiText(TOOL_MOUNTS[lane.front?"front":"rear"])+" · "+uiText(TOOL_HANDS[toolOrientation(tool).handedness]));
+        if(from?.op===lane.op)row("起點",fmt3(from.q.slice(0,3)));
+        row("終點",fmt3(lane.q.slice(0,3)));
+        row("此段去料量",volume.toFixed(3)+" mm³");
+      }
+      row("干涉",hits?hits.map(issueLabel).join("、"):uiText("無"),hits?"hit":"ok");
+      passSelect.value=String(passOf[n]);
+      return;
+    }
     const moveCell = el("span");
     if (kind) { const sw = el("i", undefined, "twin-swatch"); sw.style.background = toolpathColor(kind[0]); moveCell.append(sw, el("span", kind[1])); }
-    else moveCell.append(uiVerbatim(el("span", m.kind)));
+    else moveCell.append(uiVerbatim(el("span", twinMotionName(m.kind))));
     row("移動類型", moveCell);
     row("刀具", m.tool + (tools.get(m.tool) ? " · Ø" + tools.get(m.tool).diameter_mm + " mm" : ""));
+    if (millTurn) {
+      const dir = toolOrientation(tools.get(m.tool));
+      row("刀具安裝側",uiText(TOOL_MOUNTS[dir.mount_side]));
+      row("刀具方向",uiText(TOOL_HANDS[dir.handedness]));
+    }
     if (pmv) row("起點", fmt3(pmv.xyz) + " (" + s.id + ")");
     if (mv) row("終點", fmt3(mv.xyz) + " (" + s.id + ")");
     if (len) row("長度", len.toFixed(3) + " mm");
@@ -1044,7 +1217,7 @@ function twinScene(host, part, cad, twin, inspector) {
   // Work frame bounds for HUD & WebGL stage.
   const twinCad = {kind: "exact_stock", sha256: cad?.sha256, deflection_mm: cad?.deflection_mm ?? 0.05, faces: [], edges: cad?.edges ?? []};
   const initial = millTurn ? [...statics] : [table, ...statics];
-  if (voxels) initial.push(...voxelFaces(0));
+  if (voxels) initial.push(twinBox("stock",voxels.lo,voxels.hi,blankColor,p=>setupToModel(voxels.reference,p)));
   else if (turnBlank) initial.push(turnBlank);
   else if (grid) initial.push(twinBox("stock", grid.lo, grid.hi, blankColor, p => setupToModel(stockFrame, p)));
   else if (cad) initial.push(...cad.faces);
@@ -1065,12 +1238,14 @@ function twinScene(host, part, cad, twin, inspector) {
   cancelView();
   const toolGeometries = part.tools.map(tool => ({
     id: tool.id,
-    cutterTriangles: twinRevolve(tool.id + "-cutter", [0, 0, 0], machineAxes, cutterProfile(tool), [222, 186, 102]).triangles_mm,
+    cutterTriangles: twinCutter(tool, [0, 0, 0], machineAxes, [222, 186, 102]).triangles_mm,
+    headTriangles: toolHeadFaces(part.machine,tool,[0,0,0],machineAxes).flatMap(s=>s.triangles_mm),
     holderTriangles: twinRevolve(tool.id + "-holder", [0, 0, 0], machineAxes, holderProfile(tool), [150, 158, 170]).triangles_mm,
   }));
   const staticParts = [
     ...(millTurn ? [] : [table]),
     ...statics,
+    ...(plan.schedule?statics.filter(b=>b.frame==="spindle").map(b=>({...b,frame:"peerSlide"})):[]),
     ...(turnBlank ? [{...turnBlank, kind: "blank"}] : []),
   ];
   const focus = rotary ? [ [Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity] ] : focusExtent;
@@ -1085,13 +1260,42 @@ function twinScene(host, part, cad, twin, inspector) {
       for (const y of [focusExtent[0][1], focusExtent[1][1]])
         for (const z of [focusExtent[0][2], focusExtent[1][2]]) growInto(focus, transform([x, y, z]));
   }
-  const latheView = millTurn ? {yaw:1.96,alt:.34,roll:-Math.PI/2,zoom:1.32,preset:"lathe"} : null;
+  // Include the head and its offsets in Fit View, including front stations.
+  if(hasHead){
+    const seen=new Set();
+    for(let i=0;i<trace.length;i++){
+      const row=trace[i], tool=tools.get(row.tool);
+      if(!tool || seen.has(tool.id) || !tips[i])continue;
+      seen.add(tool.id);
+      const radial=millTurn && ["live_radial","turn"].includes(tool.role);
+      const axes=radial?[machineAxes[1],machineAxes[2],machineAxes[0]]:rotary?machineAxes:setupAt(row).model_axes;
+      const mount=millTurn && tool.mount_side==="front"?twinFrame(part.machine,"chuck_c",[0,0,0,0,180]):v=>v;
+      for(const face of toolHeadFaces(part.machine,tool,tips[i],axes))
+        for(const triangle of face.triangles_mm)for(const v of triangle)growInto(focus,mount(v));
+    }
+  }
+  if(plan.schedule){
+    const flip=twinFrame(part.machine,"chuck_c",[0,0,0,0,180]);
+    const slides=statics.filter(b=>b.frame==="spindle");
+    for(const g of plan.schedule.groups.filter(g=>g.second)){
+      const m=trace[g.start_step];
+      for(const row of [m,m.peer]){
+        const mount=row.front?flip:p=>p, tool=tools.get(row.tool);
+        const tip=machineTip(row.q), axes=stationToolAxes(tool);
+        for(const face of toolHeadFaces(part.machine,tool,tip,axes))
+          for(const tri of face.triangles_mm)for(const p of tri)growInto(focus,mount(p));
+        const at=twinFrame(part.machine,"spindle",row.q);
+        for(const body of slides)for(const tri of body.triangles_mm)for(const p of tri)growInto(focus,mount(at(p)));
+      }
+    }
+  }
+  const latheView = millTurn ? {yaw:1.96,alt:.34,roll:-Math.PI/2,zoom:plan.schedule?1.72:hasHead?1.17:1.32,preset:"lathe"} : null;
   const stage = typeof CAM_VIEW !== "undefined" && CAM_VIEW.twinStage ? CAM_VIEW.twinStage(view, {
     el,
     choices,
     uiText,
     latheView,
-    camera: cadCameras.get(cad ?? twinCad)?.() ?? latheView,
+    camera: cadCameras.get(cad ?? part)?.() ?? latheView,
     projectionMode: cadProjectionMode,
     showFrame: cadShowFrame,
     frame: {label: "G" + work.wcs + " · " + work.id, origin: work.model_origin_mm, axes: work.model_axes},
@@ -1102,8 +1306,19 @@ function twinScene(host, part, cad, twin, inspector) {
     cadEdges: cad?.edges ?? [],
     staticParts,
     stockGrid: grid && {nx: grid.nx, ny: grid.ny, bounds_mm: stock.bounds_mm, cell_mm: stock.cell_mm,
-      owners: grid.owners, colors: grid.colors},
-    stockMatrix: stockFrame && basisMatrix4(stockFrame.model_origin_mm, stockFrame.model_axes),
+      owners: grid.owners, colors: grid.colors, dirty:grid.dirty},
+    voxelGrid: voxels && {size:voxels.size, cell:voxels.cell, lo:voxels.lo, owners:voxelOwners,
+      turned:millTurn && new Set(plan.operations.filter(op=>["turn_od","turn_id"].includes(op.job.method)).map(op=>methods.index(op.id))),
+      turning:millTurn && trace.map((m,i)=>{
+        const op=reports.get(m.op);
+        if(!i||op?.setup!==voxels.reference.id||!["turn_od","turn_id"].includes(op.job.method))return null;
+        const [ox,,oz]=voxels.reference.origin_mm;
+        const [x,,z]=trace[i-1].q;
+        return {inner:op.job.method==="turn_id", x:x-ox,z:z-oz,dx:m.q[0]-x,dz:m.q[2]-z};
+      }),
+      colors:[blankColor,...methods.colors],blank:millTurn?part.machine.turn_blank:null},
+    stockMatrix: voxels?basisMatrix4(voxels.reference.model_origin_mm,voxels.reference.model_axes):
+      stockFrame && basisMatrix4(stockFrame.model_origin_mm, stockFrame.model_axes),
     toolGeometries,
     toolpathKinds,
     toolpathColor,
@@ -1134,30 +1349,71 @@ function twinScene(host, part, cad, twin, inspector) {
   let read = null;
   if (stage) {
     liveView = stage;
-    cadCameras.set(cad ?? twinCad, stage);
+    volume=stage.volume;
+    cadCameras.set(cad ?? part, stage);
   } else {
     if (rotary) twinCad.frameFaces = twinCad.frameFaces.map(face => poseFace(face, workPoint(part.machine.park)));
-    read = cadPicker(view, twinCad, "view", [], () => {}, cadCameras.get(cad ?? twinCad)?.(), initial);
-    cadCameras.set(cad ?? twinCad, read);
+    read = cadPicker(view, twinCad, "view", [], () => {}, cadCameras.get(cad ?? part)?.(), initial);
+    cadCameras.set(cad ?? part, read);
   }
 
   // Issues & chuck section
   const issuesBox = el("div", undefined, "twin-issues");
   side.append(issuesBox);
-  if (sim.issues.length) {
-    issuesBox.append(el("h3", "干涉"), el("p", "紅色表示該刀位發生干涉的刀把或刀具。點選可跳到該刀位。", "editor-hint"));
-    for (const hit of sim.issues.slice(0, 40)) {
-      const line = trace[hit.sample]?.nc_line;
-      const b = el("button", hit.op + " · " + issueLabel(hit) + " · #" + hit.sample + (line ? " · NC " + line : ""), "twin-hit");
-      b.type = "button";
-      b.onclick = () => {
-        go(hit.sample);
-        view.scrollIntoView({block: "nearest", behavior: "smooth"});
-      };
-      issuesBox.append(b);
-    }
-  } else issuesBox.append(el("p", "整件刀路未偵測到刀把、刀具與機台構件或治具的干涉。", "twin-ok"));
+  function inspect(hit){
+    go(hit.sample);
+    const row=trace[hit.sample], peer=hit.channel===2;
+    const tool=tools.get((peer?row.peer:row)?.tool);
+    const key=toolHeadKey(part.machine,tool);
+    const head=hit.pair?.[0]===key && tool?toolHeadFocus(part.machine[key],tool,hit.section-1):null;
+    stage?.focusContact(head,peer);
+  }
+  const warnings=el("section",undefined,"sim-events");
+  side.prepend(warnings);
+  const pause=el("label"), check=el("input");
+  check.type="checkbox";check.checked=twinPauseOnHit;
+  check.onchange=()=>twinPauseOnHit=check.checked;
+  pause.append(check,el("span","遇到干涉自動暫停"));
+  warnings.append(el("h3","干涉檢查"),pause);
+  for(const id of [...headKeys,...(millTurn?["headstock"]:[])]){
+    const spec=part.machine[id],title=spindleTitles[id];
+    if(!spindleEnabled(spec))warnings.append(el("p",uiText(title)+" · "+uiText(spec?"已停用，未檢查":"未設定，未檢查"),"sim-unchecked"));
+    else warnings.append(el("p",uiText(title)+" · "+uiText("安全間距")+" "+(spec.clearance_mm??0)+" mm"));
+  }
+  if(plan.schedule)for(const pair of part.dual_channels)
+    warnings.append(uiVerbatim(el("p",pair.first+" / "+pair.second+" · "+uiText("通道間隙")+" "+(pair.clearance_mm??0)+" mm")));
   const cov = sim.coverage;
+  if(events.length){
+    let count=0;
+    const more=el("button","顯示更多");
+    more.type="button";
+    more.onclick=()=>{
+      more.remove();
+      for(const hit of events.slice(count,count+20)){
+        const line=trace[hit.sample]?.nc_line;
+        const b=uiVerbatim(el("button",hit.op+" · "+issueLabel(hit)+" · "+twinRange(hit)+(line?" · NC "+line:""),"twin-hit"));
+        b.type="button"; b.onclick=()=>inspect(hit);
+        warnings.append(b);
+      }
+      count+=20;
+      if(count<events.length)warnings.append(more);
+    };
+    more.onclick();
+  }else warnings.append(el("p",cov.pairs?.length||cov.spindle?"已檢查的配對未發現干涉。":"未配置檢查配對。","editor-hint"));
+  if (hasHead || hasFixed) {
+    if(!cov.spindle)warnings.append(el("p","目前引擎未檢查主軸頭，請更新引擎。","error"));
+    else {
+      issuesBox.append(el("h3","主軸頭干涉檢查"));
+      if(cov.spindle.truncated)warnings.append(el("p","主軸頭干涉超過顯示上限，僅列出前 1000 筆。","error"));
+      if(cov.spindle.inferred)issuesBox.append(el("p","未定義毛坯，檢查範圍由刀路估算。","editor-hint"));
+      if(hasHead){
+        const targets=cov.spindle.operations.filter(o=>o.head!==null).map(o=>o.target);
+        if(targets.includes("stock"))issuesBox.append(el("p","依初始毛坯包絡保守檢查，已切除的區域仍可能警示。","editor-hint"));
+        if(targets.includes("workpiece"))issuesBox.append(el("p","以工件三角網格檢查主軸頭。","editor-hint"));
+        if(targets.includes(null))warnings.append(el("p","部分工序沒有毛坯或工件網格，未檢查主軸頭與工件。","error"));
+      }
+    }
+  }
   issuesBox.append(el("p", uiText("已檢查配對：") + (cov.pairs.map(p => p.join(" / ")).join("、") || uiText("未配置")) + (twin.stockError ? " · " + uiText("無法計算去料：") + twin.stockError : ""), "editor-hint"));
   if (twin.replay?.gcode) gcodeFindings(issuesBox, twin.replay.gcode, trace, sample => { slider.value = sample; stop(); paint(); });
   const ms = sim.mesh_stock;
@@ -1170,7 +1426,7 @@ function twinScene(host, part, cad, twin, inspector) {
     issuesBox.append(ms.gouge_cells
       ? el("p", uiText("過切 {cells} 格，最深 {depth} mm，位於 X{x} Y{y}。", {cells: ms.gouge_cells, depth: mm(ms.gouge_max_mm), x: mm(ms.gouge_worst_mm[0]), y: mm(ms.gouge_worst_mm[1])}), "twin-hit")
       : el("p", "完整網格上未偵測到過切。", "twin-ok"));
-    if (ms.rapid_into_stock) issuesBox.append(el("p", uiText("快速移動切入材料：{op} · #{sample}", ms.rapid_into_stock), "twin-hit"));
+    if (ms.rapid_into_stock) issuesBox.append(el("p", uiText("快速移動切入材料：{op} · #{sample}", {...ms.rapid_into_stock,sample:ms.rapid_into_stock.sample+1}), "twin-hit"));
     if (ms.skipped.length) issuesBox.append(el("p", uiText("未模擬的工序：{ops}", {ops: ms.skipped.map(s => s.op).join("、")}), "editor-hint"));
   }
   if (cov.fixture_clearance_bodies?.length && part.scene_objects?.some(o => o.role === "fixture")) {
@@ -1196,6 +1452,13 @@ function twinScene(host, part, cad, twin, inspector) {
     const setup = setupAt(m), unrotate = twinFrame(part.machine, rotaryTableFrame(part), m.q, true);
     return setupToModel(setup, unrotate(tips[i]).map((v, k) => v - setup.origin_mm[k]));
   }) : [];
+  const peerTips = plan.schedule && trace.map(m=>{
+    if(!m.peer)return null;
+    const setup=setupAt(m), q=m.peer.q.slice();
+    q[4]-=180;
+    const point=twinFrame(part.machine,"chuck_c",q,true)(machineTip(m.peer.q));
+    return setupToModel(setup,point.map((v,k)=>v-setup.origin_mm[k]));
+  });
   const axisIndices = part.machine.model === "xz" ? [0,2] : part.machine.model === "xzc" ? [0,2,4] : millTurn ? [0, 1, 2, 4] : part.machine.model === "xyza" ? [0, 1, 2, 3] :
     rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
   const showTelemetry = telemetryPanel(side, trace, axisIndices, (q, move) => {
@@ -1204,11 +1467,53 @@ function twinScene(host, part, cad, twin, inspector) {
     return setup.origin_mm.map((origin, i) => machinePoint[i] - origin);
   });
 
+  // A track is immutable in work coordinates. The WebGL renderer packs it
+  // once, then only its visible line ranges change while scrubbing.
+  let pathTrack;
+  function trackAt(m) {
+    const id = rotary ? null : m.op;
+    if (pathTrack?.id === id) return pathTrack;
+    const groups = [];
+    if (rotary) {
+      for (const g of plan.schedule?.groups ?? [{start_step:0,end_step:trace.length-1}]) {
+        const start=g.start_step, end=g.end_step;
+        const lanes=(g.second ? [false,true] : [false]).map(second=>{
+          const points=(second?peerTips:workTips).slice(start,end+1);
+          const categories=toolpathCategories(points.map((xyz,i)=>{
+            const row=trace[start+i];
+            return {xyz,kind:(second?row.peer:row).kind};
+          }));
+          return {points,categories};
+        });
+        groups.push({start,lanes});
+      }
+    } else {
+      const r=reports.get(id), setup=setupOf(r?.setup);
+      const points=(r?.plan?.moves??[]).map(move=>setupToModel(setup,move.xyz));
+      groups.push({start:0,lanes:[{points,categories:categoriesOf.get(id)??[]}]});
+    }
+    pathTrack={id,groups};
+    return pathTrack;
+  }
   function pathSegmentsAt(n) {
     const m = trace[n];
     if (!twinShow.path || !m) return [];
     if (rotary) {
       const p = passes[passOf[n]], start = twinDetail ? Math.max(0, p.first - 1) : 0;
+      if(stage)return n>start ? [{track:trackAt(m),from:start+1,to:n+1,alpha:1}] : [];
+      if(plan.schedule){
+        const segments=[];
+        for(const g of plan.schedule.groups){
+          const a=Math.max(start,g.start_step), b=Math.min(n,g.end_step);
+          if(b<=a)continue;
+          for(const second of g.second?[false,true]:[false]){
+            const points=(second?peerTips:workTips).slice(a,b+1);
+            const samples=trace.slice(a,b+1).map((r,i)=>({kind:(second?r.peer:r).kind,xyz:points[i]}));
+            segments.push({points,categories:toolpathCategories(samples)});
+          }
+        }
+        return segments;
+      }
       const pts = workTips.slice(start, n + 1);
       if (pts.length <= 1) return [];
       return [{
@@ -1220,6 +1525,7 @@ function twinScene(host, part, cad, twin, inspector) {
     const upto = m.source >= 0 ? m.source + 1 : 0;
     const piece = (a, b, alpha) => {
       if (b - a < 2) return null;
+      if(stage)return {track:trackAt(m),from:a+1,to:b,alpha};
       return {points: moves.slice(a, b).map(v => setupToModel(s, v.xyz)), categories: [null, ...cats.slice(a + 1, b)], alpha};
     };
     if (twinDetail) {
@@ -1234,7 +1540,7 @@ function twinScene(host, part, cad, twin, inspector) {
 
   const spindleStart = new Map();
   if(millTurn)for(const m of trace)if(m.kind==="begin")spindleStart.set(m.op,m.elapsed_motion_s);
-  let lastStep = -1, lastStateKey = "";
+  let lastStep = -1, lastStateKey = "", lastAlpha = 0, readoutPrefix = "";
   function paint(alpha = 0, force = false) {
     const n = Number(slider.value), m = trace[n];
     const stepChanged = force || n !== lastStep;
@@ -1244,66 +1550,98 @@ function twinScene(host, part, cad, twin, inspector) {
 
     if (stepChanged) {
       lastStep = n;
-      twinState.set(part, {ticket: partTicket, step: n});
-      if (drawChuckSection) { applyVoxels(n); drawChuckSection(); }
+      twinState.set(part, {ticket: partTicket, step: n, nc:twin.nc, foreign:twin.foreign, stop, speed:speed.value, tool:m?.tool});
       if (twinDetail && m) showDetails(n);
       showTelemetry(n);
       const opIdx = opSegments.findIndex(seg => n >= seg.first && n <= seg.last);
       if (opIdx >= 0) opSelect.value = String(opIdx);
       const hits = issuesAt.get(n);
-      readout.textContent = (m ? m.op + " · " + m.tool + " · " + m.kind : "") + " · " + (n + 1) + " / " + trace.length + (hits ? " · ⚠ " + hits.map(issueLabel).join("、") : "");
-      if(millTurn && m)readout.textContent+=" · "+uiText("刀塔工位")+" "+tools.get(m.tool).slot;
-      if (rotary || twin.replay) {
-        readout.textContent += " · " + axisIndices.map(i => "XYZAC"[i] + m.q[i].toFixed(3)).join(" ");
-        if (twin.replay) readout.textContent += (m.nc_line ? " · NC " + m.nc_line : "") + " · " + m.elapsed_motion_s.toFixed(3) + " s";
+      const method=reports.get(m?.op)?.job?.method;
+      const tool=tools.get(m?.tool);
+      readoutPrefix=[m?.op,method && uiText(treeMethodSpec(method)?.label??method),m?.tool,tool?.diameter_mm && "Ø"+tool.diameter_mm,m&&twinMotionName(m.kind)].filter(Boolean).join(" · ");
+      if(millTurn && tool){
+        const dir=toolOrientation(tool);
+        const headKey=toolHeadKey(part.machine,tool);
+        if(Object.hasOwn(millingHeads,headKey))readoutPrefix+=" · "+uiText(spindleTitles[headKey]);
+        readoutPrefix+="\n"+uiText("刀塔工位")+" "+tool.slot+" · "+uiText(TOOL_MOUNTS[dir.mount_side])+" · "+uiText(TOOL_HANDS[dir.handedness]);
       }
+      if(hits)readoutPrefix+="\n⚠ "+hits.map(issueLabel).join("、");
       readout.classList.toggle("hit", !!hits);
     }
 
     // Interpolate pose between n and n+1 during smooth playback within the same op/tool.
     const nextM = trace[n + 1];
     const canInterp = alpha > 0 && nextM && m && nextM.op === m.op && nextM.tool === m.tool;
-    if (twinShow.stock && grid) applyStock(canInterp ? n + alpha : n);
+    lastAlpha = canInterp ? alpha : 0;
+    const position = n + lastAlpha;
+    if (twinShow.stock && grid) applyStock(position);
+    if (voxels && (twinShow.stock || drawChuckSection)) {
+      const before = voxelFrame;
+      applyVoxels(position);
+      if (drawChuckSection && (stepChanged || before !== voxelFrame)) drawChuckSection();
+    }
     const qInterp = canInterp ? m.q.map((v, i) => v + alpha * (nextM.q[i] - v)) : m?.q;
 
+    const peer=m?.peer, peerTool=tools.get(peer?.tool);
+    const peerQ=peer && canInterp ? peer.q.map((v,i)=>v+alpha*(nextM.peer.q[i]-v)) : peer?.q;
+    if (m && (stepChanged || canInterp || !alpha)) {
+      const axes = axisIndices.map(i => "XYZAC"[i]+qInterp[i].toFixed(3)).join(" ");
+      const seconds = m.elapsed_motion_s + (canInterp ? alpha*nextM.motion_s : 0);
+      let status=readoutPrefix+"\n"+axes;
+      if(peer){
+        const lane=(id,row,q,kind)=>"CH"+id+" · "+row.op+" · "+row.tool+" · "+uiText(TOOL_MOUNTS[row.front?"front":"rear"])+" · "+twinMotionName(kind)+" · "+row.rpm+" rpm\n"+
+          axisIndices.filter(i=>i!==4||!m.work_rpm).map(i=>"XYZAC"[i]+q[i].toFixed(3)).join(" ");
+        status=lane(1,m,qInterp,canInterp?nextM.kind:m.kind)+"\n"+lane(2,peer,peerQ,canInterp?nextM.peer.kind:peer.kind);
+        if(issuesAt.has(n))status+="\n⚠ "+issuesAt.get(n).map(issueLabel).join("、");
+      }
+      readout.textContent = status+"\n"+(n+1)+" / "+trace.length+(twin.replay ? (m.nc_line ? " · NC "+m.nc_line : "")+" · "+seconds.toFixed(3)+" s" : "");
+    }
     // The optional slow spindle only changes the rendered pose. Commanded C and the NC trace stay untouched.
     let poseQ=qInterp;
     if(millTurn && twin.replay && twinShow.slowSpindle && tools.get(m.tool)?.role==="turn" && m.kind!=="park"){
       const job=reports.get(m.op).job;
       const seconds=m.elapsed_motion_s-spindleStart.get(m.op)+(canInterp?alpha*nextM.motion_s:0);
       poseQ=qInterp.slice();
-      poseQ[4]+=(job.parameters.hand==="left"?-1:1)*seconds*Math.min(72,job.spindle_rpm*6);
+      const reverse = job.parameters.hand ? job.parameters.hand==="left" : tools.get(m.tool).mount_side==="front";
+      poseQ[4]+=(reverse?-1:1)*seconds*Math.min(72,job.spindle_rpm*6);
     }
+    // Draw the front station opposite the rear station. Keep work and tool
+    // in the same frame, without changing programmed radii or commanded C.
+    const front = millTurn && (m?.front ?? (tools.get(m?.tool)?.mount_side === "front"));
+    const halfTurn = [0,0,0,0,180];
     if (stage) {
+      const mount = front ? frameMatrix4(part.machine,"chuck_c",halfTurn) : null;
+      const mounted = matrix => mount ? mulMatrix4(mount,matrix) : matrix;
       const s = setupAt(m);
       const tool = tools.get(m?.tool);
-      const r = reports.get(m?.op);
-      const radial = tool && (tool.role === "live_radial" || (tool.role === "turn" && r?.plan.fixture_routing?.mode === "chuck"));
+      const radial = tool?.role === "live_radial" || tool?.role === "turn";
       const axes = millTurn && radial ? [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
       const tip = !m ? [0, 0, 0] : rotary
         ? machineTip(qInterp)
         : (canInterp && tips[n] && tips[n + 1] ? tips[n].map((v, i) => v + alpha * (tips[n + 1][i] - v)) : tips[n]);
 
-      const hits = new Set((issuesAt.get(n) ?? []).flatMap(h => h.pair));
+      const hits = channelHits(n,1);
       const toolHit = hits.has("shank") || hits.has("ball") || hits.has("tool");
       const holderHit = hits.has("holder");
 
       let workMatrix = null, machineMatrices = null;
       if (rotary && m) {
-        workMatrix = mulMatrix4(frameMatrix4(part.machine, rotaryTableFrame(part), poseQ), modelToMachineMatrix4(s));
+        workMatrix = mounted(mulMatrix4(frameMatrix4(part.machine, rotaryTableFrame(part), poseQ), modelToMachineMatrix4(s)));
         machineMatrices = new Map();
         for (const b of statics) {
-          if (b.frame && !machineMatrices.has(b.frame)) machineMatrices.set(b.frame, frameMatrix4(part.machine, b.frame, poseQ));
+          if (b.frame && !machineMatrices.has(b.frame)) machineMatrices.set(b.frame, b.frame==="fixed"?frameMatrix4(part.machine,b.frame,poseQ):mounted(frameMatrix4(part.machine, b.frame, poseQ)));
         }
       }
 
       let nextStockFaces, stockHeights;
-      if (stateChanged || (twinShow.stock && grid && frame !== renderedStockFrame)) {
+      if (stateChanged || (twinShow.stock && ((grid && frame !== renderedStockFrame) || (voxels && meshFrame !== voxelFrame)))) {
         lastStateKey = stateKey;
         if (twinShow.stock && voxels) {
           const prevMeshFrame = meshFrame;
-          const vf = voxelFaces(n);
-          if (force || prevMeshFrame !== meshFrame || !stage._hadStock) nextStockFaces = vf;
+          if(volume){
+            meshFrame=voxelFrame;
+            if(force || prevMeshFrame!==meshFrame || !stage._hadStock)nextStockFaces=true;
+          }else nextStockFaces=voxelFaces(position);
           stage._hadStock = true;
         } else if (twinShow.stock && grid) {
           if (frame !== renderedStockFrame || !stage._hadStock) stockHeights = heights;
@@ -1318,39 +1656,62 @@ function twinScene(host, part, cad, twin, inspector) {
         }
       }
 
+      let peerState=null;
+      if(peer){
+        const hits=channelHits(n,2);
+        const mount=matrix=>peer.front?mulMatrix4(frameMatrix4(part.machine,"chuck_c",halfTurn),matrix):matrix;
+        peerState={tool:peerTool,toolPose:mount(basisMatrix4(machineTip(peerQ),stationToolAxes(peerTool))),
+          toolHit:["shank","ball","tool"].some(k=>hits.has(k)),holderHit:hits.has("holder"),
+          headHit:hits.has(toolHeadKey(part.machine,peerTool))};
+        machineMatrices.set("peerSlide",mount(frameMatrix4(part.machine,"spindle",peerQ)));
+      }
       stage.setState({
+        peer:peerState,
         workMatrix,
         machineMatrices,
         showMachine: twinShow.machine,
         showHolder: twinShow.holder,
+        showHead: twinShow.head,
+        headHit: hits.has(toolHeadKey(part.machine,tool)),
+        headstockHit: hits.has("headstock"),
         showStock: twinShow.stock,
         showPath: twinShow.path,
         cadMode,
         tool,
         toolHit,
         holderHit,
-        toolPose: tip ? basisMatrix4(tip, axes) : null,
+        toolPose: tip ? mounted(basisMatrix4(tip, axes)) : null,
         stockFaces: nextStockFaces,
         stockHeights,
         paths: stateChanged ? pathSegmentsAt(n) : undefined,
       });
     } else if (read) {
       const faces = [];
-      const map = rotary ? workPoint(poseQ, setupAt(m)) : p => p;
+      const mount = front ? twinFrame(part.machine,"chuck_c",halfTurn) : p => p;
+      const mounted = map => p => mount(map(p));
+      const map = rotary ? mounted(workPoint(poseQ, setupAt(m))) : p => p;
       if (twinShow.machine) {
         if (!millTurn) faces.push(rotary ? poseFace(table, map) : table);
         for (const solid of statics) {
-          if (!rotary) faces.push(solid);
-          else if (solid.frame) faces.push(poseFace(solid.station && solid.station===tools.get(m.tool)?.slot ? {...solid,rgb:[255,185,74]} : solid, twinFrame(part.machine, solid.frame, poseQ)));
+          if (solid.id==="headstock") {
+            if(twinShow.head)faces.push({...solid,rgb:issuesAt.get(n)?.some(h=>h.pair?.includes("headstock"))?spindleRed:spindleSteel});
+          } else if (!rotary || solid.frame==="fixed") faces.push(solid);
+          else if (solid.frame) faces.push(poseFace(solid.station && solid.station===tools.get(m.tool)?.slot ? {...solid,rgb:[255,185,74]} : solid, mounted(twinFrame(part.machine, solid.frame, poseQ))));
           else faces.push(poseFace(solid, map));
         }
       }
-      const material = twinShow.stock && voxels ? voxelFaces(n) : twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && grid ? stockFaces() : [];
+      const material = twinShow.stock && voxels ? voxelFaces(position) : twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && grid ? stockFaces() : [];
       faces.push(...(rotary ? material.map(face => poseFace(face, map)) : material));
       if (cadMode !== "off" && cad?.faces?.length) {
         faces.push(...(rotary ? cad.faces.map(face => poseFace(face, map)) : cad.faces));
       }
-      faces.push(...toolFaces(n));
+      faces.push(...toolFaces(n, rotary ? machineTip(qInterp) : tips[n]).map(face => poseFace(face,mount)));
+      if(peer){
+        const pose=peer.front?twinFrame(part.machine,"chuck_c",halfTurn):p=>p;
+        faces.push(...toolFaces(n,machineTip(peerQ),peer).map(f=>poseFace(f,pose)));
+        if(twinShow.machine)for(const b of statics.filter(b=>b.frame==="spindle"))
+          faces.push(poseFace(b,p=>pose(twinFrame(part.machine,"spindle",peerQ)(p))));
+      }
       read.setScene(faces);
       if (twinShow.path && rotary) {
         const segs = pathSegmentsAt(n).map(seg => ({...seg, points: seg.points.map(map)}));
@@ -1371,6 +1732,19 @@ function twinScene(host, part, cad, twin, inspector) {
     play.textContent = uiText("播放");
     playPass.textContent = uiText("播放此條");
   }
+  function crossedEvent(n){
+    if(!twinPauseOnHit || !events.length)return false;
+    const start=Number(slider.value);
+    if(n<=start)return false;
+    let lo=0,hi=events.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(events[mid].sample<=start)lo=mid+1;else hi=mid;
+    }
+    const hit=events[lo]?.sample<=n?events[lo]:null;
+    if(hit)inspect(hit);
+    return !!hit;
+  }
   function tick(now) {
     if (!playing || !slider.isConnected) return;
     const end = playingPassOnly ? passEnd : trace.length - 1;
@@ -1380,6 +1754,7 @@ function twinScene(host, part, cad, twin, inspector) {
       let n = Number(slider.value);
       if (!last) {
         clock = trace[n].elapsed_motion_s;
+        if (n === lastStep && n < end) clock += lastAlpha * (trace[n+1].elapsed_motion_s-clock);
         last = now;
       } else {
         clock += Math.min(0.1, (now - last) / 1000) * rate;
@@ -1391,7 +1766,8 @@ function twinScene(host, part, cad, twin, inspector) {
         const t0 = trace[n].elapsed_motion_s, t1 = trace[n + 1].elapsed_motion_s;
         if (t1 > t0) alpha = Math.max(0, Math.min(1, (clock - t0) / (t1 - t0)));
       }
-      if (n !== Number(slider.value) || alpha > 0) {
+      if(crossedEvent(n))return;
+      if (n !== lastStep || alpha > 0) {
         slider.value = n;
         paint(alpha);
       }
@@ -1400,13 +1776,14 @@ function twinScene(host, part, cad, twin, inspector) {
       return;
     }
     if (!last) {
-      stepFrac = Number(slider.value);
+      stepFrac = Number(slider.value) + (Number(slider.value) === lastStep ? lastAlpha : 0);
       last = now;
     } else {
       stepFrac = Math.min(end, stepFrac + Math.min(0.1, (now - last) / 1000) * 20 * rate);
       last = now;
     }
     const n = Math.floor(stepFrac);
+    if(crossedEvent(n))return;
     const alpha = n < end ? stepFrac - n : 0;
     slider.value = n;
     paint(alpha);
@@ -1421,6 +1798,12 @@ function twinScene(host, part, cad, twin, inspector) {
     play.textContent = uiText("暫停");
     frameRequest = requestAnimationFrame(tick);
   };
+  mountTwinWorkspace(host,side,view,modes,bar,readout,timeline,stepper,toggles);
+  const resolution=replayGrid(stock,voxels,part.machine.turn_blank,trace.length);
+  if(resolution){
+    resolution.limited=twin.precision?.target.limited;
+    view.before(precisionBar(resolution,twin.precision,applyPrecision,!!part.milling_stock));
+  }
   slider.oninput = () => { stop(); paint(0, true); };
   syncMode();
   paint(0, true);

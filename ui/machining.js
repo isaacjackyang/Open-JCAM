@@ -24,7 +24,9 @@ async function desktopCall(command, project, onProgress) {
   const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "Content-Type": "application/json"}, body: JSON.stringify({command, project})});
   if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
   const reader = res.body.getReader(), decoder = new TextDecoder();
-  let buffer = "", result = null;
+  // One result can span hundreds of chunks. Scan each character only once.
+  const fragments = [];
+  let result = null;
   const take = line => {
     if (!line.trim()) return;
     const msg = JSON.parse(line);
@@ -34,11 +36,18 @@ async function desktopCall(command, project, onProgress) {
   for (;;) {
     const {value, done} = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, {stream: true});
-    let cut;
-    while ((cut = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, cut)); buffer = buffer.slice(cut + 1); }
+    const chunk = decoder.decode(value, {stream: true});
+    let offset = 0, cut;
+    while ((cut = chunk.indexOf("\n", offset)) >= 0) {
+      fragments.push(chunk.slice(offset, cut));
+      take(fragments.join(""));
+      fragments.length = 0;
+      offset = cut + 1;
+    }
+    if (offset < chunk.length) fragments.push(chunk.slice(offset));
   }
-  take(buffer);
+  fragments.push(decoder.decode());
+  take(fragments.join(""));
   if (!result) throw Error(uiText("原生引擎沒有回應"));
   if (result.error) throw Error(result.error);
   return result.value;
@@ -49,6 +58,10 @@ function nativeCall(command, project, onProgress) {
   return withProgress(CALL_TITLES[command] ?? "計算中", onProgress, report => engineCall(command, project, report), command);
 }
 function engineCall(command, project, onProgress) {
+  if (project?.project && (command==="stock-history" || command==="replay-gcode" ||
+      (command==="replay-nc" && project.fine_preview))) {
+    project={...project,reuse_preview:true};
+  }
   // Adaptive roughing uses the native planner even for small, inline meshes.
   const input = project?.project ?? project;
   if (input?.method === "mesh_adaptive" || input?.operations?.some?.(op => op.job?.method === "mesh_adaptive")) {

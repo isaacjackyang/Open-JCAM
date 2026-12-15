@@ -20,6 +20,7 @@ type Result<T> = std::result::Result<T, String>;
 
 pub const COMMANDS: &[&str] = &[
     "plan",
+    "inspect-part",
     "simulate",
     "estimate-time",
     "post",

@@ -207,6 +207,7 @@ def replay_geometry(ctx, part, reports, trace, rotary, exact):
                 labels.append(
                     {
                         "operation": reports[n]["id"],
+                        "method": reports[n]["job"]["method"],
                         "tool": roles[n]["tool"],
                         "path": path,
                         "first_step": i,

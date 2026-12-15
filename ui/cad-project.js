@@ -371,7 +371,7 @@ function groupedMethodChoices(select, keys, current) {
 function cadWorkspace(host) {
   // Viewport commands sit on top of the viewport column; the page itself does not scroll.
   const toolbarMain=el("div",undefined,"row cad-actions");
-  const managed=!!partDraft.tool_library_name;
+  const managed=!!partDraft.tool_library_name || isLathe(partDraft.machine.model);
   const noModel=el("button",managed?"設定專案毛坯":"從虛擬毛坯開始");
   noModel.onclick=()=>{try{if(managed){switchProjectStage("setup");const stock=document.querySelector("#content .project-stock");if(stock){stock.open=true;stock.scrollIntoView();}}else newStockPart();}catch(e){note(e.message,true);}};
   const stl=el("label","STL 單位"),unit=el("select");choices(unit,{mm:"毫米",inch:"英吋"},cadStlUnit);unit.setAttribute("aria-label","STL 長度單位");unit.onchange=()=>{cadStlUnit=unit.value;};stl.append(unit);stl.className="stl-unit";
@@ -410,14 +410,15 @@ function cadWorkspace(host) {
   };
   drop.append(choose, el("span", "或拖入 .step、.igs、.stl（曲面）"), stl, file);
   const turning=isLathe(partDraft.machine.model);
-  if(!turning)projectButton(toolbarMain,"車床工作區",()=>newProjectDialog(toolbarMain,"xz"));
+  const combined=machineMode(partDraft.machine.model)==="combined";
+  if(combined && (treeItem || profileProject===partDraft))
+    projectButton(toolbarMain,"車銑工法",()=>{treeSelection=null;profileProject=null;render();});
   toolbarMain.append(noModel,drop);
   // Simulation keeps only the viewport tabs and its own commands; without a model, start from stock.
   noModel.hidden=!!cadModel;
   if(cadTwinMode&&!sceneMode)for(const b of toolbarMain.children)b.hidden=true;
   if(treeItem){toolpathEditor(stage,inspector,treeItem);if(projectGuide)inspector.append(projectGuide);return;}
   if(cadTwinMode){
-    inspector.append(el("h2","數位雙生模擬"),el("p","在左側特徵樹點選刀路可同時編輯參數；切回「模型與選取」可從模型幾何建立刀路。","editor-hint"));
     twinPanel(stage);stageTabs(stage);
     const next=el("div",undefined,"stage-next-row");inspector.append(next);
     projectButton(next,"毛坯去料與清角檢查",()=>switchProjectStage("stock"));
@@ -432,7 +433,8 @@ function cadWorkspace(host) {
       cadRevisionButton(inspector,cadModel,cadRevision);
       projectButton(inspector,"返回加工幾何",()=>{cadModel=partDraft.cad??null;cadRevision++;render();});
       cadPicker(stage,cadModel,"view",[],()=>{});
-    }else latheWorkspace(stage,inspector,cadModel);
+    }else if(combined && profileProject!==partDraft)millTurnWorkspace(stage,inspector,cadModel);
+    else latheWorkspace(stage,inspector,cadModel);
     return;
   }
   inspector.classList.add("orca-form");

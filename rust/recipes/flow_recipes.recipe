@@ -882,7 +882,7 @@ def prepare_part(ctx, part):
         elif voxel_rest and not native_rest:
             plan = rest_candidate(ctx, final)
         else:
-            plan = ctx.child_plan(final)
+            plan = ctx.child_plan(final, ctx.getv(tool, "handedness", "right"))
         if vee:
             for j in ctx.steps(len(plan["moves"])):
                 require(plan["moves"][j]["xyz"][2] >= -tool["flute_mm"]-1e-9, "V cutter depth exceeds flute length")
@@ -1518,14 +1518,17 @@ def check_twin_from(ctx, part, reports, trace, initial):
     close = []
     issues = []
     last = initial
-    for i in ctx.steps(len(trace)):
+    i = 0
+    while i < len(trace):
         rec = trace[i]
         q = rec["q"]
         arc_pad = ctx.getv(rec, "arc_tolerance_mm", 0)
         tcp_pad = ctx.getv(rec, "rtcp_tolerance_mm", 0)
         for k in ctx.steps(5):
             pad = max(arc_pad,tcp_pad) if k < 2 else tcp_pad if k == 2 else 0
-            inside = limits[k][0] + pad <= q[k] <= limits[k][1] - pad and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad)
+            # Opposed slide geometry uses its local C datum. Travel is shared.
+            commanded = ctx.getv(rec, "commanded_c", q[k]) if k == 4 else q[k]
+            inside = limits[k][0] + pad <= commanded <= limits[k][1] - pad and (pad == 0 or limits[k][0] + pad <= last[k] <= limits[k][1] - pad)
             if near >= 0 and not inside:
                 # Verification mode lists the move and the axis instead of stopping at the first.
                 issues.append({"op": rec["op"], "source": rec["source"], "sample": i, "axis": axis_names[k], "state": "overtravel"})
@@ -1610,7 +1613,14 @@ def check_twin_from(ctx, part, reports, trace, initial):
                         }
                     )
                     require(len(issues) <= 1000, "too many overlapping enclosures")
+        if rec["kind"] == "begin" and rear == None:
+            run = ctx.clear_linear_run(trace, i, machine, bodies, holder, shank, gaps)
+            if run != None:
+                i = run[0]
+                gaps = run[1]
+                q = trace[i]["q"]
         last = q
+        i = ctx.next_index(i)
     if near >= 0:
         clearance = []
         for j in ctx.steps(len(pairs)):
@@ -1955,10 +1965,13 @@ def part_blocks(ctx, part, reports, trace):
                     for h in ctx.steps(len(aux)):
                         rows.append(aux[h])
             else:
+                # A change of mounting side reverses the virtual work spindle.
+                # Synchronised moves retain the programmed thread direction.
+                reverse = p["hand"] == "left" if sync else lathe and ctx.getv(tool, "mount_side", "rear") == "front"
                 rows.append(
                     [
                         ["S", job["spindle_rpm"]],
-                        ["M", 4 if sync and p["hand"] == "left" else 3],
+                        ["M", 4 if reverse else 3],
                     ]
                 )
         else:
@@ -2286,6 +2299,7 @@ def rotary_nc_trace(ctx, part, trace, groups):
     arc_duration = 0
     result = []
     group_index = 0
+    plain_xyz = machine["model"] == "xyz" and profile == "cam_axes"
     # The setup of the record's operation, looked up once per operation: copying the whole
     # part for every NC block would make the readback quadratic on large programs.
     setup_op = None
@@ -2342,7 +2356,12 @@ def rotary_nc_trace(ctx, part, trace, groups):
         if group_index < len(groups) and groups[group_index]["trace_index"] == i:
             group = groups[group_index]
             group_index = group_index + 1
-            for j in ctx.steps(len(group["rows"])):
+            feed_block = ctx.xyz_feed(group,current_setup,q) if plain_xyz and not inverse_time and line == 0 else None
+            if feed_block != None:
+                q = feed_block[0]
+                duration = feed_block[1]
+                line = feed_block[2]
+            for j in ctx.steps(len(group["rows"]) if feed_block == None else 0):
                 row = group["rows"][j]
                 mitsubishi_enable = mitsubishi_tcp and row[0][0] == "G" and row[0][1] == 43.4
                 mitsubishi_cancel = mitsubishi_tcp and tcp and row[0][0] == "G" and row[0][1] == 49

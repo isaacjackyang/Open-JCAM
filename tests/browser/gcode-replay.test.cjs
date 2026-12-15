@@ -65,6 +65,10 @@ h.run(async ({ cleanup }) => {
   // A finding goes to its sample: the readout names the NC line.
   await spindle.click();
   await expect(page.locator('.twin-readout')).toContainText('NC 20');
+  await page.getByRole('button',{name:'主軸頭形狀',exact:true}).click();
+  await page.getByRole('dialog').getByLabel('啟用外形與干涉檢查').check();
+  await page.getByRole('button',{name:'套用主軸頭'}).click();
+  await expect(page.locator('.twin-readout')).toContainText('NC 20',{timeout:REPLAY});
   const replay = await page.evaluate(() => {
     const twin = twinCache.get(partDraft);
     return { foreign: twin.foreign, voxels: !!twin.voxels, ops: twin.plan.operations.map((o) => o.tool) };

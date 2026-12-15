@@ -98,6 +98,22 @@ pub(crate) fn validate_snapshot(part: &Value) -> Result<()> {
     Ok(())
 }
 
+// Apply a viewport override only to material replay. Planning, rest stock,
+// model comparison and posted motion keep the original project settings.
+pub(crate) fn preview_part<'a>(part: &'a Value, request: &Value) -> Result<std::borrow::Cow<'a, Value>> {
+    let Some(value) = request.get("preview_pitch_mm") else {
+        return Ok(std::borrow::Cow::Borrowed(part));
+    };
+    let pitch = value.as_f64().filter(|p| (0.001..=100.).contains(p))
+        .ok_or("invalid milling preview pitch")?;
+    if part.get("milling_stock").is_some() {
+        return Err("cannot resize imported voxel stock".into());
+    }
+    let mut display = part.clone();
+    display["inspection_stock"]["pitch_mm"] = json!(pitch);
+    Ok(std::borrow::Cow::Owned(display))
+}
+
 fn initial_snapshot(part: &Value, reference: &Value, divisions: f64) -> Result<Value> {
     if let Some(snapshot) = part.get("milling_stock") {
         return Ok(snapshot.clone());
@@ -158,27 +174,34 @@ fn initial_snapshot(part: &Value, reference: &Value, divisions: f64) -> Result<V
 pub(crate) fn inspection_replay(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
     // Keep the finer preview grid independent of in-process rest planning.
     if part["milling_stock"].is_null() && part["inspection_stock"]["pitch_mm"].is_null() {
-        for divisions in [128., 80., 48.] {
-            match sweep(part, operations, trace, false, false, divisions) {
-                Err(error) if error.ends_with("budget; increase the pitch") => continue,
+        // Bound the finest grid by the actual blank volume. Avoid always
+        // dropping a nearly cubic stock from 128 divisions down to 80.
+        let mut ceiling = 256.;
+        for divisions in [256., 224., 192., 160., 144., 128., 112., 96., 80., 64., 48.] {
+            if divisions > ceiling { continue; }
+            match sweep(part, operations, trace, false, false, divisions, true) {
+                Err(error) if error.ends_with("budget; increase the pitch") => {
+                    if !error.contains("grid budget") { ceiling = divisions * 0.65; }
+                    continue;
+                }
                 result => return result,
             }
         }
     }
-    replay(part, operations, trace, false)
+    sweep(part, operations, trace, false, false, 32., true)
 }
 
 pub(crate) fn replay(part: &Value, operations: &Value, trace: &Value, conservative: bool) -> Result<Value> {
-    sweep(part, operations, trace, conservative, false, 32.)
+    sweep(part, operations, trace, conservative, false, 32., false)
 }
 
 /// The replay of an interpreted program: rapids sweep the stock too, and the samples where a
 /// rapid removed material are listed under `rapid_samples`.
 pub(crate) fn replay_all(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
-    sweep(part, operations, trace, false, true, 32.)
+    sweep(part, operations, trace, false, true, 32., false)
 }
 
-fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, rapids: bool, divisions: f64) -> Result<Value> {
+fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, rapids: bool, divisions: f64, preview: bool) -> Result<Value> {
     let setups: BTreeMap<_, _> = part["setups"]
         .as_array()
         .unwrap()
@@ -272,9 +295,18 @@ fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, ra
             + flute
             + radius;
         let turn = (delta[3].abs() + delta[4].abs()).to_radians();
-        let count = ((norm([delta[0], delta[1], delta[2]]) + turn * arm) / step_size)
-            .ceil()
-            .max(1.) as usize;
+        // With a fixed axis a level pass sweeps a capsule at each cutter
+        // height. A plunge sweeps a single axial interval. Intersect both
+        // directly instead of repeatedly stamping disks along the segment.
+        let travel = [delta[0], delta[1], delta[2]];
+        let straight = preview && turn == 0.
+            && (delta[2] == 0. || (delta[0] == 0. && delta[1] == 0.));
+        let length2 = dot(travel,travel);
+        let count = if straight {
+            1
+        } else {
+            ((norm(travel) + turn * arm) / step_size).ceil().max(1.) as usize
+        };
         samples = samples.saturating_add(count.saturating_add(1));
         if samples > 150_000 {
             return Err(
@@ -282,7 +314,7 @@ fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, ra
             );
         }
         let mut gone = Vec::new();
-        for j in 0..=count {
+        for j in 0..=if straight {0} else {count} {
             let mut q: [f64; 5] =
                 std::array::from_fn(|k| a[k] + delta[k] * j as f64 / count as f64);
             if mode == "xyz" {
@@ -294,14 +326,19 @@ fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, ra
             let (position, axis) = forward(q, pivot);
             let tip = convert(transform, sub(position, *origin), false);
             let axis = convert(transform, axis, true);
+            let sweep = if straight {
+                let mut last=q;
+                last[..3].copy_from_slice(&b[..3]);
+                convert(transform,sub(forward(last,pivot).0,position),true)
+            } else {[0.;3]};
             let end: Point = std::array::from_fn(|k| tip[k] + axis[k] * flute);
             let limits: [(usize, usize); 3] = std::array::from_fn(|k| {
                 let margin = radius * (1. - axis[k] * axis[k]).max(0.).sqrt() + 1e-8;
                 (
-                    ((tip[k].min(end[k]) - margin - lo[k]) / pitch[k])
+                    ((tip[k].min(end[k]) + sweep[k].min(0.) - margin - lo[k]) / pitch[k])
                         .floor()
                         .max(0.) as usize,
-                    ((tip[k].max(end[k]) + margin - lo[k]) / pitch[k])
+                    ((tip[k].max(end[k]) + sweep[k].max(0.) + margin - lo[k]) / pitch[k])
                         .ceil()
                         .max(0.)
                         .min(size[k] as f64) as usize,
@@ -327,11 +364,18 @@ fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, ra
                             continue;
                         }
                         let dx = centers[0][x] - tip[0];
-                        let h = dot([dx, dy, dz], axis);
-                        if h < -1e-9 || h > flute + 1e-9 {
+                        let offset = [dx,dy,dz];
+                        let height = dot(offset, axis);
+                        let along = if straight { delta[2] } else { 0. };
+                        if height - along.min(0.) < -1e-9 || height - along.max(0.) > flute + 1e-9 {
                             continue;
                         }
-                        let radial = (dx * dx + dy * dy + dz * dz - h * h).max(0.);
+                        let h = if straight { (height - along.min(0.)).min(flute) } else { height };
+                        let nearest = if straight && along == 0. && length2 > 0. {
+                            let t = (dot(offset,sweep) / length2).clamp(0.,1.);
+                            std::array::from_fn(|k|offset[k]-sweep[k]*t)
+                        } else {offset};
+                        let radial = (dot(nearest,nearest) - height * height).max(0.);
                         let cap = if role == "ball" {
                             (radius - h).max(0.)
                         } else {

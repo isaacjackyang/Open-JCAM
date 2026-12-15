@@ -43,7 +43,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "stock_history",
-        "Return reversible stock events.",
+        "Return reversible XYZ stock events. Optional playback uses the workbench sampling path. preview_pitch_mm changes only the display grid.",
         Some("project"),
     ),
     (
@@ -73,7 +73,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "part_schema",
-        "Get the ordered part and machine profile contract.",
+        "Get the ordered part and machine profile contract including dual channels, spindle geometry and mill-turn tool mounting.",
         None,
     ),
     (
@@ -109,7 +109,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "replay_rotary_nc",
-        "Return verified NC motion, source lines, time, and supported milling or XYZC sample stock history.",
+        "Verify and replay NC including virtual dual-channel programs. For stock playback set preview_grid [radial, axial] on chuck parts or preview_pitch_mm on milling parts. Check simulation and readback before using results.",
         Some("project"),
     ),
     (
@@ -139,13 +139,18 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     ("project_schema", "Get XYZ machining project schema.", None),
     (
+        "inspect_part",
+        "Plan a kind=part project and run the full interference simulation together. Returns operation IDs, tools, methods, trace count, safety issues, coverage and any dual-channel schedule. Set include_trace for the complete plan. Use simulate for standalone lathe jobs.",
+        Some("project"),
+    ),
+    (
         "plan_toolpath",
         "Compute feature, centerline or mesh tool locations, joint angles and synchronized phases.",
         Some("project"),
     ),
     (
         "simulate",
-        "Measure removed volume in a sampled heightfield.",
+        "Simulate material removal and applicable interference checks. Standalone lathe jobs accept preview_pitch_mm for section resolution. For kind=part use inspect_part to include the plan.",
         Some("project"),
     ),
     (
@@ -301,13 +306,45 @@ fn exchange_topology(name: &str, args: &Value) -> Result<Value, String> {
     Ok(report)
 }
 
+fn inspect_part(args: &Value) -> Result<Value, String> {
+    let full = args.get("include_trace").map(|v| v.as_bool().ok_or("include_trace must be a boolean"))
+        .transpose()?.unwrap_or(false);
+    let project = &args["project"];
+    if project["kind"] != "part" {
+        return Err("inspect_part requires kind=part".into());
+    }
+    let mut report = axiscam::run("inspect-part", project)?;
+    if !full {
+        // Keep every issue, clearance and schedule. Omit the large per-operation
+        // paths, sampled grids and motion rows from the default chat response.
+        let plan = &mut report["plan"];
+        let count = plan["trace"].as_array().ok_or("missing trace")?.len();
+        plan.as_object_mut().unwrap().remove("trace");
+        plan["trace_count"] = json!(count);
+        for op in plan["operations"].as_array_mut().ok_or("missing operations")? {
+            *op = json!({"id":op["id"], "setup":op["setup"], "tool":op["tool"], "method":op["job"]["method"]});
+        }
+    }
+    Ok(report)
+}
+
 fn call(name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "store_asset" => asset_store::store_encoded(args["data_base64"].as_str().ok_or("missing asset base64")?),
         "get_asset" => asset_store::get_asset(args),
         "machining_materials" => axiscam::run("materials", &Value::Null),
         "recommend_cutting_data" => axiscam::run("cutting-data", &args["project"]),
-        "stock_history" => axiscam::run("stock-history", &args["project"]),
+        "inspect_part" => inspect_part(args),
+        "stock_history" => {
+            let mut request = json!({"project":args["project"]});
+            if let Some(value) = args.get("playback") {
+                request["playback"] = json!(value.as_bool().ok_or("playback must be a boolean")?);
+            }
+            if let Some(pitch) = args.get("preview_pitch_mm") {
+                request["preview_pitch_mm"] = pitch.clone();
+            }
+            axiscam::run("stock-history", &request)
+        }
         "estimate_machining_time" => axiscam::run("estimate-time", &args["project"]),
         "exact_stock" => crate::step::exact_stock(args),
         "import_iges" | "import_step" => exchange_topology(name, args),
@@ -393,8 +430,32 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 "simulate_nc_stock" => "simulate-nc",
                 _ => "replay-nc",
             };
-            let request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
+            let mut request = json!({"project":args["project"],"nc":asset_store::nc_text(args)?});
+            let preview = name == "replay_rotary_nc"
+                && (args.get("preview_grid").is_some() || args.get("preview_pitch_mm").is_some());
+            if preview {
+                let project = &args["project"];
+                if project["kind"] != "part" {
+                    return Err("stock replay settings require kind=part".into());
+                }
+                let chuck = !project["machine"]["turn_blank"].is_null();
+                let (key, other) = if chuck { ("preview_grid", "preview_pitch_mm") }
+                    else { ("preview_pitch_mm", "preview_grid") };
+                if args.get(other).is_some() {
+                    return Err(format!("use only {key} for this stock"));
+                }
+                request["fine_preview"] = json!(true);
+                request[key] = args[key].clone();
+            }
             let mut report = axiscam::run(command, &request)?;
+            if preview {
+                for key in ["chuck_replay_error", "milling_replay_error"] {
+                    if let Some(error) = report[key].as_str() { return Err(error.into()); }
+                }
+                if report.get("chuck_replay").is_none() && report.get("milling_replay").is_none() {
+                    return Err("project has no rotary or voxel stock, use stock_history for XYZ".into());
+                }
+            }
             if args["project"]["kind"] == "lathe" {
                 // The lathe readback carries its own replayed simulation.
                 return Ok(report);
@@ -486,6 +547,12 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             crate::commission::commission(&args["record"], save)
         }
         "simulate" => {
+            if let Some(pitch) = args.get("preview_pitch_mm") {
+                if args["project"]["kind"] != "lathe" {
+                    return Err("simulate preview_pitch_mm requires kind=lathe".into());
+                }
+                return axiscam::run("simulate", &json!({"project":args["project"],"preview_pitch_mm":pitch}));
+            }
             let mut v = axiscam::run("simulate", &args["project"])?;
             if args["project"]["kind"] == "part" || args["project"]["kind"] == "lathe" {
                 return Ok(v);
@@ -555,7 +622,30 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                         "type":"object","properties":{"project":{"type":"object"},"store_nc":{"type":"boolean","default":false}},
                         "required":["project"],"additionalProperties":false,
                     }),
-                    "verify_nc" | "simulate_nc_stock" | "replay_rotary_nc" => json!({
+                    "inspect_part" => json!({
+                        "type":"object","properties":{"project":{"type":"object"},"include_trace":{"type":"boolean","default":false}},
+                        "required":["project"],"additionalProperties":false,
+                    }),
+                    "stock_history" => json!({
+                        "type":"object","properties":{"project":{"type":"object"},"playback":{"type":"boolean","default":false},
+                            "preview_pitch_mm":{"type":"number","minimum":0.001,"maximum":100}},
+                        "required":["project"],"additionalProperties":false,
+                    }),
+                    "simulate" => json!({
+                        "type":"object","properties":{"project":{"type":"object"},
+                            "preview_pitch_mm":{"type":"number","minimum":0.0005,"maximum":1}},
+                        "required":["project"],"additionalProperties":false,
+                    }),
+                    "replay_rotary_nc" => json!({
+                        "type":"object","properties":{
+                            "project":{"type":"object"},"nc":{"type":["string","null"]},
+                            "nc_asset_sha256":{"type":["string","null"]},
+                            "preview_grid":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":2,"maximum":256},
+                                "description":"[radial, axial] bins with 4 * radial^2 * axial <= 1500000"},
+                            "preview_pitch_mm":{"type":"number","minimum":0.001,"maximum":100}
+                        },"required":["project"],"additionalProperties":false,
+                    }),
+                    "verify_nc" | "simulate_nc_stock" => json!({
                         "type":"object","properties":{
                             "project":{"type":"object"},"nc":{"type":["string","null"]},
                             "nc_asset_sha256":{"type":["string","null"]},

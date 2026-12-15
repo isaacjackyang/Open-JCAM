@@ -17,22 +17,76 @@ pub fn cutting_report(part: &Value) -> Result<Value> {
     validate_inputs(part)?;
     call("part_cutting", [part.clone()])
 }
+#[path = "dual_channel.rs"]
+mod dual;
+
 pub fn plan(part: &Value) -> Result<Value> {
+    if part.get("dual_channels").is_some() {
+        return Ok(dual::run(part, None, dual::Request::Plan)?["plan"].take());
+    }
     validate_inputs(part)?;
     crate::milling_stock::validate_snapshot(part)?;
     let reports = call("prepare_part", [part.clone()])?;
     plan_trace(part, reports)
 }
 
+// The common XYZ branch of build_trace. Borrow the moves in place and
+// preserve their source indices and decimal values. Specialty kinematics,
+// malformed records and workload limits stay with the recipe.
+fn xyz_trace(part: &Value, reports: &Value) -> Option<Value> {
+    if part["machine"]["model"] != "xyz" { return None; }
+    let park = &part["machine"]["park"];
+    let reports = reports.as_array()?;
+    let mut count = 0;
+    for report in reports {
+        let plan = &report["plan"];
+        if plan["coordinates"] != "XYZ" || plan.get("indexed_ac").is_some()
+            || report["job"]["method"] == "turn_thread" { return None; }
+        count += 4 + plan["moves"].as_array()?.len();
+    }
+    if !(512..=4_000_000).contains(&count) { return None; }
+    methods::report_progress("trace", 0., 1.);
+    let mut rows = Vec::with_capacity(count);
+    for r in reports {
+        let setup = part["setups"].as_array()?.iter().find(|s| s["id"] == r["setup"])?;
+        let axis = if setup["escape"] == "X" { 0 } else { 2 };
+        let origin = &setup["origin_mm"];
+        let moves = r["plan"]["moves"].as_array()?;
+        let link = |kind: &str, q: &Value|
+            json!({"op":r["id"],"tool":r["tool"],"kind":kind,"q":q,"source":-1.0});
+        rows.push(link("begin", park));
+        let mut escape = park.clone();
+        for (j, m) in moves.iter().enumerate() {
+            if m.get("ac_deg").is_some() { return None; }
+            let mut q = [0.; 3];
+            for k in 0..3 {
+                q[k] = m["xyz"][k].as_f64()? + origin[k].as_f64()?;
+                if !q[k].is_finite() { return None; }
+            }
+            let pos = json!([q[0],q[1],q[2],0,0]);
+            if j == 0 || j+1 == moves.len() {
+                escape = pos.clone();
+                escape[axis] = park[axis].clone();
+                if j == 0 { rows.push(link("approach",&escape)); }
+            }
+            let mut row = json!({"op":r["id"],"tool":r["tool"],"kind":m.get("kind")?,"source":j,
+                "feed_mm_min":m.get("feed_mm_min").unwrap_or(&json!(0)),
+                "arc_tolerance_mm":m.get("arc_tolerance_mm").unwrap_or(&json!(0))});
+            row["q"] = pos;
+            rows.push(row);
+        }
+        rows.push(link("escape",&escape));
+        rows.push(link("park",park));
+    }
+    methods::report_progress("trace", 1., 1.);
+    Some(Value::Array(rows))
+}
+
 fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
-    let mut trace = call(
-        "build_trace",
-        [
-            reports.clone(),
-            part["setups"].clone(),
-            part["machine"].clone(),
-        ],
-    )?;
+    let mut trace = match xyz_trace(part, &reports) {
+        Some(trace) => trace,
+        None => call("build_trace", [reports.clone(), part["setups"].clone(), part["machine"].clone()])?,
+    };
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         let mut routed = call("route_fixture_chain", [part.clone(), reports, trace])?;
         reports = routed["operations"].take();
@@ -42,9 +96,15 @@ fn plan_trace(part: &Value, mut reports: Value) -> Result<Value> {
     if matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc")) {
         call("check_lathe_axes", [part["machine"].clone(), trace.clone()])?;
     }
-    Ok(json!({"operations":reports,"trace":trace,"verification":"part_operation_chain"}))
+    let mut plan = json!({"verification":"part_operation_chain"});
+    plan["operations"] = reports;
+    plan["trace"] = trace;
+    Ok(plan)
 }
 pub fn estimate_time(part: &Value) -> Result<Value> {
+    if part.get("dual_channels").is_some() {
+        return Ok(dual::run(part, None, dual::Request::Plan)?["plan"]["schedule"].take());
+    }
     let p = methods::progress_span(0.0, 0.85, || plan(part))?;
     let groups = call(
         "part_blocks",
@@ -55,25 +115,55 @@ pub fn estimate_time(part: &Value) -> Result<Value> {
 fn twin(part: &Value, p: &Value) -> Result<Value> {
     methods::report_progress("audit", 0., 1.);
     let mut report = call(
-        "check_twin",
-        [part.clone(), p["operations"].clone(), p["trace"].clone()],
+        "check_twin_from",
+        [part.clone(), p["operations"].clone(), p["trace"].clone(), part["machine"]["park"].clone()],
     )?;
-    if let Some(stock) =
-        crate::live_stock::simulate(part, &p["operations"], &mut report["turning"])?
-    {
-        report["chuck_stock"] = stock;
+    if p["opposed_slides"] != true {
+        if let Some(stock) =
+            crate::live_stock::simulate(part, &p["operations"], &mut report["turning"])?
+        {
+            report["chuck_stock"] = stock;
+        }
     }
     report["issues"]
         .as_array_mut()
         .unwrap()
         .extend(crate::access::check(part, &p["operations"], &p["trace"])?);
+    crate::spindle::audit(part, &p["operations"], &p["trace"], &mut report)?;
     methods::report_progress("audit", 1., 1.);
     Ok(report)
 }
 pub fn simulate(part: &Value) -> Result<Value> {
+    if part.get("dual_channels").is_some() {
+        return Ok(dual::run(part, None, dual::Request::Inspect)?["simulation"].take());
+    }
     let plan = methods::progress_span(0.0, 0.5, || motion_plan(part))?;
+    simulate_plan(part, &plan)
+}
+
+// Return the original planned coordinates for the editor. The enclosure
+// still uses the controller's read-back coordinates when required.
+pub fn inspect(part: &Value) -> Result<Value> {
+    if part.get("dual_channels").is_some() {
+        return dual::run(part, None, dual::Request::Inspect);
+    }
+    let mut plan = methods::progress_span(0.0, 0.5, || plan(part))?;
+    let original = if controller_tcp(part) || lathe(part) {
+        let (_, trace) = read_motion(part, &plan, None, true)?;
+        Some(std::mem::replace(&mut plan["trace"], trace))
+    } else {
+        None
+    };
+    let mut result = json!({});
+    result["simulation"] = simulate_plan(part, &plan)?;
+    if let Some(trace) = original { plan["trace"] = trace; }
+    result["plan"] = plan;
+    Ok(result)
+}
+
+fn simulate_plan(part: &Value, plan: &Value) -> Result<Value> {
     #[allow(unused_mut)]
-    let mut report = methods::progress_span(0.5, 0.65, || twin(part, &plan))?;
+    let mut report = methods::progress_span(0.5, 0.65, || twin(part, plan))?;
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(stock) = methods::progress_span(0.65, 1.0, || crate::zmap::verify(part, &plan["operations"], &plan["trace"]))? {
         report["mesh_stock"] = stock;
@@ -85,6 +175,7 @@ fn controller_tcp(part: &Value) -> bool {
 }
 pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
     let mut planned = plan(part)?;
+    if part.get("dual_channels").is_some() { return Ok(planned); }
     if controller_tcp(part) || lathe(part) {
         let (_, trace) = read_motion(part, &planned, None, true)?;
         planned["trace"] = trace;
@@ -103,7 +194,7 @@ fn checked_program(part: &Value) -> Result<Program> {
     let nc = methods::progress_span(0.8, 0.95, || -> Result<Program> {
         program(call("part_blocks", [part.clone(), p["operations"].clone(), p["trace"].clone()])?, &part["machine"]["macros"])
     })?;
-    if tcp {
+    if tcp || crate::spindle::configured(part) {
         let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
         p["trace"] = trace;
         check_enclosure(part, &p)?;
@@ -138,7 +229,7 @@ fn is_siemens_transformation_word(word: &str) -> bool {
     matches!(word, "TRAORI" | "TRAFOOF" | "ORIWKS" | "ORIAXESFR" | "DIAMOF")
 }
 
-fn program(groups: Value, macros: &Value) -> Result<Program> {
+fn program(mut groups: Value, macros: &Value) -> Result<Program> {
     let mut p = Program {
         lines: vec![],
         words: vec![],
@@ -148,9 +239,9 @@ fn program(groups: Value, macros: &Value) -> Result<Program> {
         macros: macros.as_array().cloned().unwrap_or_default(),
     };
     let mut serial = 100;
-    for g in groups.as_array().unwrap() {
+    for g in groups.as_array_mut().unwrap() {
         let first = p.lines.len() + 1;
-        for row in g["rows"].as_array().unwrap() {
+        for row in g["rows"].as_array_mut().unwrap() {
             if row[0][0] == "percent" {
                 p.lines.push("%".into());
                 p.is_word.push(false);
@@ -159,7 +250,7 @@ fn program(groups: Value, macros: &Value) -> Result<Program> {
                     "O{:04}",
                     row[0][1].as_f64().ok_or("invalid program number")? as u32
                 ));
-                p.words.push(row.clone());
+                p.words.push(row.take());
                 p.is_word.push(true);
             } else if row[0][0] == "guard" {
                 p.lines.extend([
@@ -197,7 +288,7 @@ fn program(groups: Value, macros: &Value) -> Result<Program> {
                     })
                 }
                 p.lines.push(tokens.join(" "));
-                p.words.push(row.clone());
+                p.words.push(row.take());
                 p.is_word.push(true);
             }
         }
@@ -362,12 +453,7 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
     if lines.len() != p.lines.len() {
         return Err("part NC length mismatch".into());
     }
-    let positions: Vec<_> = nc
-        .lines()
-        .enumerate()
-        .filter(|(_, s)| !s.trim().is_empty())
-        .map(|(i, _)| i + 1)
-        .collect();
+    let positions = numbered;
     let mut mapping = p.mapping.clone();
     for row in &mut mapping {
         for key in ["first_line", "last_line"] {
@@ -424,25 +510,33 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
             ));
         }
     }
-    if let (Some(out), Some(decoded)) = (rotary_groups, decoded) {
+    if let (Some(out), Some(mut decoded)) = (rotary_groups, decoded) {
         for (group, trace_index) in p.mapping.iter().zip(&p.trace_indices) {
             if let Some(trace_index) = trace_index {
                 let start = group["first_line"].as_u64().unwrap() as usize - 1;
                 let end = group["last_line"].as_u64().unwrap() as usize;
-                let rows: Vec<_> = (start..end).filter(|&i| !decoded[i].is_empty()).collect();
-                out.push(json!({
-                    "trace_index": trace_index,
-                    "rows": rows.iter().map(|&i| &decoded[i]).collect::<Vec<_>>(),
-                    "line_numbers": rows.iter().map(|&i| positions[i]).collect::<Vec<_>>(),
-                }));
+                // Post groups own non-overlapping intervals of decoded lines.
+                let mut rows = Vec::with_capacity(end-start);
+                let mut numbers = Vec::with_capacity(end-start);
+                for i in start..end {
+                    if !decoded[i].is_empty() {
+                        rows.push(Value::Array(std::mem::take(&mut decoded[i])));
+                        numbers.push(Value::from(positions[i]));
+                    }
+                }
+                let mut group = json!({"trace_index":trace_index});
+                group["rows"] = Value::Array(rows);
+                group["line_numbers"] = Value::Array(numbers);
+                out.push(group);
             }
         }
     }
-    Ok(
-        json!({"verification":"part_machine_word_readback","lines":nc.lines().count(),"source_map":mapping}),
-    )
+    let mut result = json!({"verification":"part_machine_word_readback","lines":nc.lines().count()});
+    result["source_map"] = Value::Array(mapping);
+    Ok(result)
 }
 pub fn post(part: &Value) -> Result<Value> {
+    if part.get("dual_channels").is_some() {return dual::run(part,None,dual::Request::Post);}
     let p = checked_program(part)?;
     let nc = p.lines.join("\n") + "\n";
     let dialect = &part["operations"][0]["job"]["post"];
@@ -451,10 +545,14 @@ pub fn post(part: &Value) -> Result<Value> {
     if controller_tcp(part) && p.enables_rtcp() {
         read["tcp"] = part["machine"]["tcp"].clone();
     }
-    Ok(json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],
-              "verification":"virtual_part_program","readback":read,"nc":nc}))
+    let mut output = json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],
+              "verification":"virtual_part_program"});
+    output["readback"] = read;
+    output["nc"] = Value::String(nc);
+    Ok(output)
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
+    if part.get("dual_channels").is_some() {return Ok(dual::run(part,Some(nc),dual::Request::Verify)?["readback"].take());}
     if controller_tcp(part) || lathe(part) {
         let mut planned = methods::progress_span(0.0, 0.6, || plan(part))?;
         let (verification, trace) = methods::progress_span(0.6, 0.8, || read_motion(part, &planned, Some(nc), true))?;
@@ -482,7 +580,7 @@ fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>
     };
     let mut groups = Vec::new();
     let mut verification = readback(p, nc, Some(&mut groups))?;
-    let trace = call("rotary_nc_trace", [part.clone(), plan["trace"].clone(), json!(groups)])?;
+    let trace = call("rotary_nc_trace", [part.clone(), plan["trace"].clone(), Value::Array(groups)])?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         call("verify_rotary_fixture_nc", [part.clone(), plan["operations"].clone(), trace.clone()])?;
     }
@@ -505,10 +603,27 @@ pub(crate) fn milling_stock_before(part: &Value, reports: Value, conservative: b
 }
 
 pub fn replay_nc(part: &Value, nc: Option<&str>) -> Result<Value> {
-    replay_resolution(part, nc, false)
+    replay_resolution(part, nc, None)
 }
 
-pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -> Result<Value> {
+pub(crate) fn replay_resolution(
+    part: &Value, nc: Option<&str>, request: Option<&Value>,
+) -> Result<Value> {
+    let preview = request.is_some();
+    let grid = request.and_then(|r| r.get("preview_grid"))
+        .map(|v| serde_json::from_value::<[usize; 2]>(v.clone()).map_err(|_| "invalid preview grid"))
+        .transpose()?;
+    if part.get("dual_channels").is_some() {
+        if let Some(input)=request { return dual::preview(part,nc,input,grid); }
+        return dual::run(part,nc,dual::Request::Replay);
+    }
+    let mut result = crate::preview_cache::prepared("replay", request, ||
+        checked_replay(part, nc, preview))?;
+    attach_playback(part, request, grid, &mut result)?;
+    Ok(result)
+}
+
+fn checked_replay(part: &Value, nc: Option<&str>, preview: bool) -> Result<Value> {
     let mut plan = methods::progress_span(0.0, 0.4, || plan(part))?;
     let posts: &[&str] = match part["machine"]["model"].as_str() {
         Some("xyz") => &["linuxcnc", "fanuc", "mitsubishi", "siemens", "grbl"],
@@ -521,7 +636,13 @@ pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
     let (simulation, verification) = methods::progress_span(0.4, 0.6, || -> Result<(Value, Value)> {
-        Ok(if controller_tcp(part) || lathe(part) {
+        Ok(if preview && nc.is_none() && crate::spindle::configured(part) {
+            // Allow inspecting a contact on the actual NC trace in the workbench.
+            // Export and verification still require a clear enclosure.
+            let (verification, trace) = read_motion(part, &plan, None, true)?;
+            plan["trace"] = trace;
+            (twin(part, &plan)?, verification)
+        } else if controller_tcp(part) || lathe(part) || crate::spindle::configured(part) {
             let (verification, trace) = read_motion(part, &plan, nc, true)?;
             plan["trace"] = trace;
             (check_enclosure(part, &plan)?, verification)
@@ -541,10 +662,20 @@ pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -
     }
     let duration = plan["trace"].as_array().and_then(|rows| rows.last())
         .ok_or("empty rotary NC trace")?["elapsed_motion_s"].clone();
-    let mut result = json!({"plan":plan,"simulation":simulation,"readback":verification,"elapsed_motion_s":duration});
+    let mut result = json!({"elapsed_motion_s":duration});
+    result["plan"] = plan;
+    result["simulation"] = simulation;
+    result["readback"] = verification;
+    Ok(result)
+}
+
+fn attach_playback(part: &Value, request: Option<&Value>, grid: Option<[usize; 2]>, result: &mut Value) -> Result<()> {
+    let preview = request.is_some();
     if lathe(part) && !part["machine"]["turn_blank"].is_null() {
         methods::report_progress("chuck-stock", 0., 1.);
-        let replay = methods::progress_span(0.8, 1.0, || crate::live_stock::replay(part, &result["plan"]["operations"], &result["plan"]["trace"]));
+        let replay = methods::progress_span(0.8, 1.0, || crate::live_stock::preview(part, preview, grid, |p| {
+            crate::live_stock::replay(p, &result["plan"]["operations"], &result["plan"]["trace"])
+        }));
         match replay {
             Ok(Some(stock)) => result["chuck_replay"] = stock,
             Ok(None) => (),
@@ -559,8 +690,9 @@ pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -
         methods::report_progress("milling-stock", 0., 1.);
         let replay = methods::progress_span(0.8, 1.0, || {
             let p = &result["plan"];
-            if preview {
-                crate::milling_stock::inspection_replay(part, &p["operations"], &p["trace"])
+            if let Some(request) = request {
+                let display = crate::milling_stock::preview_part(part, request)?;
+                crate::milling_stock::inspection_replay(&display, &p["operations"], &p["trace"])
             } else {
                 crate::milling_stock::replay(part, &p["operations"], &p["trace"], false)
             }
@@ -571,7 +703,7 @@ pub(crate) fn replay_resolution(part: &Value, nc: Option<&str>, preview: bool) -
         }
         methods::report_progress("milling-stock", 1., 1.);
     }
-    Ok(result)
+    Ok(())
 }
 pub fn calibrate(data: &Value) -> Result<Value> {
     validate(

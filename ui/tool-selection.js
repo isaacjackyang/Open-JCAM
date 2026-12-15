@@ -134,6 +134,8 @@ function resolveToolChoice(part,job,state) {
 }
 function assignToolChoice(part,op,state) {
   const tool=resolveToolChoice(part,op.job,state);
+  const direction=state.orientations?.[tool.slot+":"+tool.role];
+  if (direction && isLathe(part.machine.model)) Object.assign(tool,direction);
   if (!part.tools.includes(tool)) part.tools.push(tool);
   op.tool=tool.id;
   if (state.mode==="manual") op.manual_tool=true;
@@ -176,6 +178,15 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
   const number=column("刀號",slot,"刀號");
   const dimensions=el("div",undefined,"grid"), sketch=el("div");
   fields.after(dimensions,sketch);
+  const mounting=el("div",undefined,"grid");
+  let orientation, directionKey;
+  if(isLathe(part.machine.model)){
+    fields.after(mounting);
+    orientation=orientationFields(mounting,value=>{
+      (state.orientations??={})[directionKey]=value;
+      sync();
+    });
+  }
   const extra={};
   for(const [name,title] of Object.entries({corner_radius_mm:"刀尖圓角 R (mm)",neck_diameter_mm:"刀頸直徑 (mm)",head_thickness_mm:"刀頭軸向厚度 (mm)",v_angle_deg:"刀具夾角 (°)",tip_radius_mm:"刀尖 R (mm，0 為尖端)"})){
     const label=el("label",title), input=el("input");
@@ -222,6 +233,11 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
     if(slot.value!==String(n))slot.value=n;
     sizes.value=String(d);
     const active=auto?selected?.role:state.role;
+    if(orientation){
+      directionKey=Number(n)+":"+active;
+      mounting.hidden=!["turn","live_axial","live_radial"].includes(active);
+      orientation.show(state.orientations?.[directionKey] ?? (auto?selected:occupiedTool(part,+n)));
+    }
     const values={};
     for(const [name,input] of Object.entries(extra)){
       const fallbackAngle=name==="v_angle_deg" && active!=="v" && CAM_METHODS.v_methods.includes(job.method);

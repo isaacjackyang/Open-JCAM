@@ -195,10 +195,57 @@ fn many_drills(count: usize, prefix: &str) -> Value {
 }
 
 #[test]
+fn mcp_inspection_keeps_full_checks_and_dual_schedule() {
+    let data = Temp::new();
+    let mut s = Mcp::start(data.path());
+    let caps = s.ok("list_capabilities", json!({}));
+    assert_eq!(caps["workbench"]["part_inspection"], "inspect_part");
+    let part = fixture("xyzc-dual-turn-mill.part.json");
+    let full = ok("inspect-part", &part);
+    let compact = s.ok("inspect_part", json!({"project":part}));
+    assert_eq!(compact["simulation"], full["simulation"]);
+    assert_eq!(compact["plan"]["schedule"], full["plan"]["schedule"]);
+    assert_eq!(compact["plan"]["operations"][0]["method"], "turn_od");
+    assert!(compact["plan"].get("trace").is_none());
+    assert_eq!(compact["plan"]["trace_count"], full["plan"]["trace"].as_array().unwrap().len());
+    assert_eq!(s.ok("inspect_part", json!({"project":part,"include_trace":true})), full);
+    let job = s.ok("start_job", json!({"request_id":"check-dual","command":"inspect-part","project":part}));
+    assert_eq!(s.wait_job(job, 30)["result"], full);
+    let collision = fixture("sleeve-collision.part.json");
+    let report = s.ok("inspect_part", json!({"project":collision}));
+    assert!(!report["simulation"]["issues"].as_array().unwrap().is_empty());
+    assert!(s.call("postprocess", json!({"project":collision})).is_err());
+    assert!(s.call("inspect_part", json!({"project":part,"include_trace":1})).is_err());
+}
+
+#[test]
+fn mcp_preview_settings_are_checked_for_each_machine() {
+    let data = Temp::new();
+    let mut s = Mcp::start(data.path());
+    let mut arc = fixture("arc.part.json");
+    arc["inspection_stock"] = json!({"min_mm":[-10,-10,-4],"max_mm":[10,10,0],"pitch_mm":2});
+    let grid = s.ok("stock_history", json!({"project":arc,"preview_pitch_mm":0.5,"playback":true}));
+    assert_eq!(grid["cell_mm"], json!([0.5,0.5]));
+    assert!(s.call("stock_history", json!({"project":arc,"preview_pitch_mm":0})).is_err());
+    let lathe = fixture("lathe-shaft.lathe.json");
+    let section = s.ok("simulate", json!({"project":lathe,"preview_pitch_mm":0.05}));
+    assert_near(num(&section["simulation"]["playback"]["pitch_mm"]), 0.05, 1e-8);
+    assert!(s.call("simulate", json!({"project":arc,"preview_pitch_mm":0.05})).is_err());
+    let part = fixture("xyzc-dual-turn-mill.part.json");
+    let nc = ok("post", &part)["nc"].clone();
+    let replay = s.ok("replay_rotary_nc", json!({"project":part,"nc":nc,"preview_grid":[32,40]}));
+    assert_eq!(replay["chuck_replay"]["shape"], json!([64,64,40]));
+    assert_eq!(replay["trace"], ok("replay-nc", &json!({"project":part,"nc":nc}))["plan"]["trace"]);
+    assert!(s.call("replay_rotary_nc", json!({"project":part,"nc":nc,"preview_grid":[256,256]})).is_err());
+    assert!(s.call("replay_rotary_nc", json!({"project":part,"nc":nc,"preview_pitch_mm":0.5})).is_err());
+    assert!(s.call("replay_rotary_nc", json!({"project":part,"nc":"invalid","preview_grid":[32,40]})).is_err());
+}
+
+#[test]
 fn stdio_server_with_a_real_client() {
     let data = Temp::new();
     let mut s = Mcp::start(data.path());
-    assert_eq!(s.tools().len(), 49);
+    assert_eq!(s.tools().len(), 50);
     if linked_occt() {
         let file = std::fs::read(root().join("examples/sloped-plate.step")).unwrap();
         let topology = s.ok("import_step", json!({"step_base64": b64(&file), "source_name": "sloped-plate.step"}));

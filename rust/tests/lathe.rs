@@ -52,6 +52,18 @@ fn facing_removes_the_front_stock_exactly() {
 }
 
 #[test]
+fn manual_preview_keeps_the_requested_pitch_and_the_same_motion() {
+    let job = fixture("lathe-shaft.lathe.json");
+    let original = sim(&job);
+    let manual = sim(&json!({"project":job,"preview_pitch_mm":0.01}));
+    assert_eq!(manual["operations"], original["operations"]);
+    assert_eq!(manual["simulation"]["playback"]["pitch_mm"], json!(0.01));
+    assert_eq!(manual["simulation"]["cell_mm"], json!(0.01));
+    assert!(manual["simulation"]["playback"]["initial"].as_array().unwrap().len() >= 8000);
+    assert_ne!(original["simulation"]["playback"]["pitch_mm"], json!(0.01));
+}
+
+#[test]
 fn a_stepped_shaft_is_turned_to_the_drawing() {
     let job = fixture("lathe-shaft.lathe.json");
     let r = sim(&job);
@@ -312,6 +324,26 @@ fn with_controller(mut job: Value, controller: &str) -> Value {
 
 fn posted(job: &Value) -> String {
     ok("post", job)["nc"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn mounts_are_per_tool_and_the_stock_changes_inside_an_operation() {
+    let mut job = fixture("lathe-shaft.lathe.json");
+    job["machine"]["turret"] = json!("front");
+    job["tools"][1]["mount_side"] = json!("rear");
+    job["tools"][1]["handedness"] = json!("left");
+    let result = sim(&job);
+    assert_eq!(result["tools"][0]["mount_side"], "front");
+    assert_eq!(result["tools"][1]["mount_side"], "rear");
+    assert!(num(&result["tools"][1]["tip_mm"][0]) > 0.);
+    let frames = result["simulation"]["playback"]["frames"].as_array().unwrap();
+    assert!(num(&frames[0][0]) < op(&result,"face")["moves"].as_array().unwrap().len() as f64);
+    assert!(frames.windows(2).all(|p| num(&p[0][0]) < num(&p[1][0])));
+    let nc = posted(&job);
+    assert!(nc.contains(" M4") && nc.contains(" M3"));
+    assert_eq!(ok("verify", &job)["readback"]["matches_plan"], true);
+    job["tools"][1]["handedness"] = json!("bad");
+    assert!(!fails("plan", &job).is_empty());
 }
 
 #[test]

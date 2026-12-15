@@ -57,10 +57,106 @@ struct Segment {
     sync: Option<(f64, f64)>,
 }
 
-fn record(events: &mut Vec<(usize, Vec<usize>)>, step: usize, mut gone: Vec<usize>) {
+#[derive(Default)]
+struct RemovalEvents {
+    ranges: Vec<(usize, Vec<usize>)>,
+    fractions: Vec<f64>,
+}
+
+fn record(events: &mut RemovalEvents, step: usize, fraction: f64, mut gone: Vec<usize>) {
     if !gone.is_empty() {
         gone.sort_unstable();
-        events.push((step, runs(gone.into_iter())));
+        events.ranges.push((step, runs(gone.into_iter())));
+        events.fractions.push(fraction);
+    }
+}
+
+// Quantise only the display time. Each voxel is still classified once by the
+// original sweep and belongs to the same NC sample and pass.
+const SLICES: usize = 48;
+fn slice(start: f64, end: f64, station: f64) -> usize {
+    if (end - start).abs() < 1e-10 {
+        return SLICES - 1;
+    }
+    let fraction = ((station - start) / (end - start)).clamp(0., 1.);
+    ((fraction * SLICES as f64).ceil() as usize).saturating_sub(1)
+}
+
+fn flush(events: &mut RemovalEvents, step: usize, groups: [Vec<usize>; SLICES]) {
+    for (i, gone) in groups.into_iter().enumerate() {
+        record(events, step, (i + 1) as f64 / SLICES as f64, gone);
+    }
+}
+
+// The same annulus recurs at every Z. Its XY members are shared across
+// sections, including through previous live cuts. Only consume full cells.
+fn ring_events(
+    blank: &Value,
+    op: &Value,
+    segments: &[Segment],
+    rings: &[usize],
+    data: &mut [bool],
+    events: &mut RemovalEvents,
+) {
+    let nr = num(&blank["radial_bins"]) as usize;
+    let nz = num(&blank["axial_bins"]) as usize;
+    let dr = num(&blank["radius_mm"]) / nr as f64;
+    let dz = num(&blank["length_mm"]) / nz as f64;
+    let mut members = vec![Vec::new(); nr];
+    for (i, &r) in rings.iter().enumerate() {
+        if r < nr {
+            members[r].push(i);
+        }
+    }
+    let mut cleared = vec![false; nr * nz];
+    let face = matches!(
+        op["job"]["method"].as_str(),
+        Some("turn_face" | "groove_face")
+    );
+    let inner = matches!(op["job"]["method"].as_str(), Some("turn_id" | "groove_id"));
+    let half = op["job"]["parameters"]["tool_width"].as_f64().unwrap_or(0.) * 0.5;
+    let axis = if face { 0 } else { 2 };
+    for segment in segments {
+        let mut groups = std::array::from_fn(|_| Vec::new());
+        let (a, b) = (segment.a, segment.b);
+        let d = b[axis] - a[axis];
+        let cross = 2 - axis;
+        for j in 0..if face { nr } else { nz } {
+            let station = (j as f64 + 0.5) * if face { dr } else { -dz };
+            if station < a[axis].min(b[axis]) - half || station > a[axis].max(b[axis]) + half {
+                continue;
+            }
+            let limit = if d.abs() < 1e-10 {
+                if inner {
+                    a[cross].max(b[cross])
+                } else {
+                    a[cross].min(b[cross])
+                }
+            } else {
+                a[cross] + ((station - a[axis]) / d).clamp(0., 1.) * (b[cross] - a[cross])
+            };
+            for k in 0..if face { nz } else { nr } {
+                let (r, z) = if face { (j, k) } else { (k, j) };
+                let v = (k as f64 + 0.5) * if face { -dz } else { dr };
+                if cleared[z * nr + r] || if inner { v >= limit } else { v <= limit } {
+                    continue;
+                }
+                cleared[z * nr + r] = true;
+                let bucket = if d.abs() < 1e-10 {
+                    slice(a[cross], b[cross], v)
+                } else {
+                    slice(a[axis], b[axis], station)
+                };
+                for &xy in &members[r] {
+                    let id = z * rings.len() + xy;
+                    if data[id] {
+                        data[id] = false;
+                        groups[bucket].push(id);
+                    }
+                }
+            }
+        }
+        flush(events, segment.step, groups);
     }
 }
 
@@ -71,7 +167,7 @@ fn turning_events(
     segments: &[Segment],
     data: &mut [bool],
     points: impl Iterator<Item = (usize, [f64; 3])>,
-    events: &mut Vec<(usize, Vec<usize>)>,
+    events: &mut RemovalEvents,
 ) -> Result<()> {
     let p = &op["job"]["parameters"];
     if op["plan"]["coordinates"] == "XZ+phase" {
@@ -100,18 +196,18 @@ fn turning_events(
             let cut_depth = sign * (radius - segment.b[0]);
             let low = segment.a[2].min(segment.b[2]);
             let high = segment.a[2].max(segment.b[2]);
-            let mut gone = Vec::new();
+            let mut groups = std::array::from_fn(|_| Vec::new());
             for &(i, z, angle, depth) in &cells {
                 if data[i] && (low..=high).contains(&z) {
                     let phase = segment.a[2] - z + angle * lead * direction;
                     let flank = (phase - lead * (phase / lead + 0.5).floor()).abs() / tangent;
                     if depth + flank <= cut_depth {
                         data[i] = false;
-                        gone.push(i);
+                        groups[slice(segment.a[2], segment.b[2], z)].push(i);
                     }
                 }
             }
-            record(events, segment.step, gone);
+            flush(events, segment.step, groups);
         }
         return Ok(());
     }
@@ -140,22 +236,68 @@ fn turning_events(
                 p.clone(),
             ],
         )?;
-        let mut gone = Vec::new();
+        let mut groups = std::array::from_fn(|_| Vec::new());
+        let face = matches!(
+            op["job"]["method"].as_str(),
+            Some("turn_face" | "groove_face")
+        );
+        let mut axis = if face { 0 } else { 2 };
+        if (segment.a[axis] - segment.b[axis]).abs() < 1e-10 {
+            axis = 2 - axis;
+        }
         for (i, bin) in bins.iter_mut().enumerate() {
-            if profile["occupied"][i / nr][i % nr] == false {
+            if !bin.is_empty() && profile["occupied"][i / nr][i % nr] == false {
                 for &j in bin.iter() {
                     data[j] = false;
                 }
-                gone.append(bin);
+                let station = if axis == 0 {
+                    (i % nr) as f64 * dr + dr / 2.
+                } else {
+                    -((i / nr) as f64 + 0.5) * dz
+                };
+                groups[slice(segment.a[axis], segment.b[axis], station)].append(bin);
             }
         }
-        record(events, segment.step, gone);
+        flush(events, segment.step, groups);
     }
     Ok(())
 }
 
 pub fn simulate(part: &Value, reports: &Value, turning: &mut Value) -> Result<Option<Value>> {
     simulate_stock(part, reports, turning, None)
+}
+
+// The workbench's standard 48 x 48 chuck grid was designed for the
+// section report. Spend the 3D preview budget on near-isotropic cells.
+// Honor custom grids, and retry the original resolution on expensive paths.
+pub(crate) fn preview<T>(
+    part: &Value, fine: bool, grid: Option<[usize; 2]>, run: impl Fn(&Value) -> Result<T>,
+) -> Result<T> {
+    let blank = &part["machine"]["turn_blank"];
+    // Override the display replay only, after planning and NC checks.
+    if let Some([nr, nz]) = grid {
+        if !(2..=256).contains(&nr) || !(2..=256).contains(&nz) || 4 * nr * nr * nz > 1_500_000 {
+            return Err("invalid chuck preview grid".into());
+        }
+        let mut display = part.clone();
+        let stock = &mut display["machine"]["turn_blank"];
+        stock["radial_bins"] = json!(nr);
+        stock["axial_bins"] = json!(nz);
+        return run(&display);
+    }
+    if fine && blank["radial_bins"] == 48 && blank["axial_bins"] == 48 {
+        let aspect = num(&blank["length_mm"]) / num(&blank["radius_mm"]);
+        let nr = (375000. / aspect).cbrt().round().clamp(48., 88.) as usize;
+        let mut high = part.clone();
+        let grid = &mut high["machine"]["turn_blank"];
+        grid["radial_bins"] = json!(nr);
+        grid["axial_bins"] = json!(375000 / (nr * nr));
+        match run(&high) {
+            Err(e) if e.contains("budget exceeded") => (),
+            result => return result,
+        }
+    }
+    run(part)
 }
 
 pub fn replay(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Value>> {
@@ -203,19 +345,23 @@ fn simulate_stock(
     let rings: Vec<_> = (0..n * n)
         .map(|i| (xy[i % n].hypot(xy[i / n]) / dx) as usize)
         .collect();
-    let mut data: Vec<_> = (0..n * n * nz)
-        .map(|i| {
-            let r = rings[i % (n * n)];
-            r < nr
-                && if start > 0 {
-                    rows[start - 1]["occupied"][i / (n * n)][r]
-                        .as_bool()
-                        .unwrap()
+    let bore = num(&blank["bore_mm"]);
+    let mut data = Vec::with_capacity(if start == 0 { n * n } else { n * n * nz });
+    for z in 0..if start == 0 { 1 } else { nz } {
+        let full: Vec<_> = (0..nr)
+            .map(|r| {
+                if start > 0 {
+                    rows[start - 1]["occupied"][z][r].as_bool().unwrap()
                 } else {
-                    (r as f64 + 0.5) * dx >= num(&blank["bore_mm"])
+                    (r as f64 + 0.5) * dx >= bore
                 }
-        })
-        .collect();
+            })
+            .collect();
+        data.extend(rings.iter().map(|&r| r < nr && full[r]));
+    }
+    if start == 0 {
+        data = data.repeat(nz);
+    }
     rows.truncate(start);
     let mut budget = 0usize;
     let mut samples = 0usize;
@@ -224,7 +370,12 @@ fn simulate_stock(
         .iter()
         .find(|s| s["id"] == reports[0]["setup"])
         .unwrap();
-    let initial = trace.map(|_| stock_rows(&data, n));
+    let initial = trace.map(|_| {
+        let plane = stock_rows(&data[..n * n], n);
+        (0..nz)
+            .flat_map(|_| plane.iter().cloned())
+            .collect::<Vec<_>>()
+    });
     let mut replay_segments = std::collections::BTreeMap::<&str, Vec<Segment>>::new();
     if let Some(trace) = trace {
         let origins: std::collections::BTreeMap<_, _> = reports
@@ -265,7 +416,7 @@ fn simulate_stock(
             });
         }
     }
-    let mut events = Vec::new();
+    let mut events = RemovalEvents::default();
     for op in &reports[start..] {
         let mode = op["plan"]["coordinates"].as_str().unwrap();
         if !matches!(mode, "XYZC" | "XZ_radius" | "XZ+phase") {
@@ -294,6 +445,10 @@ fn simulate_stock(
                         .saturating_mul(if threaded { data.len() } else { nr * nz });
                 if budget > 30000000 {
                     return Err("live stock intersection budget exceeded".into());
+                }
+                if same && !threaded {
+                    ring_events(blank, op, segments, &rings, &mut data, &mut events);
+                    continue;
                 }
                 let points: Vec<_> = data
                     .iter()
@@ -389,6 +544,17 @@ fn simulate_stock(
             }
         } else {
             let radial = tool["role"] == "live_radial";
+            // Continuous work rotation sweeps the live cutter into an annulus.
+            // Keep its timeline fractions but classify radii once per Z slab.
+            let spinning = op["rotating_envelope"] == true;
+            let mut radii: Vec<_> = if spinning {
+                (0..n * n)
+                    .map(|i| (xy[i % n].hypot(xy[i / n]), i))
+                    .collect()
+            } else {
+                vec![]
+            };
+            radii.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             let tr = num(&tool["diameter_mm"]) / 2.;
             let flute = num(&tool["flute_mm"]);
             let ang = tool["point_angle_deg"].as_f64().unwrap_or(180.);
@@ -408,7 +574,9 @@ fn simulate_stock(
                         num(&move_["ac_deg"][1]),
                     ]
                 };
-                op["plan"].get("effective_moves").unwrap_or(&op["plan"]["moves"])
+                op["plan"]
+                    .get("effective_moves")
+                    .unwrap_or(&op["plan"]["moves"])
                     .as_array()
                     .unwrap()
                     .windows(2)
@@ -422,19 +590,28 @@ fn simulate_stock(
                     .collect()
             };
             for Segment { step, a: q, b, .. } in segments {
-                let mut gone = Vec::new();
+                let mut groups = std::array::from_fn(|_| Vec::new());
                 let v: [f64; 3] = std::array::from_fn(|i| b[i] - q[i]);
                 let th = q[3].to_radians();
                 let dth = (b[3] - q[3]).to_radians();
                 let arm = q[0].hypot(q[1]).max((q[0] + v[0]).hypot(q[1] + v[1])) + flute + tr;
-                let count = ((v[0].hypot(v[1]).hypot(v[2]) + dth.abs() * arm) / steps)
-                    .ceil()
-                    .max(1.) as usize;
+                // The static C axis lets us solve first contact directly, even
+                // after transforming the two endpoints into a new setup.
+                let axial = if radial { v[0] } else { v[2] };
+                let travel2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                let straight = !spinning && dth == 0. && (axial == 0. || travel2 == axial * axial);
+                let count = if straight {
+                    1
+                } else {
+                    ((v[0].hypot(v[1]).hypot(v[2]) + dth.abs() * arm) / steps)
+                        .ceil()
+                        .max(1.) as usize
+                };
                 samples += count + 1;
                 if samples > 500000 {
                     return Err("live stock sweep sampling budget exceeded".into());
                 }
-                for j in 0..=count {
+                for j in 0..=if straight { 0 } else { count } {
                     let t = j as f64 / count as f64;
                     let (s, c) = (th + t * dth).sin_cos();
                     let u = q[0] + t * v[0];
@@ -452,14 +629,68 @@ fn simulate_stock(
                         convert(&forward, axis, true)
                     };
                     let end: [f64; 3] = std::array::from_fn(|i| tip[i] + axis[i] * flute);
-                    let lo: [f64; 3] = std::array::from_fn(|i| tip[i].min(end[i]) - tr);
-                    let hi: [f64; 3] = std::array::from_fn(|i| tip[i].max(end[i]) + tr);
+                    let delta = if straight {
+                        let motion = [v[0] * c + v[1] * s, v[1] * c - v[0] * s, v[2]];
+                        if same {
+                            motion
+                        } else {
+                            convert(&forward, motion, true)
+                        }
+                    } else {
+                        [0.; 3]
+                    };
+                    let lo: [f64; 3] =
+                        std::array::from_fn(|i| tip[i].min(end[i]) + delta[i].min(0.) - tr);
+                    let hi: [f64; 3] =
+                        std::array::from_fn(|i| tip[i].max(end[i]) + delta[i].max(0.) + tr);
                     let span = |a: f64, b: f64, h: f64, k: usize| {
                         (
                             (a / h - 0.5).ceil().max(0.) as usize,
                             ((b / h - 0.5).floor() + 1.).max(0.).min(k as f64) as usize,
                         )
                     };
+                    if spinning {
+                        if radial && (tip[1].abs() > 1e-7 || tip[0] < 0.) {
+                            return Err("旋轉工件的徑向銑刀須對準主軸中心線。".into());
+                        }
+                        let (iz, jz) = span(-hi[2], -lo[2], dz, nz);
+                        for k in iz..jz {
+                            let z = -((k as f64 + 0.5) * dz) - tip[2];
+                            let (lo, hi) = if radial {
+                                if z.abs() > tr {
+                                    continue;
+                                }
+                                (
+                                    tip[0] + z.abs() * slope,
+                                    (tip[0] + flute).hypot((tr * tr - z * z).sqrt()),
+                                )
+                            } else {
+                                if z < 0. || z > flute {
+                                    continue;
+                                }
+                                let r = tip[0].hypot(tip[1]);
+                                let w = if slope > 1e-10 { tr.min(z / slope) } else { tr };
+                                (r - w, r + w)
+                            };
+                            if hi < lo {
+                                continue;
+                            }
+                            let first = radii.partition_point(|x| x.0 < lo);
+                            let last = radii.partition_point(|x| x.0 <= hi);
+                            budget += last - first;
+                            if budget > 60_000_000 {
+                                return Err("rotating live stock budget exceeded".into());
+                            }
+                            for &(_, index) in &radii[first..last] {
+                                let index = index + k * n * n;
+                                if data[index] {
+                                    data[index] = false;
+                                    groups[slice(0., 1., t)].push(index);
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let (ix, jx) = span(lo[0] + rad, hi[0] + rad, dx, n);
                     let (iy, jy) = span(lo[1] + rad, hi[1] + rad, dx, n);
                     let (iz, jz) = span(-hi[2], -lo[2], dz, nz);
@@ -479,27 +710,113 @@ fn simulate_stock(
                                 let u = xy[m] - tip[0];
                                 let h = u * axis[0] + v * axis[1] + w * axis[2];
                                 let d = (u * u + v * v + w * w - h * h).max(0.);
-                                if d <= tr * tr + 1e-10
+                                let first = if straight && axial != 0. {
+                                    if d > tr * tr + 1e-10 {
+                                        continue;
+                                    }
+                                    let nose = slope * d.sqrt();
+                                    if nose > flute
+                                        || h - axial.min(0.) < nose - 1e-10
+                                        || h - axial.max(0.) > flute + 1e-10
+                                    {
+                                        continue;
+                                    }
+                                    if axial < 0. {
+                                        (h - nose) / axial
+                                    } else {
+                                        (h - flute) / axial
+                                    }
+                                } else if straight && travel2 > 0. {
+                                    if h < -1e-10 || h > flute + 1e-10 {
+                                        continue;
+                                    }
+                                    let r = if slope > 0. {
+                                        tr.min(h.max(0.) / slope)
+                                    } else {
+                                        tr
+                                    };
+                                    let dot = u * delta[0] + v * delta[1] + w * delta[2];
+                                    let disc = dot * dot - travel2 * (d - r * r);
+                                    if disc < -1e-10 {
+                                        continue;
+                                    }
+                                    let half = disc.max(0.).sqrt();
+                                    if dot + half < -1e-10 || dot - half > travel2 + 1e-10 {
+                                        continue;
+                                    }
+                                    (dot - half) / travel2
+                                } else if d <= tr * tr + 1e-10
                                     && h + 1e-10 >= slope * d.sqrt()
                                     && h <= flute + 1e-10
                                 {
-                                    data[i] = false;
-                                    removed += 1;
-                                    if trace.is_some() {
-                                        gone.push(i);
-                                    }
+                                    t
+                                } else {
+                                    continue;
+                                };
+                                data[i] = false;
+                                removed += 1;
+                                if trace.is_some() {
+                                    groups[slice(0., 1., first)].push(i);
                                 }
                             }
                         }
                     }
                 }
-                record(&mut events, step, gone);
+                flush(&mut events, step, groups);
             }
         }
         rows.push(json!({"id":op["id"],"state":"sampled_chuck_voxels","removed_cells":removed,"removed_mm3":removed as f64 *dx*dx*dz}));
     }
     let mut result = json!({"setup":first["id"],"shape":[n,n,nz],"xy_pitch_mm":dx,"z_pitch_mm":dz,"xy_min_mm":-rad,"sample_spacing_mm":steps});
     if let Some(initial) = initial {
+        result["event_fractions"] = json!(events.fractions);
+        let events = events.ranges;
+        // Turning and live tooling share the same stock. Attribute each removed
+        // voxel to the NC pass that first exposed it, including after a reclamp.
+        let trace = trace.unwrap();
+        let mut passes = Vec::new();
+        let mut event_passes = Vec::with_capacity(events.len());
+        let mut cursor = 0;
+        for op in reports {
+            let moves = op["plan"]["moves"]
+                .as_array()
+                .ok_or("missing chuck moves")?;
+            let mut previous = None;
+            let mut current = None;
+            while cursor < trace.len() && trace[cursor]["op"] == op["id"] {
+                let row = &trace[cursor];
+                if let Some(mv) = row["source"].as_u64().and_then(|i| moves.get(i as usize)) {
+                    if previous != Some(&mv["path"]) {
+                        previous = Some(&mv["path"]);
+                        current = None;
+                    }
+                }
+                while let Some((step, ranges)) = events.get(event_passes.len()) {
+                    if *step != cursor {
+                        break;
+                    }
+                    let index = *current.get_or_insert_with(|| {
+                        let index = passes.len();
+                        passes.push(json!({"operation":op["id"],"method":op["job"]["method"],"tool":op["tool"],"path":previous,
+                            "first_step":cursor,"removed_cells":0}));
+                        index
+                    });
+                    let pass = &mut passes[index];
+                    let count = ranges.chunks_exact(2).map(|r| r[1] - r[0]).sum::<usize>();
+                    let cells = pass["removed_cells"].as_u64().unwrap() + count as u64;
+                    pass["last_step"] = json!(cursor);
+                    pass["removed_cells"] = json!(cells);
+                    pass["removed_mm3"] = json!(cells as f64 * dx * dx * dz);
+                    event_passes.push(index);
+                }
+                cursor += 1;
+            }
+        }
+        if event_passes.len() != events.len() {
+            return Err("chuck removal outside operation trace".into());
+        }
+        result["passes"] = json!(passes);
+        result["event_passes"] = json!(event_passes);
         result["initial_rows"] = json!(initial);
         result["events"] = json!(events);
     } else {

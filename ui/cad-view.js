@@ -67,6 +67,7 @@ function toolpathLegend(host, redrawView) {
 let cadProjectionMode = "orthographic", cadShowFrame = true;
 const cadIsometricAngles = [-Math.PI / 4, Math.atan(1 / Math.sqrt(2))];
 function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null) {
+  if(cad.chuck)camera??={preset:"lathe",yaw:1.96,alt:.34,roll:Math.PI/2};
   const format =
     cad.kind === "iges_topology"
       ? "IGES"
@@ -89,7 +90,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   preset.setAttribute("aria-label", format + " 視角");
   choices(
     preset,
-    { iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back:"後視", left:"左視", right: "右視" },
+    { ...(cad.chuck?{lathe:"車床"}:{}), iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back:"後視", left:"左視", right: "右視" },
     camera?.preset ?? "iso",
   );
   const projectionLabel = el("label", "投影"), projection = el("select");
@@ -98,7 +99,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   const canvas = el("canvas", undefined, "axis-canvas");
   // Supersample the Boolean stock raster, keeping selection and depth in
   // backing pixels and the dimension overlay in logical pixels.
-  const rasterScale = cad.kind === "exact_stock" && !inspect ? 2 : 1;
+  let rasterScale = cad.kind === "exact_stock" && !inspect ? 2 : 1;
   // In the workspace viewport the bitmap follows the viewport size; elsewhere it keeps 800 wide.
   const fills = !!host.closest(".cad-stage");
   canvas.width = 800 * rasterScale;
@@ -202,6 +203,23 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     canvas.style.cursor="grab";
   }
   const ctx = canvas.getContext("2d");
+  const adjustable=fills && !objectPick && !snap && !host.closest("dialog") &&
+    (cad.kind==="step_topology" || cad.kind==="iges_topology" || cad.chuck);
+  let display=cad,interaction=false,queued=0,settleTimer=0,lastRaster="";
+  const detail=adjustable?cadDetailBar(cad,viewport,()=>finishInteraction(true)):null;
+  if(detail)host.insertBefore(detail.bar,viewport);
+  function displayMesh(){
+    if(!detail)return cad;
+    return interaction?detail.motionMesh():detail.state.model;
+  }
+  function switchMesh(){
+    const next=displayMesh();
+    if(next===display)return;
+    display=next;
+    drawFaces=display.faces.concat(overlays);
+    lastRaster="";
+  }
+  switchMesh();
   let w = canvas.width,
     h = canvas.height;
   const lo = [Infinity, Infinity, Infinity],
@@ -212,7 +230,11 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       hi[k] = Math.max(hi[k], p[k]);
     }
   }
-  for (const f of drawFaces)
+  if(detail){
+    const bounds=cadDisplayData(display);
+    if(bounds.count){includePoint(bounds.lo);includePoint(bounds.hi);}
+  }
+  for (const f of detail?overlays:drawFaces)
     for (const tri of f.triangles_mm)
       for (const p of tri) includePoint(p);
   // Scene toolpaths can extend beyond both the workpiece and the fixtures.
@@ -221,27 +243,69 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   if (!Number.isFinite(lo[0])) includePoint([0, 0, 0]);
   const center = lo.map((n, k) => (n + hi[k]) / 2),
     span = Math.max(0.001, Math.hypot(...hi.map((n, k) => n - lo[k])));
-  let depth = new Float64Array(w * h),
-    faceAt = new Int32Array(w * h),
-    edgeAt = new Int32Array(w * h);
+  // Keep one set of ID/depth buffers for the current view. A smaller
+  // interaction raster uses the same storage without reallocating it.
+  let depth,faceAt,edgeAt,edgeDepth,image,rgb;
+  const neighbors=detail?cadDisplayData(cad).neighbors:new Map();
+  if(!detail)for(const [i,f] of cad.faces.entries())for(const id of f.edges??[]){
+    if(!neighbors.has(id))neighbors.set(id,new Set());
+    neighbors.get(id).add(i);
+  }
+  function allocate(){
+    if(!depth || depth.length<w*h || (!interaction && depth.length>2*w*h)){
+      depth=new Float64Array(w*h);edgeDepth=new Float64Array(w*h);
+      faceAt=new Int32Array(w*h);edgeAt=new Int32Array(w*h);
+    }
+    image=ctx.createImageData(w,h);
+    rgb=new Uint32Array(image.data.buffer);
+    lastRaster="";
+  }
   function fitCanvas() {
     if (!fills || !canvas.isConnected) return false;
     const box = viewport.getBoundingClientRect();
     if (box.width < 120 || box.height < 120) return false;
-    const k = Math.max(rasterScale, Math.min(window.devicePixelRatio || 1, 1.5));
-    const nw = Math.min(1800, Math.round(box.width * k)), nh = Math.min(1200, Math.round(box.height * k));
-    if (Math.abs(nw - w) < 2 && Math.abs(nh - h) < 2) return false;
-    canvas.width = w = nw; canvas.height = h = nh;
-    depth = new Float64Array(w * h); faceAt = new Int32Array(w * h); edgeAt = new Int32Array(w * h);
+    const k=detail?(interaction?Math.min(.8,detail.scale(),Math.sqrt(360000/(box.width*box.height))):detail.scale()):
+      Math.max(rasterScale, Math.min(window.devicePixelRatio || 1, 1.5));
+    const [nw,nh]=detail?cadDisplaySize(box.width,box.height,k):
+      [Math.min(1800,Math.round(box.width*k)),Math.min(1200,Math.round(box.height*k))];
+    if(detail)rasterScale=nh/box.height;
+    if(nw===w && nh===h && (interaction || !depth || depth.length<=2*nw*nh))return false;
+    canvas.width=w=nw;canvas.height=h=nh;
+    allocate();
     return true;
   }
-  fitCanvas();
+  if(!fitCanvas())allocate();
+  detail?.refresh();
   if (fills) {
     const observer = new ResizeObserver(() => {
       if (!canvas.isConnected) { observer.disconnect(); return; }
       if (fitCanvas()) draw();
+      detail?.refresh();
     });
     observer.observe(viewport);
+  }
+  function moving(){
+    if(!detail){draw();return;}
+    interaction=true;
+    if(!queued)queued=requestAnimationFrame(()=>{
+      queued=0;
+      if(!canvas.isConnected)return;
+      switchMesh();
+      fitCanvas();
+      draw();
+    });
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(()=>finishInteraction(),140);
+  }
+  function finishInteraction(force=false){
+    if(!interaction&&!force)return;
+    interaction=false;
+    clearTimeout(settleTimer);
+    cancelAnimationFrame(queued);queued=0;
+    if(!canvas.isConnected)return;
+    switchMesh();
+    fitCanvas();
+    draw();
   }
   let yaw = camera?.yaw ?? cadIsometricAngles[0],
     alt = camera?.alt ?? cadIsometricAngles[1],
@@ -320,13 +384,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   }
   uiRedraw.set(canvas, () => draw());
   function draw() {
-    const image = ctx.createImageData(w, h),
-      rgb = new Uint32Array(image.data.buffer);
     const color = (r, g, b) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
-    rgb.fill(color(30, 43, 44));
-    depth.fill(-Infinity);
-    faceAt.fill(-1);
-    edgeAt.fill(-1);
     const projectVector=cameraProjection(yaw,alt,roll);
     updateCube(projectVector);
     updateAxes(projectVector);
@@ -335,133 +393,151 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     // A 40° vertical field of view at unit zoom. All geometry lies inside
     // a sphere of radius span/2, comfortably in front of this camera.
     const distance = span / (2 * Math.tan(Math.PI / 9));
-    function project(pt) {
-      const [u,v,depth]=projectVector([pt[0]-center[0],pt[1]-center[1],pt[2]-center[2]]);
-      const factor = perspective ? distance / (distance - depth) : 1;
-      // depth * factor is affine in screen coordinates on faces and edges.
-      return [w/2+u*scale*factor, h/2+v*scale*factor, depth*factor];
+    const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(projectVector);
+    const [X,Y,Z]=basis;
+    function projectInto(pt,out){
+      const x=pt[0]-center[0],y=pt[1]-center[1],z=pt[2]-center[2];
+      const d=x*X[2]+y*Y[2]+z*Z[2],factor=perspective?distance/(distance-d):1;
+      out[0]=w/2+(x*X[0]+y*Y[0]+z*Z[0])*scale*factor;
+      out[1]=h/2+(x*X[1]+y*Y[1]+z*Z[1])*scale*factor;
+      out[2]=d*factor;
+      return out;
     }
-    for (const [i, f] of drawFaces.entries())
-      for (const tri of f.triangles_mm) {
-        const [a, b, c] = tri.map(project),
-          bx = b[0] - a[0],
-          by = b[1] - a[1],
-          cx = c[0] - a[0],
-          cy2 = c[1] - a[1],
-          det = bx * cy2 - by * cx;
-        if (Math.abs(det) < 1e-8) continue;
-        const dzdx = ((b[2] - a[2]) * cy2 - (c[2] - a[2]) * by) / det,
-          dzdy = (bx * (c[2] - a[2]) - cx * (b[2] - a[2])) / det;
-        const light = 0.52 + 0.48 / Math.hypot(1, dzdx * scale, dzdy * scale);
-        const tone =
-            i<cad.faces.length && faces && selected.has(f.id)
-              ? (objectPick ? f.rgb.map(n=>Math.min(255,n+42)) : [130, 223, 156])
-              : f.rgb || [140, 166, 161],
-          fill = color(...tone.map((n) => Math.round(n * light)));
-        const xmax = Math.min(w - 1, Math.ceil(Math.max(a[0], b[0], c[0]))),
-          ymax = Math.min(h - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
-        for (
-          let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
-          y <= ymax;
-          y++
-        ) {
-          for (
-            let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
-            x <= xmax;
-            x++
-          ) {
-            const dx = x + 0.5 - a[0],
-              dy = y + 0.5 - a[1],
-              u = (dx * cy2 - dy * cx) / det,
-              v = (bx * dy - by * dx) / det;
-            if (u < 0 || v < 0 || u + v > 1) continue;
-            const z = a[2] + dx * dzdx + dy * dzdy,
-              k = y * w + x;
-            if (z >= depth[k]) {
-              depth[k] = z;
-              faceAt[k] = i;
-              rgb[k] = fill;
+    const project=pt=>projectInto(pt,[]);
+    // Path/plane and measurement changes can reuse the opaque model image.
+    const rasterKey=[yaw,alt,roll,scale,perspective,cadShowFrame].join("/");
+    if(lastRaster!==rasterKey){
+      rgb.fill(color(30,43,44));
+      depth.fill(-Infinity,0,w*h);
+      faceAt.fill(-1,0,w*h);
+      edgeAt.fill(-1,0,w*h);
+      rasterize();
+      lastRaster=rasterKey;
+    }
+    function rasterize(){
+      const a=[0,0,0],b=[0,0,0],c=[0,0,0];
+      for (const [i, f] of drawFaces.entries()){
+        const tone=i<cad.faces.length && faces && selected.has(f.id)
+          ? (objectPick ? f.rgb.map(n=>Math.min(255,n+42)) : [130,223,156])
+          : f.rgb || [140,166,161];
+        for (const tri of f.triangles_mm) {
+          projectInto(tri[0],a);projectInto(tri[1],b);projectInto(tri[2],c);
+          const bx = b[0] - a[0],
+            by = b[1] - a[1],
+            cx = c[0] - a[0],
+            cy2 = c[1] - a[1],
+            det = bx * cy2 - by * cx;
+          if (Math.abs(det) < 1e-8) continue;
+          const dzdx = ((b[2] - a[2]) * cy2 - (c[2] - a[2]) * by) / det,
+            dzdy = (bx * (c[2] - a[2]) - cx * (b[2] - a[2])) / det;
+          const light = 0.52 + 0.48 / Math.sqrt(1+(dzdx*dzdx+dzdy*dzdy)*scale*scale);
+          const fill=color(Math.round(tone[0]*light),Math.round(tone[1]*light),Math.round(tone[2]*light));
+          // Clip each scanline to the triangle. Long, thin surface facets
+          // otherwise visit a mostly empty bounding rectangle at high zoom.
+          let top=a,mid=b,bottom=c,tmp;
+          if(top[1]>mid[1]){tmp=mid;mid=top;top=tmp;}
+          if(mid[1]>bottom[1]){tmp=bottom;bottom=mid;mid=tmp;}
+          if(top[1]>mid[1]){tmp=mid;mid=top;top=tmp;}
+          const first=Math.max(0,Math.ceil(top[1]-.5)),last=Math.min(h-1,Math.floor(bottom[1]-.5));
+          if(first>last)continue;
+          const long=(bottom[0]-top[0])/(bottom[1]-top[1]);
+          const upper=mid[1]===top[1]?0:(mid[0]-top[0])/(mid[1]-top[1]);
+          const lower=mid[1]===bottom[1]?0:(bottom[0]-mid[0])/(bottom[1]-mid[1]);
+          for(let y=first;y<=last;y++){
+            const cy=y+.5;
+            const left=top[0]+(cy-top[1])*long;
+            const right=cy<mid[1]||mid[1]===bottom[1]
+              ?top[0]+(cy-top[1])*upper:mid[0]+(cy-mid[1])*lower;
+            const start=Math.max(0,Math.ceil(Math.min(left,right)-.50000001));
+            const end=Math.min(w-1,Math.floor(Math.max(left,right)-.49999999));
+            const z0=a[2]+(cy-a[1])*dzdy;
+            for(let x=start;x<=end;x++){
+              const z=z0+(x+.5-a[0])*dzdx,k=y*w+x;
+              if (z >= depth[k]) {
+                depth[k] = z;
+                faceAt[k] = i;
+                rgb[k] = fill;
+              }
             }
           }
         }
       }
-    const edgeDepth = new Float64Array(w * h);
-    edgeDepth.fill(-Infinity);
-    const neighbors = new Map();
-    for (const [i, f] of cad.faces.entries())
-      for (const id of f.edges || []) {
-        if (!neighbors.has(id)) neighbors.set(id, new Set());
-        neighbors.get(id).add(i);
-      }
-    for (const [i, e] of cad.edges.entries()) {
-      const eligible = mode !== "hole_edges" || !!e.circle;
-      const active = !faces && selected.has(e.id),
-        stroke = active
-          ? color(255, 191, 103)
-          : eligible
-            ? (e.rgb ? color(...e.rgb) : color(199, 218, 207))
-            : color(129, 147, 140);
-      const pts = e.points_mm.map(project);
-      for (let j = 1; j < pts.length; j++) {
-        const a = pts[j - 1],
-          b = pts[j],
-          dx = b[0] - a[0],
-          dy = b[1] - a[1],
-          steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
-        for (let t = 0; t <= steps; t++) {
-          const s = t / steps,
-            x = Math.floor(a[0] + s * dx),
-            y = Math.floor(a[1] + s * dy);
-          if (x < 0 || y < 0 || x >= w || y >= h) continue;
-          const k = y * w + x,
-            z = a[2] + s * (b[2] - a[2]);
-          // Convert the interpolated depth difference back to model units
-          // for the edge visibility tolerance, including the local pixel size.
-          const factor = perspective ? 1 + z / distance : 1;
-          const gap = perspective && Number.isFinite(depth[k])
-            ? (depth[k] - z) / (factor * (1 + depth[k] / distance))
-            : depth[k] - z;
-          const pixel = 1 / (scale * factor);
-          // Polygon and curve tessellations can disagree within the import tolerance.
-          if (
-            gap > cad.deflection_mm * 2 + pixel &&
-            !(neighbors.get(e.id)?.has(faceAt[k]) && gap < 3 * pixel)
-          )
-            continue;
-          if (z < edgeDepth[k]) continue;
-          edgeDepth[k] = z;
-          edgeAt[k] = eligible ? i : -1;
-          rgb[k] = stroke;
-          if (active && x + 1 < w) rgb[k + 1] = stroke;
+      edgeDepth.fill(-Infinity,0,w*h);
+      for (const [i, e] of display.edges.entries()) {
+        const eligible = mode !== "hole_edges" || !!e.circle;
+        const active = !faces && selected.has(e.id),
+          stroke = active
+            ? color(255, 191, 103)
+            : eligible
+              ? (e.rgb ? color(...e.rgb) : color(199, 218, 207))
+              : color(129, 147, 140);
+        const pts = e.points_mm.map(project);
+        for (let j = 1; j < pts.length; j++) {
+          const a = pts[j - 1],
+            b = pts[j],
+            dx = b[0] - a[0],
+            dy = b[1] - a[1],
+            steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+          for (let t = 0; t <= steps; t++) {
+            const s = t / steps,
+              x = Math.floor(a[0] + s * dx),
+              y = Math.floor(a[1] + s * dy);
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            const k = y * w + x,
+              z = a[2] + s * (b[2] - a[2]);
+            // Convert the interpolated depth difference back to model units
+            // for the edge visibility tolerance, including the local pixel size.
+            const factor = perspective ? 1 + z / distance : 1;
+            const gap = perspective && Number.isFinite(depth[k])
+              ? (depth[k] - z) / (factor * (1 + depth[k] / distance))
+              : depth[k] - z;
+            const pixel = 1 / (scale * factor);
+            // Polygon and curve tessellations can disagree within the import tolerance.
+            if (
+              gap > display.deflection_mm * 2 + pixel &&
+              !(neighbors.get(e.id)?.has(faceAt[k]) && gap < 3 * pixel)
+            )
+              continue;
+            if (z < edgeDepth[k]) continue;
+            edgeDepth[k] = z;
+            edgeAt[k] = eligible ? i : -1;
+            rgb[k] = stroke;
+            const width=Math.round((active?2:1)*rasterScale);
+            for(let j=1;j<width;j++){
+              const shift=j%2 ? (j+1)/2 : -j/2;
+              if(Math.abs(dx)>Math.abs(dy)){
+                if(y+shift>=0 && y+shift<h)rgb[k+shift*w]=stroke;
+              }else if(x+shift>=0 && x+shift<w)rgb[k+shift]=stroke;
+            }
+          }
         }
       }
-    }
-    // Work-plane grid behind the model, depth-tested so faces hide it.
-    function rasterLine(a, b, c) {
-      const dx = b[0] - a[0], dy = b[1] - a[1], steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
-      for (let t = 0; t <= steps; t++) {
-        const s = t / steps, x = Math.floor(a[0] + s * dx), y = Math.floor(a[1] + s * dy);
-        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        const k = y * w + x, z = a[2] + s * (b[2] - a[2]);
-        if (faceAt[k] >= 0 && depth[k] > z + 1e-6 * span) continue;
-        if (edgeAt[k] >= 0) continue;
-        rgb[k] = c;
+      // Work-plane grid behind the model, depth-tested so faces hide it.
+      function rasterLine(a, b, c) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+        for (let t = 0; t <= steps; t++) {
+          const s = t / steps, x = Math.floor(a[0] + s * dx), y = Math.floor(a[1] + s * dy);
+          if (x < 0 || y < 0 || x >= w || y >= h) continue;
+          const k = y * w + x, z = a[2] + s * (b[2] - a[2]);
+          if (faceAt[k] >= 0 && depth[k] > z + 1e-6 * span) continue;
+          if (edgeAt[k] >= 0) continue;
+          rgb[k] = c;
+        }
       }
-    }
-    if (cadShowFrame && Number.isFinite(localLo[0])) {
-      const lo = [Math.min(0, localLo[0]), Math.min(0, localLo[1])], hi = [Math.max(0, localHi[0]), Math.max(0, localHi[1])];
-      const gz = Math.min(0, localLo[2]); // table plane under the part
-      const step = niceStep(Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-3) / 8);
-      const g0 = lo.map(v => (Math.floor(v / step) - 1) * step), g1 = hi.map(v => (Math.ceil(v / step) + 1) * step);
-      for (let x = g0[0]; x <= g1[0] + step / 2; x += step)
-        rasterLine(project(toModel([x, g0[1], gz])), project(toModel([x, g1[1], gz])), Math.abs(x) < step / 2 ? color(150, 92, 86) : color(52, 68, 70));
-      for (let y = g0[1]; y <= g1[1] + step / 2; y += step)
-        rasterLine(project(toModel([g0[0], y, gz])), project(toModel([g1[0], y, gz])), Math.abs(y) < step / 2 ? color(92, 140, 86) : color(52, 68, 70));
-      drawFrameStep = step;
+      if (cadShowFrame && Number.isFinite(localLo[0])) {
+        const lo = [Math.min(0, localLo[0]), Math.min(0, localLo[1])], hi = [Math.max(0, localHi[0]), Math.max(0, localHi[1])];
+        const gz = Math.min(0, localLo[2]); // table plane under the part
+        const step = niceStep(Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-3) / 8);
+        const g0 = lo.map(v => (Math.floor(v / step) - 1) * step), g1 = hi.map(v => (Math.ceil(v / step) + 1) * step);
+        for (let x = g0[0]; x <= g1[0] + step / 2; x += step)
+          rasterLine(project(toModel([x, g0[1], gz])), project(toModel([x, g1[1], gz])), Math.abs(x) < step / 2 ? color(150, 92, 86) : color(52, 68, 70));
+        for (let y = g0[1]; y <= g1[1] + step / 2; y += step)
+          rasterLine(project(toModel([g0[0], y, gz])), project(toModel([g1[0], y, gz])), Math.abs(y) < step / 2 ? color(92, 140, 86) : color(52, 68, 70));
+        drawFrameStep = step;
+      }
     }
     ctx.putImageData(image, 0, 0);
     // Inverse of the current view for the cursor readout.
-    const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(projectVector);
     unproject = (sx, sy, z) => {
       const d = perspective ? z * distance / (distance + z) : z, f = perspective ? distance / (distance - d) : 1;
       const v = [(sx - w / 2) / (scale * f), (sy - h / 2) / (scale * f), d];
@@ -473,14 +549,20 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       drawFrameOverlay(w / rasterScale, h / rasterScale);
       ctx.restore();
     }
-    // Toolpath overlay in model coordinates, one colour and line style per move class.
-    for (const path of paths) { ctx.globalAlpha = path.alpha ?? 1; drawToolpathSegments(ctx, path.points.map(project), path.categories); ctx.globalAlpha = 1; }
+    // Overlay widths and dash lengths stay in logical pixels.
+    ctx.save();
+    ctx.scale(rasterScale,rasterScale);
+    function screen(p){
+      const [x,y]=project(p);
+      return [x/rasterScale,y/rasterScale];
+    }
+    for (const path of paths) { ctx.globalAlpha = path.alpha ?? 1; drawToolpathSegments(ctx, path.points.map(screen), path.categories); ctx.globalAlpha = 1; }
     // Horizontal planes of the work frame (safe plane, Z limits) over the part footprint.
     if (planes.length && Number.isFinite(localLo[0])) {
       const pad = 0.12 * Math.max(localHi[0] - localLo[0], localHi[1] - localLo[1], 1);
       const x0 = localLo[0] - pad, x1 = localHi[0] + pad, y0 = localLo[1] - pad, y1 = localHi[1] + pad;
       for (const [index, plane] of planes.entries()) {
-        const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => project(toModel([x, y, plane.z])));
+        const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => screen(toModel([x, y, plane.z])));
         ctx.beginPath(); ctx.moveTo(c[0][0], c[0][1]); for (const p of c.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath();
         ctx.globalAlpha = 0.14; ctx.fillStyle = plane.color; ctx.fill(); ctx.globalAlpha = 1;
         ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = plane.color; ctx.stroke(); ctx.setLineDash([]);
@@ -495,15 +577,16 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
         const e = pick && measureEntity(cad, pick);
         if (!e) continue;
         ctx.strokeStyle = "#ffd75e"; ctx.lineWidth = 3;
-        for (const [a, b] of e.segments) { const p = project(a), q = project(b); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+        for (const [a, b] of e.segments) { const p = screen(a), q = screen(b); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
         const at = e.point ?? e.center;
-        if (at) { const [x, y] = project(at); anchors.push([x, y]); ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#ffd75e"; ctx.fill(); }
+        if (at) { const [x, y] = screen(at); anchors.push([x, y]); ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#ffd75e"; ctx.fill(); }
       }
       if (anchors.length === 2) {
         ctx.setLineDash([5, 4]); ctx.strokeStyle = "#ffd75e"; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(...anchors[0]); ctx.lineTo(...anchors[1]); ctx.stroke(); ctx.setLineDash([]);
       }
     }
+    ctx.restore();
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -519,6 +602,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
         if(snap.points.length<=200)ctx.fillRect(x-2,y-2,4,4);
       }
     }
+  }
+  // Camera changes need no writes to the potentially very long ID list.
+  function syncSelection(){
     read.textContent =
       (objectPick ? "已選零件：" : faces ? "已選面：" : "已選邊：") +
       ([...selected].map(id=>objectPick?records.find(r=>r.id===id)?.surface:id).join("、") || "尚未選取");
@@ -526,6 +612,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   }
   function update(ids) {
     selected = new Set(ids);
+    syncSelection();
+    lastRaster="";
     draw();
     onChange([...selected]);
   }
@@ -536,13 +624,14 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   };
   preset.onchange = () => {
     [yaw, alt] = {
+      lathe: [1.96,.34],
       iso: cadIsometricAngles,
       top: [-Math.PI / 2, Math.PI / 2],
       bottom: [-Math.PI / 2, -Math.PI / 2],
       front: [-Math.PI / 2, 0],
       right: [0, 0], left:[Math.PI,0], back:[Math.PI/2,0],
     }[preset.value];
-    roll = 0;zoom = 1;
+    roll = preset.value==="lathe"?Math.PI/2:0;zoom = 1;
     draw();
   };
   canvas.onwheel = (e) => {
@@ -551,7 +640,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       0.35,
       Math.min(6, zoom * Math.exp(-Math.sign(e.deltaY) * 0.14)),
     );
-    draw();
+    moving();
   };
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
@@ -590,11 +679,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       yaw = drag.yaw - (dx*Math.cos(roll)+dy*Math.sin(roll)) * 0.01;
       alt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, drag.alt + (dy*Math.cos(roll)-dx*Math.sin(roll)) * 0.01));
       preset.selectedIndex = -1;
-      draw();
+      moving();
     }
   };
   canvas.onpointercancel = () => {
     drag = null;
+    finishInteraction();
   };
   // Nearest visible edge within 7 screen pixels, preferring the front one.
   function edgeNear(x, y, b) {
@@ -611,6 +701,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     if (!drag) return;
     const click = !drag.moved;
     drag = null;
+    finishInteraction();
     if (!click) return;
     const b = canvas.getBoundingClientRect(),
       x = Math.floor(((e.clientX - b.left) * w) / b.width),
@@ -639,6 +730,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       update(next);
     }
   };
+  syncSelection();
   draw();
   const readCamera = () => ({yaw, alt, roll, zoom, preset: preset.value});
   const legend = el("div", undefined, "path-legend");
@@ -655,6 +747,6 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   };
   // Digital twin playback swaps the overlay solids (stock, tool, holder) without rebuilding the view.
   readCamera.setPlanes = (next) => { planes = next || []; draw(); };
-  readCamera.setScene = (next) => { drawFaces = cad.faces.concat(next || []); draw(); };
+  readCamera.setScene = (next) => { overlays=next||[];drawFaces=display.faces.concat(overlays);lastRaster="";draw(); };
   return readCamera;
 }

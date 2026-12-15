@@ -86,6 +86,29 @@ h.run(async ({ cleanup }) => {
   await expect(text('下刀、進刀與退刀 · 已自訂')).toBeVisible();
   expect((await save()).operations[0].links.plunge.mode).toBe('helix');
 
+  // One method colour across arc samples, depths, tools and operations.
+  const arcPart = h.readJson('docs/demos/arc-plate.part.json');
+  const holes = arcPart.operations[1];
+  const more = structuredClone(holes);
+  more.id = 'more'; more.tool = 'T5';
+  more.job.parameters.holes = holes.job.parameters.holes.splice(2);
+  arcPart.operations.push(more);
+  arcPart.tools.push({ ...arcPart.tools.find(t => t.id === 'T4'), id: 'T5', slot: 5 });
+  await load(arcPart);
+  await btn('逐刀去料與清角檢查').click();
+  const arcMap = get('逐刀切削剩料圖');
+  await expect(arcMap).toBeVisible({timeout: 30000});
+  await expect(page.locator('#material-inspection .method-legend i')).toHaveCount(2);
+  for (const pass of [0, 1, 6, 0]) {
+    await get('查看刀路結果').selectOption(String(pass));
+    const shades = await arcMap.evaluate(c => {
+      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const colors = new Set();
+      for (let k = 0; k < pixels.length; k += 4) colors.add(pixels.slice(k, k + 3).join(','));
+      return [colors.size, ...[0, 1].map(i => colors.has(CAM_VIEW.cutColor(i).join(',')))];
+    });
+    expect(shades).toEqual(pass === 6 ? [3, true, true] : [2, true, false]);
+  }
   const plate = h.fixture('sloped-plate.part.json');
   plate.inspection_stock = { min_mm: [0, 0, -6], max_mm: [32, 24, 0], pitch_mm: 0.6 };
   await load(plate);
@@ -103,7 +126,7 @@ h.run(async ({ cleanup }) => {
   const end = await snapshot();
   expect(new Set([blank, mid, end]).size).toBe(3);
   const colors = await canvas.evaluate((c) => new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size);
-  h.assert(colors > 5, `colours ${colors}`);
+  h.assert(colors > 1 && colors <= 1 + new Set(plate.operations.map(o => o.job.method)).size, `colours ${colors}`);
   await selectPath.selectOption(middle);
   expect(await snapshot()).toBe(mid);
   await btn('回到毛坯').click();
