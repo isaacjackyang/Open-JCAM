@@ -87,8 +87,9 @@ impl Grid {
 
 /// The highest design point over each cell centre (NEG_INFINITY off the part).
 fn design_heights(ws: &meshcam::Surface, g: &Grid) -> Result<Vec<f32>> {
-    let threads = crate::meshcam::worker_threads();
-    let bands = threads * 4;
+    // Every band visits the full design. One band per worker is enough
+    // here because each cell is independent and there is no summation.
+    let bands = crate::meshcam::worker_threads().min(g.ny).clamp(1, 32);
     let rows = g.ny.div_ceil(bands);
     let parts = meshcam::par_map_report(Some("stock"), bands, |b| -> Result<Vec<f32>> {
         let (r0, r1) = (b * rows, ((b + 1) * rows).min(g.ny));
@@ -253,10 +254,10 @@ fn verify_with(part: &Value, reports: &Value, trace: &Value) -> Result<Option<Va
         }
     }
 
-    // Each band of rows applies every piece that reaches it, in program order.
-    let threads = crate::meshcam::worker_threads();
-    let bands = threads * 4;
-    let rows = g.ny.div_ceil(bands);
+    // Keep the reference 128-band reduction order even on one worker.
+    // Band boundaries influence f64 volume sums, never the sampling pitch.
+    let rows = g.ny.div_ceil(128);
+    let bands = g.ny.div_ceil(rows);
     type Band = (Vec<f32>, Vec<f64>, Option<(usize, usize)>);
     let done = crate::methods::progress_span(0.35, 1.0, || meshcam::par_map_report(Some("stock"), bands, |b| -> Result<Band> {
         let (r0, r1) = (b * rows, ((b + 1) * rows).min(g.ny));

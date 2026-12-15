@@ -1113,6 +1113,33 @@ fn read_facets(path: &Path, faces: usize) -> Result<(Mesh, String)> {
     Ok((m, r.sha.hex()))
 }
 
+/// Display-only tessellation has a total budget, independent of the per-face
+/// limit for editable projects. A single curved face can use the full budget.
+/// For larger models retain the bounded preview and report the simplification.
+pub fn display_cad_mesh(mut cad: Value, facets: &Path) -> Result<Value> {
+    let faces = cad["faces"].as_array_mut().filter(|f| !f.is_empty()).ok_or("CAD topology has no faces")?;
+    if faces.iter().all(|f| f["triangles_mm"].as_array().is_some_and(|t| !t.is_empty())) {
+        return Ok(cad);
+    }
+    let nf = faces.len();
+    let (mesh, _) = read_facets(facets, nf)?;
+    if mesh.triangles.len() <= PREVIEW_TRIANGLES {
+        let mut triangles = vec![Vec::new(); nf];
+        for (t, &face) in mesh.face_of.iter().enumerate() {
+            let tri = [0, 1, 2].map(|k| mesh.corner(t, k).map(round6));
+            triangles[face as usize].push(json!(tri));
+        }
+        for (face, tris) in faces.iter_mut().zip(triangles) {
+            face["triangles_mm"] = Value::Array(tris);
+        }
+        return Ok(cad);
+    }
+    let planar = faces.iter().map(|f| f["surface"] == "Part::GeomPlane").collect::<Vec<_>>();
+    let mut out = cad_preview(cad, &mesh, String::new(), nf, &planar, &vec![false; nf], false, &Options::default())?;
+    out["mesh"].as_object_mut().unwrap().remove("cache");
+    Ok(out)
+}
+
 /// Cache the full tessellation of a STEP or IGES topology and return the topology with a
 /// `mesh` handle and per-face statistics, like a large STL import. Faces the reader exported
 /// with their triangles keep them (`exact_faces` when all do); the others get a decimated
@@ -1344,6 +1371,11 @@ mod tests {
             {"id": "Face2", "surface": "Part::GeomPlane", "edges": ["Edge1"], "triangles_mm": []}],
             "edges": [], "mesh_facets": 4});
         let options = Options { cache: false, ..Options::default() };
+        let display = display_cad_mesh(cad.clone(), &path).unwrap();
+        assert_eq!(display["faces"][0]["triangles_mm"].as_array().unwrap().len(), 1);
+        assert_eq!(display["faces"][1]["triangles_mm"].as_array().unwrap().len(), 2);
+        assert!(display.get("mesh").is_none());
+        assert_eq!(display_cad_mesh(display.clone(), &path).unwrap(), display);
         let out = attach_cad_mesh(cad.clone(), &path, &options).unwrap();
         // The degenerate triangle is dropped; the key follows the facet bytes.
         assert_eq!(out["mesh"]["triangles"], 3);

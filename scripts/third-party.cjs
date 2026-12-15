@@ -32,7 +32,7 @@ function linked() {
 /** The name-version headings of a notice file. */
 function listed(file) {
   if (!fs.existsSync(file)) return new Set();
-  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
   return new Set(lines.filter((l, i) => HEADER.test(l) && (i === 0 || lines[i - 1] === '')));
 }
 

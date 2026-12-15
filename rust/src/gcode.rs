@@ -1375,7 +1375,7 @@ fn interpret(part: &Value, nc: &str, input: &Value) -> Result<Interpreted> {
 }
 
 /// Execute `input.nc` on `input.project`'s machine and run the checks a posted program gets.
-pub fn replay(input: &Value) -> Result<Value> {
+fn prepare_replay(input: &Value) -> Result<Value> {
     let part = input.get("project").ok_or("missing project")?;
     let nc = input["nc"].as_str().ok_or("missing NC")?;
     crate::validate(&serde_json::from_str(crate::parts::SCHEMA).unwrap(), part, "$")?;
@@ -1420,6 +1420,8 @@ pub fn replay(input: &Value) -> Result<Value> {
         let hits = methods::progress_span(0.55, 0.6, || crate::access::check(part, &json!(flat), &trace))?;
         simulation["issues"].as_array_mut().unwrap().extend(hits);
     }
+    crate::spindle::audit(part, &operations, &trace, &mut simulation)?;
+    #[allow(unused_mut)]
     let mut findings = std::mem::take(&mut run.findings);
     #[cfg(not(target_arch = "wasm32"))]
     match methods::progress_span(0.6, 0.8, || crate::zmap::verify_any(part, &operations, &trace)) {
@@ -1433,15 +1435,28 @@ pub fn replay(input: &Value) -> Result<Value> {
         Ok(None) => (),
         Err(error) => simulation["mesh_stock_error"] = json!(error),
     }
-    let mut result = json!({
-        "verification": "gcode_interpreter_replay",
-        "plan": {"operations": operations, "trace": trace},
-        "simulation": simulation,
-        "elapsed_motion_s": run.summary["motion_s"],
-    });
+    let mut result = json!({"verification":"gcode_interpreter_replay","plan":{},
+        "elapsed_motion_s":run.summary["motion_s"]});
+    result["plan"]["operations"] = operations;
+    result["plan"]["trace"] = trace;
+    result["simulation"] = simulation;
+    let mut gcode = run.summary;
+    gcode["operations"] = Value::Array(ops_summary);
+    gcode["warnings"] = json!(run.warnings);
+    gcode["findings"] = Value::Array(findings);
+    result["gcode"] = gcode;
+    Ok(result)
+}
+
+pub fn replay(input: &Value) -> Result<Value> {
+    let part = input.get("project").ok_or("missing project")?;
+    let mut result = crate::preview_cache::prepared("gcode", Some(input), || prepare_replay(input))?;
+    let mut findings = result["gcode"]["findings"].take();
+    let findings = findings.as_array_mut().ok_or("invalid findings")?;
     methods::report_progress("milling-stock", 0., 1.);
     let stock = methods::progress_span(0.8, 1.0, || {
-        crate::milling_stock::replay_all(part, &result["plan"]["operations"], &result["plan"]["trace"])
+        let display = crate::milling_stock::preview_part(part, input)?;
+        crate::milling_stock::replay_all(&display, &result["plan"]["operations"], &result["plan"]["trace"])
     });
     match stock {
         Ok(stock) => {
@@ -1461,11 +1476,7 @@ pub fn replay(input: &Value) -> Result<Value> {
         Err(error) => result["milling_replay_error"] = json!(error),
     }
     methods::report_progress("milling-stock", 1., 1.);
-    let mut gcode = run.summary;
-    gcode["operations"] = json!(ops_summary);
-    gcode["warnings"] = json!(run.warnings);
-    gcode["findings"] = json!(findings);
-    result["gcode"] = gcode;
+    result["gcode"]["findings"] = Value::Array(std::mem::take(findings));
     Ok(result)
 }
 

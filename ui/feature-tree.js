@@ -73,12 +73,12 @@ function stockSourceOptions(part, end) {
   return {"":"專案參數", ...Object.fromEntries(part.operations.slice(0, end)
     .filter(op => !op.voxel_rest && grids.includes(op.job.method)).map(op => [op.id, op.id]))};
 }
-function newToolpathDraft(part, cad, from) {
+function newToolpathDraft(part, cad, from, method) {
   const list = partToolpathDrafts(part);
   const used = new Set([...part.operations.map(o => o.id), ...list.map(d => d.id)]);
   let n = part.operations.length + list.length + 1;
   while (used.has("OP" + n)) n++;
-  const key = from?.job.method ?? treeDefaultMethod(part, cad);
+  const key = from?.job.method ?? method ?? treeDefaultMethod(part, cad);
   const job = from ? structuredClone(from.job) : newMethod(key);
   job.post = projectPost(part);
   const draft = {
@@ -134,7 +134,7 @@ function selectedTreeItem(part) {
 // Picking a toolpath from any project stage opens it in the operations workspace.
 function selectTreeItem(selection) { treeSelection = selection; if (page !== 12) { switchProjectStage("cad"); return; } render(); }
 // A model loaded beside a workpiece without one becomes a new milling part.
-function addToolpath(cad, matching) {
+function addToolpath(cad, matching, method) {
   let part = partDraft;
   if (cad && !matching) {
     if (part.tool_library_name) throw Error("請先以此版本更新目前零件模型，再新增刀路。");
@@ -142,7 +142,7 @@ function addToolpath(cad, matching) {
     part.cad = cad;
     if (!replaceWorkpiece(part, "cad", undefined, false)) return;
   }
-  const draft = newToolpathDraft(part, part.cad ?? null);
+  const draft = newToolpathDraft(part, part.cad ?? null, null, method);
   treeSelection = {kind: "draft", uid: draft.uid};
   if (page !== 12) switchProjectStage("cad"); else render();
   note(uiText("已新增 {id}，請在右側設定工法、刀具與加工幾何。", {id: draft.id}));
@@ -165,7 +165,7 @@ function featureTree(host, cad, matching) {
   dwg.type = "button";
   dwg.title = "讀取 DWG 內 hyperMILL 的刀庫與工單，建立刀路草稿。曲面請另外以 IGES／STEP 匯入。";
   dwg.onclick = () => pickHyperMill(cad, matching);
-  head.append(dwg);
+  if(!isLathe(part.machine.model))head.append(dwg);
   // The operation list: every operation with its setup, tool and method in one table.
   const list = el("button", "工序清單");
   list.type = "button";
@@ -776,7 +776,7 @@ function operationPaths(part, result, op) {
   return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
 }
 function displayMoves(part, result, report) {
-  if (report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
+  if (report?.plan?.coordinates !== "XYZC" && report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
   const setup = part.setups.find(s => s.id === report.setup);
   return result.trace.filter(move => move.op === report.id).map(move => ({
     kind: move.kind, xyz: rotaryToolTipInSetup(part, setup, move.q),
@@ -793,6 +793,7 @@ function stagePlanes(item) {
 }
 function toolpathStage(stage, cad, item, mode, changed, op) {
   stagePicker = null;
+  if (!cad && isLathe(partDraft.machine.model)) cad=chuckModel(partDraft);
   if (!cad) {
     stage.append(el("h2", "參數式刀路"), el("p", "此刀路以工法參數定義加工範圍，不需選取模型幾何。可開啟 STEP / IGES 模型改用模型面或邊建立刀路。"));
     return;

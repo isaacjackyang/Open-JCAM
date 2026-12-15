@@ -139,7 +139,7 @@ function render(){
   content.classList.toggle('orca-form',[0,1,2,3,4,11,13].includes(page));
   document.body.dataset.page=page;
   const parent=navigation.find(([,pages])=>pages.includes(page))?.[0]??"工件專案";
-  const heading=el("h1",page===12?(isLathe(partDraft.machine.model)?"車床工作區":"CAD 加工工作區"):titles[page]);content.replaceChildren(heading);
+  const heading=el("h1",page===12?({mill:"CAD 加工工作區",lathe:"車床工作區",combined:"車銑複合工作區"})[machineMode(partDraft.machine.model)]:titles[page]);content.replaceChildren(heading);
   if(page>=11&&page!==13)heading.className="sr-only";
   if(page===11||page===12){recordProjectHistory();projectToolbar(content);}
   // Project pages place the illustrated guide in their properties column.
@@ -286,16 +286,17 @@ byId('cancel').onclick=()=>byId('dialog').close();
 for(const [field,node] of Object.entries(nodes))node.onchange=()=>changeContext(field,node.value);
 byId('load').onclick=()=>byId('file').click();
 let importSequence=0;
-async function readWorkbenchCad(file,solid=0,asset){
+async function readWorkbenchCad(file,solid=0,asset,deflection=cadDeflection,displayOnly=false){
   let imported;
   if(/\.stl$/i.test(file.name))return stlCad(file,cadStlUnit);
   if(/\.(step|stp|igs|iges)$/i.test(file.name)){
     const bridge=document.querySelector('meta[name="axiscam-step"]');
     if(!bridge)throw Error('請以 START_UI.cmd（或 open-jcam serve） 啟動工作台，再直接開啟 STEP。離線 HTML 也能開啟 .cad.json。');
-    note('正在以 Open CASCADE 讀取 '+file.name+'…');
-    if(!Number.isFinite(cadDeflection)||cadDeflection<.000001||cadDeflection>1000)throw Error("請填寫有效的曲面離散弦差。");
-    const headers = {'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(cadDeflection),'X-AxisCAM-Solid':String(solid)};
+    if(!displayOnly)note('正在以 Open CASCADE 讀取 '+file.name+'…');
+    if(!Number.isFinite(deflection)||deflection<.001||deflection>1000)throw Error("請填寫有效的曲面離散弦差。");
+    const headers = {'X-AxisCAM-Key':bridge.content,'X-AxisCAM-Deflection':String(deflection),'X-AxisCAM-Solid':String(solid)};
     if (asset) headers['Content-Type'] = 'application/vnd.open-jcam.asset-sha256';
+    if (displayOnly) headers['X-AxisCAM-Display'] = '1';
     const res=await streamFetch(/\.ig(es|s)$/i.test(file.name)?'/iges':'/step',{method:'POST',headers,body:asset ?? file},"讀取 CAD 曲面");
     imported=await res.json();if(!res.ok)throw Error(imported.error||'STEP 匯入失敗');imported.source=solid?file.name.replace(/\.[^.]+$/,"")+"-Solid"+solid+".step":file.name;
   }else imported=JSON.parse(await file.text());

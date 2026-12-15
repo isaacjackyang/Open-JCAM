@@ -62,7 +62,13 @@ mod occt {
             "TKMesh", "TKHLR", "TKShHealing", "TKPrim", "TKTopAlgo", "TKGeomAlgo", "TKBRep", "TKGeomBase",
             "TKG3d", "TKG2d", "TKMath", "TKernel",
         ] {
-            println!("cargo:rustc-link-lib=static={name}");
+            // MSVC links the installed toolkits directly. Bundling the same
+            // archives into every rlib adds hundreds of MB per incremental build.
+            if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+                println!("cargo:rustc-link-lib=static:-bundle={name}");
+            } else {
+                println!("cargo:rustc-link-lib=static={name}");
+            }
         }
         let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
         match target.as_str() {

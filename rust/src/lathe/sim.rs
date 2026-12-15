@@ -20,21 +20,35 @@ pub struct Region {
 }
 
 fn convex_hull(mut pts: Vec<P>) -> Vec<P> {
-    pts.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap().then(a[1].partial_cmp(&b[1]).unwrap()));
+    pts.sort_by(|a, b| {
+        a[0].partial_cmp(&b[0])
+            .unwrap()
+            .then(a[1].partial_cmp(&b[1]).unwrap())
+    });
     pts.dedup_by(|a, b| dist(*a, *b) < 1e-12);
     if pts.len() < 3 {
         return pts;
     }
     let mut lower: Vec<P> = Vec::new();
     for &p in &pts {
-        while lower.len() >= 2 && cross(sub(lower[lower.len() - 1], lower[lower.len() - 2]), sub(p, lower[lower.len() - 2])) <= 1e-15 {
+        while lower.len() >= 2
+            && cross(
+                sub(lower[lower.len() - 1], lower[lower.len() - 2]),
+                sub(p, lower[lower.len() - 2]),
+            ) <= 1e-15
+        {
             lower.pop();
         }
         lower.push(p);
     }
     let mut upper: Vec<P> = Vec::new();
     for &p in pts.iter().rev() {
-        while upper.len() >= 2 && cross(sub(upper[upper.len() - 1], upper[upper.len() - 2]), sub(p, upper[upper.len() - 2])) <= 1e-15 {
+        while upper.len() >= 2
+            && cross(
+                sub(upper[upper.len() - 1], upper[upper.len() - 2]),
+                sub(p, upper[upper.len() - 2]),
+            ) <= 1e-15
+        {
             upper.pop();
         }
         upper.push(p);
@@ -54,9 +68,20 @@ impl Region {
         }
         let hull = convex_hull(pts);
         let r = shape.radius;
-        let lo = [hull.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min) - r, hull.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) - r];
-        let hi = [hull.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max) + r, hull.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max) + r];
-        Region { hull, radius: r, lo, hi }
+        let lo = [
+            hull.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min) - r,
+            hull.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) - r,
+        ];
+        let hi = [
+            hull.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max) + r,
+            hull.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max) + r,
+        ];
+        Region {
+            hull,
+            radius: r,
+            lo,
+            hi,
+        }
     }
 
     /// The parameter interval where the line o + t u meets the region.
@@ -89,8 +114,16 @@ impl Region {
 
     /// The z interval on the row at radius x, also counting tool points at -x.
     pub fn on_row(&self, x: f64) -> [Option<(f64, f64)>; 2] {
-        let pos = if x >= self.lo[1] && x <= self.hi[1] { self.on_line([0.0, x], [1.0, 0.0]) } else { None };
-        let neg = if -x >= self.lo[1] && -x <= self.hi[1] { self.on_line([0.0, -x], [1.0, 0.0]) } else { None };
+        let pos = if x >= self.lo[1] && x <= self.hi[1] {
+            self.on_line([0.0, x], [1.0, 0.0])
+        } else {
+            None
+        };
+        let neg = if -x >= self.lo[1] && -x <= self.hi[1] {
+            self.on_line([0.0, -x], [1.0, 0.0])
+        } else {
+            None
+        };
         [pos, neg]
     }
 
@@ -109,9 +142,17 @@ impl Region {
         })
     }
 
+    pub(super) fn touches_profile(&self, profile: &[P], clearance: f64) -> bool {
+        poly_distance(&self.hull, profile) <= self.radius + clearance + 1e-6
+    }
+
     /// Whether the region comes within `gap` of an axis-aligned rectangle.
     pub fn touches_rect(&self, lo: P, hi: P, gap: f64) -> bool {
-        if self.hi[0] < lo[0] - gap || self.lo[0] > hi[0] + gap || self.hi[1] < lo[1] - gap || self.lo[1] > hi[1] + gap {
+        if self.hi[0] < lo[0] - gap
+            || self.lo[0] > hi[0] + gap
+            || self.hi[1] < lo[1] - gap
+            || self.lo[1] > hi[1] + gap
+        {
             return false;
         }
         let rect = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
@@ -187,7 +228,11 @@ fn seg_distance(a: P, b: P, c: P, d: P) -> f64 {
     let pt = |p: P, s: P, e: P| {
         let v = sub(e, s);
         let l2 = dot(v, v);
-        let t = if l2 < 1e-24 { 0.0 } else { (dot(sub(p, s), v) / l2).clamp(0.0, 1.0) };
+        let t = if l2 < 1e-24 {
+            0.0
+        } else {
+            (dot(sub(p, s), v) / l2).clamp(0.0, 1.0)
+        };
         dist(p, add(s, mul(v, t)))
     };
     let (d1, d2) = (cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a)));
@@ -195,11 +240,16 @@ fn seg_distance(a: P, b: P, c: P, d: P) -> f64 {
     if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
         return 0.0;
     }
-    pt(a, c, d).min(pt(b, c, d)).min(pt(c, a, b)).min(pt(d, a, b))
+    pt(a, c, d)
+        .min(pt(b, c, d))
+        .min(pt(c, a, b))
+        .min(pt(d, a, b))
 }
 
 fn inside(poly: &[P], p: P) -> bool {
-    poly.len() >= 3 && (0..poly.len()).all(|i| cross(sub(poly[(i + 1) % poly.len()], poly[i]), sub(p, poly[i])) >= -1e-12)
+    poly.len() >= 3
+        && (0..poly.len())
+            .all(|i| cross(sub(poly[(i + 1) % poly.len()], poly[i]), sub(p, poly[i])) >= -1e-12)
 }
 
 fn poly_distance(a: &[P], b: &[P]) -> f64 {
@@ -216,32 +266,46 @@ fn poly_distance(a: &[P], b: &[P]) -> f64 {
     best
 }
 
-/// Removes [a, b] from sorted disjoint intervals; returns what was removed.
-fn subtract(list: &mut Vec<[f64; 2]>, a: f64, b: f64) -> Vec<[f64; 2]> {
-    let mut removed = Vec::new();
-    if b <= a {
-        return removed;
+/// Subtract in place, visiting removed spans in the same order as the
+/// original list. A single cut can split at most one interval.
+fn subtract(list: &mut Vec<[f64; 2]>, a: f64, b: f64, mut removed: impl FnMut(f64, f64)) {
+    if b <= a || list.is_empty() {
+        return;
     }
-    let mut out = Vec::with_capacity(list.len() + 1);
-    for &[s, e] in list.iter() {
-        if e <= a || s >= b {
-            out.push([s, e]);
-            continue;
-        }
-        removed.push([s.max(a), e.min(b)]);
-        if s < a {
-            out.push([s, a]);
-        }
-        if e > b {
-            out.push([b, e]);
-        }
+    let first = list.partition_point(|span| span[1] <= a);
+    if first == list.len() || list[first][0] >= b {
+        return;
     }
-    *list = out;
-    removed
+    let mut end = first;
+    while end < list.len() && list[end][0] < b {
+        let [s, e] = list[end];
+        removed(s.max(a), e.min(b));
+        end += 1;
+    }
+    let left = list[first][0];
+    let right = list[end - 1][1];
+    let mut write = first;
+    if left < a {
+        list[write] = [left, a];
+        write += 1;
+    }
+    if right > b {
+        if write == end {
+            list.insert(write, [b, right]);
+            return;
+        }
+        list[write] = [b, right];
+        write += 1;
+    }
+    if write < end {
+        list.drain(write..end);
+    }
 }
 
 fn overlap(list: &[[f64; 2]], a: f64, b: f64) -> f64 {
-    list.iter().map(|&[s, e]| (e.min(b) - s.max(a)).max(0.0)).sum()
+    list.iter()
+        .map(|&[s, e]| (e.min(b) - s.max(a)).max(0.0))
+        .sum()
 }
 
 #[derive(Clone, Debug)]
@@ -259,7 +323,12 @@ impl Stock {
         let nx = ((outer + h) / h).ceil() as usize;
         let z0 = back - h;
         let nz = ((front - z0 + h) / h).ceil() as usize;
-        let mut s = Stock { h, z0, rows: vec![Vec::new(); nx], cols: vec![Vec::new(); nz] };
+        let mut s = Stock {
+            h,
+            z0,
+            rows: vec![Vec::new(); nx],
+            cols: vec![Vec::new(); nz],
+        };
         for i in 0..nx {
             let x = s.x(i);
             if x > bore && x < outer {
@@ -282,23 +351,35 @@ impl Stock {
     }
     /// Volume by columns.
     pub fn volume(&self) -> f64 {
-        self.cols.iter().map(|c| c.iter().map(|&[a, b]| PI * (b * b - a * a)).sum::<f64>()).sum::<f64>() * self.h
+        self.cols
+            .iter()
+            .map(|c| c.iter().map(|&[a, b]| PI * (b * b - a * a)).sum::<f64>())
+            .sum::<f64>()
+            * self.h
     }
     /// Volume by rows, a second estimate with its error at faces normal to x instead of z.
     pub fn volume_rows(&self) -> f64 {
-        (0..self.rows.len()).map(|i| 2.0 * PI * self.x(i) * self.rows[i].iter().map(|&[a, b]| b - a).sum::<f64>()).sum::<f64>() * self.h
+        (0..self.rows.len())
+            .map(|i| 2.0 * PI * self.x(i) * self.rows[i].iter().map(|&[a, b]| b - a).sum::<f64>())
+            .sum::<f64>()
+            * self.h
     }
 
     fn row_range(&self, r: &Region) -> std::ops::Range<usize> {
         let top = r.hi[1].abs().max(r.lo[1].abs());
-        let bot = if r.lo[1] <= 0.0 && r.hi[1] >= 0.0 { 0.0 } else { r.lo[1].abs().min(r.hi[1].abs()) };
+        let bot = if r.lo[1] <= 0.0 && r.hi[1] >= 0.0 {
+            0.0
+        } else {
+            r.lo[1].abs().min(r.hi[1].abs())
+        };
         let a = ((bot / self.h - 0.5).floor().max(0.0)) as usize;
         let b = (((top / self.h - 0.5).ceil() + 1.0).max(0.0) as usize).min(self.rows.len());
         a.min(b)..b
     }
-    fn col_range(&self, r: &Region) -> std::ops::Range<usize> {
+    pub(super) fn col_range(&self, r: &Region) -> std::ops::Range<usize> {
         let a = (((r.lo[0] - self.z0) / self.h - 0.5).floor().max(0.0)) as usize;
-        let b = ((((r.hi[0] - self.z0) / self.h - 0.5).ceil() + 1.0).max(0.0) as usize).min(self.cols.len());
+        let b = ((((r.hi[0] - self.z0) / self.h - 0.5).ceil() + 1.0).max(0.0) as usize)
+            .min(self.cols.len());
         a.min(b)..b
     }
 
@@ -309,16 +390,18 @@ impl Stock {
         for j in self.col_range(r) {
             let z = self.z(j);
             if let Some((a, b)) = r.on_col(z) {
-                for [s, e] in subtract(&mut self.cols[j], a, b) {
+                subtract(&mut self.cols[j], a, b, |s, e| {
                     vol += PI * (e * e - s * s) * self.h;
-                }
+                });
             }
         }
         let mut len = 0.0;
         for i in self.row_range(r) {
             let x = self.x(i);
             for (a, b) in r.on_row(x).into_iter().flatten() {
-                len += subtract(&mut self.rows[i], a, b).iter().map(|&[s, e]| e - s).sum::<f64>();
+                let mut removed = 0.;
+                subtract(&mut self.rows[i], a, b, |s, e| removed += e - s);
+                len += removed;
             }
         }
         (vol, len)
@@ -342,7 +425,15 @@ impl Stock {
         (0..self.cols.len())
             .step_by(k)
             .filter(|&j| !self.cols[j].is_empty())
-            .map(|j| (self.z(j), self.cols[j].iter().map(|&[a, b]| [round6(a), round6(b)]).collect()))
+            .map(|j| {
+                (
+                    self.z(j),
+                    self.cols[j]
+                        .iter()
+                        .map(|&[a, b]| [round6(a), round6(b)])
+                        .collect(),
+                )
+            })
             .collect()
     }
 }
@@ -355,8 +446,23 @@ pub fn round6(v: f64) -> f64 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn subtract_splits_trims_and_removes_in_order() {
+        let mut spans = vec![[0., 9.], [10., 14.], [19., 25.]];
+        let mut cuts = Vec::new();
+        for (a, b) in [(2., 5.), (8., 21.), (0., 2.), (22., 22.), (24., 30.)] {
+            subtract(&mut spans, a, b, |s, e| cuts.push([s, e]));
+        }
+        assert_eq!(spans, [[5., 8.], [21., 24.]]);
+        assert_eq!(cuts, [[2., 5.], [8., 9.], [10., 14.], [19., 21.], [0., 2.], [24., 25.]]);
+    }
+
     fn nose(r: f64) -> Shape {
-        Shape { poly: vec![[0.0, 0.0]], radius: r, cutting: true }
+        Shape {
+            poly: vec![[0.0, 0.0]],
+            radius: r,
+            cutting: true,
+        }
     }
 
     #[test]
@@ -366,17 +472,33 @@ mod tests {
         let r = Region::swept(&nose(0.5), [1.0, 9.5], [-21.0, 9.5]);
         s.cut(&r);
         let want = PI * 9.0 * 9.0 * 20.0;
-        assert!((s.volume() - want).abs() / want < 1e-5, "{} vs {want}", s.volume());
-        assert!((s.volume_rows() - want).abs() / want < 1e-3, "{}", s.volume_rows());
+        assert!(
+            (s.volume() - want).abs() / want < 1e-5,
+            "{} vs {want}",
+            s.volume()
+        );
+        assert!(
+            (s.volume_rows() - want).abs() / want < 1e-3,
+            "{}",
+            s.volume_rows()
+        );
     }
 
     #[test]
     fn past_the_axis_the_tool_cuts_the_mirrored_radius() {
         let mut s = Stock::new(5.0, 0.0, -10.0, 0.0, 0.005);
         // A square insert corner region crossing the axis while facing 1 mm off the front.
-        let shape = Shape { poly: vec![[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]], radius: 0.0, cutting: true };
+        let shape = Shape {
+            poly: vec![[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]],
+            radius: 0.0,
+            cutting: true,
+        };
         s.cut(&Region::swept(&shape, [-1.0, 8.0], [-1.0, -2.0]));
         let want = PI * 25.0 * 9.0;
-        assert!((s.volume() - want).abs() / want < 1e-4, "{} vs {want}", s.volume());
+        assert!(
+            (s.volume() - want).abs() / want < 1e-4,
+            "{} vs {want}",
+            s.volume()
+        );
     }
 }

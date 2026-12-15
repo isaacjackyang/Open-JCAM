@@ -98,11 +98,11 @@ with sync_playwright() as pw:
     expect(slider).to_have_value("0")
     button("切削模擬").click()
     expect(page.get_by_label("逐刀切削剩料圖")).to_have_attribute("width", "384", timeout=60000)
-    # Subframes of one sweep share a colour. A later move on the same pass
-    # gets a contrasting colour even when intervening moves only crossed air.
-    assert page.evaluate("""() => {
-        const [a, b, c] = CAM_VIEW.cutFrameColors([[1.5, 0], [2, 0], [9, 0]]);
-        return a === b && a.some((v, i) => Math.abs(c[i] - v) > 100);
+    # The first complete pass has one machined colour plus the untouched blank.
+    page.get_by_label("查看刀路結果").select_option("0")
+    assert page.get_by_label("逐刀切削剩料圖").evaluate("""c => {
+        const pixels = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+        return new Set(new Uint32Array(pixels.data.buffer)).size <= 2;
     }""")
     button("完工").click()
     stock_map = page.get_by_label("逐刀切削剩料圖")

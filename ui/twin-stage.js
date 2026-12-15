@@ -1,5 +1,6 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { voxelSurface } from "./voxel-surface.js";
 import { stockSurface } from "./inspection-mesh.js";
 
 function trianglesToGeometry(triangles, defaultRgb = [168, 180, 182], faces = null) {
@@ -167,13 +168,23 @@ export function twinStage(host, opts) {
   fitBtn.type = "button";
   fitBtn.className = "twin-fit-btn";
 
-  toolbar.append(projectionLabel, directionLabel, frameLabel, fitBtn);
+  const measure=el("button","量測"), slice=el("select"), depth=el("input");
+  measure.type="button";measure.setAttribute("aria-pressed","false");
+  const distance=el("output",undefined,"sim-distance");
+  slice.setAttribute("aria-label",uiText("剖面"));
+  choices(slice,{off:"剖面",X:"X",Y:"Y",Z:"Z"},"off");
+  depth.type="range";depth.min=0;depth.max=1000;depth.value=500;depth.hidden=true;
+  depth.setAttribute("aria-label",uiText("剖面位置"));
+  toolbar.append(projectionLabel, directionLabel, frameLabel, fitBtn,measure,slice,depth);
+  const plane=new T.Plane();
+  const picks=[];
+  let measuring=false,down=null;
 
   const viewport = el("div", undefined, "cad-viewport twin-viewport");
   const hudCanvas = el("canvas", undefined, "twin-hud");
   const cursorRead = el("output", undefined, "cad-cursor");
   cursorRead.setAttribute("aria-label", labels.cursorAria);
-  viewport.append(canvas, hudCanvas, cursorRead);
+  viewport.append(canvas, hudCanvas, cursorRead,distance);
 
   const hint = el("p", labels.dragHint, "editor-hint twin-canvas-hint");
   const legend = el("div", undefined, "path-legend");
@@ -246,7 +257,9 @@ export function twinStage(host, opts) {
 
   const toolGroup = new T.Group();
   toolGroup.matrixAutoUpdate = false;
-  scene.add(toolGroup);
+  const peerGroup = new T.Group();
+  peerGroup.matrixAutoUpdate = false;
+  scene.add(toolGroup, peerGroup);
 
   // Materials
   const surface = opts.stockGrid && stockSurface(opts.stockGrid);
@@ -265,6 +278,8 @@ export function twinStage(host, opts) {
   }
   stockMesh.frustumCulled = false;
   stockGroup.add(stockMesh);
+  const volume = opts.voxelGrid && voxelSurface(stockGroup, stockMat, matrixFromArray16(opts.stockMatrix), opts.voxelGrid);
+  if(volume)stockMesh.visible=false;
 
   // CAD overlay meshes (solid + ghost + edges)
   let cadSolidMesh = null, cadEdgeLines = null;
@@ -328,7 +343,7 @@ export function twinStage(host, opts) {
     } else if (part.frame) {
       mesh.matrixAutoUpdate = false;
       machineGroup.add(mesh);
-      machineBodyMeshes.push({ mesh, frame: part.frame, station: part.station });
+      machineBodyMeshes.push({ mesh, frame: part.frame, station: part.station, headstock:part.id==="headstock" });
     } else {
       staticGroup.add(mesh);
     }
@@ -340,6 +355,7 @@ export function twinStage(host, opts) {
   const holderMat = new T.MeshStandardMaterial({ color: 0x969eaa, roughness: 0.42, metalness: 0.5 });
   const holderHitMat = new T.MeshStandardMaterial({ color: 0xeb5446, roughness: 0.36, metalness: 0.3 });
 
+  const headMat = new T.MeshStandardMaterial({color:0x6f95ac,metalness:.35,roughness:.46,side:T.DoubleSide});
   const toolEntries = new Map();
   for (const spec of toolGeometries) {
     const group = new T.Group();
@@ -352,7 +368,9 @@ export function twinStage(host, opts) {
     }
     group.visible = false;
     toolGroup.add(group);
-    toolEntries.set(spec.id, { group, cutter, holder });
+    const head = spec.headTriangles?.length ? new T.Mesh(trianglesToGeometry(spec.headTriangles),headMat) : null;
+    if(head)group.add(head);
+    toolEntries.set(spec.id, { group, cutter, holder, head });
   }
 
   // Workframe 3D grid & bounding box
@@ -440,7 +458,7 @@ export function twinStage(host, opts) {
     layer = { alpha, byKind: new Map() };
     for (const [kind] of toolpathKinds) {
       const geo = new T.BufferGeometry();
-      geo.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(3000), 3));
+      geo.setDrawRange(0, 0);
       const meta = kindMeta.get(kind);
       const isDash = meta?.dash?.length > 0;
       const mat = isDash
@@ -477,6 +495,53 @@ export function twinStage(host, opts) {
     }
   }
 
+  let packedTrack = null;
+  function packPath(track) {
+    const byKind = new Map();
+    // Count first so the static buffers need no growth or intermediate
+    // coordinate arrays. Interleave synchronized lanes in sample order.
+    function visit(emit) {
+      for (const {start,lanes} of track.groups) {
+        for (let j=1;j<lanes[0].points.length;j++) for(const lane of lanes) {
+          const kind=lane.categories[j];
+          if(kind)emit(kind,start+j,lane.points[j-1],lane.points[j]);
+        }
+      }
+    }
+    visit(kind=>{
+      if(!byKind.has(kind))byKind.set(kind,{size:0,cursor:0});
+      byKind.get(kind).size++;
+    });
+    for(const series of byKind.values()){
+      series.steps=new Uint32Array(series.size);
+      series.position=new T.BufferAttribute(new Float32Array(6*series.size),3);
+    }
+    visit((kind,sample,a,b)=>{
+      const s=byKind.get(kind),i=s.cursor++;
+      s.steps[i]=sample;
+      s.position.setXYZ(i*2,...a);
+      s.position.setXYZ(i*2+1,...b);
+    });
+    // A new operation replaces all layers together. The opacity layers of
+    // one operation share their immutable BufferAttributes.
+    for (const layer of pathLayers) for(const entry of layer.byKind.values()){
+      entry.geo.dispose();
+      entry.geo=entry.lines.geometry=new T.BufferGeometry();
+      entry.geo.setDrawRange(0,0);
+    }
+    return {track,byKind};
+  }
+
+  function lowerBound(steps, target) {
+    let lo=0, hi=steps.length;
+    while(lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if(steps[mid]<target)lo=mid+1;
+      else hi=mid;
+    }
+    return lo;
+  }
+
   function applyPathSegments(segments) {
     currentPathSegments = segments || [];
     for (const layer of pathLayers) {
@@ -487,40 +552,25 @@ export function twinStage(host, opts) {
       legend.hidden = true;
       return;
     }
-    const buckets = new Map();
-    for (const seg of currentPathSegments) {
-      const alpha = seg.alpha ?? 1;
-      const key = alpha.toFixed(2);
-      if (!buckets.has(key)) buckets.set(key, { alpha, coords: new Map() });
-      const b = buckets.get(key);
-      const pts = seg.points, cats = seg.categories;
-      for (let j = 1; j < pts.length; j++) {
-        const cat = cats[j];
-        if (!cat) continue;
-        counts[cat] = (counts[cat] ?? 0) + 1;
-        if (!b.coords.has(cat)) b.coords.set(cat, []);
-        const arr = b.coords.get(cat);
-        const a = pts[j - 1], c = pts[j];
-        arr.push(a[0], a[1], a[2], c[0], c[1], c[2]);
-      }
-    }
-    for (const { alpha, coords } of buckets.values()) {
-      const layer = ensurePathLayer(alpha);
-      for (const [kind, entry] of layer.byKind) {
-        const arr = coords.get(kind);
-        if (!arr || !arr.length) {
-          entry.geo.setDrawRange(0, 0);
-          continue;
+    const track=currentPathSegments[0].track;
+    if (packedTrack?.track!==track) packedTrack=packPath(track);
+    for (const {alpha,from,to} of currentPathSegments) {
+      const layer=ensurePathLayer(alpha);
+      for(const [kind,series] of packedTrack.byKind){
+        const first=lowerBound(series.steps,from), end=lowerBound(series.steps,to);
+        if(end<=first)continue;
+        counts[kind]=(counts[kind]??0)+end-first;
+        const entry=layer.byKind.get(kind);
+        if(entry.geo.getAttribute("position")!==series.position){
+          entry.geo.setAttribute("position",series.position);
+          if(entry.isDash){
+            if(!series.distance){
+              entry.lines.computeLineDistances();
+              series.distance=entry.geo.getAttribute("lineDistance");
+            }else entry.geo.setAttribute("lineDistance",series.distance);
+          }
         }
-        let posAttr = entry.geo.getAttribute("position");
-        if (posAttr.array.length < arr.length) {
-          posAttr = new T.Float32BufferAttribute(new Float32Array(Math.max(arr.length, posAttr.array.length * 2)), 3);
-          entry.geo.setAttribute("position", posAttr);
-        }
-        posAttr.array.set(arr);
-        posAttr.needsUpdate = true;
-        entry.geo.setDrawRange(0, arr.length / 3);
-        if (entry.isDash) entry.lines.computeLineDistances();
+        entry.geo.setDrawRange(first*2,(end-first)*2);
       }
     }
     refreshPathColors();
@@ -607,18 +657,24 @@ export function twinStage(host, opts) {
     const pv = cameraProjection(yaw, alt, roll);
     updateCube(pv);
     updateAxes(pv);
-    if (!frameToggle.checked || !localBounds || !Number.isFinite(localBounds.lo[0])) return;
-
     const cam = activeCam;
     const savedQ = cam.quaternion.clone();
     if (roll) cam.rotateZ(-roll);
     cam.updateMatrixWorld();
-
     const projectModel = pt => {
       const v = new T.Vector3(...pt).applyMatrix4(workGroup.matrix);
       v.project(cam);
       return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h, v.z];
     };
+    if(picks.length){
+      const coords=picks.map(projectModel);
+      ctx.fillStyle=ctx.strokeStyle="#ffdc62";ctx.lineWidth=2;
+      ctx.beginPath();for(const [x,y] of coords)ctx.lineTo(x,y);ctx.stroke();
+      for(const [x,y] of coords){ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();}
+    }
+    if (!frameToggle.checked || !localBounds || !Number.isFinite(localBounds.lo[0])){
+      cam.quaternion.copy(savedQ);return;
+    }
     const L = q => projectModel(toModel(q));
     const text = (str, [x, y], fill, align = "left") => {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -649,15 +705,6 @@ export function twinStage(host, opts) {
     text("X " + fmt(size[0]), mid(L(c(0, 0, 0)), L(c(1, 0, 0))), "#ff9d90", "center");
     text("Y " + fmt(size[1]), mid(L(c(1, 0, 0)), L(c(1, 1, 0))), "#b3ec9f", "center");
     text("Z " + fmt(size[2]), mid(L(c(1, 0, 0)), L(c(1, 0, 1))), "#9dcbff", "center");
-    text(
-      uiText("工件範圍") + " X " + fmt(llo[0]) + "~" + fmt(lhi[0]) +
-      "  Y " + fmt(llo[1]) + "~" + fmt(lhi[1]) +
-      "  Z " + fmt(llo[2]) + "~" + fmt(lhi[2]) +
-      (gridStep ? "  · " + uiText("格線") + " " + fmt(gridStep) + " mm" : ""),
-      [10, 14],
-      "#e7efe9",
-      "left",
-    );
     cam.quaternion.copy(savedQ);
   }
 
@@ -666,6 +713,13 @@ export function twinStage(host, opts) {
     if (disposed) return;
     const savedQ = activeCam.quaternion.clone();
     if (roll) activeCam.rotateZ(-roll);
+    if(slice.value!=="off"){
+      const k="XYZ".indexOf(slice.value),q=[0,0,0];
+      q[k]=localBounds.lo[k]+(localBounds.hi[k]-localBounds.lo[k])*Number(depth.value)/1000;
+      depth.title=slice.value+" "+q[k].toFixed(3)+" mm";
+      depth.setAttribute("aria-valuetext",depth.title);
+      plane.setFromNormalAndCoplanarPoint(new T.Vector3(...frame.axes[k]).negate(),new T.Vector3(...toModel(q))).applyMatrix4(workGroup.matrix);
+    }
     renderer.render(scene, activeCam);
     activeCam.quaternion.copy(savedQ);
     drawHudOverlay();
@@ -747,7 +801,32 @@ export function twinStage(host, opts) {
     hovering = false;
     cursorRead.textContent = "";
   });
-  canvas.addEventListener("pointermove", e => {
+  measure.onclick=()=>{
+    measuring=!measuring;
+    measure.setAttribute("aria-pressed",String(measuring));
+    picks.length=0;
+    distance.textContent=measuring?uiText("點選兩個表面位置"):"";
+    renderFrame();
+  };
+  slice.onchange=()=>{
+    depth.hidden=slice.value==="off";
+    renderer.clippingPlanes=depth.hidden?[]:[plane];
+    if(measuring)measure.click();
+    renderFrame();
+  };
+  depth.oninput=renderFrame;
+  canvas.addEventListener("pointerdown",e=>{down=e.button===0?[e.clientX,e.clientY]:null;});
+  canvas.addEventListener("click",e=>{
+    if(!measuring||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
+    const pt=pickPoint(e);
+    if(!pt)return;
+    if(picks.length===2)picks.length=0;
+    picks.push(pt.toArray());
+    distance.textContent=picks.length===1?uiText("點選第二點"):pt.distanceTo(new T.Vector3(...picks[0])).toFixed(3)+" mm";
+    renderFrame();
+  });
+  canvas.addEventListener("pointermove",pickPoint);
+  function pickPoint(e){
     if (e.buttons) { cursorRead.textContent = ""; return; }
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -755,6 +834,7 @@ export function twinStage(host, opts) {
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     hovering = true;
     const targets = [];
+    if(stockGroup.visible)volume?.targets(targets);
     if (stockGroup.visible && stockMesh.visible && stockGeo.drawRange.count > 0) targets.push(stockMesh);
     if (turnBlankMesh && stockGroup.visible && turnBlankMesh.visible) targets.push(turnBlankMesh);
     if (cadSolidMesh && cadGroup.visible && cadSolidMesh.visible) targets.push(cadSolidMesh);
@@ -764,13 +844,14 @@ export function twinStage(host, opts) {
     activeCam.updateMatrixWorld();
     raycaster.setFromCamera(pointer, activeCam);
     activeCam.quaternion.copy(savedQ);
-    const hits = raycaster.intersectObjects(targets, false);
+    const hits = raycaster.intersectObjects(targets, false).filter(h=>depth.hidden || plane.distanceToPoint(h.point)>=0);
     if (!hovering || !hits.length) { cursorRead.textContent = ""; return; }
     invWork.copy(workGroup.matrix).invert();
     const localModel = hits[0].point.clone().applyMatrix4(invWork);
     const q = toLocal([localModel.x, localModel.y, localModel.z]);
     cursorRead.textContent = frame.label + "  X " + fmtCoord(q[0]) + "  Y " + fmtCoord(q[1]) + "  Z " + fmtCoord(q[2]);
-  });
+    return localModel;
+  }
 
   const resizeObserver = new ResizeObserver(() => {
     if (disposed) return;
@@ -796,6 +877,12 @@ export function twinStage(host, opts) {
   const api = () => ({ yaw, alt, roll, zoom, preset: preset.value });
   // Keep machining and stock resolution intact. Only reduce the animated
   // framebuffer on CPU renderers and restore full detail when playback stops.
+  api.focusContact = (head, peer=false)=>{
+    const pt=head?new T.Vector3(...head.center):new T.Vector3();
+    orbit.target.copy((peer?peerGroup:toolGroup).localToWorld(pt));
+    zoom=Math.min(10,Math.max(1.3,focusSpan/(head?Math.max(head.a*4,head.b*4,2*(head.hi-head.lo)):30)));
+    applySphericalToCamera();renderFrame();
+  };
   api.setPlaying = playing => {
     if (!software || disposed) return;
     const ratio = playing ? 0.65 : Math.min(devicePixelRatio, 2);
@@ -804,6 +891,7 @@ export function twinStage(host, opts) {
       if (!playing) renderFrame();
     }
   };
+  api.volume=volume;
   api.setState = state => {
     // Workpiece transform
     if (state.workMatrix) {
@@ -835,17 +923,24 @@ export function twinStage(host, opts) {
     // Machine body transforms
     if (state.machineMatrices) {
       for (const item of machineBodyMeshes) {
+        if(item.frame==="peerSlide")item.mesh.visible=!!state.peer;
         const m = state.machineMatrices.get(item.frame);
         if (m) item.mesh.matrix.copy(matrixFromArray16(m));
         else item.mesh.matrix.identity();
-        if(item.station)item.mesh.material.emissive.setHex(item.station === state.tool?.slot ? 0xe79223 : 0);
+        if(item.headstock){
+          item.mesh.visible=state.showHead;
+          item.mesh.material.emissive.setHex(state.headstockHit?0xe42d18:0);
+        }
+        if(item.station)item.mesh.material.emissive.setHex(item.station === (item.frame==="peerSlide"?state.peer:state)?.tool?.slot ? 0xe79223 : 0);
         item.mesh.matrixWorldNeedsUpdate = true;
       }
     }
 
     // Dynamic stock mesh update (only when stock faces changed)
-    if (surface) {
-      if (state.stockHeights) surface.update(state.stockHeights);
+    if (volume) {
+      if(state.stockFaces)volume.update();
+    } else if (surface) {
+      if (state.stockHeights) surface.update(state.stockHeights,undefined,opts.stockGrid.dirty);
     } else if (state.stockFaces !== undefined) {
       if (state.stockFaces) {
         stockMesh.visible = true;
@@ -860,15 +955,27 @@ export function twinStage(host, opts) {
 
     // Tool & holder pose and hit state
     for (const [id, entry] of toolEntries) {
-      const active = state.tool && id === state.tool.id;
+      const current = id === state.peer?.tool.id ? state.peer : state;
+      const active = id === current.tool?.id;
       entry.group.visible = !!active;
       if (active) {
-        entry.cutter.material = state.toolHit ? cutterHitMat : cutterMat;
+        const parent = current === state ? toolGroup : peerGroup;
+        if (entry.group.parent !== parent) parent.add(entry.group);
+        entry.cutter.material = current.toolHit ? cutterHitMat : cutterMat;
+        if(entry.head){
+          entry.head.visible=state.showHead;
+          entry.head.material=current.headHit?holderHitMat:headMat;
+        }
         if (entry.holder) {
           entry.holder.visible = !!state.showHolder;
-          entry.holder.material = state.holderHit ? holderHitMat : holderMat;
+          entry.holder.material = current.holderHit ? holderHitMat : holderMat;
         }
       }
+    }
+    peerGroup.visible = !!state.peer;
+    if (state.peer) {
+      peerGroup.matrix.copy(matrixFromArray16(state.peer.toolPose));
+      peerGroup.matrixWorldNeedsUpdate = true;
     }
     if (state.toolPose) {
       toolGroup.matrix.copy(matrixFromArray16(state.toolPose));

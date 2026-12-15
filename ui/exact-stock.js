@@ -44,7 +44,7 @@ function exactStockView(host, part) {
   choices(
     mode,
     {
-      stock: "剩餘毛坯（按切削順序著色）",
+      stock: "剩餘毛坯（按工法上色）",
       residual: "成品外殘料",
       missing: "成品缺料",
     },
@@ -52,7 +52,8 @@ function exactStockView(host, part) {
   );
   field("實體顯示內容", mode);
   controls.append(run);
-  host.append(playbackHost, controls, status, metrics, view);
+  const methods = methodPalette(part.operations);
+  host.append(playbackHost, controls, methods.legend, status, metrics, view);
   if (part.cad && !part.cad.exchange_base64) {
     const file = el("input");
     file.type = "file";
@@ -85,6 +86,7 @@ function exactStockView(host, part) {
     disposed = false,
     epoch = 0;
   function paint() {
+    methods.legend.hidden = mode.value !== "stock";
     view.replaceChildren();
     if (!data) return;
     const p = data.passes;
@@ -92,6 +94,7 @@ function exactStockView(host, part) {
       mode.value === "stock"
         ? data.faces.map((f) => ({
             ...f,
+            rgb: f.pass_index >= 0 ? methods.color(p[f.pass_index].operation) : f.rgb,
             id:
               f.id +
               (f.pass_index >= 0

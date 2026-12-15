@@ -3,6 +3,19 @@
   "machine": [
     "xyz"
   ],
+  "workbench": {
+    "A": ["xyz", "xyza", "xyzac"],
+    "B": ["xz"],
+    "C": ["xzc", "xyzc"],
+    "part_inspection": "inspect_part",
+    "dual_channels": {"models": ["xzc", "xyzc"], "program": "dual.jsonl", "virtual": true},
+    "stock_preview": {
+      "xyz": "stock_history.preview_pitch_mm",
+      "lathe": "simulate.preview_pitch_mm",
+      "milling_voxels": "replay_rotary_nc.preview_pitch_mm",
+      "chuck": "replay_rotary_nc.preview_grid"
+    }
+  },
   "operation": [
     "mill"
   ],

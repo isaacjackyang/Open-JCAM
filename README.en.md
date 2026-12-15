@@ -4,7 +4,7 @@ English · [繁體中文](README.md)
 
 Open-JCAM is an open-source, multi-axis CAD/CAM workbench. Import a STEP, IGES or STL model, pick faces, assign tools and plan operations. Replay the result to inspect stock removal and check for interference. The workbench uses Rust and Open CASCADE. AI agents can call the same local engine through MCP.
 
-[Downloads](#download-a-release) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [Lathe mode](#lathe-mode) · [AI and MCP](#cam-with-an-ai-agent)
+[Downloads](#download-a-release) · [Dual channels](#dual-channels) · [Precision and interference](#precision-and-interference-checks) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [Lathe mode](#lathe-mode) · [AI and MCP](#cam-with-an-ai-agent)
 
 ## Cutting simulation
 
@@ -13,13 +13,54 @@ Open-JCAM is an open-source, multi-axis CAD/CAM workbench. Import a STEP, IGES o
 | [![An end mill cuts a 270° slot in two depth passes, then a drill makes four corner holes and a center hole](docs/demos/milling.gif)](docs/demos/milling.gif) | [![Facing, rough turning, finish turning and parting a stepped shaft from round stock](docs/demos/turning.gif)](docs/demos/turning.gif) |
 | [Milling project](docs/demos/arc-plate.part.json) | [Turning project](examples/lathe-shaft.lathe.json) |
 
-Both animations use accelerated workbench playback with a pause at the end. The mill colors newly cut surfaces in sequence. The lathe section shows the insert, target profile and remaining stock. Select either animation to enlarge it.
+| XYZC · Turning and face milling | XYZC · Face and radial milling |
+| :---: | :---: |
+| [![CH1 turns the OD as CH2 mills the face. Both tool positions appear below.](docs/demos/dual-turn-mill.gif)](docs/demos/dual-turn-mill.gif) | [![Two live tools cut a face pocket and a radial flat at the same time](docs/demos/dual-twin-mill.gif)](docs/demos/dual-twin-mill.gif) |
+| [Turning and milling project](examples/xyzc-dual-turn-mill.part.json) | [Twin milling project](examples/xyzc-dual-twin-mill.part.json) |
+
+Select an animation to enlarge the playback. The lower pair shows the tool positions for CH1 and CH2. The mill colors surfaces by machining method. Both levels of the arc slot share one color across the floor and walls. All five drilled holes share a second color. The lathe shows live 3D stock removal. Switch to **XZ section** to compare the insert, target profile and remaining stock.
 
 **Try it on Windows**
 
 1. Unpack the release and double-click `START_UI.cmd`. Keep the terminal open. Choose **English** at the top right.
 2. **Mill** — Download `arc-plate.part.json` above. Select **Open workpiece project**, load the file, then choose **Digital twin → Play**. Drag the slider to inspect the slot cut by T1 and the five holes drilled by T4.
-3. **Lathe** — Choose **Resources and tools → Lathe** to load the stepped shaft. Press **Play** to see all four operations or drag the slider to step 81 to see the finishing insert follow the taper.
+3. **Lathe** — Choose **B Lathe** to create an XZ part. To reproduce the animation, open `lathe-shaft.lathe.json` or choose **Resources and tools → Lathe**. Press **Play** to see all four operations or drag the slider to step 81 to see the finishing insert follow the taper.
+4. **Mill-turn** — Select **C Mill-turn → Automatic mill-turn**. Check the outside diameter, turn length and hole patterns. Select **Plan and verify → Add and simulate**. Expand **Removal by pass** and select a row to jump to the last cut of that pass.
+
+Switch between **A Mill** (3–5 axes), **B Lathe** (XZ) and **C Mill-turn** (XZC or XYZC) beside the project name. Each mode keeps its own project and undo history in the current tab. Save each project before refreshing or closing the tab. Mode C starts with a virtual XYZC machine. You can also choose XZC when creating a project. The [sleeve example](examples/sleeve.part.json) combines OD turning, face drilling and cylindrical C-axis interpolation.
+
+### Dual channels
+
+In **C Mill-turn**, open **Dual channels** in the operations or simulation view. Pair adjacent operations with distinct tool numbers in one setup, set the CH2 delay and minimum gap, then choose **Apply and simulate**. CH1 keeps its station and CH2 uses an opposing slide. Both park at C0 before the next group. **Run all separately** restores the original sequence.
+
+- [XYZC turning and face milling](examples/xyzc-dual-turn-mill.part.json) runs independent paths on a rotating workpiece.
+- [XYZC twin milling](examples/xyzc-dual-twin-mill.part.json) cuts a face pocket and a radial flat at fixed C.
+- [Turning and ring cutting](examples/dual-turn-mill.part.json) combines OD turning and an off-center face cut on rotating stock. The simulation estimates a full annulus without resolving individual spindle revolutions. Run indexed holes separately.
+- [Indexed live tools](examples/dual-twin-mill.part.json) feeds axial and radial tools independently. Both use the same C axis. Conflicting indices trigger a wait or a request to change the pairing.
+
+The simulation reports concurrent feed time and removal per channel. It checks swept clearances between tools, holders, configured heads and slide bodies. The `.dual.jsonl` export is for verification and playback in Open-JCAM only. Hardware integration requires a controller-specific post, channel handshakes and PLC interlocks.
+
+## Precision and interference checks
+
+**Model and selection** controls how finely the CAD surface is drawn. You can refine a curved edge while keeping your face selections and toolpaths. In **Digital twin**, adjust the stock grid separately. Auto, Fast, Standard, High, Ultra and Custom are available in all three modes. For a custom pitch such as `0.01 mm`, check the actual spacing, estimated memory and workload before applying. The workbench flags grids that exceed its limits.
+
+| Mill-turn workspace | Stock simulation and grid settings |
+| :---: | :---: |
+| [![Mill-turn setup, tool library and operations](docs/demos/mill-turn-en.png)](docs/demos/mill-turn-en.png) | [![Simulation accuracy, memory estimate and stock colored by method](docs/demos/simulation-precision-en.png)](docs/demos/simulation-precision-en.png) |
+| Dual-channel timing and removal | Cross-section at the current step |
+| [![Concurrent cutting time and stock removal by channel](docs/demos/dual-channel-en.png)](docs/demos/dual-channel-en.png) | [![Tool position timeline and stock section](docs/demos/twin-workspace-en.png)](docs/demos/twin-workspace-en.png) |
+
+**Inspect a collision.** Open the [sleeve collision example](examples/sleeve-collision.part.json) and select a red entry under **Interference check**. Playback jumps to the collision and shows the two components. Check which parts of the machine are covered. A head without configured geometry is marked unchecked.
+
+[![The selected collision between the holder and a chuck jaw, with the motion highlighted on the timeline](docs/demos/interference-en.png)](docs/demos/interference-en.png)
+
+Set up **Spindle head geometry** from the measured diameters, lengths and clearances. In mill-turn mode the axial and radial milling spindles can each have their own axis, XYZ offsets and rotation. Select a screenshot to enlarge it.
+
+| CAD display detail and face selection | Dedicated milling spindle |
+| :---: | :---: |
+| [![Selected face highlighted in green on the STEP shaft](docs/demos/cad-display-detail-en.png)](docs/demos/cad-display-detail-en.png) | [![Milling spindle orientation, offsets and cross-section](docs/demos/milling-spindle-en.png)](docs/demos/milling-spindle-en.png) |
+
+[View the spindle section editor](docs/demos/spindle-profile-en.png) · [Windows benchmark and accuracy comparison (Traditional Chinese)](docs/performance-windows.zh-TW.md)
 
 ## Operations and tools
 
@@ -29,7 +70,9 @@ Open the [sloped plate](examples/sloped-plate.part.json), turn on **Auto-show to
 
 In **Manual** mode, choose the tool type and diameter, then enter the tool number. The V cutter below has a 60° included angle and a 0.25 mm tip radius. Set the radius to zero for a sharp tip. **Auto match** uses a tool and its number from the project library.
 
-![V cutter profile with a 4 mm diameter, tool number T17 and 0.25 mm tip radius](docs/demos/v-tool-en.png)
+| Bull nose · T12 | T-slot · T14 | V cutter · T17 |
+| :---: | :---: | :---: |
+| ![Bull nose with a 0.5 mm corner radius](docs/demos/bull-tool-en.png) | ![T-slot cutter with a 1.8 mm neck and 1.6 mm head thickness](docs/demos/t-slot-tool-en.png) | ![60° V cutter with a 0.25 mm tip radius](docs/demos/v-tool-en.png) |
 
 ## Automatic machining
 
@@ -43,7 +86,9 @@ The design documents linked below are in Traditional Chinese.
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 49 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 50 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+
+**Try both channels.** Attach the [turning and milling example](examples/xyzc-dual-turn-mill.part.json) and ask the agent to run `inspect_part`, compare simultaneous and serial motion times, then list the issues and unchecked components. The example takes **74.04 s** in parallel and **102.16 s** in sequence, with **22.90 s** of concurrent feed in the simulation.
 
 **Try an arc workpiece.** After connecting the MCP server, attach the [arc example project](examples/arc.part.json) to the agent and enter the following request.
 
@@ -68,7 +113,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 49 tools; the contract is recorded in `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 50 tools. See `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -143,7 +188,7 @@ Open the CAD "Digital twin" for a virtual XYZ, XYZA or XYZAC milling workpiece. 
 
 `open-jcam replay-nc examples/indexed-side.part.json` reads back the automatically generated NC; add `--nc path/to/part.ngc` to load an existing program. Replay supports linear motion and XY arcs for the LinuxCNC, FANUC, Mitsubishi and Siemens virtual templates. Original GRBL supports a single-tool three-axis subset. The LinuxCNC test pieces are also checked with an independent interpreter. Acceptance against measured machine timing and OEM settings is described in the SDD. [Acceptance and to-do](docs/SDD.zh-TW.md#2026-12-02-進度與待辦)
 
-A virtual LinuxCNC XYZC machine can use the same tab. The sleeve example shows turning and live-tool operations and the controlled C angle, and each pass's details lead to the lines with tool changes, spindle commands, M66 and other actions. Synchronized threading uses G33, and mill templates that support the cycle also replay G33.1 plunges and returns. The 3D mill-turn view and Z section show the remaining stock as the tool moves. You can change speed, play pass by pass, step one position at a time, go back or jump to a single pass's result, and cut surfaces are colored by pass. The synchronization details show signed revolutions derived from S, K and M3/M4.
+A virtual LinuxCNC XYZC machine can use the same tab. The sleeve example shows turning and live-tool operations and the controlled C angle, and each pass's details lead to the lines with tool changes, spindle commands, M66 and other actions. Synchronized threading uses G33, and mill templates that support the cycle also replay G33.1 plunges and returns. The 3D mill-turn view and Z section show the remaining stock as the tool moves. You can change speed, play pass by pass, step one position at a time, go back or jump to a single pass's result, and cut surfaces are colored by machining method. The synchronization details show signed revolutions derived from S, K and M3/M4.
 
 Run `open-jcam replay-nc examples/reclamp-thread.part.json` to see turning, live tooling, a flip and G33 stock removal. The MCP tool is `replay_rotary_nc`. For XYZC, `chuck_replay` stores the stock in `initial_rows` and the cut intervals for each NC position in `events`. After NC readback succeeds, axis values can still be replayed when the stock is missing or the per-segment computation exceeds its budget.
 
@@ -155,7 +200,9 @@ From the command line use `open-jcam replay-gcode examples/arc.part.json --nc pa
 
 ### Lathe mode
 
-"Advanced tools → Lathe" opens the two-axis XZ lathe page (diameter programming, z 0 at the finished face). It loads the stepped shaft example and computes it in the page. The section view on the left shows the chuck jaws, the drawn profile, the material left after the current operation, the toolpath and the insert, with markers at collisions and at the largest overcut and rest material; the wheel zooms, dragging pans, a double click resets, and the slider or play button steps through the moves. The tabs on the right edit operations (facing, OD/ID roughing and finishing, grooving, parting, threading, drilling), tools (ISO insert shape, corner radius, holder and overhang), stock, chuck and profile; "Compute toolpath and simulation" recomputes after an edit. The "NC output" tab posts for LinuxCNC or FANUC 0i-TF, downloads the program, loads an outside or hand-edited one, and "Read back and re-simulate" compares it move by move with the toolpath, naming the line where they differ and re-running the stock removal from the program read back. "Build from model" reads an STL (computed in the page; give its unit) or a STEP/IGES model (start the workbench with `START_UI.cmd` so the built-in Open CASCADE gives exact arcs), finds the spindle axis and front face, extracts the outside and bore profiles and builds a lathe job with stock, tools and operations; undercuts, face grooves and non-revolved features are refused or warned about. "Save lathe job" downloads a `.lathe.json` that the header's open button reopens.
+"Advanced tools → Lathe" opens the two-axis XZ lathe page (diameter programming, z 0 at the finished face). It loads the stepped shaft example and computes it in the page. The live 3D view on the left shows remaining stock at the selected move. Choose **XZ section** to see the chuck jaws, target profile, toolpath and insert, with markers for collisions, overcut and remaining material. Choose **Solid cutting** to return to 3D.
+
+The tabs on the right edit operations (facing, OD/ID roughing and finishing, grooving, parting, threading, drilling), tools (ISO insert shape, corner radius, holder and overhang), stock, chuck and profile; "Compute toolpath and simulation" recomputes after an edit. The "NC output" tab posts for LinuxCNC or FANUC 0i-TF, downloads the program, loads an outside or hand-edited one, and "Read back and re-simulate" compares it move by move with the toolpath, naming the line where they differ and re-running the stock removal from the program read back. "Build from model" reads an STL (computed in the page; give its unit) or a STEP/IGES model (start the workbench with `START_UI.cmd` so the built-in Open CASCADE gives exact arcs), finds the spindle axis and front face, extracts the outside and bore profiles and builds a lathe job with stock, tools and operations; undercuts, face grooves and non-revolved features are refused or warned about. "Save lathe job" downloads a `.lathe.json` that the header's open button reopens.
 
 ![Finishing the stepped shaft at step 81 with T2, with cycle time, removed volume, overcut and remaining stock below](docs/demos/turning-panel-en.png)
 
@@ -213,7 +260,7 @@ After importing a new version, click "Update part model to this version" in the 
 
 Without a model, click "New part without model" under "Part project" to start from a 60 × 30 × 10 mm virtual block and an editable straight-slot operation. Under the simulation stock settings, enter length, width, height, minimum X/Y and top Z, then click "Apply virtual stock" to run the selected mode. The block position uses setup coordinates; both simulation modes share these settings, and they are saved with the part project.
 
-Under "Part project → Cutting simulation mode", choose "Exact · solid Boolean removal" and click "Pass-by-pass stock and rest inspection". During pass-by-pass playback, local Open CASCADE computes the solid removal at the current tool position, and the finished view shows the stock, rest material outside the finished part and missing material on the finished part. This mode subtracts finite-flute-length tool sweeps from the block. It supports fixed-XYZ flat, bull-nose, ball and axial drills, and flat or bull-nose XY arcs. Bull-nose lines, ramps, plunges and arcs are subtracted as exact torus sweeps. An error is reported for an arc whose path radius nearly equals the cutter radius and for a move the kernel cannot cut; use voxel or height-grid replay for those. Every Boolean is checked against a set of points inside the stock: a point no cutter reaches must still be material, otherwise the cut is retried and no wrong volume is reported. When a sweep starts tangent to or on an earlier cut, it is first grown by less than 0.1 µm, and only then cut with a fuzzy Boolean of at most 0.1 µm; the growth and the fuzzy value are reported as `tangency_offset_mm` and `boolean_fuzzy_mm`. [Bull-nose exact solids](docs/SDD.zh-TW.md#圓鼻刀) Virtual 3+1 and 3+2 indexed machining transforms fixed-orientation tool sweeps back into the first operation's setup coordinates; all operations share the same stock, and cut faces are colored per pass. The stock source follows the simulation stock settings or the CAD bounding box. In solid mode the display chord tolerance is only for drawing, and the grid size does not affect volume computation. Material cut during positioning moves is also counted as removal, and the number of contact segments is reported.
+Under "Part project → Cutting simulation mode", choose "Exact · solid Boolean removal" and click "Pass-by-pass stock and rest inspection". During pass-by-pass playback, local Open CASCADE computes the solid removal at the current tool position, and the finished view shows the stock, rest material outside the finished part and missing material on the finished part. This mode subtracts finite-flute-length tool sweeps from the block. It supports fixed-XYZ flat, bull-nose, ball and axial drills, and flat or bull-nose XY arcs. Bull-nose lines, ramps, plunges and arcs are subtracted as exact torus sweeps. An error is reported for an arc whose path radius nearly equals the cutter radius and for a move the kernel cannot cut; use voxel or height-grid replay for those. Every Boolean is checked against a set of points inside the stock: a point no cutter reaches must still be material, otherwise the cut is retried and no wrong volume is reported. When a sweep starts tangent to or on an earlier cut, it is first grown by less than 0.1 µm, and only then cut with a fuzzy Boolean of at most 0.1 µm; the growth and the fuzzy value are reported as `tangency_offset_mm` and `boolean_fuzzy_mm`. [Bull-nose exact solids](docs/SDD.zh-TW.md#圓鼻刀) Virtual 3+1 and 3+2 indexed machining transforms fixed-orientation tool sweeps back into the first operation's setup coordinates; all operations share the same stock, and cut faces are colored by machining method. The stock source follows the simulation stock settings or the CAD bounding box. In solid mode the display chord tolerance is only for drawing, and the grid size does not affect volume computation. Material cut during positioning moves is also counted as removal, and the number of contact segments is reported.
 
 Fixed-axis V-bit engraving, chamfering, deburring, countersinking, T-slots and dovetails can also play back in exact mode. Tapered cutters are built from the part tool library's tip angle, diameter and effective flute length. Older tools without a tip angle use the operation's angle. T-slots and dovetails cut according to the operation's head dimensions and can follow a straight slot cut earlier in the same project. [Form-cutter exact removal acceptance](docs/SDD.zh-TW.md#固定刀軸成形刀實體去料)
 
@@ -296,7 +343,7 @@ cargo build --release --features occt --manifest-path rust/Cargo.toml
 The first build compiles Open CASCADE from the bundled sources (about 20 minutes on 4 cores; later builds reuse `rust/target/release/OCCT`), and the executable is about 35 MB. With it, STEP/IGES import, exact stock removal, native face sampling and CAD revision comparison run inside the engine for the workbench, CLI and MCP, with no FreeCAD installed:
 
 - Import keeps FreeCAD's numbering and names: faces, edges and solids are numbered in `TopExp::MapShapes` order, surfaces and curves carry FreeCAD's type names, edges are discretized with the same chord, and faces are tessellated with the same parameters (0.1 rad angular deflection). At 0.05 mm the cylindrical-cap and sloped-plate examples match the FreeCAD reference files face for face, edge for edge and triangle for triangle. The examples import in 10 to 70 ms; TEST.step at 0.001 mm (213,000 facets) takes about 4.5 s.
-- Exact stock is a Rust port of `exact_worker.py`: cutter sweep solids, inner and outer envelopes and volume ranges for simultaneous rotary motion, per-pass face colours, and residual and gouge comparison against the CAD target. All 20 analytic volume checks pass. When a cutter starts tangent to an earlier cut's wall, OCCT occasionally empties the whole stock; a result that removes more than the tools' combined volume is rejected and the blank is cut afresh.
+- Exact stock is a Rust port of `exact_worker.py`: cutter sweep solids, inner and outer envelopes and volume ranges for simultaneous rotary motion, face colours by machining method, and residual and gouge comparison against the CAD target. All 20 analytic volume checks pass. When a cutter starts tangent to an earlier cut's wall, OCCT occasionally empties the whole stock; a result that removes more than the tools' combined volume is rejected and the blank is cut afresh.
 
 - Face sampling for native 5-axis surfacing (`prepare-native-face`) is ported from `step_reader.py`: spheres, cylinders and surfaces of revolution are sampled in UV; planes, cones, tori and splines are traced along setup XZ sections. The concave and alternate-axis clearance checks, A/C travel branches, side entry and exit, fixtures and in-pass rejoin are computed in the engine as well.
 - CAD revision comparison (`compare-cad`) is ported from `cad_rebind_worker.py`: faces and edges are matched by surface or curve type, bounds, area or length, orientation and trimmed coverage.
@@ -315,7 +362,7 @@ On the same machine, choose low, standard or high under "Part cutting speed pres
 
 In supported fixed-axis milling operations, expand "Limit machining region" to draw a polygon, pick STEP faces or a closed edge chain, or keep one side of a two-point line. "Full tool diameter" includes the tool radius and an additional clearance. "Plunge, lead-in and lead-out" each have their own options. The parameters for straight, tangent arc, perpendicular, ramp and helix go into the same toolpath, time estimate and NC.
 
-In "Pass-by-pass stock and rest inspection", click "Next pass" to cut along that pass and stop automatically at its end. You can pause, resume or choose a playback speed from 0.25× to 4×. Switch to "Fast · show completed pass" to show the accumulated stock after each pass with every click; "Previous pass" steps back. Both playback modes work for the top-surface grid and exact solids. The multiplier controls on-screen progress; the machine feed is set by the operation. Cut faces are colored by the pass that last removed material there. In "Rest material and gouges" mode, enter a tolerance and click "Locate maximum remaining stock", or click the view to see the difference. The result depends on the stock size, grid spacing and target surface resolution, which you can adjust in the inspection panel. This mode measures the XYZ top surface of a single setup.
+In "Pass-by-pass stock and rest inspection", click "Next pass" to cut along that pass and stop automatically at its end. You can pause, resume or choose a playback speed from 0.25× to 4×. Switch to "Fast · show completed pass" to show the accumulated stock after each pass with every click; "Previous pass" steps back. Both playback modes work for the top-surface grid and exact solids. The multiplier controls on-screen progress; the machine feed is set by the operation. Each face takes the color of the machining method that last removed material there. In "Rest material and gouges" mode, enter a tolerance and click "Locate maximum remaining stock", or click the view to see the difference. The result depends on the stock size, grid spacing and target surface resolution, which you can adjust in the inspection panel. This mode measures the XYZ top surface of a single setup.
 
 The CLI provides `materials`, `cutting-data PART.json` and `stock-history PART.json`. The corresponding MCP tools are `machining_materials`, `recommend_cutting_data` and `stock_history`.
 
@@ -591,7 +638,7 @@ Agents that register a command without arguments (such as Hermes) can register `
 | Query capabilities, methods and project formats | `list_capabilities`, `machining_methods`, `project_schema`, `part_schema` |
 | Import or compare CAD, get cutting conditions | `import_step`, `import_iges`, `import_stl`, `import_hypermill`, `compare_cad_geometry`, `machining_materials`, `recommend_cutting_data` |
 | Plan toolpaths, estimate machining time | `plan_toolpath`, `estimate_machining_time`, `surface_schema`, `surface_motion_schema`, `plan_surface_motion`, `prepare_native_face`, `prepare_adaptive_pocket`, `toolpath_report` |
-| Simulate cutting, check stock removal | `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
+| Simulate cutting, check stock removal | `inspect_part`, `simulate`, `stock_history`, `exact_stock`, `simulate_ball_stock` |
 | Check rotary table motion and mill-turn interlocks | `table_motion_schema`, `solve_table_motion`, `calibrate_pivot`, `millturn_schema`, `audit_millturn` |
 | Output and read back NC, simulate removal from NC, replay outside G-code | `postprocess`, `verify_nc`, `simulate_nc_stock`, `replay_rotary_nc`, `replay_gcode` |
 | Read and write local workpiece revisions, migrate old formats | `project_revision`, `migrate_project` |
@@ -602,9 +649,19 @@ Agents that register a command without arguments (such as Hermes) can register `
 
 The `request` of `compare_cad_geometry` and the CLI's `compare-cad` share `previous`, `current`, `faces` and `edges`. The first two carry `kind`, `sha256` and `exchange_base64` or `exchange_asset_sha256`, optionally with `exchange_placement`. Each selection returns `matched`, `changed` or `ambiguous`, and only a unique match includes the new version's ID.
 
-To plan a whole part, pass the full workpiece JSON as the `project` parameter of `plan_toolpath`. For readback, give `verify_nc` the same project and the `nc` text returned by `postprocess`. The CLI provides the full material grid, while the MCP simulation tools return statistical summaries.
+To plan a whole part, pass the full workpiece JSON as the `project` parameter of `plan_toolpath`. For readback, give `verify_nc` the same project and the `nc` text returned by `postprocess`.
 
-When calling `start_job`, pass `request_id`, `command`, and either the full `project` or a specific `revision`, but not both. The command can be `plan`, `simulate`, `estimate-time`, `post`, `replay-nc`, `exact-stock` or `toolpath-report`. The following parameters generate NC for revision 2 of the existing workpiece `shaft`.
+For a `kind=part` project, call `inspect_part` with the project in `project`. The default response lists operations and the trace count, preserves the full simulation including issues and coverage, and includes the schedule for paired channels. Set `include_trace` to `true` for the complete plan. Check `simulation.issues` and `simulation.coverage` before posting. For large projects use `start_job` with `command` set to `inspect-part`.
+
+| Preview | MCP input |
+| --- | --- |
+| XYZ stock | `stock_history` accepts `playback` and `preview_pitch_mm`. |
+| Standalone `.lathe.json` section | `simulate` accepts `preview_pitch_mm`. |
+| Verified NC stock | Pass the project and NC to `replay_rotary_nc`. Set `preview_pitch_mm` for milling voxels or `preview_grid` for chuck stock, for example `[48, 64]` radial and axial bins. |
+
+These settings apply to one request. The engine retains the project's toolpath and NC checks.
+
+When calling `start_job`, pass `request_id`, `command`, and either the full `project` or a specific `revision`, but not both. The command can be `plan`, `inspect-part`, `simulate`, `estimate-time`, `post`, `replay-nc`, `exact-stock` or `toolpath-report`. The following parameters generate NC for revision 2 of the existing workpiece `shaft`.
 
 ```json
 {"request_id":"shaft-r2-nc","command":"post","revision":{"project_id":"shaft","revision_number":2}}

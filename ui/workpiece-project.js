@@ -63,15 +63,85 @@ function switchProjectStage(stage){
   }
   projectStage=stage;page=stage==="cad"?12:11;render();
 }
+const workspaceModes = {
+  mill: {label:"A 銑床 3–5 軸", architecture:"xyz", name:"銑削工件"},
+  lathe: {label:"B 車床", architecture:"xz", name:"車削工件"},
+  combined: {label:"C 車銑複合", architecture:"xyzc", name:"車銑複合工件"},
+};
+function machineMode(model){
+  return model==="xz"?"lathe":isLathe(model)?"combined":"mill";
+}
+const modeProjects=new Map();
+function parkWorkpiece(){
+  recordProjectHistory();
+  modeProjects.set(machineMode(partDraft.machine.model),{part:partDraft,selected:partSelected,selection:treeSelection,cad:cadModel,
+    history:{...projectHistory},saved:savedProjectText,revision:lastProjectRevision});
+}
+function virtualProfile(arch){
+  const profile=newProfile(arch);
+  profile.name=machines[arch].name+"（虛擬）";
+  profile.post="linuxcnc";
+  if(arch==="sim_ac")profile.machine.tcp=tcpProfiles.linuxcnc;
+  return profile;
+}
+function standardLibrary(model){
+  if(model==="xz")return {name:"車削刀塔",tools:CAM_SLEEVE.tools.filter(t=>t.role==="turn")};
+  if(isLathe(model))return {name:"XYZC 車銑刀塔",tools:CAM_SLEEVE.tools};
+  return {name:"標準銑削刀庫",tools:CAM_PART.tools};
+}
+function emptyWorkpiece(name,profile,lib,virtual){
+  const lathe=isLathe(profile.machine.model);
+  const part={kind:"part",version:1,name,machine:{},setups:[structuredClone((lathe?CAM_SLEEVE:CAM_PART).setups[0])],
+    tools:structuredClone(lib.tools),tool_library_name:lib.name,operations:[]};
+  assignMachine(part,profile);
+  if(lathe){
+    part.machine.turn_blank=structuredClone(CAM_SLEEVE.machine.turn_blank);
+    if(virtual){
+      part.machine.turn_blank.grip_mm=8;
+      virtualLatheBodies(part,true);
+    }
+  }else{part.material_id="6061-T6";part.speed_level=profile.options.speed_level??"normal";}
+  return part;
+}
+// Each mode retains its own project, unsaved toolpath drafts and undo stack.
+async function switchMachineMode(mode){
+  const active=machineMode(partDraft.machine.model),ticket=partTicket;
+  if(mode===active)return;
+  const previous=modeProjects.get(mode);
+  let next=previous?.part;
+  if(!next){
+    const spec=workspaceModes[mode],profile=virtualProfile(spec.architecture);
+    next=emptyWorkpiece(uiText(spec.name),profile,standardLibrary(profile.machine.model),true);
+    await validateWorkpiece(next);
+    if(ticket!==partTicket)return;
+  }
+  parkWorkpiece();
+  modeProjects.delete(mode);
+  importSequence++;
+  resetProjectHistory();
+  if(previous)Object.assign(projectHistory,previous.history);
+  lastProjectRevision=previous?.revision??{id:"",number:0};
+  savedProjectText=previous?previous.saved:JSON.stringify(next);
+  treeSelection=previous?.selection??null;
+  cadTwinMode=false;twinJumpOp=null;
+  openPart(next,previous?.selected??0,"cad",false,previous?.cad);
+  note("");
+}
 function projectToolbar(host){
   const p=partDraft,head=el("section",undefined,"project-head"),row=el("div",undefined,"project-head-row"),actions=el("div",undefined,"row");
   const info=el("div");info.append(uiVerbatim(el("h2",p.name)),uiBind(el("p"),"{machine} · {post} · {library} · {tools} 把刀 · {operations} 道工序",()=>({
-    machine:p.machine_profile_name||p.machine.model.toUpperCase(),post:uiText(posts[projectPost(p)]),
+    machine:p.machine_profile_name||p.machine.model.toUpperCase(),post:p.dual_channels?uiText("雙通道虛擬程式"):uiText(posts[projectPost(p)]),
     library:p.tool_library_name||uiText("專案內刀庫"),tools:p.tools.length,operations:p.operations.length
   })));
-  row.append(info,actions);head.append(row);host.append(head);
+  const modes=el("nav",undefined,"machine-modes");
+  modes.setAttribute("aria-label","工作臺模式");
+  for(const [key,spec] of Object.entries(workspaceModes)){
+    const b=projectButton(modes,spec.label,()=>switchMachineMode(key));
+    b.setAttribute("aria-pressed",String(key===machineMode(p.machine.model)));
+  }
+  row.append(modes,info,actions);head.append(row);host.append(head);
   projectHistoryButtons(actions);
-  projectButton(actions,"新增工件專案",()=>newProjectDialog(host));
+  projectButton(actions,"新增工件專案",()=>newProjectDialog(host,isLathe(p.machine.model)?p.machine.model:undefined));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
@@ -155,12 +225,19 @@ function canReplaceProject(){
 }
 // A replacement has its own revision history, even if its name and CAD match.
 function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true,selection=null){
-  if (!canReplaceProject()) return false;
+  const target=machineMode(part.machine.model),changing=target!==machineMode(partDraft.machine.model);
+  if(changing){
+    const old=modeProjects.get(target);
+    if(old && (hasToolpathEdits(old.part)||JSON.stringify(old.part)!==old.saved) &&
+      !confirm(uiText("「{name}」有未儲存的修改，仍要取代這個工件？",{name:old.part.name})))return false;
+    parkWorkpiece();
+    modeProjects.delete(target);
+  }else if(!canReplaceProject())return false;
   importSequence++;
   resetProjectHistory();lastProjectRevision=revision;
   // Creating the first operation from loose CAD replaces the active example.
   // Undo restores that workpiece, while ordinary file loads start a clean history.
-  if (selection?.kind==="op") projectHistory.current=projectHistoryEntry(partDraft);
+  if (!changing && selection?.kind==="op") projectHistory.current=projectHistoryEntry(partDraft);
   treeSelection=selection;
   cadTwinMode=false;
   twinJumpOp=null;
@@ -182,16 +259,14 @@ function newProjectDialog(host,architecture){
   const machine=field("專案機台",el("select")),sets=field("專案刀庫",el("select"));
   const profiles=new Map(machineLibrary.profiles.map(p=>["saved-"+p.id,p]));
   for(const arch of Object.keys(machineTemplates)){
-    const profile=newProfile(arch);profile.name=machines[arch].name+"（虛擬）";profile.post="linuxcnc";
-    if(arch==="sim_ac")profile.machine.tcp=tcpProfiles.linuxcnc;
-    profiles.set("virtual-"+arch,profile);
+    profiles.set("virtual-"+arch,virtualProfile(arch));
   }
   choices(machine,Object.fromEntries([...profiles].map(([k,p])=>[k,p.name])),architecture?"virtual-"+architecture:preferredMachine()?"saved-"+preferredMachine().id:"virtual-xyz");
   for(const opt of machine.options)if(opt.value.startsWith("saved-"))uiVerbatim(opt);
   const libraries=new Map([
-    ["mill",{name:"標準銑削刀庫",tools:CAM_PART.tools}],
-    ["xz",{name:"車削刀塔",tools:CAM_SLEEVE.tools.filter(t=>t.role==="turn")}],
-    ["turn",{name:"XYZC 車銑刀塔",tools:CAM_SLEEVE.tools}],
+    ["mill",standardLibrary("xyz")],
+    ["xz",standardLibrary("xz")],
+    ["turn",standardLibrary("xyzc")],
     ["current",{name:partDraft.tool_library_name||partDraft.name+"刀庫",tools:partDraft.tools}]
   ]);
   function listSets(prefer){
@@ -230,15 +305,7 @@ function newProjectDialog(host,architecture){
       const lathe=isLathe(profile.machine.model);
       if(!lib.tools.some(t=>profile.machine.model==="xz"?t.role==="turn":lathe?["turn","live_axial","live_radial"].includes(t.role):!["turn","live_axial","live_radial"].includes(t.role)))
         throw Error("這組刀庫沒有適合所選機台的刀具。");
-      const part={kind:"part",version:1,name:name.value.trim(),machine:{},setups:[structuredClone((lathe?CAM_SLEEVE:CAM_PART).setups[0])],
-        tools:structuredClone(lib.tools),tool_library_name:lib.name,operations:[]};
-      assignMachine(part,profile);
-      if(lathe)part.machine.turn_blank=structuredClone(CAM_SLEEVE.machine.turn_blank);
-      if(lathe && machine.value.startsWith("virtual-")){
-        part.machine.turn_blank.grip_mm=8;
-        virtualLatheBodies(part,true);
-      }
-      if(!lathe){part.material_id="6061-T6";part.speed_level=profile.options.speed_level??"normal";}
+      const part=emptyWorkpiece(name.value.trim(),profile,lib,machine.value.startsWith("virtual-"));
       if(geometry.value==="model")part.cad=structuredClone(cadModel);
       await validateWorkpiece(part);
       if(!dialog.open||!replaceWorkpiece(part,"cad"))return;

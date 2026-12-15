@@ -4951,7 +4951,7 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/e63d026ae9d6ad33.json",
+     "golden": "acceptance/golden/recorded/087c1dab34edcf9f.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -7055,7 +7055,7 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/8a976212107fde10.json",
+     "golden": "acceptance/golden/recorded/6784f74d0dfba992.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -7298,7 +7298,7 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "fingerprint": "acceptance/golden/recorded/0471f719c8daa09a.fp.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -7778,7 +7778,7 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/8a976212107fde10.json",
+     "golden": "acceptance/golden/recorded/fa754c3a6762df52.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -8021,7 +8021,7 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "fingerprint": "acceptance/golden/recorded/0326e0665d62b491.fp.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -8501,7 +8501,7 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/8a976212107fde10.json",
+     "golden": "acceptance/golden/recorded/570cfe08e2cca776.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -8744,7 +8744,7 @@
    "expect": [
     {
      "path": "",
-     "fingerprint": "acceptance/golden/recorded/50a264a15808ee52.fp.json",
+     "fingerprint": "acceptance/golden/recorded/38065b6f81876b7b.fp.json",
      "ignore": [
       "/faces",
       "/residual_triangles",
@@ -12508,7 +12508,7 @@
    "expect": [
     {
      "path": "",
-     "golden": "acceptance/golden/recorded/ec705d969bc58a6e.json",
+     "golden": "acceptance/golden/recorded/268b0ce841c2f0ec.json",
      "ignore": [
       "/faces",
       "/residual_triangles",

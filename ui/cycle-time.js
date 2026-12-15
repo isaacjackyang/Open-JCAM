@@ -8,6 +8,7 @@ const timingLabels = {
   tap_reverse_s: "每次剛性攻牙的換向合計",
 };
 function cycleTimeView(parent, report) {
+  if(report.groups){parent.replaceChildren();dualSummary(parent,report);return;}
   const format = (s) =>
     s >= 60
       ? Math.floor(s / 60) + " 分 " + (s % 60).toFixed(1) + " 秒"

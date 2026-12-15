@@ -1,28 +1,18 @@
 export { inspectionMesh } from "./inspection-mesh.js";
 export { surfaceView } from "./surface-view.js";
+export { latheSolid } from "./lathe-solid.js";
+export { spindlePreview } from "./spindle-preview.js";
 export { twinStage } from "./twin-stage.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-// Match the B-rep preview. Each actual removal advances the hue by ~137.5°.
+// Match the B-rep preview. Index by method in order of first use.
 export function cutColor(index) {
   if (index < 0) return [168, 180, 182];
   const h = ((0.08 + index * 0.381966) % 1) * 6;
   const c = 0.95 * 0.60, x = c * (1 - Math.abs(h % 2 - 1));
   return [[c,x,0], [x,c,0], [0,c,x], [0,x,c], [x,0,c], [c,0,x]][Math.floor(h)]
     .map(v => Math.round(255 * (v + 0.95 - c)));
-}
-
-// The grid emits only material changes. Fractional frames within one trace
-// move belong to the same cut, regardless of playback speed or seek order.
-export function cutFrameColors(frames) {
-  let previous = -1, index = -1, color;
-  return frames.map(([step]) => {
-    const end = Math.ceil(step);
-    if (end !== previous) color = cutColor(++index);
-    previous = end;
-    return color;
-  });
 }
 
 // The preview samples the flat cutter sweep at display vertices. Reported volume uses the engine grid.
@@ -218,11 +208,10 @@ function flatPlayback(
   colors,
   redraw,
 ) {
+  // This standalone centreline job has a single machining method.
   const metal = new T.Color(0xb4c3c1),
-    owners = new Int32Array(pos.count).fill(-1);
-  const palette = [];
-  let cut = -1, lastCutMove = -1;
-  function sweep(a, b, move) {
+    machined = new T.Color().setRGB(...cutColor(0).map(v => v / 255), T.SRGBColorSpace);
+  function sweep(a, b) {
     const vx = b[0] - a[0],
       vy = b[1] - a[1],
       vv = vx * vx + vy * vy,
@@ -262,12 +251,6 @@ function flatPlayback(
         const z = a[2] + (b[2] - a[2]) * t;
         if (z < pos.getZ(k) - 0.000001) {
           pos.setZ(k, z);
-          if (lastCutMove !== move) {
-            lastCutMove = move;
-            cut++;
-            palette[cut] ??= new T.Color().setRGB(...cutColor(cut).map(v => v / 255), T.SRGBColorSpace);
-          }
-          owners[k] = cut;
         }
       }
   }
@@ -276,23 +259,21 @@ function flatPlayback(
   function seek(position) {
     if (lastPosition < 0 || position < lastPosition) {
       for (let k = 0; k < pos.count; k++) pos.setZ(k, 0);
-      owners.fill(-1);
-      cut = lastCutMove = -1;
       applied = 0;
     }
     const i = Math.min(Math.floor(position), moves.length - 2);
     for (let k = applied; k < i; k++)
       if (["cut", "entry"].includes(moves[k + 1].kind))
-        sweep(moves[k].xyz, moves[k + 1].xyz, k + 1);
+        sweep(moves[k].xyz, moves[k + 1].xyz);
     applied = i;
     const progress = position - i;
     const a = moves[i].xyz,
       b = moves[i + 1].xyz,
       p = a.map((v, k) => v + (b[k] - v) * progress);
     if (["cut", "entry"].includes(moves[i + 1].kind))
-      sweep(a, p, i + 1);
+      sweep(a, p);
     for (let k = 0; k < pos.count; k++) {
-      const c = palette[owners[k]] || metal;
+      const c = pos.getZ(k) < 0 ? machined : metal;
       colors.setXYZ(k, c.r, c.g, c.b);
     }
     colors.needsUpdate = pos.needsUpdate = true;

@@ -1266,18 +1266,24 @@ def turn_profile(ctx, p, method):
             else start + min(span, (i + 1) * p["down"])
         )
         ctx.move("rapid", clear, 0, p["safe"])
-        x = max(limit, prof[0][1]) if od else min(limit, prof[0][1])
-        ctx.move("rapid", x, 0, p["safe"])
+        left = ctx.getv(p, "_left", False)
+        if left:
+            # Traverse at the clearance radius before feeding in from the side.
+            ctx.move("rapid", clear, 0, -prof[-1][0])
+        else:
+            x = max(limit, prof[0][1]) if od else min(limit, prof[0][1])
+            ctx.move("rapid", x, 0, p["safe"])
         for j in ctx.steps(len(prof)):
-            q = prof[j]
+            index = len(prof) - 1 - j if left else j
+            q = prof[index]
             if j > 0:
-                prev = prof[j - 1]
+                prev = prof[index + 1 if left else index - 1]
                 if (prev[1] - limit) * (q[1] - limit) < 0:
                     t = (limit - prev[1]) / (q[1] - prev[1])
                     ctx.move("cut", limit, 0, -(prev[0] + t * (q[0] - prev[0])))
             x = max(limit, q[1]) if od else min(limit, q[1])
             ctx.move("entry" if j == 0 else "cut", x, 0, -q[0])
-        ctx.move("retract", clear, 0, -prof[-1][0])
+        ctx.move("retract", clear, 0, 0 if left else -prof[-1][0])
 
 
 def turn_groove(ctx, p, method):

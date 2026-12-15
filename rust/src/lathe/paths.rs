@@ -339,6 +339,14 @@ pub fn turn(part: &Part, tool: &Tool, op: &Value, side: Side, finish: bool) -> R
         }
         let start = segs[0].start();
         path.approach(part.home, z_hi, x_safe);
+        if tool.left {
+            let rev: Vec<_> = segs.iter().rev().map(Seg::reversed).collect();
+            path.rapid([rev[0].start()[0], x_safe]);
+            path.segs(&rev, f);
+            path.feed([path.at[0], x_safe], f);
+            path.leave(part.home, z_open);
+            return Ok(Plan { moves: path.moves, warnings, unreachable });
+        }
         if z_hi >= z_open - 1e-9 {
             // In front of the part: straight to the start.
             path.rapid(start);
@@ -371,6 +379,17 @@ pub fn turn(part: &Part, tool: &Tool, op: &Value, side: Side, finish: bool) -> R
         let (x_c, prev) = (levels[k], levels[k - 1]);
         let zones = env.below(prev - 1e-9, z_hi, z_lo);
         for (i, &(zh, zl)) in zones.iter().enumerate() {
+            if tool.left {
+                let (segs, _) = env.follow(zh, zl.max(z_lo), x_c, prev);
+                let rev: Vec<_> = segs.iter().rev().map(Seg::reversed).collect();
+                if let Some(first) = rev.first() {
+                    path.rapid([first.start()[0], x_safe]);
+                    path.segs(&rev, f);
+                    path.feed([path.at[0], path.at[1] + retract], f);
+                    path.rapid([path.at[0], x_safe]);
+                }
+                continue;
+            }
             let open = i == 0 && zh >= z_hi - 1e-9;
             if open {
                 path.rapid([zh, path.at[1].max(x_c)]);

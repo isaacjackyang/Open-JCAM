@@ -24,7 +24,7 @@ function machinePreview(canvas,part,trace) {
   function shape(b){return b.convex_vertices_mm||Array.from({length:8},(_,i)=>[0,1,2].map(k=>(i&(1<<k)?b.max_mm:b.min_mm)[k]));}
   const fixtures=machine.bodies.map(b=>({id:b.id,frame:b.frame,points:shape(b)}));
   function objects(m){
-    const tool=tools.get(m.tool),radial=tool.role==='live_radial';
+    const tool=tools.get(m.tool),radial=tool.role==='live_radial'||(m.front!==undefined&&tool.role==='turn');
     const box=(id,lo,hi,r)=>({id,frame:'spindle',points:shape({min_mm:radial?[lo,-r,-r]:[-r,-r,lo],max_mm:radial?[hi,r,r]:[r,r,hi]})});
     const base=tool.stickout_mm,r=tool.holder_diameter_mm/2,c=tool.holder_chamfer_mm??0;
     const holders=[];
@@ -51,6 +51,20 @@ function machinePreview(canvas,part,trace) {
     }
     return [...fixtures,...holders,box('tool',0,base,tool.diameter_mm/2)];
   }
+  function project(m){
+    const result=[];
+    for(const row of m.peer?[m,m.peer]:[m]){
+      for(const body of objects(row)){
+        if(row!==m && body.frame!=="spindle")continue;
+        const points=body.points.map(p=>{
+          const q=place(p,body.frame,row.q);
+          return uv(row.front && body.frame!=="fixed"?place(q,"chuck_c",[0,0,0,0,180]):q);
+        });
+        result.push({...body,points});
+      }
+    }
+    return result;
+  }
   function outline(points){
     const sorted=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
     const half=pts=>{const h=[];for(const p of pts){while(h.length>1){const b=h[h.length-1],a=h[h.length-2];if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;h.pop();}h.push(p);}return h;};
@@ -58,15 +72,15 @@ function machinePreview(canvas,part,trace) {
   }
   let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;
   const stride=Math.max(1,Math.ceil(trace.length/60));
-  for(let i=0;i<trace.length;i+=stride){const m=trace[i];for(const b of objects(m))for(const p of b.points){
-    const [x,y]=uv(place(p,b.frame,m.q));xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);
+  for(let i=0;i<trace.length;i+=stride){const m=trace[i];for(const b of project(m))for(const [x,y] of b.points){
+    xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);
   }}
   const scale=Math.min(650/Math.max(1,xmax-xmin),195/Math.max(1,ymax-ymin));
   return function paint(m,hits){
     uiRedraw.set(canvas,()=>paint(m,hits));
     const g=canvas.getContext('2d');g.clearRect(0,0,canvas.width,canvas.height);
-    for(const b of objects(m)){
-      const pts=outline(b.points.map(p=>{const [x,y]=uv(place(p,b.frame,m.q));return [420+(x-(xmax+xmin)/2)*scale,125-(y-(ymax+ymin)/2)*scale];}));
+    for(const b of project(m)){
+      const pts=outline(b.points.map(([x,y])=>{return [420+(x-(xmax+xmin)/2)*scale,125-(y-(ymax+ymin)/2)*scale];}));
       if(!pts.length)continue;
       const color=hits.has(b.id)?'#ff7567':b.id==='holder'?'#a8afcb':b.id==='tool'?'#ecc783':'#73c4a4';
       g.fillStyle=color+'55';g.strokeStyle=color;g.beginPath();g.moveTo(...pts[0]);for(const p of pts.slice(1))g.lineTo(...p);g.closePath();g.fill();g.stroke();
@@ -111,10 +125,10 @@ function newStockPart() {
   replaceWorkpiece(part,"operations");
 }
 // Without a stage, a form applied on the setup or tool stage reopens that stage.
-function openPart(project,index=0,stage=page===11&&(projectStage==="setup"||projectStage==="tools")?projectStage:"operations",select=null){
+function openPart(project,index=0,stage=page===11&&(projectStage==="setup"||projectStage==="tools")?projectStage:"operations",select=null,model=project.cad){
   sceneMode=false;sceneSelection=null;projectStage=stage;
   if(select!==false)carryToolpathDrafts(partDraft,project);if(select)treeSelection=select;else if(stage!=="cad")treeSelection=null;
-  partDraft=project;cadModel=project.cad ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
+  partDraft=project;cadModel=model ?? null;if(cadModel)cadDeflection=cadModel.deflection_mm;cadRevision++;partSelected=Math.max(0,Math.min(index,project.operations.length-1));partTicket++;page=stage==="cad"?12:11;render();
 }
 async function appendMethodToPart(job,state,active,manualCutting=false){
   const ticket=partTicket,draft=structuredClone(partDraft),partPage=page;
@@ -140,25 +154,31 @@ function projectSettings(host,part,kind){
     host.append(el("h2","機台、毛坯與裝夾"),el("p","先確認機台與後處理，再設定毛坯與各裝夾的工件座標。","editor-hint"));
     const nameLabel=el("label","零件名稱"),title=el("input");title.value=part.name;nameLabel.append(title);host.append(nameLabel);
     title.oninput=()=>{part.name=title.value;const head=document.querySelector(".project-head h2");if(head)head.textContent=part.name;partTicket++;};
-    const names={xyz:'XYZ 三軸銑床',xyza:'XYZ + A 四軸銑床',xyzac:'XYZ + A/C 雙轉台銑床',xyzc:'XYZC 車銑複合機'};
+    const names={xyz:'XYZ 三軸銑床',xyza:'XYZ + A 四軸銑床',xyzac:'XYZ + A/C 雙轉台銑床',xz:'XZ 二軸車床',xzc:'XZC 三軸車銑複合機',xyzc:'XYZC 車銑複合機'};
     const machineBox=el("details");machineBox.open=true;machineBox.append(el("summary","零件機台與後處理"),settingGuide("machine"));host.append(machineBox);
     machineBox.append(uiVerbatim(el("p",(part.machine_profile_name?part.machine_profile_name+" · ":"")+uiText(names[part.machine.model]))));
     button(machineBox,"管理機台設定檔",()=>gotoPage(13));
     const postLabel=el("label","整件後處理"),post=el("select");postLabel.append(post);machineBox.append(postLabel);
-    choices(post,{linuxcnc:"LinuxCNC",siemens:"Siemens",fanuc:"FANUC",mitsubishi:"三菱",grbl:"GRBL"},projectPost(part));
+    choices(post,isLathe(part.machine.model)?lathePosts():{linuxcnc:"LinuxCNC",siemens:"Siemens",fanuc:"FANUC",mitsubishi:"三菱",grbl:"GRBL"},projectPost(part));
     post.onchange=()=>{part.project_post=post.value;for(const o of part.operations)o.job.post=post.value;openPart(part,partSelected,"setup");};
+    projectSpindleButton(machineBox,part,"setup");
     timingSettings(machineBox,part,button);
-    const stock=boxStockForm(host,part,()=>partTicket++,()=>{});stock.section.open=true;
+    if(isLathe(part.machine.model))chuckStockForm(host,part,button,pending);
+    else boxStockForm(host,part,()=>partTicket++,()=>{}).section.open=true;
     partForms(host,part,button,pending,machineBox,["setups","macros"]);
     button(next,"下一步：刀具",()=>switchProjectStage("tools"),true);
   }else{
     host.append(el("h2","專案刀庫"),el("p","刀具的實際尺寸、刀柄與壽命決定刀路、碰撞檢查與換刀。","editor-hint"));
     const roles={flat:"平刀",ball:"球刀",form:"成形刀",drill:"鑽刀",turn:"車刀",live_axial:"軸向動力刀",live_radial:"徑向動力刀"};
     const table=el("table",undefined,"project-tools"),head=el("tr");
-    for(const t of ["刀具","刀位","刀具類型","刀徑 mm","伸出量 mm","可用壽命 min","工序"])head.append(el("th",t));table.append(head);
+    for(const t of ["刀具","刀位","刀具類型","刀徑 mm","伸出量 mm","可用壽命 min","工序",...(isLathe(part.machine.model)?["刀具安裝側","刀具方向"]:[])])head.append(el("th",t));table.append(head);
     for(const tool of part.tools){
       const row=el("tr"),uses=part.operations.filter(o=>o.tool===tool.id).map(o=>o.id).join(", ");
       row.append(uiVerbatim(el("td",tool.id)),el("td",String(tool.slot)),el("td",roles[tool.role]??tool.role),el("td",String(tool.diameter_mm)),el("td",String(tool.stickout_mm??"")),el("td",tool.remaining_min===undefined?"—":String(tool.remaining_min)),uiVerbatim(el("td",uses||"—")));
+      if(isLathe(part.machine.model)) {
+        const dir=toolOrientation(tool);
+        row.append(el("td",TOOL_MOUNTS[dir.mount_side]),el("td",TOOL_HANDS[dir.handedness]));
+      }
       table.append(row);
     }
     host.append(table);
@@ -211,9 +231,7 @@ function partPanel(host){
     note("");
     msg.classList.remove("error");
     msg.textContent='計算工序與構件掃掠中…';
-    const planned=await nativeCall('plan',part);
-    if(rev!==partTicket||!run.isConnected)return;
-    const checked=await nativeCall('simulate',part);
+    const {plan:planned,simulation:checked}=await nativeCall('inspect-part',part);
     if(rev!==partTicket||!run.isConnected)return;
     report=planned;twin=checked;post.disabled=checked.issues.length!==0;
     msg.textContent=part.operations.length+' 道工序 · '+planned.trace.length+' 個機台位置 · '+checked.issues.length+' 個包絡干涉 · '+(checked.coverage.pairs.length?'已檢查 '+checked.coverage.pairs.length+' 組機件配對':'機件碰撞配對未配置');
@@ -222,10 +240,14 @@ function partPanel(host){
     if(blocked)msg.textContent+=" · 治具遮蔽 "+blocked+" 段切削，該處保留材料";
     showTrace();
   },true);
-  const post=button(bar,'回讀並匯出整件 NC',async()=>{
+  const post=button(bar,part.dual_channels?'匯出雙通道虛擬程式':'回讀並匯出整件 NC',async()=>{
     const rev=partTicket,result=await nativeCall('post',part);
     if(rev!==partTicket||!post.isConnected)return;
-    const read=await nativeCall('verify',{project:part,nc:result.nc});
+    // The generated milling program has already passed readback in post.
+    // Keep the independent channel and controller-motion checks.
+    const read=part.dual_channels || isLathe(part.machine.model) ||
+      (part.machine.tcp && part.machine.tcp!=="cam_axes") || !result.readback?.source_map
+      ? await nativeCall('verify',{project:part,nc:result.nc}) : result.readback;
     if(rev!==partTicket||!post.isConnected)return;
     downloadText(part.name+'.'+result.extension,result.nc,'text/plain');
     msg.textContent=read.lines+' 行已回讀。';mapButton.disabled=false;lineMap=read.source_map;
@@ -250,23 +272,23 @@ function partPanel(host){
   const stockForm=isLathe(part.machine.model)?null:boxStockForm(host,part,invalidate,inspect);
   let materialView=null,materialRequest=0;
   const material=el('section');material.id='material-inspection';host.append(material);
-  async function loadMaterial(){
-    const request=++materialRequest,rev=partTicket;materialView?.dispose();materialView=null;material.textContent='計算逐刀材料移除中…';
+  async function loadMaterial(precision=null){
+    const request=++materialRequest,rev=partTicket;
+    if(!precision){materialView?.dispose();materialView=null;material.textContent='計算逐刀材料移除中…';}
     try{
-      let result, coarse = false;
-      try {
-        result = await nativeCall('stock-history',{project:part,playback:true});
-      } catch (error) {
-        if (!/budget|workload|excessive loop/.test(error.message)) throw error;
-        if (rev!==partTicket || request!==materialRequest || !material.isConnected) return;
-        result = await nativeCall('stock-history',part);
-        coarse = true;
-      }
+      const result=await precisionHistory(part,precision);
       if(rev!==partTicket||request!==materialRequest||!material.isConnected)return;
-      stockForm.showBounds(result.bounds_mm,part.inspection_stock?.pitch_mm ?? Math.max(...result.cell_mm));
-      materialView=inspectStock(material,result,stockForm.open);liveView=materialView;
-      if (coarse) material.prepend(el('p','此零件的細分回放超過網格預算，逐條播放採用原始刀位。'));
-    }catch(e){if(material.isConnected&&request===materialRequest)material.textContent=e.message;}
+      materialView?.dispose();
+      if(!precision)stockForm.showBounds(result.bounds_mm,part.inspection_stock?.pitch_mm ?? Math.max(...result.cell_mm));
+      materialView=inspectStock(material,result,stockForm.open,part);liveView=materialView;
+      const grid=replayGrid(result,null,null,result.frames.length);
+      grid.limited=precision?.target.limited;
+      material.prepend(precisionBar(grid,precision,loadMaterial));
+      if (result.coarsePlayback) material.prepend(el('p','此零件的細分回放超過網格預算，逐條播放採用原始刀位。'));
+    }catch(e){
+      if(precision)throw e;
+      if(material.isConnected&&request===materialRequest)material.textContent=e.message;
+    }
   }
   const simMode=el('select'),simLabel=el('label','切削模擬模式');
   choices(simMode,{grid:'快速 · 上表面網格',exact:'精確 · 實體布林切除'},'grid');simMode.setAttribute('aria-label','切削模擬模式');simLabel.append(simMode);bar.append(simLabel);
@@ -287,15 +309,25 @@ function partPanel(host){
   const plot=el('section');
   if(projectStage==="stock" || projectStage==="nc"){
     const isSim=projectStage==="stock";
-    const stockSection=stockForm.section;
-    host.replaceChildren(el("h2",isSim?"工件切削模擬":"整件 G code"),bar,msg);
+    host.replaceChildren(el("h2",isSim?"工件切削模擬":part.dual_channels?"雙通道虛擬程式":"整件 G code"),bar,msg);
     if(isSim){
-      bar.replaceChildren(simLabel,materialButton,run,save);
-      host.append(stockSection,material,plot);
-      if(isLathe(part.machine.model))run.click();else materialButton.click();
+      if(stockForm){
+        bar.replaceChildren(simLabel,materialButton,run,save);
+        host.append(stockForm.section,material,plot);
+        materialButton.click();
+      }else{
+        bar.replaceChildren(run,save);
+        button(bar,"圓棒與裝夾",()=>switchProjectStage("setup"));
+        button(bar,"數位雙生模擬",()=>switchProjectStage("simulation"));
+        host.append(plot);
+        run.click();
+      }
     }else{
       bar.replaceChildren(run,post,mapButton);
-      if(isLathe(part.machine.model)){
+      if(part.dual_channels){
+        host.append(el("p","雙通道僅供虛擬模擬與回讀，無法直接上機。"));
+        dualChannelButton(bar,part);
+      }else if(isLathe(part.machine.model)){
         const dialect=el("select");dialect.setAttribute("aria-label","虛擬後處理");choices(dialect,lathePosts(),op.job.post);
         dialect.onchange=()=>{part.project_post=dialect.value;for(const o of part.operations)o.job.post=dialect.value;partTicket++;render();};
         bar.prepend(dialect);
@@ -424,14 +456,29 @@ function partPanel(host){
     let playing=false,previous=0;
     const play=button(plot,'播放軌跡',()=>{playing=!playing;play.textContent=playing?'暫停播放':'播放軌跡';if(playing){if(+slider.value===+slider.max)slider.value=0;previous=0;requestAnimationFrame(tick);}});
     function tick(now){if(!playing||!slider.isConnected)return;if(now-previous>60){previous=now;slider.value=Math.min(+slider.max,+slider.value+1);draw();}if(+slider.value<+slider.max)requestAnimationFrame(tick);else{playing=false;play.textContent='播放軌跡';}}
+    if(report.schedule)dualSummary(plot,report.schedule);
     plot.append(views,slider,read,canvas);
     const paintMachine=machinePreview(canvas,part,report.trace);
     const trace=report.trace;let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
-    for(const m of trace){left=Math.min(left,m.q[0]);right=Math.max(right,m.q[0]);bottom=Math.min(bottom,m.q[2]);top=Math.max(top,m.q[2]);}
+    const profile=trace.flatMap(row=>row.peer?[row,row.peer]:[row]).map(row=>row.front?[-row.q[0],...row.q.slice(1)]:row.q);
+    for(const q of profile){left=Math.min(left,q[0]);right=Math.max(right,q[0]);bottom=Math.min(bottom,q[2]);top=Math.max(top,q[2]);}
     const s=Math.min(790/Math.max(1,right-left),210/Math.max(1,top-bottom)),pos=q=>[420+(q[0]-(left+right)/2)*s,125-(q[2]-(bottom+top)/2)*s];
     function draw(){const n=Number(slider.value),m=trace[n],g=canvas.getContext('2d');g.clearRect(0,0,840,250);
-      for(let i=1;i<trace.length;i++){const b=trace[i];g.strokeStyle=b.op===m.op?(b.kind==='cut'?'#82d6a6':'#bba27a'):'#52635d';g.beginPath();g.moveTo(...pos(trace[i-1].q));g.lineTo(...pos(b.q));g.stroke();}
-      g.beginPath();g.arc(...pos(m.q),4,0,Math.PI*2);g.fillStyle='#fff';g.fill();read.textContent=m.op+' · '+m.kind+' · XYZAC '+m.q.map(v=>v.toFixed(2)).join(' / ');
+      const at=r=>pos(r.front?[-r.q[0],0,r.q[2]]:r.q);
+      for(const second of report.schedule?[false,true]:[false]){
+        const lane=r=>second?r.peer:r;
+        for(let i=1;i<trace.length;i++){
+          const a=lane(trace[i-1]),b=lane(trace[i]);
+          if(!a||!b||a.op!==b.op)continue;
+          g.strokeStyle=b.op===lane(m)?.op?(second?'#71bffa':b.kind==='cut'?'#82d6a6':'#bba27a'):'#52635d';
+          g.beginPath();g.moveTo(...at(a));g.lineTo(...at(b));g.stroke();
+        }
+        if(lane(m)){g.beginPath();g.arc(...at(lane(m)),4,0,Math.PI*2);g.fillStyle=second?'#71bffa':'#fff';g.fill();}
+      }
+      read.textContent=m.op+' · '+m.kind+' · XYZAC '+m.q.map(v=>v.toFixed(2)).join(' / ');
+      if(m.peer){
+        read.textContent=[m,m.peer].map((r,i)=>"CH"+(i+1)+" · "+r.op+" · "+twinMotionName(r.kind)+" · XYZAC "+r.q.map(v=>v.toFixed(2)).join(" / ")).join("   ");
+      }
       if(views.value==='machine'){
         const hits=new Set(twin.issues.filter(h=>h.sample===n).flatMap(h=>h.pair));
         if(hits.has('shank')||hits.has('ball'))hits.add('tool');

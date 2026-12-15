@@ -29,6 +29,9 @@ pub fn import(path: Option<&str>, request: &Value) -> Result<Value, String> {
                 }
                 let data = axiscam::stl::base64_decode(encoded).map_err(|_| "invalid STEP base64")?;
                 let name = request["source_name"].as_str().unwrap_or("model.step");
+                if request["display_only"] == true && solid == 0 {
+                    return crate::occt::import_display(&data, name, deflection);
+                }
                 crate::occt::import(&data, name, deflection, solid, request["include_original"].as_bool().unwrap_or(true))
             }
         }

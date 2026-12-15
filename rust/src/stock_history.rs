@@ -63,6 +63,7 @@ struct Grid {
     dx: f64,
     dy: f64,
     visits: usize,
+    visit_limit: usize,
 }
 impl Grid {
     fn visit(&mut self, b: [f64; 4], mut f: impl FnMut(usize, f64, f64)) -> Result<()> {
@@ -76,7 +77,7 @@ impl Grid {
             .ny
             .min(((y1 - self.origin[1]) / self.dy).ceil() as usize);
         self.visits += highx.saturating_sub(lowx) * highy.saturating_sub(lowy);
-        if self.visits > 15_000_000 {
+        if self.visits > self.visit_limit {
             return Err("material replay workload exceeded; increase grid pitch".into());
         }
         for y in lowy..highy {
@@ -93,23 +94,52 @@ impl Grid {
 }
 pub fn history(request: &Value) -> Result<Value> {
     let part = request.get("project").unwrap_or(request);
-    let plan = methods::progress_span(0.0, 0.5, || parts::plan(part))?;
-    let mut descriptor = methods::workflow(
+    let mut plan = crate::preview_cache::prepared("history", Some(request), ||
+        methods::progress_span(0.0, 0.5, || parts::plan(part)))?;
+    let manual = request.get("preview_pitch_mm").is_some();
+    let display = crate::milling_stock::preview_part(part, request)?;
+    let mut descriptor = methods::workflow_owned(
         "stock_geometry",
-        &[
-            part.clone(),
-            plan["operations"].clone(),
-            plan["trace"].clone(),
+        vec![
+            display.into_owned(),
+            plan["operations"].take(),
+            plan["trace"].take(),
         ],
     )?;
     if request["playback"] == true {
-        descriptor["segments"] = methods::workflow(
+        descriptor["segments"] = methods::workflow_owned(
             "playback_segments",
-            &[descriptor["segments"].take(), descriptor["shapes"].clone()],
+            vec![descriptor["segments"].take(), descriptor["shapes"].clone()],
         )?;
     }
     let mut d: Geometry = serde_json::from_value(descriptor).map_err(|e| e.to_string())?;
-    match sample(&d) {
+    // Manual playback can spend more time on a dense finishing pass.
+    // Keep a hard bound on both sweep work and the serialized changes.
+    if manual {
+        return sample(&d, true);
+    }
+    if request["playback"] == true && part["inspection_stock"]["pitch_mm"].is_null() {
+        let [lo, hi] = d.bounds_mm;
+        let (w,h) = (hi[0]-lo[0],hi[1]-lo[1]);
+        let pitch = (w.max(h)/480.).max(0.01);
+        // Estimate the rectangles visited by the replay before raising its
+        // density. Leave long finishing programs at the regular resolution.
+        let work: f64 = d.segments.iter().filter(|s|s.3[2].min(s.4[2])<hi[2]).map(|s|{
+            let dia=2.*d.shapes[s.1 as usize].radius_mm;
+            ((s.3[0]-s.4[0]).abs()+dia+pitch)*((s.3[1]-s.4[1]).abs()+dia+pitch)
+        }).sum();
+        if work < 4_000_000. * pitch * pitch && pitch < d.cell_mm[0] {
+            let old = (d.nx,d.ny,d.cell_mm);
+            d.nx=(w/pitch).ceil();
+            d.ny=(h/pitch).ceil();
+            d.cell_mm=[w/d.nx,h/d.ny];
+            match sample(&d, false) {
+                Err(error) if error.ends_with("increase grid pitch") => (d.nx,d.ny,d.cell_mm)=old,
+                result=>return result,
+            }
+        }
+    }
+    match sample(&d, false) {
         Err(error) if part["inspection_stock"]["pitch_mm"].is_null()
             && error.ends_with("increase grid pitch") => {
             let [lo, hi] = d.bounds_mm;
@@ -118,13 +148,14 @@ pub fn history(request: &Value) -> Result<Value> {
             d.nx = (w / pitch).ceil();
             d.ny = (h / pitch).ceil();
             d.cell_mm = [w / d.nx, h / d.ny];
-            sample(&d)
+            sample(&d, false)
         }
         result => result,
     }
 }
 
-fn sample(d: &Geometry) -> Result<Value> {
+fn sample(d: &Geometry, manual: bool) -> Result<Value> {
+    let max_updates = if manual { 1_800_000 } else { 800_000 };
     let [lo, hi] = d.bounds_mm;
     let [dx, dy] = d.cell_mm;
     let mut grid = Grid {
@@ -134,6 +165,7 @@ fn sample(d: &Geometry) -> Result<Value> {
         dx,
         dy,
         visits: 0,
+        visit_limit: if manual { 32_000_000 } else { 15_000_000 },
     };
     let mut actual = vec![hi[2]; grid.nx * grid.ny];
     let mut nominal: Vec<Option<f64>> = vec![None; actual.len()];
@@ -311,7 +343,7 @@ fn sample(d: &Geometry) -> Result<Value> {
         )?;
         if !change.is_empty() {
             updates += change.len() / 2;
-            if updates > 800_000 {
+            if updates > max_updates {
                 return Err("material replay exceeds update budget; increase grid pitch".into());
             }
             let step = if step.fract() == 0.0 {
@@ -319,13 +351,14 @@ fn sample(d: &Geometry) -> Result<Value> {
             } else {
                 json!(step)
             };
-            frames.push(json!([step, owner, change]));
+            frames.push(Value::Array(vec![step.clone(), json!(owner), Value::Array(change)]));
             if !cutting {
                 contacts.push(step);
             }
         }
     }
-    Ok(
-        json!({"setup":d.setup,"bounds_mm":d.bounds_mm,"bounds_source":d.bounds_source,"nx":d.nx,"ny":d.ny,"cell_mm":d.cell_mm,"passes":d.passes,"last_step":d.last_step,"target_z_mm":nominal,"target_source":target,"frames":frames,"positioning_contact_steps":contacts}),
-    )
+    let mut result =
+        json!({"setup":d.setup,"bounds_mm":d.bounds_mm,"bounds_source":d.bounds_source,"nx":d.nx,"ny":d.ny,"cell_mm":d.cell_mm,"passes":d.passes,"last_step":d.last_step,"target_z_mm":nominal,"target_source":target,"positioning_contact_steps":contacts});
+    result["frames"]=Value::Array(frames);
+    Ok(result)
 }

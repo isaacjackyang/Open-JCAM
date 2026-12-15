@@ -10,6 +10,9 @@ mod steep_shallow;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod zmap;
 mod access;
+mod linear_clearance;
+mod preview_cache;
+mod spindle;
 pub mod adaptive;
 mod feature_nc;
 mod direction;
@@ -446,7 +449,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
             // The viewport can afford a finer display grid. Preserve the CLI and rest-stock defaults.
             if input["fine_preview"] == true {
                 let nc = input.get("nc").map(|n| n.as_str().ok_or("invalid NC")).transpose()?;
-                return parts::replay_resolution(project, nc, true);
+                return parts::replay_resolution(project, nc, Some(input));
             }
             return parts::replay_nc(project, Some(input["nc"].as_str().ok_or("missing NC")?));
         }
@@ -465,6 +468,7 @@ pub fn run(command: &str, input: &Value) -> Result<Value> {
         return match command {
             "plan" => parts::plan(input),
             "simulate" => parts::simulate(input),
+            "inspect-part" => parts::inspect(input),
             "cutting-data" => parts::cutting_report(input),
             "estimate-time" => parts::estimate_time(input),
             "post" => parts::post(input),

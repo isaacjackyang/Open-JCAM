@@ -34,6 +34,8 @@ pub struct Shape {
 #[derive(Clone, Debug)]
 pub struct Tool {
     pub id: String,
+    pub front: bool,
+    pub left: bool,
     pub kind: Kind,
     pub side: Side,
     /// Nose radius, or corner radius of a grooving insert, or tip radius of a thread insert.
@@ -106,6 +108,8 @@ impl Tool {
         let flip = |p: P| if side == Side::Id { [p[0], -p[1]] } else { p };
         let mut t = Tool {
             id: id.clone(),
+            front: v["mount_side"] == "front",
+            left: v["handedness"] == "left",
             kind,
             side,
             radius: 0.0,
@@ -261,12 +265,30 @@ impl Tool {
                 t.radius = 0.0;
             }
         }
+        // Work in positive radii on both turret sides. A left-hand turning
+        // insert mirrors the cutting edges about the nose, not the X axis.
+        if t.left && kind == Kind::Turn {
+            std::mem::swap(&mut t.minor_deg, &mut t.major_deg);
+            t.tip[0] = -t.tip[0];
+            for shape in &mut t.shapes {
+                // A boring bar still extends out of the open end of the bore.
+                if side == Side::Id && !shape.cutting {
+                    continue;
+                }
+                for point in &mut shape.poly {
+                    point[0] = -point[0];
+                }
+                shape.poly.reverse();
+            }
+        }
         Ok(t)
     }
 
     pub fn summary(&self) -> Value {
         json!({
             "id": self.id,
+            "mount_side": if self.front { "front" } else { "rear" },
+            "handedness": if self.left { "left" } else { "right" },
             "type": match self.kind { Kind::Turn => "turn", Kind::Groove => "groove", Kind::Thread => "thread", Kind::Drill => "drill" },
             "side": if self.side == Side::Od { "od" } else { "id" },
             "radius_mm": self.radius,

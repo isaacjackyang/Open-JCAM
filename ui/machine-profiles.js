@@ -525,6 +525,18 @@ function machineManager(host) {
     input.value = p.machine.timing?.[key] ?? "";
     delays.push([key, input]);
   }
+  const spindleData = el("input");
+  spindleData.type = "hidden";
+  const serializedHeads=m=>JSON.stringify(Object.fromEntries(Object.keys(spindleTitles).map(k=>[k,m[k]])));
+  spindleData.value = serializedHeads(p.machine);
+  editor.append(spindleData);
+  const headButton = el("button","主軸頭形狀");
+  headButton.type="button";
+  headButton.onclick=()=>spindleEditor({...JSON.parse(spindleData.value),model:p.machine.model},draft=>{
+    spindleData.value=serializedHeads(draft);
+    spindleData.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  editor.append(headButton);
   const editable = ["bodies", "collision_pairs", "fixture_clearance_bodies", "macros"];
   extras.value = JSON.stringify(
     Object.fromEntries(
@@ -596,7 +608,8 @@ function machineManager(host) {
     )
       throw Error("機台組件欄位無效。");
     for (const k of editable) delete q.machine[k];
-    Object.assign(q.machine, extra);
+    for(const key of Object.keys(spindleTitles))delete q.machine[key];
+    Object.assign(q.machine, extra, JSON.parse(spindleData.value));
     q.m_codes = JSON.parse(codes.value);
     for (const [k, input, s] of values) {
       const v = s.enum ? input.value : input.valueAsNumber;

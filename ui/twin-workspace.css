@@ -1,0 +1,109 @@
+
+body[data-page="12"] #content .cad-layout.sim-workbench{
+  --sim-left:236px;--sim-right:clamp(260px,22vw,334px);
+  --left-col:var(--sim-left);--right-col:var(--sim-right);
+  display:grid;position:relative;gap:0;grid-template-columns:var(--left-col) minmax(0,1fr) var(--right-col);grid-template-rows:minmax(0,1fr)
+}
+body[data-page="12"] #content .cad-layout.sim-workbench.is-max{position:fixed;inset:0;z-index:1000;background:#ecf0f2;padding:0}
+.sim-workbench.hide-left,.sim-workbench:not(:has(>.cam-tree)){--left-col:0px!important}
+.sim-workbench.hide-right{--right-col:0px!important}
+.sim-workbench.hide-left>.cam-tree,.sim-workbench.hide-right>.cad-inspector{display:none}
+.sim-workbench>.cad-stage{grid-area:1/2;padding:5px 7px;min-width:0}
+.sim-workbench>.cam-tree{grid-area:1/1;margin-right:6px;min-width:0}
+.sim-workbench>.cad-inspector{grid-area:1/3!important;margin-left:6px;min-width:0;padding:8px 10px;overflow-wrap:anywhere}
+.sim-resize{position:absolute;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none;z-index:3}
+.sim-resize:hover,.sim-resize:focus-visible{background:#66afa8}
+.sim-resize.left{left:calc(var(--left-col) - 6px)}
+.sim-resize.right{right:calc(var(--right-col) - 6px)}
+.sim-panes{display:flex;gap:3px;margin-left:auto}
+.sim-panes [aria-pressed=true],.sim-player [aria-pressed=true]{background:#dceeea;color:#125544;border-color:#75a89e}
+.sim-file-row{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
+.sim-file-row .sim-progress{flex:1 1 250px}
+.sim-workbench .twin-actions-bar>.row,.sim-workbench .twin-actions-bar{margin:0;gap:4px}
+.sim-workbench .twin-actions-bar button,.sim-player :is(select,button):not(.twin-track button){width:auto;font-size:12px;min-height:26px;padding:3px 7px}
+.sim-workbench .sim-progress.limited .done .calc-label{color:#84501d}
+.sim-workbench .sim-progress .done{font-size:12px;margin:0;border:0;padding:2px 0;background:none}
+.sim-workbench .cad-stage>.twin-body>.sim-player,.sim-player .twin-view-host{display:flex;flex:1 1 0;min-height:0;flex-direction:column;min-width:0}
+.sim-player .twin-view-host{position:relative}
+.sim-player .twin-view-toolbar{margin:3px 0;gap:5px 10px;align-items:center;justify-content:flex-start}
+.sim-player .twin-view-toolbar label,.sim-player .twin-toggles,.sim-events label{display:flex;align-items:center;gap:4px;font-size:12px;margin:0;padding:0}
+.sim-player .twin-toggles{gap:5px 11px;flex-wrap:wrap}
+.sim-player .twin-view-toolbar input,.sim-events input{min-height:0;width:auto;margin:0;accent-color:var(--accent)}
+.sim-player .twin-view-toolbar [hidden]{display:none}
+.sim-player .twin-view-toolbar select{width:auto;max-width:110px}
+.sim-player .twin-view-host .cad-viewport{flex:1 1 0;height:auto;min-height:0;margin:0;position:relative}
+.sim-distance:not(:empty){position:absolute;left:50%;bottom:36px;transform:translateX(-50%);background:#172b34ef;color:#ffdc62;padding:5px 10px;border-radius:4px;pointer-events:none}
+.sim-player .twin-view-toolbar input[type=range]{width:86px}
+.sim-player .twin-readout{position:absolute;top:10px;left:10px;max-width:65%;padding:7px 10px;background:#11232cda;color:#d5efee;border-left:2px solid #65c6b0;pointer-events:none;white-space:pre-line;line-height:1.55;border-radius:3px;font-variant-numeric:tabular-nums}
+.sim-player .twin-readout.hit{background:#481914e6;color:#ffe4d8;border-color:#ff8054}
+.sim-player .twin-controls,.sim-player .twin-stepper{margin:0;gap:5px}
+.sim-player .twin-controls .twin-modes{display:flex;flex-wrap:nowrap}
+.sim-player .twin-controls .primary{min-width:68px}
+.sim-player .twin-stepper:not([hidden]){display:flex;align-items:center;margin-top:4px}
+.sim-player .twin-timeline input{margin:0;accent-color:var(--accent)}
+.sim-player .twin-track{margin-bottom:6px}
+.spindle-editor{width:min(980px,96vw);padding:16px 20px}
+.spindle-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);margin-top:10px}
+.spindle-editor .spindle-model{position:relative;height:clamp(140px,23vh,250px)}
+.spindle-model canvas{height:100%;cursor:grab}
+.spindle-editor .editor-hint{margin:4px 0;line-height:1.45;font-size:12px}
+.spindle-editor .grid{gap:8px 12px}
+.spindle-install{border:1px solid #bfd4d0;background:#f1f7f6;border-radius:6px;margin-bottom:8px;padding:8px 10px}
+.spindle-install .row{margin:0 0 6px;align-items:end}
+.spindle-install .row label{flex:1;min-width:88px}
+.spindle-install .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.spindle-coordinates{display:block;white-space:pre-line;font-size:12px;font-variant-numeric:tabular-nums;color:#185a53;margin-top:6px}
+@media(min-width:760px){.spindle-layout:has(.spindle-install)>:first-child{position:sticky;top:0}}
+
+.spindle-editor :is(input,select,button){min-height:29px;font-size:13px;padding:4px 8px}
+.spindle-editor label{font-size:13px}
+.spindle-editor .spindle-library{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}
+.spindle-library .row{margin:5px 0;gap:4px}
+.spindle-library :is(select,input){flex:1;min-width:60px;width:90px}
+.spindle-editor form>.row:last-child{position:sticky;bottom:-16px;background:#fff;padding:8px 0;margin:0}
+.spindle-editor form>.error:empty{display:none}
+@media(max-width:740px){.spindle-editor .spindle-layout{grid-template-columns:1fr}}
+.sim-workbench .twin-side{margin:0;padding:0;border:0}
+.sim-workbench .twin-details{grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:7px}
+.sim-workbench .twin-details dt{white-space:normal}
+.sim-events{padding-bottom:8px;border-bottom:1px solid var(--line)}
+.sim-events>h3{font-size:14px;margin:0 0 7px}
+.sim-events p{margin:5px 0;font-size:12px}
+.sim-events .sim-unchecked{color:#85510e}
+.sim-events .twin-hit{display:block;width:100%;margin:5px 0 0;font-size:12px;text-align:left;padding:6px;border-color:#eac1b6}
+@media(max-width:940px){
+  body[data-page="12"] #content .cad-layout.sim-workbench{--left-col:0px;--right-col:0px;min-height:540px}
+  .sim-workbench>.cad-inspector,.sim-workbench>.cam-tree{position:absolute;top:42px;bottom:0;z-index:5;width:min(46vw,320px);margin:0;height:auto;grid-area:auto!important}
+  .sim-workbench>.cad-inspector{right:0}
+  .sim-resize{display:none}
+  .sim-workbench>.cad-stage{height:auto}
+}
+
+.dual-editor{width:min(510px,92vw);max-height:88vh;overflow:auto;padding:18px;color:#183346;background:#fff;border:1px solid #b5c8d1;border-radius:8px}
+.dual-editor::backdrop{background:#03090e99}
+.dual-editor h2,.dual-editor p,.dual-summary p{margin:0 0 8px}
+.dual-editor p,.dual-summary{line-height:1.55;font-size:13px}
+.dual-pair,.dual-summary{margin:10px 0;padding:10px 12px;border:1px solid #c5d5db;border-radius:6px;background:#f6f9fa;color:#183346}
+.dual-pair.selected{border-color:#26897d;background:#eef9f6}
+.dual-editor input[type=checkbox]{height:16px;width:16px;margin:0}
+.dual-summary strong{color:#007365}
+.dual-pair>label,.dual-pair>div:not([hidden]){display:flex;align-items:center;gap:10px;padding:3px 0}
+.dual-pair input[type=checkbox]{width:auto;accent-color:#49b7a0}
+.dual-pair>div{justify-content:space-between;font-size:13px;overflow-wrap:anywhere}
+.dual-settings label{flex:1;min-width:0}
+.dual-settings input{width:100%}
+.dual-pair p{margin:6px 0 0}
+.dual-editor .actions{justify-content:flex-end}
+.dual-summary{font-variant-numeric:tabular-nums}
+
+.precision-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;flex:none;padding:4px 7px;margin:1px 0 4px;background:#f0f6f6;border:1px solid #d4e3e4;border-radius:5px;color:#263f50;font-size:12px;font-variant-numeric:tabular-nums}
+.precision-bar label{display:flex;align-items:center;gap:6px;margin:0;padding:0;font-size:inherit;font-weight:600}
+.precision-bar [hidden],.precision-bar .precision-note:empty{display:none}
+.precision-bar :is(input,select,button){width:auto;min-height:26px;padding:3px 7px;font-size:12px;margin:0}
+.precision-bar input[type=number]{width:85px}
+.precision-bar button:enabled{background:var(--accent);color:white}
+.precision-bar output{font-size:inherit;color:#375a69}
+.precision-bar .precision-note{color:#8a4609;font-weight:600}
+.cad-pick .cad-detail{margin:4px 0 0;padding:3px 6px;gap:4px 9px}
+.cad-detail output{overflow-wrap:anywhere}
+.cad-detail select,.cad-detail input[type=number]{margin:0}

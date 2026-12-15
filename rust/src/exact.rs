@@ -1772,6 +1772,17 @@ fn run_inner(d: &Value) -> R<Value> {
     let (target, state) = target_shape(d.get("cad").unwrap_or(&json!({})), &d["setup"])?;
     let mut faces = Vec::new();
     let mut ntri = 0;
+    // Keep the pass index for inspection. All passes of the same strategy
+    // share a material colour, including repeated operations and depth levels.
+    let mut methods = std::collections::HashMap::new();
+    let mut shades = Vec::new();
+    if let Some(passes) = d["passes"].as_array() {
+        for pass in passes {
+            let next = methods.len();
+            let key = pass["method"].as_str().or_else(|| pass["operation"].as_str());
+            shades.push(*methods.entry(key).or_insert(next));
+        }
+    }
     for (i, (f, owner)) in stock.faces()?.iter().zip(&owners).enumerate() {
         let triangles = preview(f, tol)?;
         ntri += triangles.len();
@@ -1781,7 +1792,8 @@ fn run_inner(d: &Value) -> R<Value> {
         let color: Vec<i64> = if *owner < 0 {
             vec![146, 159, 161]
         } else {
-            hsv((0.08 + *owner as f64 * 0.381966).rem_euclid(1.0), 0.60, 0.95).iter().map(|v| round_even(v * 255.0)).collect()
+            let shade = shades.get(*owner as usize).copied().unwrap_or(0);
+            hsv((0.08 + shade as f64 * 0.381966).rem_euclid(1.0), 0.60, 0.95).iter().map(|v| round_even(v * 255.0)).collect()
         };
         faces.push(json!({"id": format!("Face{}", i + 1), "surface": f.surface_type(),
             "triangles_mm": triangles_json(&triangles), "rgb": color, "pass_index": owner}));

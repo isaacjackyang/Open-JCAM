@@ -60,8 +60,33 @@ function boxStockForm(host, part, invalidate, refreshView) {
   return {section,showBounds, open() { section.open = true; sizes[0].focus(); }, applyEdits() { if (edited) commit(); }};
 }
 
+// A project may reuse the same method in several operations and with different
+// tools. Pass IDs remain available to the probe, independently of face color.
+function methodPalette(operations) {
+  const methods = new Map(), indices = new Map(), colors = [];
+  const legend = el("div", undefined, "method-legend");
+  legend.setAttribute("aria-label", "工法顏色");
+  for (const op of operations) {
+    const method = op.job?.method;
+    // Outside G-code has no CAM strategy metadata. Keep its operation groups.
+    const key = !method || method === "nc_program" ? op.id : method;
+    if (!methods.has(key)) {
+      methods.set(key, colors.length);
+      const rgb = CAM_VIEW.cutColor(colors.length);
+      colors.push(rgb);
+      const entry = el("span"), swatch = el("i", undefined, "twin-swatch");
+      swatch.style.background = "rgb(" + rgb.join(",") + ")";
+      entry.append(swatch, el("span", treeMethodSpec(key)?.label ?? key));
+      legend.append(entry);
+    }
+    indices.set(op.id, methods.get(key));
+  }
+  const index = id => indices.get(id) ?? 0;
+  return {legend, colors, index, color: id => colors[index(id)]};
+}
+
 // The engine sends only cells whose material height changed at a trace step.
-function inspectStock(host, data, editStock) {
+function inspectStock(host, data, editStock, part) {
   const {
     nx,
     ny,
@@ -111,7 +136,7 @@ function inspectStock(host, data, editStock) {
   choices(
     mode,
     {
-      pass: "按實際切削順序上色",
+      pass: "按工法上色",
       tool: "按實際刀具上色",
       deviation: "清角與過切",
     },
@@ -179,7 +204,7 @@ function inspectStock(host, data, editStock) {
       }
       for (let i = 0; i < delta.length; i += 2) {
         heights[delta[i]] = delta[i + 1];
-        owners[delta[i]] = frame;
+        owners[delta[i]] = frames[frame][1];
       }
       frame++;
     }
@@ -209,8 +234,10 @@ function inspectStock(host, data, editStock) {
       [c, 0, x],
     ][Math.floor(h)].map((a) => Math.round(255 * (a + m)));
   }
-  const palette = CAM_VIEW.cutFrameColors(frames),
+  const methods = methodPalette(part.operations),
+    palette = passes.map(p => methods.color(p.operation)),
     toolColors = passes.map((p) => hue(tools.indexOf(p.tool)));
+  controls.after(methods.legend);
   function name(i) {
     const p = passes[i];
     return p
@@ -219,6 +246,7 @@ function inspectStock(host, data, editStock) {
   }
   const dtext = (v) => (v >= 0 ? "+" : "") + v.toFixed(3);
   function draw() {
+    methods.legend.hidden = mode.value !== "pass";
     const n = position;
     apply(n);
     const epsilon = Number(tol.value);
@@ -256,7 +284,7 @@ function inspectStock(host, data, editStock) {
                   : [104, 174, 132];
         else if (owners[k] >= 0) {
           const owner = owners[k];
-          rgb = mode.value === "tool" ? toolColors[frames[owner][1]] ?? [189, 110, 104] : palette[owner];
+          rgb = mode.value === "tool" ? toolColors[owner] : palette[owner];
         }
         const dst = 4 * ((ny - 1 - j) * nx + i);
         for (let c = 0; c < 3; c++) {
@@ -278,7 +306,7 @@ function inspectStock(host, data, editStock) {
       mode.value === "deviation"
         ? "橘色：殘料超差　藍色：過切　綠色：公差內　灰色：無目標面"
         : "灰色：原始素材。切削面保留最後實際去料的" +
-          (mode.value === "tool" ? "刀具" : "切削段") +
+          (mode.value === "tool" ? "刀具" : "工法") +
           "顏色。";
     stats.textContent = compared
       ? "目標 " +
@@ -314,7 +342,7 @@ function inspectStock(host, data, editStock) {
             " · 差值 " +
             dtext(heights[selected] - nom)) +
         " mm · " +
-        name(frames[owners[selected]]?.[1]);
+        name(owners[selected]);
     }
   }
   canvas.onclick = (e) => {
