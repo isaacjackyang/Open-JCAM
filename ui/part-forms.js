@@ -29,7 +29,6 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         ["holder_chamfer_mm", "刀柄前端導角軸向長度 mm", "number"],
         ["holder_chamfer_angle_deg", "導角與刀軸夾角 °", "number"],
         ["point_angle_deg", "刀尖角 °", "optionalNumber"],
-        ["corner_radius_mm", "刀角半徑 mm（圓鼻刀）", "optionalNumber"],
         ["remaining_min", "可用壽命 min", "optionalNumber"],
         ["sister_group", "姊妹刀群組", "optionalText"],
         ["offset", "刀長補正號", "optionalNumber"],
@@ -39,7 +38,7 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
       ],
       initial: () => ({
         id: "",
-        slot: Math.max(0, ...part.tools.map((t) => t.slot)) + 1,
+        slot: Array.from({length:toolCapacity(part)},(_,i)=>i+1).find(n=>!occupiedTool(part,n))??"",
         role: isLathe(part.machine.model)?"turn":"flat",
         diameter_mm: 4,
         flute_mm: 10,
@@ -241,6 +240,15 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
         read.push(obj=>step.apply(obj));
         const sections = cuttingSectionsEditor(panel, template, () => panel.oninput());
         read.push(sections);
+        const assembly = libraryToolEditor(panel,part,template,role,step);
+        read.push(assembly);
+        const readPresets = toolPresetEditor(panel,template);
+        read.push(t=>{
+          const list=readPresets();
+          if(list?.length)t.presets=list;
+          else delete t.presets;
+          checkLibraryTool(t);
+        });
         const sources=config.tools.filter(t=>t.holder_diameter_mm && t.holder_length_mm);
         if(sources.length){
           const choice=el("select");choice.setAttribute("aria-label","裝夾刀庫刀柄來源");
@@ -297,8 +305,13 @@ function partForms(host, part, button, markDirty, machineBox, keys) {
                 if (op[hook])
                   op[hook] = op[hook].map((v) => (v === old.id ? next.id : v));
           }
-        if(spec.key==="tools" && old)for(const op of draft.operations)
-          if(op.tool===next.id)applyCutterProfile(op.job,next);
+        if(spec.key==="tools"){
+          checkToolLibrary(draft.tools);
+          if(old)for(const op of draft.operations)if(op.tool===next.id){
+            if(next.cutter_type&&!cutterFitsMethod(next,op.job.method))throw Error(uiText("工序 {id} 不適用此刀型。",{id:op.id}));
+            applyCutterProfile(op.job,next);
+          }
+        }
         await validateWorkpiece(draft);
         openPart(draft, partSelected);
       });

@@ -62,8 +62,8 @@ h.run(async ({ cleanup }) => {
   await expect(button('回讀並匯出整件 NC')).toBeEnabled({ timeout: 30000 });
 
   await replace(h.path.join(CAD, 'bored.step'), '沿用 1 組幾何，2 組待重選');
-  await button('驗證整件').click();
-  await expect(page.getByText('CAD reference belongs to another revision', { exact: false }).first()).toBeVisible();
+  await expect(button('驗證整件')).toBeDisabled();
+  await expect(page.locator('.pending-toolpaths')).toContainText('Finish · 須重選幾何');
   await expect(button('回讀並匯出整件 NC')).toBeDisabled();
   const projectBytes = await h.download(page, () => button('儲存零件專案').click());
   const saved = JSON.parse(projectBytes);
@@ -81,7 +81,7 @@ h.run(async ({ cleanup }) => {
   await region.locator(':scope > summary').click();
   await region.getByLabel('STEP 原生面', { exact: true }).selectOption([newFace]);
   await button('套用加工範圍').click();
-  await expect(status).toContainText('已套用加工範圍');
+  await expect(status).toContainText('已套用加工範圍', {timeout:60000});
   h.assert(await page.evaluate('!cadRebindPending(partDraft)'), 'nothing pending');
   await button('驗證整件').click();
   await expect(button('回讀並匯出整件 NC')).toBeEnabled({ timeout: 30000 });

@@ -240,6 +240,9 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
             motion = Some(m);
         }
         let has_axis = w.iter().any(|x| matches!(x.0, 'X' | 'Z' | 'U' | 'W'));
+        if !dwell && !has_axis && matches!(motion, Some(2 | 3)) && w.iter().any(|x| matches!(x.0, 'I' | 'K' | 'R')) {
+            return Err(err("a full-circle arc must be split into arcs with distinct endpoints".into()));
+        }
         if dwell || !has_axis {
             continue;
         }
@@ -308,7 +311,13 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
                 }
                 let f = feed.ok_or_else(|| err("a feed move with no F".into()))?;
                 let ccw = mo == 3;
+                if dist(a, p) < EPS {
+                    return Err(err("a full-circle arc must be split into arcs with distinct endpoints".into()));
+                }
                 let c = if let Some(r) = get('R') {
+                    if get('I').is_some() || get('K').is_some() {
+                        return Err(err("an arc cannot use both R and centre offsets".into()));
+                    }
                     centre_from_r(a, p, r, ccw).map_err(err)?
                 } else {
                     // I and K: radius values from the start point.
@@ -347,17 +356,17 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
     Ok(Readback { sections, warnings })
 }
 
-/// How far a point lies from an element.
-pub fn distance(q: P, s: &Seg) -> f64 {
+/// Fraction along an element at the point nearest to q, and distance to q.
+pub(super) fn project(q: P, s: &Seg) -> (f64, f64) {
     match *s {
         Seg::Line { a, b } => {
             let t = sub(b, a);
             let l2 = dot(t, t);
             if l2 < 1e-24 {
-                return dist(q, a);
+                return (0., dist(q, a));
             }
             let u = (dot(sub(q, a), t) / l2).clamp(0.0, 1.0);
-            dist(q, add(a, mul(t, u)))
+            (u, dist(q, add(a, mul(t, u))))
         }
         Seg::Arc { a, b, c, r, .. } => {
             // On the arc's sweep: the radial distance; else the nearer end.
@@ -374,13 +383,20 @@ pub fn distance(q: P, s: &Seg) -> f64 {
                     dt -= 2.0 * std::f64::consts::PI;
                 }
             }
-            if dt.abs() <= sw.abs() {
-                (dist(q, c) - r).abs()
+            if sw != 0. && dt.abs() <= sw.abs() {
+                (dt / sw, (dist(q, c) - r).abs())
+            } else if dist(q, a) <= dist(q, b) {
+                (0., dist(q, a))
             } else {
-                dist(q, a).min(dist(q, b))
+                (1., dist(q, b))
             }
         }
     }
+}
+
+/// How far a point lies from an element.
+pub fn distance(q: P, s: &Seg) -> f64 {
+    project(q, s).1
 }
 
 #[cfg(test)]

@@ -793,7 +793,7 @@ fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
             for i in 0..n {
                 let t = (i + 1) as f64 * angle / n as f64;
                 let r = t * step / (2.0 * PI);
-                let end = [x + r * t.cos(), y + r * t.sin()];
+                let end = surface::spiral_xy(x, y, r, t);
                 lines.push((prior, end, 0));
                 prior = end;
             }
@@ -1144,6 +1144,19 @@ mod tests {
         }
         let drive = tris.len();
         Surface { tris, drive }
+    }
+
+    #[test]
+    fn spiral_sampling_stabilizes_ulp_noise_and_preserves_gaps() {
+        let x = 14.69761385669101_f64;
+        let y = 11.073310492320672_f64;
+        let a = surface::spiral_xy(x, y, 0., 0.);
+        assert_eq!(a, surface::spiral_xy(f64::from_bits(x.to_bits() + 1), y, 0., 0.));
+        assert!((a[0] - x).abs() < 1e-10 && (a[1] - y).abs() < 1e-10);
+        let b = surface::spiral_xy(14.7721295, 10.9552330, 0., 0.);
+        let first = [[0., 1e-8, 0.], [32., 24. + 1e-8, 0.], [0., 24., 0.]];
+        let second = [[32., 24., 0.], [0., 0., 0.], [31., 0., 0.]];
+        assert!(facet_interval(&first, a, b, 0, 0.)[1] < facet_interval(&second, a, b, 0, 0.)[0]);
     }
 
     #[test]

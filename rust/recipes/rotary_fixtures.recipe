@@ -51,7 +51,7 @@ def rotary_envelopes(ctx, part, setup, tool):
     for i in ctx.steps(len(sections)):
         bands.append(sections[i])
     bodies = []
-    radial = tool["role"] == "live_radial" or tool["role"] == "turn"
+    radial = radial_assembly(tool)
     for i in ctx.steps(len(bands)):
         band = bands[i]
         r = band[2]
@@ -271,18 +271,29 @@ def chuck_fixture_radius(ctx, body, pivot):
     return radius
 
 
+def chuck_band(lo, hi, pivot):
+    inner = hypot(max(0,lo[0]-pivot[0],pivot[0]-hi[0]),max(0,lo[1]-pivot[1],pivot[1]-hi[1]))
+    outer = hypot(max(abs(lo[0]-pivot[0]),abs(hi[0]-pivot[0])),max(abs(lo[1]-pivot[1]),abs(hi[1]-pivot[1])))
+    return [inner,outer]
+
+
+def chuck_spin_band(ctx, body, pivot):
+    band = chuck_band(body["min_mm"],body["max_mm"],pivot)
+    if len(ctx.getv(body,"convex_vertices_mm",[])) > 0:
+        return [band[0],chuck_fixture_radius(ctx,body,pivot)]
+    return band
+
+
 def chuck_spinning_envelopes(ctx, envelopes):
     pivot = envelopes["pivot"]
     fixtures = []
     for i in ctx.steps(len(envelopes["fixtures"])):
         body = envelopes["fixtures"][i]
-        radius = chuck_fixture_radius(ctx,body,pivot)
-        lo = body["min_mm"]
-        hi = body["max_mm"]
-        inner = hypot(max(0,lo[0]-pivot[0],pivot[0]-hi[0]),max(0,lo[1]-pivot[1],pivot[1]-hi[1]))
+        band = chuck_spin_band(ctx,body,pivot)
+        radius = band[1]
         fixtures.append({"frame":"fixed","min_mm":[pivot[0]-radius,pivot[1]-radius,body["min_mm"][2]],
                          "max_mm":[pivot[0]+radius,pivot[1]+radius,body["max_mm"][2]],"margin_mm":body["margin_mm"],
-                         "spin_radius":[inner,radius],"scene_id":body["scene_id"],"unspun":body})
+                         "spin_radius":band,"scene_id":body["scene_id"],"unspun":body})
     return ctx.overlay(envelopes,{"fixtures":fixtures})
 
 
@@ -518,7 +529,7 @@ def verify_rotary_fixture_nc(ctx, part, reports, trace):
                 if turning_model(part["machine"]["model"]):
                     spin = chuck_spinning_envelopes(ctx,envelopes)
                     require(not rotary_fixture_hit(ctx,spin,row["q"],row["q"]),"NC readback park enters chuck fixture clearance")
-                    if mode != "XYZC":
+                    if mode != "XYZC" or ctx.getv(rep,"rotating_envelope",False):
                         envelopes = spin
             elif len(ctx.getv(part["machine"],"fixture_clearance_bodies",[])) > 0:
                 setup = ctx.lookup(part["setups"],rep["setup"])

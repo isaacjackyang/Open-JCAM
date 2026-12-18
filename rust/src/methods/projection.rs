@@ -330,7 +330,8 @@ pub(super) fn plan(
         for i in ctx.steps(n)? {
             let t = (i + 1) as f64 * angle / n as f64;
             let r = t * step / (2. * PI);
-            let end = [x + r * t.cos(), y + r * t.sin(), 0.];
+            let [sx, sy] = crate::surface::spiral_xy(x, y, r, t);
+            let end = [sx, sy, 0.];
             path.line(ctx, &mesh, [prior, end], 0, false, false)?;
             prior = end;
         }

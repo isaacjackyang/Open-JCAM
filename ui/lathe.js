@@ -42,6 +42,205 @@ function chuckModel(part){
   return {kind:"exact_stock",chuck:true,source:uiText("圓棒毛坯 · mm")+" · Ø"+2*r+" × "+b.length_mm,faces:[blank],edges:[]};
 }
 
+// Both the profile editor and the mill-turn assistant use radii internally.
+// The suggestions leave material at the bore and room in front of the jaws.
+function suggestedTurn(blank,inner=false){
+  const {radius_mm:r,bore_mm:b,length_mm:length,grip_mm:grip=0}=blank;
+  const free=length-grip, wall=r-b;
+  const round=v=>+v.toFixed(3);
+  return {radius:round(inner?b+.2*wall:r-.2*wall),reach:round(free*.6),
+    down:round(Math.max(.001,Math.min(2,wall*.1)))};
+}
+function turningOperationId(draft,original){
+  const used=new Set([...draft.operations,...partToolpathDrafts(original)].map(op=>op.id));
+  let n=draft.operations.length+1;
+  while(used.has("OP"+n))n++;
+  return "OP"+n;
+}
+async function turningReplay(draft,signal){
+  try{
+    return await nativeCall("replay-nc",{project:draft,fine_preview:true},undefined,signal);
+  }catch(error){
+    // The post can refuse to emit NC before replay begins. Retrieve the
+    // planned path only to locate the fault, never as a substitute for NC.
+    if(!/machine enclosure collision/.test(error.message)||signal?.aborted)throw error;
+    let report;
+    try{report=await nativeCall("inspect-summary",{project:draft,include_report:true},undefined,signal);}
+    catch(e){throw signal?.aborted?e:error;}
+    if(!report.simulation?.issues?.length)throw error;
+    throw Error(turningIssue(report,draft));
+  }
+}
+function turningIssue(report,draft){
+  const {issues}=report.simulation;
+  const first=issues.reduce((a,b)=>b.sample<a.sample?b:a);
+  return inspectionSummary(issues,report.inspection_summary?.events)+" · "+inspectionLocation(first,report.plan,draft);
+}
+// The two indexed drills plunge in a single entry move. They never use the
+// ordinary cutting feed. Show the commanded mm/min before G93 conversion.
+function turningRatesText(part,tool,job,automatic,verified=false){
+  const {machine}=part,hole=["live_axial","live_radial"].includes(job.method);
+  const limit=Math.min(machine.linear_rate,machine.max_cutting_feed_mm_min??Infinity);
+  const entry=Math.min(job.entry_feed_mm_min,limit),feed=Math.min(job.feed_mm_min,limit);
+  const rpm=job.spindle_rpm,dia=hole?tool?.diameter_mm:2*machine.turn_blank.radius_mm;
+  const summary=el("div",undefined,"turning-rate-summary");
+  const show=(v,precision=6)=>Number(v.toFixed(precision));
+  const line=(text,style)=>summary.append(uiVerbatim(el("div",text,style)));
+  const source=automatic?part.material_id:uiText("手動設定");
+  const vc=dia?" · Vc "+show(Math.PI*dia*rpm/1000,2)+" m/min @ Ø"+show(dia):"";
+  line(source+" · "+rpm+" rpm"+vc);
+  line((hole?uiText("鑽孔"):uiText("入刀"))+" "+show(entry)+(hole?"":" · "+uiText("切削")+" "+show(feed))+
+    " mm/min · fn "+show((hole?entry:feed)/rpm,8)+" mm/rev");
+  if(verified)line(uiText("淨空 {safe} mm · 退刀上限 {rate} mm/min",{safe:job.parameters.safe,rate:machine.linear_rate}));
+  if(entry<job.entry_feed_mm_min||(!hole&&feed<job.feed_mm_min))
+    line(uiText("進給已受機台上限 {n} mm/min 限制。",{n:limit}),"turning-rate-limit");
+  return summary;
+}
+
+// Keep editable values separate from material suggestions. Merely opening an
+// automatic operation or switching sources must not overwrite manual values.
+function turningRatesPanel(host,part,method,toolId,stockRadius,{compound=false,down}={}){
+  const hole=["live_axial","live_radial"].includes(method()),grid=el("div",undefined,"turning-rates");
+  grid.classList.add(compound?"grid":"lathe-fields");
+  host.append(grid);
+  const mode=el("select"),output=el("div",undefined,"turning-effective");
+  const controls={};
+  if(part.material_id){
+    const label=el("label","切削條件來源");
+    mode.setAttribute("aria-label","切削條件來源");
+    choices(mode,{auto:"依材料與實際刀具推算",manual:"手動設定"},"auto");
+    label.append(mode);grid.append(label);
+    controls.rateMode=mode;
+  }
+  function field(title,def){
+    const label=el("label",title),input=el("input");
+    Object.assign(input,{type:"number",min:def.minimum,max:def.maximum,step:def.type==="integer"?1:"any",required:true});
+    label.append(input);grid.append(label);
+    return input;
+  }
+  const safe=compound?field("淨空距離 mm",CAM_METHODS.fields.safe):null;
+  const {common}=CAM_METHODS;
+  const rpm=controls.rpm=field(hole?"動力刀轉速 rpm":"主軸 rpm",common.spindle_rpm);
+  rpm.max=Math.min(+rpm.max,part.machine.max_spindle_rpm??Infinity);
+  const entry=controls.entry=field(hole?"鑽孔進給 mm/min":"入刀進給 mm/min",common.entry_feed_mm_min);
+  const feed=hole?null:(controls.feed=field("進給 mm/min",common.feed_mm_min));
+  const inputs=[rpm,entry,...(feed?[feed]:[])];
+  grid.append(output);
+  let version=0,request;
+  const automatic=()=>part.material_id&&mode.value==="auto";
+  function load(job,manual=false){
+    mode.value=manual?"manual":"auto";
+    rpm.value=job.spindle_rpm;
+    entry.value=job.entry_feed_mm_min;
+    if(feed)feed.value=job.feed_mm_min;
+    if(safe&&job.parameters?.safe!==undefined)safe.value=job.parameters.safe;
+  }
+  function assign(op){
+    if(safe)op.job.parameters.safe=safe.valueAsNumber;
+    if(automatic()){
+      delete op.manual_cutting;
+      // Never save unfinished hidden inputs into an otherwise valid job.
+      if(!inputs.every(f=>f.valueAsNumber>=+f.min&&f.valueAsNumber<=+f.max)||!Number.isInteger(rpm.valueAsNumber))return;
+    }else if(part.material_id)op.manual_cutting=true;
+    op.job.spindle_rpm=rpm.valueAsNumber;
+    op.job.entry_feed_mm_min=entry.valueAsNumber;
+    if(feed)op.job.feed_mm_min=feed.valueAsNumber;
+  }
+  async function refresh(enabled=!grid.hidden){
+    const ticket=++version,auto=automatic();
+    request?.abort();request=null;
+    grid.hidden=!enabled;
+    for(const field of grid.querySelectorAll("input,select"))field.disabled=!enabled;
+    for(const input of inputs){
+      input.disabled=!enabled||!!auto;
+      input.parentElement.hidden=!!auto;
+    }
+    output.replaceChildren();
+    const tool=part.tools.find(t=>t.id===toolId()),radius=stockRadius();
+    if(enabled&&!auto&&rpm.valueAsNumber>part.machine.max_spindle_rpm)
+      output.append(el("div",uiText("轉速超過機台上限 {n} rpm。",{n:part.machine.max_spindle_rpm}),"error"));
+    if(!enabled||!tool||!(radius>0)||inputs.some(f=>!f.validity.valid&&!f.disabled))return;
+    const sample={...part,machine:{...part.machine,turn_blank:{...part.machine.turn_blank,radius_mm:radius}}};
+    const job=newMethod(method());
+    if("stock_r" in job.parameters)job.parameters.stock_r=radius;
+    const op={id:"sample",setup:part.setups[0].id,tool:tool.id,job};
+    function offerPreset(){
+      if(!toolPresetFor(tool,sample.material_id))return;
+      let changes;
+      try {changes=toolPresetPlan(sample,op,tool);}
+      catch(error){output.append(el("p",error.message,"error"));return;}
+      if(!changes)return;
+      const {rates,fields}=changes;
+      const preview=el("section",undefined,"preset-preview");
+      preview.append(el("strong",uiText("T{slot} · 材料配方",{slot:tool.slot})+" · "+sample.material_id));
+      const info=el("p");
+      info.append(el("span",rates.spindle_rpm+" rpm"));
+      if(rates.feed_mm_min)info.append(el("span",uiText("切削 {f} mm/min",{f:+rates.feed_mm_min.toFixed(7)})));
+      if(rates.entry_feed_mm_min)info.append(el("span",uiText("切入 {f} mm/min",{f:+rates.entry_feed_mm_min.toFixed(7)})));
+      if(down&&fields.down)info.append(el("span","ap "+fields.down+" mm"));
+      preview.append(info);
+      projectButton(preview,"帶入材料配方",()=>{
+        if(ticket!==version||!grid.isConnected)return;
+        // Freeze the effective rates, preserving the operator's clearance,
+        // position and any feed without an override in this recipe.
+        load({feed_mm_min:job.feed_mm_min,entry_feed_mm_min:job.entry_feed_mm_min,...rates},true);
+        if(down&&fields.down)down.value=fields.down;
+        mode.dispatchEvent(new Event("input",{bubbles:true}));
+        rpm.focus();
+      });
+      output.append(preview);
+    }
+    if(!auto){
+      assign(op);
+      output.append(turningRatesText(sample,tool,job,false));
+      offerPreset();
+      return;
+    }
+    sample.operations=[op];
+    request=new AbortController();
+    output.textContent=uiText("計算中");
+    try{
+      const rows=await nativeCall("cutting-data",sample,undefined,request.signal);
+      if(ticket!==version||!grid.isConnected)return;
+      const rates=rows.operations[0].rates;
+      Object.assign(job,rates);
+      output.replaceChildren(turningRatesText(sample,tool,job,true));
+      projectButton(output,"帶入材料值並微調",()=>{
+        load(rates,true);
+        mode.dispatchEvent(new Event("input",{bubbles:true}));
+        rpm.focus();
+      });
+      offerPreset();
+    }catch(error){if(ticket===version)output.textContent=error.message;}
+  }
+  grid.oninput=e=>{if(e.target!==safe)refresh();};
+  return {controls,load,assign,refresh,cancel:()=>request?.abort()};
+}
+function turningReview(host,draft,result,operations){
+  const {simulation,plan,chuck_replay:stock}=result;
+  const {issues,coverage}=simulation;
+  host.replaceChildren();
+  if(issues.length)throw Error(turningIssue(result,draft));
+  if(!stock)throw Error(result.chuck_replay_error||uiText("無法計算圓棒去料。"));
+  const volumes=new Map();
+  for(const pass of stock.passes)volumes.set(pass.operation,(volumes.get(pass.operation)??0)+pass.removed_mm3);
+  const list=el("ol");
+  for(const op of operations){
+    const row=el("li"),amount=volumes.get(op.id)??0;
+    const report=plan.operations.find(record=>record.id===op.id);
+    if(!report?.job)throw Error(uiText("檢查資料不完整"));
+    row.append(uiVerbatim(el("strong",op.id+" · "+uiText(treeMethodSpec(op.job.method).label))),
+      uiVerbatim(el("span",(report.tool??op.tool)+" · "+amount.toFixed(2)+" mm³")));
+    const tool=draft.tools.find(t=>t.id===op.tool);
+    row.append(turningRatesText(draft,tool,report.job,report.cutting_data?.automatic,true));
+    if(!amount)row.append(el("small","取樣未見去料，請核對前序、深度與毛坯精度。","sim-unchecked"));
+    list.append(row);
+  }
+  host.append(el("strong","回讀試算 · 各工序去料量"),list);
+  if(coverage.operations?.some(o=>!o.workpiece_envelopes?.length))
+    host.append(el("p","部分工序未檢查刀具組件與工件干涉，請在輸出前核對。","editor-hint"));
+}
+
 // All dimensions are in the first chuck setup. Preview a complete copy so
 // a failed calculation, edited field or cancelled dialog never appends half a job.
 function compoundBatch(host,part){
@@ -50,86 +249,205 @@ function compoundBatch(host,part){
   dialog.setAttribute("aria-label","自動車銑");
   host.append(dialog);dialog.append(form);
   form.append(el("h2","自動車銑"),el("p","依第一組裝夾與下列尺寸追加工序。孔位從 C0 等分，請核對尺寸。","editor-hint"));
-  const rows=[];
+  const controls=el("section",undefined,"turning-inputs"),results=el("section",undefined,"turning-results");
+  form.append(controls,results);
+  const rows=[],first=part.setups[0].id;
+  const prior=part.operations.filter(op=>op.setup===first);
+  const suggestion=suggestedTurn(blank);
+  const intro=el("div",undefined,"turning-stock");
+  intro.append(uiVerbatim(el("strong",first+" · G"+part.setups[0].wcs+" · Ø"+2*r+" × "+blank.length_mm+" mm")),
+    el("span",uiText("預孔 Ø{bore} · 伸出 {free} mm",{bore:2*blank.bore_mm,free:+free.toFixed(3)})));
+  controls.append(intro);
+  if(prior.length)controls.append(el("p","已加工的工法預設略過。若要修正已有工序，請從特徵樹開啟。","editor-hint"));
+  if(hasToolpathEdits(part))controls.append(el("p","儲存與模擬僅含已套用工序。","editor-hint"));
   const mm=v=>+v.toFixed(3);
-  function operation(key,fields){
+  function operation(key,fields,fit){
     const group=el("fieldset"),legend=el("legend"),label=el("label"),enabled=el("input"),grid=el("div",undefined,"grid");
     enabled.type="checkbox";label.append(enabled,el("span",treeMethodSpec(key).label));legend.append(label);
-    group.append(legend,grid);form.append(group);
+    group.append(legend,grid);controls.append(group);
     const tools=treeTools(part,key),tool=el("select"),tag=el("label",treeToolRoles[treeMethodSpec(key).tool_role]);
-    choices(tool,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm])),tools[0]?.id);
+    const recommended=tools.find(t=>!fit||fit(t));
+    choices(tool,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" · "+uiText("刃長 {n} mm",{n:t.flute_mm})])),(recommended??tools[0])?.id);
     tag.append(tool);grid.append(tag);
     const inputs=fields.map(([title,v,step])=>{
       const l=el("label",title),input=el("input");
       Object.assign(input,{type:"number",min:step??.001,step:step??"any",value:mm(v),required:true});
       l.append(input);grid.append(l);return input;
     });
-    enabled.checked=!!tools.length;enabled.disabled=!tools.length;
+    const existing=prior.filter(op=>op.job.method===key).map(op=>op.id);
+    enabled.checked=!!recommended&&!existing.length;enabled.disabled=!tools.length;
     if(!tools.length)group.append(el("p","刀塔缺少相容刀具。","editor-hint"));
-    const toggle=()=>{grid.hidden=!enabled.checked;for(const f of [tool,...inputs])f.disabled=!enabled.checked;};
+    else if(existing.length)group.append(uiVerbatim(el("p",uiText("已有工序 {ids}",{ids:existing.join(", ")}),"editor-hint")));
+    else if(!recommended)group.append(el("p","現有刀具不適合建議尺寸，請選刀並調整孔位。","editor-hint"));
+    const rates=turningRatesPanel(group,part,()=>key,()=>tool.value,()=>r,{compound:true,down:key==="turn_od"?inputs[2]:null});
+    rates.load(newMethod(key));
+    const toggle=()=>{
+      grid.hidden=!enabled.checked;
+      for(const f of [tool,...inputs])f.disabled=!enabled.checked;
+      rates.refresh(enabled.checked);
+    };
+    tool.oninput=()=>rates.refresh();
     enabled.onchange=toggle;toggle();
-    rows.push({key,enabled,tool,values:()=>inputs.map(n=>n.valueAsNumber)});
+    rows.push({key,enabled,tool,inputs,rates,values:()=>inputs.map(n=>n.valueAsNumber)});
   }
-  const target=mm(r*.8);
-  operation("turn_od",[["成品外徑 Ø",2*target],["車削長度 mm",free*.6],["每刀切深",Math.min(2,r*.1)]]);
-  operation("live_axial",[["端面孔數",4,1],["節圓直徑 Ø",1.2*target],["軸向孔深 mm",Math.min(4,free*.25)]]);
-  operation("live_radial",[["徑向孔數",4,1],["距端面 mm",free*.35],["徑向孔深 mm",Math.min(4,target*.4)]]);
+  operation("turn_od",[["成品外徑 Ø",2*suggestion.radius],["車削長度 mm",suggestion.reach],["每刀切深",suggestion.down]]);
+  // Use the finished wall for the bolt circle, not the full stock diameter.
+  const turned=prior.filter(op=>op.job.method==="turn_od").map(op=>op.job.parameters.profile);
+  function limits(){
+    const [diameter,reach]=rows[0].values();
+    const end=rows[0].enabled.checked?reach:0,outer=rows[0].enabled.checked?diameter/2:r;
+    const radiusAt=d=>{
+      let radius=d<end?outer:r;
+      for(const profile of turned){
+        if(d>profile.at(-1)[0])continue;
+        for(let i=1;i<profile.length;i++){
+          const [a,x]=profile[i-1],[b,y]=profile[i];
+          if(d<=b){radius=Math.min(radius,x+(y-x)*(d-a)/(b-a));break;}
+        }
+      }
+      return radius;
+    };
+    const bore=Math.max(blank.bore_mm,...prior.filter(op=>op.job.method==="turn_id").map(op=>op.job.parameters.profile[0][1]));
+    const face=radiusAt(0),station=mm(Math.min(free*.35,(end||free)*.6));
+    return {bore,face,end,station,radiusAt};
+  }
+  function holeSuggestion({bore,face,station,radiusAt}){
+    const wall=face-bore;
+    return {bolt:mm(2*(bore+.55*wall)),axialDepth:mm(Math.min(4,free*.25)),
+      station,radialDepth:mm(Math.max(.001,Math.min(4,(radiusAt(station)-bore)*.4)))};
+  }
+  const shape=limits(),holes=holeSuggestion(shape);
+  operation("live_axial",[["端面孔數",4,1],["節圓直徑 Ø",holes.bolt],["軸向孔深 mm",holes.axialDepth]],
+    t=>t.diameter_mm<Math.min(2*shape.face-holes.bolt,holes.bolt-2*shape.bore,holes.bolt*Math.SQRT1_2)&&t.flute_mm>=.001);
+  operation("live_radial",[["徑向孔數",4,1],["距端面 mm",holes.station],["徑向孔深 mm",holes.radialDepth]],
+    t=>t.diameter_mm/2<Math.min(holes.station,(shape.end||free)-holes.station,(shape.radiusAt(holes.station)-holes.radialDepth)*Math.SQRT1_2)&&t.flute_mm>=.001);
+  function suggestHoles(){
+    const {bolt,axialDepth,station,radialDepth}=holeSuggestion(limits());
+    for(const [row,position,depth] of [[rows[1],bolt,axialDepth],[rows[2],station,radialDepth]]){
+      const tool=part.tools.find(t=>t.id===row.tool.value);
+      if(!tool)continue;
+      row.inputs[1].value=position;
+      row.inputs[2].value=Math.min(tool.flute_mm,depth);
+    }
+  }
+  suggestHoles();
+  const help=el("div",undefined,"turning-suggest");
+  help.append(el("small","孔位依成品外徑、預孔及伸出長度估算，深度受刃長限制。"));
+  projectButton(help,"重算建議孔位與孔深",()=>{invalidate();suggestHoles();});
+  controls.append(help);
   const status=el("p"),actions=el("div",undefined,"row"),preview=el("button","計算並驗證","primary");
   status.setAttribute("role","status");
-  form.append(status,actions);actions.append(preview);
-  let prepared=null,version=0;
-  const accept=projectButton(actions,"加入並模擬",()=>{
-    if(!prepared||ticket!==partTicket)return;
-    dialog.close();treeSelection=null;cadTwinMode=true;
-    openPart(prepared,part.operations.length,"cad");
-  });
+  const scope=el("section",undefined,"compound-scope"),summary=el("div"),heading=el("div",undefined,"row");
+  heading.append(el("strong","碰撞檢查範圍"));
+  scope.append(heading,summary);
+  const review=el("section",undefined,"turning-review");
+  results.append(scope,status,review);form.append(actions);actions.append(preview);
+  let prepared=null,version=0,machine=part.machine,controller;
+  function apply(editIndex){
+    if(!prepared||ticket!==partTicket||!dialog.open)return;
+    dialog.close();treeSelection=null;cadTwinMode=editIndex===undefined;
+    openPart(prepared,editIndex??part.operations.length,"cad",cadTwinMode?null:{kind:"op",index:editIndex});
+  }
+  const accept=projectButton(actions,"加入並模擬",()=>apply());
   accept.disabled=true;
   projectButton(actions,"取消",()=>dialog.close());
-  form.oninput=()=>{version++;prepared=null;accept.disabled=true;status.textContent="";};
+  function showScope(coverage,project){
+    summary.replaceChildren();
+    if(coverage){
+      const pairs=coverage.pairs??[],list=el("details");
+      list.append(el("summary",uiText("已檢查配對：")+(pairs.length||uiText("未配置"))));
+      if(pairs.length)list.append(uiVerbatim(el("p",pairs.map(p=>p.join(" / ")).join("、"))));
+      summary.append(list);
+    }
+    const tools=coverage?project.operations.map(o=>part.tools.find(t=>t.id===o.tool)):
+      rows.filter(row=>row.enabled.checked).map(row=>part.tools.find(t=>t.id===row.tool.value));
+    const heads=new Set(tools.map(t=>toolHeadKey(machine,t)));
+    heads.add("headstock");
+    for(const key of heads){
+      const spec=machine[key],title=uiText(spindleTitles[key]);
+      if(!spindleEnabled(spec))summary.append(el("p",title+" · "+uiText(spec?"已停用，未檢查":"未設定，未檢查"),"sim-unchecked"));
+      else summary.append(el("p",title+" · "+uiText("安全間距")+" "+(spec.clearance_mm??0)+" mm"));
+    }
+    if(coverage&&!coverage.spindle&&[...heads].some(key=>spindleEnabled(machine[key])))
+      summary.append(el("p","目前引擎未檢查主軸頭，請更新引擎。","error"));
+  }
+  const invalidate=()=>{
+    version++;controller?.abort();prepared=null;accept.disabled=true;
+    status.textContent="";review.replaceChildren();showScope();
+    form.querySelectorAll('[aria-invalid="true"]').forEach(input=>input.removeAttribute("aria-invalid"));
+  };
+  form.oninput=e=>{if(!review.contains(e.target))invalidate();};
+  dialog.addEventListener("close",()=>{controller?.abort();for(const row of rows)row.rates.cancel();});
+  // Edit a private copy. Cancelling the batch must not change the machine or add operations.
+  projectButton(heading,"主軸頭形狀",()=>spindleEditor(machine,updated=>{
+    if(!CAM_VALIDATE_MACHINE(updated))throw Error(uiText("機台參數格式錯誤 ")+CAM_VALIDATE_MACHINE.errors[0].instancePath);
+    machine=updated;invalidate();
+    status.className="";status.textContent=uiText("主軸頭設定已變更，請重新計算並驗證。");
+  },false,part.tools[0],part.tools));
+  showScope();
   form.onsubmit=async event=>{
     event.preventDefault();
-    const revision=++version,draft=structuredClone(part);
-    prepared=null;preview.disabled=accept.disabled=true;
+    invalidate();
+    const revision=version,draft=structuredClone({...part,machine});
+    controller=new AbortController();preview.disabled=true;
     status.textContent=uiText("檢查機台與治具干涉");status.className="";
     try{
-      let radius=r,end=0;
+      const {face,bore,end,radiusAt}=limits();
       for(const row of rows){
         if(!row.enabled.checked)continue;
         const [a,b,c]=row.values(),job=newMethod(row.key),p=job.parameters;
         const tool=draft.tools.find(t=>t.id===row.tool.value);
-        const check=ok=>{if(!ok)throw Error(uiText(treeMethodSpec(row.key).label)+" · "+uiText("請檢查尺寸、刀徑、刃長與夾持範圍。"));};
+        const check=(ok,index,message)=>{
+          if(ok)return;
+          const input=row.inputs[index];
+          input.setAttribute("aria-invalid","true");input.focus();
+          throw Error(uiText(treeMethodSpec(row.key).label)+" · "+uiText("請檢查尺寸、刀徑、刃長與夾持範圍。")+" "+message);
+        };
         if(row.key==="turn_od"){
-          check(a/2>blank.bore_mm && a/2<r && b<free);
-          radius=a/2;end=b;
-          Object.assign(p,{stock_r:r,profile:[[0,radius],[end,radius]],down:c});
+          check(a/2>bore && a/2<r,0,uiText("成品外徑須大於 {min} 且小於 {max} mm。",{min:2*bore,max:2*r}));
+          check(b<free,1,uiText("車削長度須小於伸出長度 {n} mm。",{n:mm(free)}));
+          Object.assign(p,{stock_r:r,profile:[[0,a/2],[b,a/2]],down:c});
         }else{
           const half=tool.diameter_mm/2;
-          check(c<=tool.flute_mm);
+          check(c<=tool.flute_mm,2,uiText("孔深不得超過刃長 {n} mm。",{n:tool.flute_mm}));
           if(row.key==="live_axial"){
-            check(b/2+half<radius && b/2-half>blank.bore_mm && c<free && (a===1||b*Math.sin(Math.PI/a)>2*half));
+            check(b/2+half<face && b/2-half>bore,1,uiText("孔緣須位於 Ø{min} 與 Ø{max} 之間。",{min:2*bore,max:2*face}));
+            check(c<free,2,uiText("孔深須小於伸出長度 {n} mm。",{n:mm(free)}));
+            check(a===1||b*Math.sin(Math.PI/a)>2*half,0,uiText("鄰孔會重疊，請減少孔數。"));
             Object.assign(p,{count:a,bolt:b/2,depth:c});
           }else{
-            check(b>half && b+half<free && (!end||Math.abs(b-end)>half));
-            const outer=b<end?radius:r;
-            check(c<outer-blank.bore_mm && (a===1||(outer-c)*Math.sin(Math.PI/a)>half));
+            check(b>half && b+half<free && (!end||Math.abs(b-end)>half)&&turned.every(profile=>Math.abs(b-profile.at(-1)[0])>half),
+              1,uiText("孔緣需避開端面、台階和夾爪。"));
+            const outer=radiusAt(b);
+            check(c<outer-bore,2,uiText("孔深須小於目前壁厚 {n} mm。",{n:mm(outer-bore)}));
+            check(a===1||(outer-c)*Math.sin(Math.PI/a)>half,0,uiText("鄰孔會重疊，請減少孔數。"));
             Object.assign(p,{count:a,station:b,depth:c,radius:outer});
           }
         }
         job.post=projectPost(part);
-        let n=draft.operations.length+1;
-        while(draft.operations.some(o=>o.id==="OP"+n))n++;
-        draft.operations.push({id:"OP"+n,tool:tool.id,setup:draft.setups[0].id,job});
+        const next={id:turningOperationId(draft,part),tool:tool.id,setup:first,job};
+        row.rates.assign(next);
+        const duplicate=prior.find(op=>op.job.method===job.method && op.tool===tool.id &&
+          Object.keys(p).every(key=>JSON.stringify(op.job.parameters[key])===JSON.stringify(p[key])));
+        if(duplicate)throw Error(uiText("與 {id} 使用相同刀具和參數，請取消勾選或編輯原工序。",{id:duplicate.id}));
+        draft.operations.push(next);
       }
       if(draft.operations.length===part.operations.length)throw Error(uiText("請至少選取一道工序。"));
-      const result=await nativeCall("replay-nc",{project:draft,fine_preview:true});
+      const result=await turningReplay(draft,controller.signal);
       if(!dialog.open||version!==revision||ticket!==partTicket)return;
-      if(!result.chuck_replay)throw Error(result.chuck_replay_error||uiText("無法計算圓棒去料。"));
-      const hits=result.simulation.issues;
-      if(hits.length)throw Error(uiText("整件檢查發現 {count} 處干涉，請先檢查刀具與裝夾。",{count:hits.length}));
+      showScope(result.simulation.coverage,draft);
+      const added=draft.operations.slice(part.operations.length);
+      turningReview(review,draft,result,added);
+      const editor=el("div",undefined,"row"),target=el("select");
+      target.setAttribute("aria-label","加入後編輯工序");
+      choices(target,Object.fromEntries(added.map(op=>[op.id,op.id+" · "+uiText(treeMethodSpec(op.job.method).label)])),added[0].id);
+      editor.append(target);review.append(editor);
+      projectButton(editor,"加入全部並編輯",()=>apply(draft.operations.findIndex(op=>op.id===target.value)));
       prepared=draft;accept.disabled=false;
       status.textContent=uiText("已回讀 NC，將新增 {count} 道工序。",{count:draft.operations.length-part.operations.length});
+      if(matchMedia("(max-width:960px)").matches)results.scrollIntoView({block:"start"});
     }catch(e){if(version===revision){status.className="error";status.textContent=e.message;}}
-    finally{preview.disabled=false;}
+    finally{preview.disabled=false;controller=null;}
   };
   dialog.onclose=()=>dialog.remove();dialog.showModal();
 }
@@ -181,6 +499,40 @@ function millTurnWorkspace(stage,inspector,cad){
 }
 let profileProject=null;
 
+// Changes in the section view can include stock, setup and turret settings.
+// Keep only fields that the operator actually changed, per source operation.
+// Never restore computed reports or insert a draft into a saved part.
+const turningProfiles=new WeakMap();
+const turningActiveSource=new WeakMap();
+function pendingTurningProfiles(part){return turningProfiles.get(part)??[];}
+function carryTurningProfile(from,to){
+  if(!isLathe(to.machine.model))return;
+  const drafts=pendingTurningProfiles(from);
+  if(drafts.length)turningProfiles.set(to,structuredClone(drafts));
+}
+function restoreTurningProfiles(part,entries){
+  if(!entries?.length)return;
+  if(!isLathe(part.machine.model)||!Array.isArray(entries)||entries.some(entry=>
+    typeof entry?.id!=="string" || !entry.values || typeof entry.values!=="object" ||
+    Object.values(entry.values).some(v=>typeof v!=="string") ||
+    (entry.points && (!Array.isArray(entry.points)||entry.points.length<2||entry.points.length>512||
+      entry.points.some(p=>!Array.isArray(p)||p.length!==2||p.some(v=>typeof v!=="string"))))))
+    throw Error(uiText("復原草稿格式不符。"));
+  turningProfiles.set(part,entries);
+}
+function pendingTurningLinks(host,part){
+  for(const draft of pendingTurningProfiles(part)){
+    const label=uiText("編輯輪廓 · {id}",{id:draft.id||uiText("新輪廓")});
+    const b=projectButton(host,label,()=>{
+      turningActiveSource.set(part,draft.id);
+      profileProject=part;treeSelection=null;
+      cadDrawerState.set(part,{key:"view",selection:null});
+      switchProjectStage("cad");
+    });
+    b.className="turning-pending";
+  }
+}
+
 // A CAD generatrix must remain on the same ray in the spindle plane.
 // Preserve edge order and continuity instead of sorting arbitrary samples by Z.
 function latheProfile(cad, setup, ids) {
@@ -220,7 +572,9 @@ function latheWorkspace(stage, inspector, cad) {
   method.setAttribute("aria-label","輪廓工法");
   source.setAttribute("aria-label","輪廓來源");
   const profiles=part.operations.filter(o=>o.setup===base.id&&["turn_od","turn_id"].includes(o.job.method));
-  choices(source,Object.fromEntries([["","新輪廓"],...profiles.map(o=>[o.id,o.id])]),"");
+  const detached=pendingTurningProfiles(part).filter(d=>d.id&&!profiles.some(op=>op.id===d.id));
+  choices(source,Object.fromEntries([["","新輪廓"],...profiles.map(o=>[o.id,o.id]),
+    ...detached.map(d=>[d.id,d.id+" · "+uiText("原工序已變更")])]),"");
   heading.append(el("h2","車削輪廓剖面"),el("strong",machine.model.toUpperCase()),source,method);
   frame.append(heading,canvas,info,actions,status,el("p","點選剖面上的節點可定位尺寸。深度從端面起算，沿負 Z 遞增。"),rows);
   inspector.classList.add("lathe-settings");
@@ -260,10 +614,42 @@ function latheWorkspace(stage, inspector, cad) {
   };
   tool.onchange();
   const example=CAM_SLEEVE.operations[0].job;
-  const down=field(turret,"每刀切深",example.parameters.down,0.001),safe=field(turret,"退刀距離",example.parameters.safe,0.001),
-    feed=field(turret,"進給 mm/min",example.feed_mm_min,0.01),rpm=field(turret,"主軸 rpm",example.spindle_rpm,1);
-  rpm.step=1;
-  let points=structuredClone(example.parameters.profile),selected=0,screen=[];
+  const down=field(turret,"每刀切深",example.parameters.down,0.001),safe=field(turret,"退刀距離",example.parameters.safe,CAM_METHODS.fields.safe.minimum);
+  const rates=turningRatesPanel(inspector,part,()=>method.value,()=>tool.value,()=>od.valueAsNumber/2,{down});
+  for(const input of [tool,method,od])input.addEventListener("input",()=>rates.refresh());
+  const review=el("section",undefined,"turning-review");
+  status.after(review);
+  let points=structuredClone(example.parameters.profile),selected=0,screen=[],prepared=null;
+  const controls={method,od,bore,length,grip,wcs,face,controller,tool,slot,down,safe,...rates.controls,
+    ...Object.fromEntries(origin.map((input,i)=>["axis"+i,input])),
+    ...Object.fromEntries([...turret.querySelectorAll("select[name]")].map(input=>[input.name,input]))};
+  const initial=readControls();
+  let baseline,originalPoints;
+  function readControls(){return Object.fromEntries(Object.entries(controls).map(([k,input])=>[k,input.value]));}
+  function readPoints(){return [...rows.children].map(row=>[...row.querySelectorAll("input")].map(input=>input.value));}
+  function saveChanges(){
+    prepared=null;review.replaceChildren();status.textContent="";
+    const id=source.value,values=readControls(),raw=readPoints();
+    for(const key of Object.keys(values))if(values[key]===baseline[key])delete values[key];
+    const changed=JSON.stringify(raw)!==originalPoints;
+    const drafts=pendingTurningProfiles(part).filter(d=>d.id!==id);
+    const dirty=changed||Object.keys(values).length>0;
+    if(dirty)drafts.push({id,values,points:changed?raw:undefined});
+    turningProfiles.set(part,drafts);
+    discard.hidden=!dirty;
+    updatePendingToolpaths();
+  }
+  function updateSuggestion(){
+    const r=od.valueAsNumber/2,b=bore.valueAsNumber/2,L=length.valueAsNumber,g=grip.valueAsNumber;
+    if(!(r>b && b>=0 && L>g && g>=0)){status.textContent=uiText("預孔須小於外徑，夾持長度須小於總長。");return;}
+    if(method.value==="turn_id"&&!b){status.textContent=uiText("內孔搪削需要預孔。");return;}
+    const proposed=suggestedTurn({radius_mm:r,bore_mm:b,length_mm:L,grip_mm:g},method.value==="turn_id");
+    const undoPoints=readPoints(),undoDepth=down.value;
+    points=[[0,proposed.radius],[proposed.reach,proposed.radius]];
+    down.value=proposed.down;selected=0;table();saveChanges();
+    review.append(el("p",uiText("依目前壁厚取 20% 作為徑向去料，車削長度取伸出的 60%。請核對成品尺寸。")));
+    projectButton(review,"撤回建議",()=>{down.value=undoDepth;loadPoints(undoPoints);saveChanges();});
+  }
   function draw() {
     const ctx=canvas.getContext("2d"),r=+od.value/2,b=+bore.value/2,L=+length.value,g=+grip.value;
     const scale=Math.min(770/Math.max(L,1,...points.map(p=>p[0])),156/Math.max(r,1,...points.map(p=>p[1])));
@@ -312,21 +698,48 @@ function latheWorkspace(stage, inspector, cad) {
         f.onfocus=()=>selectPoint(i);
         f.oninput=()=>{points[i]=[+d.value,+dia.value/2];selectPoint(i);};
       }
-      projectButton(row,"移除",()=>{points.splice(i,1);table();}).disabled=!i||points.length<=2;
+      projectButton(row,"移除",()=>{points.splice(i,1);table();saveChanges();}).disabled=!i||points.length<=2;
       rows.append(row);
     });
     selectPoint(Math.min(selected,points.length-1));
   }
+  function loadPoints(raw){
+    points=raw.map(([depth,dia])=>[Number(depth),Number(dia)/2]);
+    selected=0;table();
+    [...rows.children].forEach((row,i)=>{
+      row.querySelectorAll("input").forEach((input,j)=>input.value=raw[i][j]);
+    });
+  }
   source.onchange=()=>{
+    turningActiveSource.set(part,source.value);
+    prepared=null;review.replaceChildren();status.textContent="";
     const op=profiles.find(o=>o.id===source.value),j=op?.job??example;
-    points=structuredClone(j.parameters.profile);method.value=j.method;selected=0;
-    down.value=j.parameters.down;safe.value=j.parameters.safe;feed.value=j.feed_mm_min;rpm.value=j.spindle_rpm;
-    if(op){tool.value=op.tool;tool.onchange();}
+    for(const [key,input] of Object.entries(controls))input.value=initial[key];
+    const proposal=suggestedTurn(blank);
+    points=op?structuredClone(j.parameters.profile):[[0,proposal.radius],[proposal.reach,proposal.radius]];
+    method.value=j.method;selected=0;
+    down.value=j.parameters.down;safe.value=j.parameters.safe;rates.load(j,op?.manual_cutting);
+    if(op)tool.value=op.tool;
+    else down.value=proposal.down;
+    tool.onchange();
     apply.textContent=op?"更新輪廓工序":"加入輪廓工序";table();
+    baseline=readControls();originalPoints=JSON.stringify(readPoints());
+    const draft=pendingTurningProfiles(part).find(d=>d.id===source.value);
+    discard.hidden=!draft;
+    if(draft){
+      for(const [key,input] of Object.entries(controls))if(Object.hasOwn(draft.values,key))input.value=draft.values[key];
+      if(draft.points)loadPoints(draft.points);
+      else draw();
+    }
+    rates.refresh();
+    const unavailable=!!source.value&&!op;
+    save.disabled=apply.disabled=check.disabled=unavailable;
+    if(unavailable)status.textContent=uiText("原工序已變更，請核對並放棄舊輪廓。");
   };
+  projectButton(actions,"依毛坯建議輪廓",updateSuggestion);
   projectButton(actions,"新增節點",()=>{
     if(points.length>=512)return;
-    const [d,a]=points.at(-1);points.push([d+1,a]);selected=points.length-1;table();
+    const [d,a]=points.at(-1);points.push([d+1,a]);selected=points.length-1;table();saveChanges();
     rows.lastElementChild.querySelector("input").focus();
   });
   if(cad?.edges.length)projectButton(actions,"選取模型母線",()=>{
@@ -336,12 +749,12 @@ function latheWorkspace(stage, inspector, cad) {
     stage.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
     cadPicker(pick,cad,"edges",[],v=>{ids=v;},cadCameras.get(cad)?.());
     projectButton(dialog,"套用母線",()=>{
-      try{points=latheProfile(cad,setup(),ids);selected=0;table();dialog.close();}
+      try{points=latheProfile(cad,setup(),ids);selected=0;table();saveChanges();dialog.close();}
       catch(e){msg.textContent=e.message;}
     });
     projectButton(dialog,"取消",()=>dialog.close());
   });
-  async function commit(add){
+  async function prepare(add){
     status.textContent="";
     const fields=[...inspector.querySelectorAll("input"),...rows.querySelectorAll("input")];
     if(!fields.every(f=>f.reportValidity()))return;
@@ -363,32 +776,79 @@ function latheWorkspace(stage, inspector, cad) {
       if(points.some(([d,a],i)=>d>=L-g||a<b||a>r||(i&&d<=points[i-1][0])))
         throw Error("深度須遞增且小於伸出長度，直徑須介於預孔與外徑之間。");
       const op=draft.operations.find(o=>o.id===source.value);
+      if(op&&toolpathDirty.has(part.operations[draft.operations.indexOf(op)]))
+        throw Error(uiText("此工序另有手動編輯，請先重算或放棄該修改。"));
       const job=op?.job.method===method.value?op.job:newMethod(method.value);
-      job.post=projectPost(draft);job.spindle_rpm=+rpm.value;job.feed_mm_min=+feed.value;
+      job.post=projectPost(draft);
       Object.assign(job.parameters,{profile:structuredClone(points),down:+down.value,safe:+safe.value,[outer?"stock_r":"bore_r"]:outer?r:b});
       if(op){Object.assign(op,{tool:insert.id,job});index=draft.operations.indexOf(op);}
       else{
-        let n=draft.operations.length+1;while(draft.operations.some(o=>o.id==="OP"+n))n++;
-        index=draft.operations.push({id:"OP"+n,tool:insert.id,setup:base.id,job})-1;
+        index=draft.operations.push({id:turningOperationId(draft,part),tool:insert.id,setup:base.id,job})-1;
       }
+      rates.assign(draft.operations[index]);
     }
+    if(part.operations.some((op,i)=>toolpathDirty.has(op)&&JSON.stringify(draft.operations[i])!==JSON.stringify(op)))
+      throw Error(uiText("此工序另有手動編輯，請先重算或放棄該修改。"));
     frame.inert=inspector.inert=true;
-    try{await validateWorkpiece(draft);}
+    try{
+      if(add){
+        const result=await turningReplay(draft);
+        if(ticket!==partTicket||!frame.isConnected)return;
+        turningReview(review,draft,result,[draft.operations[index]]);
+        const coverage=result.simulation.coverage;
+        if(!coverage.pairs.length)review.append(el("p","機件碰撞配對未配置","editor-hint"));
+        if(!coverage.spindle?.operations?.every(item=>item.head)||!spindleEnabled(machine.headstock))
+          review.append(el("p","主軸頭或夾頭側主軸箱未完整設定，檢查範圍有限。","editor-hint"));
+      }else await validateWorkpiece(draft);
+    }
     finally{frame.inert=inspector.inert=false;}
     if(ticket!==partTicket||!frame.isConnected)return;
-    openPart(draft,index,"cad");
+    return {draft,index};
+  }
+  function commit({draft,index},add,edit){
+    if(ticket!==partTicket||!frame.isConnected)return;
+    const remaining=pendingTurningProfiles(part).filter(d=>d.id!==source.value);
+    if(!add){
+      const pending=pendingTurningProfiles(part).find(d=>d.id===source.value);
+      if(pending){
+        const values=Object.fromEntries(Object.entries(pending.values).filter(([k])=>["method","down","safe","tool"].includes(k)||Object.hasOwn(rates.controls,k)));
+        if(pending.points||Object.keys(values).length)remaining.push({...pending,values});
+      }
+    }
+    turningProfiles.set(part,remaining);
+    if(!edit){profileProject=draft;turningActiveSource.set(draft,add?draft.operations[index].id:source.value);}
+    openPart(draft,index,"cad",edit?{kind:"op",index}:null);
     note(add?"輪廓工序已通過規劃。":"已更新車床設定。");
   }
-  const run=async add=>{
-    save.disabled=apply.disabled=true;
-    try{await commit(add);}catch(e){status.textContent=e.message;}
-    finally{save.disabled=apply.disabled=false;}
+  const run=async (add,previewOnly=false)=>{
+    save.disabled=apply.disabled=check.disabled=true;
+    try{
+      const result=add&&prepared?prepared:await prepare(add);
+      if(!result)return;
+      if(previewOnly){
+        if(!prepared)projectButton(review,"套用並微調",()=>commit(result,true,true));
+        prepared=result;
+        review.scrollIntoView({block:"nearest"});
+      }else commit(result,add,false);
+    }catch(e){status.textContent=e.message;}
+    finally{save.disabled=apply.disabled=check.disabled=false;}
   };
+  const discard=projectButton(actions,"放棄輪廓修改",()=>{
+    turningProfiles.set(part,pendingTurningProfiles(part).filter(d=>d.id!==source.value));
+    if(source.value&&!profiles.some(o=>o.id===source.value))source.value="";
+    source.onchange();updatePendingToolpaths();
+  });
+  const check=projectButton(actions,"試算輪廓",()=>run(true,true));
   const save=projectButton(actions,"套用裝夾與刀位",()=>run(false)),apply=projectButton(actions,"加入輪廓工序",()=>run(true));
   apply.classList.add("primary");
+  frame.addEventListener("input",event=>{if(event.target!==source)saveChanges();});
+  inspector.addEventListener("input",saveChanges);
+  tool.addEventListener("change",saveChanges);
+  inspector.append(el("p","新輪廓依毛坯比例預填。先試算去料，再套用或進入工法編輯。","editor-hint"));
   inspector.append(el("p","僅供虛擬驗證。JCAM_WAIT 代表待整合的 PLC 訊號，請勿直接上機。"));
   const active=part.operations[partSelected];
-  if(profiles.includes(active)){source.value=active.id;source.onchange();}else table();
+  source.value=turningActiveSource.get(part)??(profiles.includes(active)?active.id:"");
+  source.onchange();
 }
 
 function lathePosts(){
@@ -496,6 +956,7 @@ function latheDefaults(part,item){
 let latheDraft = structuredClone(CAM_LATHE), latheName = "lathe-shaft.lathe.json";
 let latheResult = null, latheStale = true, latheError = "", latheStep = 0, latheTab = "operations";
 let latheOp = 0, latheTool = 0, latheNc = "", latheCheck = null, latheInfo = null, latheTicket = 0;
+let latheNcTicket = 0, latheApprovedNc = "";
 let lathePlay = null, latheView = {zoom: 1, z: null, x: null}, latheObserver = null, latheBusy = false, latheRevision = 0;
 const latheModel = {unit: "mm", axis: "auto", front: "auto", tolerance: 0.002};
 const LATHE_METHODS = {face: "端面", rough: "粗車", finish: "精車", groove: "車槽", part: "切斷", thread: "車螺紋", drill: "鑽孔"};
@@ -530,30 +991,36 @@ const LATHE_NEW_TOOL = {
 };
 const LATHE_TOOL_FOR = {face: "turn", rough: "turn", finish: "turn", groove: "groove", part: "groove", thread: "thread", drill: "drill"};
 
+function setLatheNc(text, approved = false) {
+  ++latheNcTicket;
+  latheNc = text;
+  latheApprovedNc = approved ? text : "";
+  latheCheck = null;
+}
 function openLathe(job, name, info) {
   latheDraft = structuredClone(job);
   latheName = name || (job.name || "lathe") + ".lathe.json";
   latheInfo = info ?? null;
-  latheResult = null; latheStale = true; latheError = ""; latheNc = ""; latheCheck = null;
+  latheResult = null; latheStale = true; latheError = ""; setLatheNc("");
   latheOp = 0; latheTool = 0; latheView = {zoom: 1, z: null, x: null};
   stopLathePlay();
   page = 14; render();
   computeLathe();
 }
 function latheChanged(rebuild = true) {
-  latheStale = true; latheNc = ""; latheCheck = null; latheRevision++;
+  latheStale = true; setLatheNc(""); latheRevision++;
   if (rebuild) render(); else drawLathe();
 }
 async function computeLathe() {
   const ticket = ++latheTicket, revision = latheRevision, job = structuredClone(latheDraft);
   latheBusy = true;
   try {
-    const result = await nativeCall("simulate", {project:job,reuse_preview:true});
+    const result = await nativeCall("inspect-summary", {project:job,reuse_preview:true,include_report:true});
     if (ticket !== latheTicket) return;
     // An edit made while computing keeps the result marked as out of date.
     latheResult = result; latheStale = revision !== latheRevision; latheError = "";
     latheStep = latheMoves().length;
-    const c = result.simulation.compare, hits = result.simulation.collisions.length;
+    const c = result.simulation.compare, hits = result.simulation.collision_count;
     note(uiText("車床刀路完成：{n} 道工序、{m} 分鐘；過切 {over} mm、殘料 {left} mm、碰撞 {hits} 處。", {n: result.operations.length, m: result.minutes.toFixed(2), over: c.overcut_mm, left: c.left_mm, hits}), hits > 0);
   } catch (e) {
     if (ticket !== latheTicket) return;
@@ -943,13 +1410,14 @@ function latheStats(host) {
   tile("圖面體積", Math.round(c.drawn_mm3).toLocaleString() + " mm³");
   tile("最大過切", c.overcut_mm.toFixed(4) + " mm");
   tile("最大殘料", c.left_mm.toFixed(4) + " mm");
-  tile("碰撞", String(sim.collisions.length));
+  tile("碰撞", String(sim.collision_count));
   const notes = [];
   for (const op of r.operations) {
     for (const w of op.warnings) notes.push(op.id + "：" + w);
     for (const u of op.unreachable) notes.push(uiText("{op}：z {a} 至 {b} 刀具不可達（深 {d} mm）", {op: op.id, a: u.z_from_mm.toFixed(3), b: u.z_to_mm.toFixed(3), d: u.depth_mm.toFixed(3)}));
   }
   for (const hit of sim.collisions.slice(0, 8)) notes.push(uiText("{op} 第 {move} 步：{kind}碰撞於 z {z}、直徑 {d}", {op: hit.operation, move: hit.move + 1, kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}));
+  if (sim.collision_count > 8) notes.push(uiText("另有 {n} 處碰撞。", {n: sim.collision_count - 8}));
   if (notes.length) {
     const list = el("ul", undefined, "lathe-notes");
     for (const n of notes) list.append(uiVerbatim(el("li", n)));
@@ -1162,47 +1630,90 @@ function latheNcTab(side) {
   side.append(form);
   const bar = el("div", undefined, "row lathe-add"), post = el("button", "產生 NC", "primary"), download = el("button", "下載 NC"), load = el("button", "載入外部 NC"), check = el("button", "讀回並重跑模擬");
   const file = el("input"); file.type = "file"; file.hidden = true; file.accept = ".ngc,.nc,.tap,.txt,.cnc,.gcode";
-  download.disabled = check.disabled = !latheNc;
+  check.disabled = !latheNc;
+  download.disabled = !latheNc || latheNc !== latheApprovedNc;
   bar.append(post, download, load, check, file); side.append(bar);
   const area = el("textarea", undefined, "lathe-nc");
   area.rows = 14; area.spellcheck = false; area.value = latheNc; area.placeholder = "按「產生 NC」或載入外部 NC；可直接修改後讀回。";
   area.setAttribute("aria-label", "NC 程式");
-  area.oninput = () => { latheNc = area.value; latheCheck = null; download.disabled = check.disabled = !latheNc; };
-  side.append(area);
+  const hint = el("p", "修改或載入 NC 後，請讀回並重跑模擬。通過檢查後才能下載。");
+  hint.hidden = !latheNc || !download.disabled || !!latheCheck;
+  area.oninput = () => {
+    setLatheNc(area.value);
+    download.disabled = true;
+    check.disabled = hint.hidden = !latheNc;
+    side.querySelector(".lathe-check, .inspection-card")?.remove();
+  };
+  side.append(area, hint);
   post.onclick = async () => {
+    const ticket = ++latheNcTicket;
     try {
-      const out = await nativeCall("post", structuredClone(job));
-      latheNc = out.nc; latheCheck = null; render();
+      const out = await nativeCall("post", {project:structuredClone(job),include_report:true});
+      if (ticket !== latheNcTicket) return;
+      setLatheNc(out.nc, out.export_allowed === true);
+      latheCheck=out.report;
+      render();
       note(uiText("已產生 {post} NC：{n} 行。", {post: uiText(LATHE_CONTROLLERS[out.post] ?? out.post), n: out.lines}));
-    } catch (e) { note(uiText("NC 產生失敗：") + e.message, true); }
+    } catch (e) { if (ticket === latheNcTicket) note(uiText("NC 產生失敗：") + e.message, true); }
   };
   download.onclick = () => {
+    if (!latheNc || latheNc !== latheApprovedNc || area.value !== latheNc) return;
     const ext = (job.machine.controller ?? "linuxcnc") === "fanuc" ? ".nc" : ".ngc";
     downloadText((job.name || "lathe").replace(/[\\/:*?"<>|]+/g, "-") + ext, latheNc.endsWith("\n") ? latheNc : latheNc + "\n", "text/plain");
   };
   load.onclick = () => file.click();
-  file.onchange = async () => { const f = file.files[0]; file.value = ""; if (!f) return; latheNc = await f.text(); latheCheck = null; render(); note(uiText("已載入 ") + f.name); };
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return;
+    const ticket = ++latheNcTicket, text = await f.text();
+    if (ticket !== latheNcTicket) return;
+    setLatheNc(text.replace(/\r\n?/g, "\n")); render(); note(uiText("已載入 ") + f.name);
+  };
   check.onclick = async () => {
+    const ticket = ++latheNcTicket;
+    latheApprovedNc = "";
+    download.disabled = true;
     try {
-      latheCheck = await nativeCall("verify", {project: structuredClone(job), nc: latheNc});
+      const nc=latheNc.endsWith("\n") ? latheNc : latheNc+"\n";
+      const result = await nativeCall("inspect-summary", {project: structuredClone(job), nc, include_report:true});
+      if (ticket !== latheNcTicket) return;
+      latheCheck = result;
+      if (result.export_allowed === true) latheApprovedNc = latheNc = nc;
       render();
       const rb = latheCheck.readback;
-      note(rb.matches_plan ? uiText("NC 讀回與刀路一致，最大偏差 {d} mm。", {d: rb.deviation_mm}) : uiText("NC 與刀路有 {n} 處不同。", {n: rb.difference_count}), !rb.matches_plan);
-    } catch (e) { latheCheck = null; note(uiText("NC 讀回失敗：") + e.message, true); }
+      if (!rb.matches_plan) note(uiText("NC 與刀路有 {n} 處不同。", {n: rb.difference_count}), true);
+      else if (!result.export_allowed) note(uiText("NC 未通過檢查，已停用下載。"), true);
+      else note(uiText("NC 讀回與刀路一致，最大偏差 {d} mm。", {d: rb.deviation_mm}));
+    } catch (e) {
+      if (ticket !== latheNcTicket) return;
+      latheCheck = null; render(); note(uiText("NC 讀回失敗：") + e.message, true);
+    }
   };
-  if (!latheCheck) return;
+  if (!latheCheck) {
+    if (!latheNc && !latheStale && latheResult?.inspection_summary) {
+      side.append(inspectionCard(latheResult.inspection_summary));
+    }
+    return;
+  }
   const rb = latheCheck.readback, sim = latheCheck.simulation, c = sim.compare;
-  const box = el("div", undefined, "lathe-check " + (rb.matches_plan ? "ok" : "bad"));
-  box.append(el("strong", rb.matches_plan ? "讀回與刀路一致" : "讀回與刀路不同"));
+  const box = el("div", undefined, "lathe-check " + (latheCheck.export_allowed ? "ok" : "bad"));
+  box.append(inspectionCard(latheCheck.inspection_summary,{jumpLine(line){
+    const start=area.value.split("\n",line-1).reduce((n,s)=>n+s.length+1,0);
+    const end=area.value.indexOf("\n",start);
+    area.focus();area.setSelectionRange(start,end<0?area.value.length:end);
+    area.scrollTop=Math.max(0,(line-4)*(parseFloat(getComputedStyle(area).lineHeight)||16));
+  }}));
+  box.append(el("strong", !rb.matches_plan ? "讀回與刀路不同" : latheCheck.export_allowed ? "讀回與刀路一致" : "NC 未通過檢查，已停用下載。"));
   const facts = [
     uiText("最大偏差 {d} mm（容許 {t} mm）", {d: rb.deviation_mm, t: rb.tolerance_mm.toFixed(5)}),
     uiText("NC 時間 {nc} 分鐘、刀路 {plan} 分鐘", {nc: latheCheck.minutes.nc.toFixed(2), plan: latheCheck.minutes.plan.toFixed(2)}),
-    uiText("重跑模擬：過切 {over} mm、殘料 {left} mm、碰撞 {hits} 處", {over: c.overcut_mm, left: c.left_mm, hits: sim.collisions.length}),
+    uiText("重跑模擬：過切 {over} mm、殘料 {left} mm、碰撞 {hits} 處", {over: c.overcut_mm, left: c.left_mm, hits: sim.collision_count}),
   ];
+  if (latheCheck.plan_collision_count) facts.push(uiText("原始刀路有 {n} 處碰撞。", {n: latheCheck.plan_collision_count}));
   for (const f of facts) box.append(uiVerbatim(el("p", f)));
   const list = el("ul", undefined, "lathe-notes");
   for (const d of rb.differences) list.append(uiVerbatim(el("li", (d.line ? uiText("第 {line} 行", {line: d.line}) + " " : "") + (d.operation ? d.operation + "：" : "") + d.reason)));
   for (const hit of sim.collisions.slice(0, 8)) list.append(uiVerbatim(el("li", uiText("第 {line} 行：{kind}碰撞於 z {z}、直徑 {d}", {line: hit.line ?? "?", kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}))));
+  if (sim.collision_count > 8) list.append(el("li", uiText("另有 {n} 處碰撞。", {n: sim.collision_count - 8})));
   for (const w of rb.warnings ?? []) list.append(uiVerbatim(el("li", w)));
   if (list.children.length) box.append(list);
   side.append(box);

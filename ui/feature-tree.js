@@ -6,6 +6,14 @@ const toolpathEdits = new WeakMap();
 const toolpathDirty = new WeakSet();
 const methodVariants = new WeakMap();
 const toolpathPlans = new WeakMap();
+const treeFilters = new WeakMap();
+const filteredGroups = new WeakMap();
+const inspectionIssues = new WeakMap();
+function recordInspectionIssues(part, issues) {
+  const ids=new Set(issues.flatMap(hit=>[hit.op,hit.peer_op]).filter(Boolean));
+  inspectionIssues.set(part,{ticket:partTicket,ids});
+  document.querySelector(".cam-tree .tree-filter")?.dispatchEvent(new Event("refresh"));
+}
 // Job names from an imported hyperMILL job list, by workpiece name and operation ID.
 const operationTitles = new Map();
 let treeAutoPath = false;
@@ -26,8 +34,10 @@ function partToolpathDrafts(part) {
 function carryToolpathDrafts(from, to) {
   if (!from || from === to) return;
   const same = from.name === to.name && (from.cad?.sha256 ?? null) === (to.cad?.sha256 ?? null);
+  if(same)carryTurningProfile(from,to);
   const list = toolpathDrafts.get(from);
   if (same && list?.length && !toolpathDrafts.has(to)) toolpathDrafts.set(to, list);
+  if (same && treeFilters.has(from)) treeFilters.set(to,treeFilters.get(from));
   if (!same) treeSelection = null;
   else for (const op of from.operations) {
     if (!toolpathDirty.has(op)) continue;
@@ -46,7 +56,7 @@ function treeMethodChoices(part) {
     (part.machine.model !== "xzc" || !["live_face_pocket","live_radial_flat"].includes(key)));
 }
 function treeTools(part, key) {
-  return part.tools.filter(t => toolFitsMethod(t.role,key));
+  return part.tools.filter(t => cutterFitsMethod(t,key));
 }
 function treeDefaultMethod(part, cad) {
   const allowed = treeMethodChoices(part).map(([k]) => k);
@@ -73,9 +83,9 @@ function stockSourceOptions(part, end) {
   return {"":"專案參數", ...Object.fromEntries(part.operations.slice(0, end)
     .filter(op => !op.voxel_rest && grids.includes(op.job.method)).map(op => [op.id, op.id]))};
 }
-function newToolpathDraft(part, cad, from, method) {
+function newToolpathDraft(part, cad, from, method, settings = {}) {
   const list = partToolpathDrafts(part);
-  const used = new Set([...part.operations.map(o => o.id), ...list.map(d => d.id)]);
+  const used = new Set([...part.operations.flatMap(o => [o.id,toolpathEdits.get(o)?.id]), ...list.map(d => d.id)]);
   let n = part.operations.length + list.length + 1;
   while (used.has("OP" + n)) n++;
   const key = from?.job.method ?? method ?? treeDefaultMethod(part, cad);
@@ -83,18 +93,27 @@ function newToolpathDraft(part, cad, from, method) {
   job.post = projectPost(part);
   const draft = {
     uid: ++toolpathSerial, id: "OP" + n,
-    setup: from?.setup ?? part.setups[0].id,
-    tool: from?.tool ?? treeTools(part, key)[0]?.id ?? "",
-    job, ids: [...(from?.ids ?? [])], rings: structuredClone(from?.rings ?? []), region: 0,
+    setup: from?.setup ?? settings.setup ?? part.setups[0].id,
+    tool: from?.tool ?? settings.tool ?? treeTools(part, key)[0]?.id ?? "",
+    job, ids: [...(from?.ids ?? settings.ids ?? [])], rings: structuredClone(from?.rings ?? settings.rings ?? []), region: 0,
     origin: part.setups.some(s => s.model_origin_mm.some(v => v !== 0)) ? "setup" : "geometry",
     toolChoice: structuredClone(from?.toolChoice),
     manualCutting: !!from?.manualCutting,
-    geometry: from?.geometry ?? !!cad, errors: new Map(),
+    geometry: from?.geometry ?? settings.geometry ?? !!cad, errors: new Map(),
     stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
     voxelSource: from?.voxelSource ?? "",
+    links: structuredClone(from?.links ?? null), regionLimit: structuredClone(from?.regionLimit ?? null),
+    cornerSlowdown: structuredClone(from?.cornerSlowdown ?? null),
     safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
   if(!from && isLathe(part.machine.model))latheDefaults(part,draft);
+  if (!from && settings.tool !== undefined) {
+    if (draft.ids.length && cadDrillSized.has(key)) {
+      const circle=cad?.edges.find(edge=>edge.id===draft.ids[0])?.circle;
+      if (circle) job.parameters.dia=2*circle.radius_mm;
+    }
+    draft.toolChoice=initialToolChoice(part,job,draft.tool,!draft.tool);
+  }
   list.push(draft);
   return draft;
 }
@@ -114,6 +133,8 @@ function operationWorkingCopy(part, index) {
       region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound, title: operationTitles.get(part.name + "\u0000" + op.id),
       stockFrom: op.stock_from ?? "", stockTransfer: structuredClone(op.stock_transfer ?? null),
       voxelSource: op.voxel_rest ? op.voxel_rest_source ?? "imported" : "",
+      links: structuredClone(op.links ?? null), regionLimit: structuredClone(op.machining_region ?? null),
+      cornerSlowdown: structuredClone(op.corner_slowdown ?? null),
       safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
     toolpathEdits.set(op, item);
@@ -132,19 +153,40 @@ function selectedTreeItem(part) {
   return {kind: "draft", item: draft};
 }
 // Picking a toolpath from any project stage opens it in the operations workspace.
-function selectTreeItem(selection) { treeSelection = selection; if (page !== 12) { switchProjectStage("cad"); return; } render(); }
+function selectTreeItem(selection, keyboard=false) {
+  treeSelection = selection;
+  // Keyboard users stay in the tree to explore adjacent rows. A pointer pick on
+  // a small display opens the selected toolpath's editor directly.
+  if(matchMedia("(max-width:1000px)").matches)
+    cadDrawerState.set(partDraft,{key:keyboard?"tree":selection?"settings":"view",selection});
+  if(page!==12){switchProjectStage("cad");return;}
+  render();
+}
 // A model loaded beside a workpiece without one becomes a new milling part.
+function toolpathDestination(cad, matching) {
+  if (!cad || matching) return partDraft;
+  if (partDraft.tool_library_name || isLathe(partDraft.machine.model))
+    throw Error(uiText("請先以此版本更新目前零件模型，再新增刀路。"));
+  const part = newMillPart(cad.source.replace(/\.(step|stp|igs|iges|stl|cad\.json)$/i, ""));
+  part.cad = cad;
+  return part;
+}
+function revealToolpathDraft(part,draft) {
+  if (treeFilters.get(part)==="issues") treeFilters.set(part,"all");
+  treeCollapsed.delete("setup:"+draft.setup);
+  filteredGroups.get(part)?.delete("setup:"+draft.setup);
+  treeSelection={kind:"draft",uid:draft.uid};
+  switchProjectStage("cad");
+  document.querySelector('.tree-row[data-draft="'+draft.uid+'"]')?.scrollIntoView({block:"nearest",container:"nearest"});
+}
 function addToolpath(cad, matching, method) {
-  let part = partDraft;
-  if (cad && !matching) {
-    if (part.tool_library_name) throw Error("請先以此版本更新目前零件模型，再新增刀路。");
-    part = newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, ""));
-    part.cad = cad;
-    if (!replaceWorkpiece(part, "cad", undefined, false)) return;
-  }
-  const draft = newToolpathDraft(part, part.cad ?? null, null, method);
-  treeSelection = {kind: "draft", uid: draft.uid};
-  if (page !== 12) switchProjectStage("cad"); else render();
+  const part=toolpathDestination(cad,matching);
+  if (part!==partDraft && !replaceWorkpiece(part,"cad",undefined,false))return;
+  const picks=cad && !treeSelection && cadSelections.get(cad);
+  const key=method ?? (picks?.ids?.length ? picks.method : treeDefaultMethod(part,part.cad));
+  const settings=methodDraftSettings(part,key,picks);
+  const draft=newToolpathDraft(part,part.cad ?? null,null,key,settings);
+  revealToolpathDraft(part,draft);
   note(uiText("已新增 {id}，請在右側設定工法、刀具與加工幾何。", {id: draft.id}));
 }
 function treeStatus(part, op) {
@@ -165,7 +207,11 @@ function featureTree(host, cad, matching) {
   dwg.type = "button";
   dwg.title = "讀取 DWG 內 hyperMILL 的刀庫與工單，建立刀路草稿。曲面請另外以 IGES／STEP 匯入。";
   dwg.onclick = () => pickHyperMill(cad, matching);
-  if(!isLathe(part.machine.model))head.append(dwg);
+  if(!isLathe(part.machine.model)){
+    const imports=el("details",undefined,"tree-import");
+    imports.append(el("summary","匯入工單"),dwg);
+    head.append(imports);
+  }
   // The operation list: every operation with its setup, tool and method in one table.
   const list = el("button", "工序清單");
   list.type = "button";
@@ -180,19 +226,36 @@ function featureTree(host, cad, matching) {
   auto.append(el("span", undefined, "switch"), el("span", "自動顯示刀路"));
   auto.title = "開啟後，點選已計算的刀路會在 3D 視圖疊加顯示刀路。";
   auto.onclick = () => {
+    const keyboard=auto.matches(":focus-visible");
     treeAutoPath = !treeAutoPath;
     try { localStorage.setItem("open-jcam.tree.autopath", treeAutoPath ? "1" : "0"); } catch { /* Session preference still applies. */ }
     render();
+    if(keyboard)document.querySelector(".cam-tree .tree-autopath")?.focus();
   };
   host.append(auto);
+  const filter=el("select",undefined,"tree-filter");
+  filter.setAttribute("aria-label","篩選刀路");
+  choices(filter,{all:"全部刀路",pending:"未重算或草稿",issues:"有干涉或超程"},treeFilters.get(part)??"all");
+  const filterInfo=el("small",undefined,"tree-filter-info");
+  filterInfo.setAttribute("role","status");
+  host.append(filter,filterInfo);
   const tree = el("div", undefined, "tree");
   tree.setAttribute("role", "tree");
   tree.setAttribute("aria-label", "加工特徵樹");
   host.append(tree);
+  function focusRow(button) {
+    if(!button)return;
+    button.focus({preventScroll:true});
+    // Translation and the focused label's wrapping can both change the row height.
+    requestAnimationFrame(()=>{
+      if(button===document.activeElement)button.scrollIntoView({block:"nearest"});
+    });
+  }
   function row(parent, depth, icon, label, sub, selected, onclick, badge) {
     const b = el("button", undefined, "tree-row");
     b.type = "button";
     b.setAttribute("role", "treeitem");
+    b.setAttribute("aria-level",String(depth+1));
     b.style.setProperty("--depth", depth);
     b.setAttribute("aria-selected", String(!!selected));
     const glyph = el("span", icon, "tree-icon"), text = el("span", undefined, "tree-text");
@@ -200,14 +263,27 @@ function featureTree(host, cad, matching) {
     if (sub) text.append(typeof sub === "string" ? el("small", sub) : sub);
     b.append(glyph, text);
     if (badge) b.append(el("span", badge[1], "tree-badge " + badge[0]));
-    if (onclick) b.onclick = onclick; else b.disabled = true;
+    b.onpointerenter=()=>{b.title=[...text.children].map(t=>t.textContent).join("\n");};
+    if (onclick) b.onclick = event => {
+      const keyboard=event.detail===0, index=[...tree.children].indexOf(b);
+      onclick(keyboard);
+      if(keyboard && !b.isConnected) {
+        const rows=document.querySelector('.cam-tree [role="tree"]')?.children;
+        focusRow(rows?.[index]);
+      }
+    }; else b.disabled = true;
     parent.append(b);
     return b;
   }
+  function collapsedGroups(key) {
+    if(!filteredGroups.has(part))filteredGroups.set(part,new Set());
+    return filter.value==="all"||key==="tools" ? treeCollapsed : filteredGroups.get(part);
+  }
   function group(key, depth, icon, label, sub, fill) {
-    const open = !treeCollapsed.has(key);
+    const open = !collapsedGroups(key).has(key);
     const b = row(tree, depth, open ? "▾" : "▸", label, sub, false, () => {
-      if (open) treeCollapsed.add(key); else treeCollapsed.delete(key);
+      const collapsed=collapsedGroups(key);
+      if (open) collapsed.add(key); else collapsed.delete(key);
       render();
     });
     b.classList.add("tree-group");
@@ -217,14 +293,14 @@ function featureTree(host, cad, matching) {
   }
   const root = row(tree, 0, "◆", uiVerbatim(el("span", part.name, "tree-label")),
     uiBind(el("small"), "{tools} 把刀 · {operations} 道工序", () => ({tools: part.tools.length, operations: part.operations.length})),
-    page === 12 && !treeSelection, () => selectTreeItem(null));
+    page === 12 && !treeSelection, keyboard => selectTreeItem(null,keyboard));
   root.classList.add("tree-root");
   row(tree, 1, "M", "機台", uiVerbatim(el("small", part.machine_profile_name || part.machine.model.toUpperCase())), page === 11 && projectStage === "setup", () => switchProjectStage("setup"));
   if (part.cad) row(tree, 1, "▣", "模型", uiVerbatim(el("small", part.cad.source)), false, null);
   group("tools", 1, "T", "刀庫", uiBind(el("small"), "{tools} 把刀", () => ({tools: part.tools.length})), () => {
     for (const t of part.tools)
       row(tree, 2, "•", uiVerbatim(el("span", t.id, "tree-label")),
-        uiBind(el("small"), "{role} · Ø{dia} mm · #{slot}", () => ({role: uiText(treeToolRoles[t.role] ?? t.role), dia: t.diameter_mm, slot: t.slot})),
+        uiBind(el("small"), "{role} · Ø{dia} mm · #{slot}", () => ({role: cutterName(t), dia: t.diameter_mm, slot: t.slot})),
         false, () => switchProjectStage("tools"));
   });
   for (const s of part.setups) {
@@ -236,19 +312,81 @@ function featureTree(host, cad, matching) {
         row(tree, 2, String(i + 1),
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: op.id, method: autoStageName(op.id) || uiText(treeMethodSpec(op.job.method)?.label || op.job.method)})),
           operationTitles.has(part.name + "\u0000" + op.id) ? uiVerbatim(el("small", operationTitles.get(part.name + "\u0000" + op.id))) : uiBind(el("small"), "{tool} · Ø{dia} mm", () => ({tool: op.tool, dia: part.tools.find(t => t.id === op.tool)?.diameter_mm ?? "?"})),
-          selected, () => { if (typeof cadTwinMode !== "undefined" && cadTwinMode) twinJumpOp = op.id; selectTreeItem({kind: "op", index: i}); }, treeStatus(part, op));
+          selected, keyboard => { if (typeof cadTwinMode !== "undefined" && cadTwinMode) twinJumpOp = op.id; selectTreeItem({kind: "op", index: i},keyboard); }, treeStatus(part, op)).dataset.op=String(i);
       }
       for (const d of pending) {
         const selected = page === 12 && treeSelection?.kind === "draft" && treeSelection.uid === d.uid;
         row(tree, 2, "○",
           uiBind(el("span", undefined, "tree-label"), "{id} · {method}", () => ({id: d.id, method: uiText(treeMethodSpec(d.job.method)?.label || d.job.method)})),
           d.title ? uiVerbatim(el("small", d.title)) : d.tool ? uiBind(el("small"), "{tool} · 尚未計算", () => ({tool: d.tool})) : "尚未計算",
-          selected, () => selectTreeItem({kind: "draft", uid: d.uid}), d.manual ? ["stale", "需選工法"] : ["draft", "草稿"]);
+          selected, keyboard => selectTreeItem({kind: "draft", uid: d.uid},keyboard), d.manual ? ["stale", "需選工法"] : ["draft", "草稿"]).dataset.draft=String(d.uid);
       }
       if (!ops.length && !pending.length) row(tree, 2, "", "按「新增刀路」建立第一條刀路", null, false, null).classList.add("tree-empty");
     });
   }
   const tools = el("div", undefined, "tree-tools");
+  function tabStop(){
+    const enabled=[...tree.querySelectorAll("button:not([hidden]):enabled")];
+    const matches=filter.value==="all" ? [] : enabled.filter(b=>b.matches("[data-op],[data-draft]"));
+    const candidates=matches.length ? matches : enabled;
+    const focus=enabled.find(b=>b===document.activeElement)??candidates.find(b=>b.getAttribute("aria-selected")==="true")??candidates[0];
+    for(const b of enabled)b.tabIndex=b===focus?0:-1;
+  }
+  function applyFilter(){
+    const checked=inspectionIssues.get(part);
+    const ids=checked?.ticket===partTicket && !hasPendingToolpaths(part) ? checked.ids : null;
+    const value=filter.value;
+    let count=0;
+    for(const b of tree.querySelectorAll("[data-op],[data-draft]")){
+      const op=part.operations[b.dataset.op];
+      b.hidden=value==="pending" ? !!op && treeStatus(part,op)[0]==="ok" :
+        value==="issues" ? !op || !ids?.has(op.id) : false;
+      if(!b.hidden)count++;
+    }
+    filterInfo.textContent=value==="issues"&&!ids ? uiText("請先套用修改並驗證整件。") :
+      value!=="all" ? uiText("顯示 {n} 條刀路",{n:count}) : "";
+    // A filtered-out selection must not leave a working Delete or Move button.
+    tools.hidden=!!treeSelection && !tree.querySelector('[aria-selected="true"]:not([hidden])');
+    tabStop();
+  }
+  filter.onchange=()=>{
+    treeFilters.set(part,filter.value);
+    const folded=filteredGroups.get(part)?.size || part.setups.some(s=>treeCollapsed.has("setup:"+s.id));
+    filteredGroups.delete(part);
+    // A folded setup must not conceal a filter match. Restore the original
+    // expanded/collapsed groups when the user returns to the full list.
+    if(folded){
+      render();
+      document.querySelector(".cam-tree .tree-filter")?.focus({preventScroll:true});
+    }else applyFilter();
+  };
+  filter.addEventListener("refresh",applyFilter);
+  applyFilter();
+  tree.onfocusin=tabStop;
+  tree.onkeydown=e=>{
+    const rows=[...tree.querySelectorAll("button:not([hidden]):enabled")];
+    const b=e.target,i=rows.indexOf(b);
+    if(i<0 || e.altKey || e.ctrlKey || e.metaKey)return;
+    const level=r=>Number(r.getAttribute("aria-level"));
+    let next;
+    switch(e.key){
+      case "Home":next=rows[0];break;
+      case "End":next=rows.at(-1);break;
+      case "ArrowDown":next=rows[i+1];break;
+      case "ArrowUp":next=rows[i-1];break;
+      case "ArrowRight":
+        if(b.getAttribute("aria-expanded")==="false")b.click();
+        else if(rows[i+1] && level(rows[i+1])>level(b))next=rows[i+1];
+        break;
+      case "ArrowLeft":
+        if(b.getAttribute("aria-expanded")==="true")b.click();
+        else next=rows.slice(0,i).reverse().find(r=>level(r)<level(b));
+        break;
+      default:return;
+    }
+    e.preventDefault();
+    focusRow(next);
+  };
   host.append(tools);
   const current = page === 12 ? selectedTreeItem(part) : null;
   function act(label, fn, disabled) {
@@ -261,8 +399,7 @@ function featureTree(host, cad, matching) {
   act("下移", () => moveOperation(current.index, 1), !isOp || current.index === part.operations.length - 1);
   act("複製", () => {
     const draft = newToolpathDraft(part, part.cad ?? null, current.item);
-    treeSelection = {kind: "draft", uid: draft.uid};
-    render();
+    revealToolpathDraft(part,draft);
   }, !current);
   act("刪除", () => removeToolpath(current), !current);
   return current;
@@ -270,6 +407,7 @@ function featureTree(host, cad, matching) {
 function moveOperation(i, by) {
   const part = partDraft, j = i + by;
   if (j < 0 || j >= part.operations.length) return;
+  if (!canReorderOperation(part,i,j)) return;
   [part.operations[i], part.operations[j]] = [part.operations[j], part.operations[i]];
   partTicket++;
   treeSelection = {kind: "op", index: j};
@@ -284,7 +422,7 @@ function removeToolpath(current) {
     render();
     return;
   }
-  if (!confirm(uiText("刪除此刀路？"))) return;
+  if (!canRemoveOperation(part,current.index) || !confirm(uiText("刪除此刀路？"))) return;
   part.operations.splice(current.index, 1);
   partTicket++;
   treeSelection = null;
@@ -320,6 +458,14 @@ function toolpathEditor(stage, inspector, current) {
   const part = partDraft, cad = part.cad ?? null, item = current.item, isOp = current.kind === "op";
   const key = item.job.method, spec = treeMethodSpec(key), mode = treeGeometryMode(cad, key, item);
   inspector.classList.add("orca-form", "toolpath-editor");
+  // Keep the last field's help visible when focus moves to an action. Otherwise
+  // the button can move between pointerdown and pointerup as the row shrinks.
+  inspector.addEventListener("focusin",event=>{
+    const row=event.target.closest(".orca-row");
+    if(!row)return;
+    inspector.querySelector(".last-guide")?.classList.remove("last-guide");
+    row.classList.add("last-guide");
+  });
   const head = el("div", undefined, "editor-head");
   const status = isOp ? treeStatus(part, current.op) : ["draft", "草稿"];
   head.append(uiBind(el("h2"), "刀路 {id}", () => ({id: item.id})), el("span", status[1], "tree-badge " + status[0]));
@@ -327,14 +473,18 @@ function toolpathEditor(stage, inspector, current) {
   const raw = rawInputsFor(item);
   item.errors.clear();
   const auto = !!part.material_id && !item.manualCutting;
-  const controls = new Map();
-  let automatic, rateResult, rateVersion = 0;
+  const controls = new Map(), editFields = new Map();
+  let linkHint, updatePlunge, cornerFeed;
+  let automatic, rateResult, rateVersion = 0, feedCalculator, presetPreview;
   const feedback = el("p", undefined, "editor-feedback");
   feedback.setAttribute("role", "status");
   const run = el("button", isOp ? "重新計算刀路" : "計算刀路", "primary");
-  let editVersion = 0, discard, computing = false;
+  let editVersion = 0, discard, review, computing = false;
   function dirty(changed = true) {
-    if (changed) editVersion++;
+    if (changed) {
+      editVersion++;
+      toolpathEditVersions.set(item,(toolpathEditVersions.get(item) ?? 0) + 1);
+    }
     if (discard && changed) discard.hidden = false;
     if (isOp && changed && !toolpathDirty.has(current.op)) {
       toolpathDirty.add(current.op);
@@ -342,8 +492,21 @@ function toolpathEditor(stage, inspector, current) {
         badge.className = "tree-badge edited"; badge.textContent = uiText("已修改");
       }
     }
+    if (changed) updatePendingToolpaths();
     run.disabled = computing || item.manual || item.errors.size > 0;
     feedback.textContent = item.errors.size ? [...item.errors.values()][0] : "";
+    feedCalculator?.(rateResult);
+    presetPreview?.(rateResult);
+    review?.refresh();
+    updatePlunge?.();
+    cornerFeed?.refresh();
+    if(linkHint) {
+      const zigzag=item.job.cut_direction==="zigzag" && typeof item.job.zigzag_retract==="boolean";
+      linkHint.hidden=!zigzag;
+      if(zigzag)linkHint.textContent=uiText(item.job.zigzag_retract
+        ?"來回切削已指定折返提刀，不使用連接上限。"
+        :"來回切削已指定折返不提刀，連接上限由道距決定。");
+    }
   }
   // Basic settings.
   const basic = propertySection(inspector, "基本設定");
@@ -351,7 +514,9 @@ function toolpathEditor(stage, inspector, current) {
   name.value = item.id; name.required = true; name.maxLength = 40; name.pattern = "[A-Za-z0-9_\\-]+";
   name.setAttribute("aria-label", "刀路名稱");
   name.oninput = () => {
-    const clash = [...part.operations.filter((o, i) => !isOp || i !== current.index).map(o => o.id), ...partToolpathDrafts(part).filter(d => d !== item).map(d => d.id)].includes(name.value);
+    const clash = part.operations.some((op,i) => (!isOp || i !== current.index) &&
+      (op.id === name.value || (toolpathDirty.has(op) && toolpathEdits.get(op)?.id === name.value)))
+      || partToolpathDrafts(part).some(d => d !== item && d.id === name.value);
     if (!name.validity.valid || clash) item.errors.set("id", clash ? "刀路名稱已被使用。" : "刀路名稱僅可使用英數字、底線與連字號。");
     else { item.errors.delete("id"); item.id = name.value; }
     dirty();
@@ -420,6 +585,7 @@ function toolpathEditor(stage, inspector, current) {
     dirty(); render();
   };
   propertyRow(basic, "加工工法", method, cad ? "◇ 表示由模型幾何選取" : undefined);
+  if(typeof addMethodBrowserLink==='function')addMethodBrowserLink(method,part,cad,switchMethod);
   if (cad && cadModes[key] && key !== "native_ball_uv") {
     const source = el("select");
     source.setAttribute("aria-label", "刀路幾何來源");
@@ -528,7 +694,7 @@ function toolpathEditor(stage, inspector, current) {
   }
   showGeometry();
   // Z range and safe plane (both cores clip and relink the toolpath).
-  if (spec.machining_region) {
+  if (supportsToolpathLimits(item,current.op)) {
     const zone = propertySection(inspector, "Z 範圍與安全平面");
     zone.append(el("p", "高度以裝夾座標表示，留白表示不限制。設定後會在 3D 視圖畫出對應平面。", "editor-hint"));
     const numberField = (key, title, placeholder) => {
@@ -556,6 +722,7 @@ function toolpathEditor(stage, inspector, current) {
     mode.onchange = () => { item.zMode = mode.value; dirty(); };
     propertyRow(zone, "Z 下限處理", mode);
   }
+  updatePlunge=toolpathLinkSettings(inspector,current,dirty);
   // Cutting parameters.
   const cutting = propertySection(inspector, "切削參數");
   cutDirectionRows(cutting, item.job, dirty);
@@ -576,18 +743,34 @@ function toolpathEditor(stage, inspector, current) {
   }
   const advanced = [];
   function parameterChanged(k) {
+    // Preserve malformed values during recovery without ever writing them to
+    // a job. The ordinary method field keeps its raw text on the field owner.
+    const {owner,storage} = editFields.get(k);
+    if (rawInputsFor(owner).has(k)) raw.set(storage,rawInputsFor(owner).get(k));
+    else raw.delete(storage);
     if(k==="hole_dia" || k==="prepared")picker.refresh();
     dirty();
     if (auto && ["dia","stock_r","radius","pitch","starts"].includes(k)) updateRates();
+  }
+  function bindField(sectionHost,owner,k,def,locked=false) {
+    const storage = "field:"+key+":"+k;
+    if (raw.has(storage)) rawInputsFor(owner).set(k,raw.get(storage));
+    const input = methodField(sectionHost,owner,k,def,item.errors,parameterChanged,{locked});
+    editFields.set(k,{input,owner,def,storage});
+    return input;
   }
   function field(sectionHost, owner, k, def) {
     if (["array","object"].includes(def.type)) { advanced.push([owner,k,def]); return; }
     const locked = auto && (methodRates.includes(k) ||
       (spec.tool_role !== "turn" && methodCutKeys.has(k) && owner[k] > 0));
-    const input = methodField(sectionHost,owner,k,def,item.errors,parameterChanged,{locked});
+    const input = bindField(sectionHost,owner,k,def,locked);
     controls.set(k,input);
   }
   for (const k of methodRates) field(cutting,item.job,k,CAM_METHODS.common[k]);
+  presetPreview = toolPresetPanel({host:cutting,part,current,auto,dirty});
+  feedCalculator = toolpathFeedCalculator({host:cutting, part, current, auto, dirty});
+  cornerFeed=toolpathCornerFeed(cutting,current,dirty,()=>Math.min(controls.get("feed_mm_min").valueAsNumber,
+    part.machine.linear_rate,part.machine.max_cutting_feed_mm_min??Infinity));
   const p = item.job.parameters;
   const strategy = propertySection(inspector, "加工策略");
   if (key === "native_ball_uv") {
@@ -683,22 +866,29 @@ function toolpathEditor(stage, inspector, current) {
   }
   // Optional fields (entry ramp, stay-down links) show their catalog default until edited.
   for (const k of spec.options || []) field(strategy, p, k, CAM_METHODS.fields[k]);
+  if(spec.options?.includes("link_mm") && ["planar","terrain"].includes(spec.routine)) {
+    linkHint=el("p",undefined,"editor-hint");
+    strategy.append(linkHint);
+  }
   if (!strategy.querySelector(".orca-row")) strategy.append(el("p", "此工法的幾何由模型選取決定。", "editor-hint"));
   if (advanced.length) {
     const box = el("details", undefined, "orca-advanced");
     box.append(el("summary", "進階參數（JSON）"));
     inspector.append(box);
     for (const [owner,k,def] of advanced) {
-      methodField(box,owner,k,def,item.errors,parameterChanged);
+      bindField(box,owner,k,def);
       if (item.errors.has(k)) box.open = true;
     }
   }
   async function updateRates() {
     const version = ++rateVersion;
     rateResult = null;
+    feedCalculator(rateResult);
+    presetPreview(rateResult);
     for (const control of controls.values()) if (control.disabled) {
       control.value = ""; control.placeholder = "…";
     }
+    cornerFeed?.refresh();
     try {
       const sample = {...part,tools:[...part.tools]};
       if (item.errors.has("toolChoice")) return;
@@ -708,6 +898,8 @@ function toolpathEditor(stage, inspector, current) {
       const result = await nativeCall("cutting-data",sample);
       if (version !== rateVersion || !run.isConnected) return;
       rateResult = result.operations[0];
+      feedCalculator(rateResult);
+      presetPreview(rateResult);
       for (const [k,value] of Object.entries({...rateResult.rates,...rateResult.parameters})) {
         const control = controls.get(k);
         if (control?.disabled) {
@@ -715,6 +907,7 @@ function toolpathEditor(stage, inspector, current) {
           control.dispatchEvent(new Event("guide-refresh"));
         }
       }
+      cornerFeed?.refresh();
     } catch (e) {
       if (version === rateVersion && run.isConnected) feedback.textContent = e.message;
     }
@@ -729,9 +922,11 @@ function toolpathEditor(stage, inspector, current) {
     discard = projectButton(actions, "放棄修改", () => { toolpathEdits.delete(current.op); toolpathDirty.delete(current.op); render(); });
     discard.hidden = !toolpathDirty.has(current.op);
   }
+  review = toolpathEditReview({part,current,head,inspector,fields:editFields,run,mode,dirty,switchMethod});
   run.onclick = async () => {
     const ticket = partTicket, version = editVersion;
     computing = true;
+    review.button.disabled = true;
     run.disabled = true;
     feedback.textContent = "";
     const progress = progressPanel(progressHost);
@@ -741,8 +936,9 @@ function toolpathEditor(stage, inspector, current) {
       progress.fail();
       const stale = /(safe_plane_mm|z_range).*unknown field/.test(e.message);
       if (run.isConnected) {
-        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : nativeFaceError(voxelRestErrors[e.message] ?? millingStockMessages[e.message] ?? e.message);
+        feedback.textContent = stale ? uiText("工作台內嵌的 Rust 核心是舊版，還不認得 Z 範圍與安全平面。請重建 wasm 並執行 npm run build 後再計算。") : toolpathPlanMessage(e.message);
         computing = false;
+        review.button.disabled = false;
         run.disabled = item.manual || item.errors.size > 0;
       }
     }
@@ -775,10 +971,19 @@ function operationPaths(part, result, op) {
   if (!setup || !moves?.length || !moves[0].xyz) return [];
   return [{points: moves.map(m => setupToModel(setup, m.xyz)), categories: toolpathCategories(moves)}];
 }
-function displayMoves(part, result, report) {
+// Paired channel B samples live on the peer of the synchronized trace row.
+function toolpathTrace(result,id) {
+  const samples=[];
+  for (const move of result.trace) {
+    if (move.op===id) samples.push(move);
+    else if (move.peer?.op===id) samples.push(move.peer);
+  }
+  return samples;
+}
+function displayMoves(part, result, report, trace) {
   if (report?.plan?.coordinates !== "XYZC" && report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
   const setup = part.setups.find(s => s.id === report.setup);
-  return result.trace.filter(move => move.op === report.id).map(move => ({
+  return (trace ?? toolpathTrace(result,report.id)).map(move => ({
     kind: move.kind, xyz: rotaryToolTipInSetup(part, setup, move.q),
   }));
 }
@@ -844,11 +1049,12 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
   paint();
 }
 function toolpathPreview(host, part, plan, id) {
-  const trace = plan.trace.filter(m => m.op === id), report = plan.operations.find(r => r.id === id);
-  const moves = displayMoves(part, plan, report), trimming = report?.plan?.voxel_rest;
+  const trace = toolpathTrace(plan,id), report = plan.operations.find(r => r.id === id);
+  const moves = displayMoves(part, plan, report, trace), trimming = report?.plan?.voxel_rest;
   const canDraw = trace.length >= 2 && moves?.[0]?.xyz;
   if (!trimming && !canDraw) return;
   const section = propertySection(host, "刀路預覽");
+  cornerFeedReport(section,report?.plan?.corner_slowdown);
   const source = report?.job?.parameters?.native_source;
   if (source?.fixture_bounds_mm?.length) {
     section.append(el("p", uiText("已納入 {count} 個場景治具搜尋刀軸", {count:source.fixture_bounds_mm.length})));
@@ -899,19 +1105,17 @@ function toolpathPreview(host, part, plan, id) {
   uiRedraw.set(canvas, paint);
   paint();
 }
-async function computeToolpath(current, ticket, progress, active) {
-  progress?.step("準備加工幾何", 0, 2);
-  await new Promise(requestAnimationFrame);
-  if (!active() || ticket !== partTicket) throw Error("專案已變更，請重新計算刀路。");
+async function applyToolpathEdit(part, current, signal) {
   const isOp = current.kind === "op", item = current.item;
-  const part = structuredClone(partDraft), cad = part.cad ?? null;
+  const cad = part.cad ?? null;
   const key = item.job.method, mode = treeGeometryMode(cad, key, item), spec = treeMethodSpec(key);
   const job = structuredClone(item.job);
   job.post = projectPost(part);
   const original=isOp && part.operations[current.index];
   const keepPatch=mode && key==="surface_equidistant" && original?.job?.parameters.drive_facets &&
     !original.geometry_rebind_required && JSON.stringify(original.faces)===JSON.stringify(item.ids);
-  const s = part.setups.find(x => x.id === item.setup) ?? part.setups[0];
+  const s = part.setups.find(x => x.id === item.setup);
+  if (!s) throw Error(uiText("請重新選取刀路裝夾。"));
   if (mode) {
     if (!item.ids.length) throw Error("請先在中央 3D 視圖選取加工幾何。");
     if (item.rings.some(r => !r.length)) throw Error("每個島邊界都需要選取邊。");
@@ -922,12 +1126,19 @@ async function computeToolpath(current, ticket, progress, active) {
   if(!keepPatch)delete job.parameters.drive_facets;
   Object.assign(op, {id: item.id, setup: s.id, job});
   const holeDia = mode === "hole_edges" ? job.parameters.dia : undefined;
-  const tool = assignToolChoice(part,op,item.toolChoice);
+  const tool = assignToolChoice(part,op,item.toolChoice ?? initialToolChoice(part,job,item.tool));
   if (holeDia!==undefined && Math.abs(holeDia-tool.diameter_mm)>1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
-  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource);
+  if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource, signal);
   if (part.material_id && item.manualCutting) op.manual_cutting = true;
   else delete op.manual_cutting;
-  if (isOp && item.method !== key) delete op.machining_region;
+  const limits=supportsToolpathLimits(item,op), links=activeToolpathLinks(item,op);
+  if(limits && item.regionLimit)op.machining_region=structuredClone(item.regionLimit);
+  else delete op.machining_region;
+  if(links)op.links=structuredClone(links);
+  else delete op.links;
+  const corner=activeCornerFeed(item,op);
+  if(corner)op.corner_slowdown=structuredClone(corner);
+  else delete op.corner_slowdown;
   delete op.stock_from; delete op.stock_transfer; delete op.voxel_rest; delete op.voxel_rest_source;
   if (acceptsVoxelRest(key) && item.voxelSource) {
     op.voxel_rest = true;
@@ -937,10 +1148,6 @@ async function computeToolpath(current, ticket, progress, active) {
     op.stock_from = item.stockFrom;
     if (item.stockTransfer) op.stock_transfer = structuredClone(item.stockTransfer);
   }
-  if (isOp && part.operations[current.index].id !== item.id) {
-    const old = part.operations[current.index].id;
-    for (const child of part.operations) if (child.stock_from === old) child.stock_from = item.id;
-  }
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
@@ -948,7 +1155,7 @@ async function computeToolpath(current, ticket, progress, active) {
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;
-  if (spec.machining_region) {
+  if (limits) {
     if (item.safePlane !== "") op.safe_plane_mm = item.safePlane;
     const range = {};
     if (item.zTop !== "") range.top_mm = item.zTop;
@@ -956,26 +1163,101 @@ async function computeToolpath(current, ticket, progress, active) {
     if (Object.keys(range).length) op.z_range = range;
   }
   if (isOp) part.operations[current.index] = op; else part.operations.push(op);
-  const index = isOp ? current.index : part.operations.length - 1;
+  return op;
+}
+// A trial and a commit run the same binding and planning checks. No editor or
+// stock reference changes until every operation on the private copy succeeds.
+const toolpathEditVersions = new WeakMap();
+async function planToolpathEdits(current, ticket, progress, active, edits, signal, inspect=false) {
+  const base = partDraft, drafts = partToolpathDrafts(base);
+  const versions = new Map(edits.map(({item})=>[item, toolpathEditVersions.get(item)]));
+  const stale = () => Error(uiText("專案已變更，請重新計算刀路。"));
+  function checkCurrent() {
+    signal?.throwIfAborted();
+    if (!active() || ticket !== partTicket || partDraft !== base ||
+        versions.size !== edits.length || !versions.has(current.item)) throw stale();
+    for (const {op, index, item} of edits) {
+      if (toolpathEditVersions.get(item) !== versions.get(item) ||
+          (op ? base.operations[index] !== op || toolpathEdits.get(op) !== item : !drafts.includes(item))) throw stale();
+    }
+  }
+  progress?.step("準備加工幾何", 0, 2);
+  await new Promise(requestAnimationFrame);
+  checkCurrent();
+  const part = structuredClone(base), renames = new Map();
+  let index;
+  for (const edit of edits) {
+    const {item,op} = edit;
+    if (item.errors.size || item.manual) throw Error(item.id+" · "+uiText([...item.errors.values()][0] ?? "請先修正刀路設定。"));
+    if (op && op.id !== item.id) renames.set(op.id,item.id);
+    if (item === current.item) index = op ? edit.index : part.operations.length;
+    try {
+      await applyToolpathEdit(part, edit, signal);
+    } catch (e) {
+      if (edits.length > 1 && e.name !== "AbortError") throw Error(item.id+" · "+e.message);
+      throw e;
+    }
+    checkCurrent();
+  }
+  // Apply renames once, after the children have been edited. Otherwise an
+  // edited child can write its old stock_from back over the new reference.
+  for (const op of part.operations) if (renames.has(op.stock_from)) op.stock_from = renames.get(op.stock_from);
+  for (const pair of part.dual_channels ?? []) {
+    for (const side of ["first","second"]) if (renames.has(pair[side])) pair[side] = renames.get(pair[side]);
+  }
+  const ids = part.operations.map(op=>op.id);
+  if (new Set(ids).size !== ids.length) throw Error(uiText("刀路名稱已被使用。"));
   const repairing = cadRebindPending(part);
-  let result;
+  let result, summary;
   if (repairing) checkWorkpieceFile(part);
   else {
-    await refreshNativeMachineTravel(part, true);
-    result = progress ? await timedPlan(key, part, progress, 1, 2) : await nativeCall("plan", part);
+    await refreshNativeMachineTravel(part, true, signal);
+    checkCurrent();
+    if (inspect) {
+      const checked=await nativeCall("inspect-summary",{project:part,include_report:true},undefined,signal);
+      result=checked.plan; summary=checked.inspection_summary;
+    } else result = progress ? await timedPlan(current.item.job.method, part, progress, 1, 2) : await nativeCall("plan", part, undefined, signal);
   }
+  checkCurrent();
+  return {part, index, result, repairing, renames, summary, checkCurrent};
+}
+async function computeToolpath(current, ticket, progress, active, edits = [current], signal) {
+  const candidate = await planToolpathEdits(current,ticket,progress,active,edits,signal);
+  return commitToolpathEdits(edits, candidate, progress);
+}
+// Commit the exact preview. Revalidate its project, selected drafts and edit
+// versions at the last synchronous boundary before changing the undo history.
+function commitToolpathEdits(edits, {part,index,result,repairing,renames,checkCurrent}, progress) {
+  const op = part.operations[index];
   progress?.done(repairing ? uiText("已套用選取，整件仍有待修正的 CAD 參照。") : "刀路計算完成");
-  if (!active() || ticket !== partTicket) throw Error("專案已變更，請重新計算刀路。");
-  if (item.title) operationTitles.set(part.name + "\u0000" + op.id, item.title);
-  if (!isOp) {
-    const list = partToolpathDrafts(partDraft);
-    const draftIndex = list.indexOf(item);
-    if (draftIndex < 0) throw Error("專案已變更，請重新計算刀路。");
-    list.splice(draftIndex, 1);
+  checkCurrent();
+  for (const edit of edits) if (edit.item.title) operationTitles.set(part.name + "\u0000" + edit.item.id, edit.item.title);
+  const drafts = partToolpathDrafts(partDraft);
+  for (const edit of edits) {
+    if (edit.op) toolpathDirty.delete(edit.op);
+    else drafts.splice(drafts.indexOf(edit.item),1);
+  }
+  if (renames.size) {
+    const update = item => {
+      for (const variant of [item, ...(methodVariants.get(item)?.values() ?? [])]) {
+        if (renames.has(variant.stockFrom)) variant.stockFrom = renames.get(variant.stockFrom);
+      }
+    };
+    drafts.forEach(update);
+    partDraft.operations.forEach((source,i)=>{
+      if (!toolpathDirty.has(source)) return;
+      const copy = toolpathEdits.get(source);
+      update(copy);
+      // The automatically renamed stock_from is the only committed change
+      // to this operation. Keep its independent, uncommitted editor intact.
+      toolpathEdits.set(part.operations[i],copy);
+      toolpathDirty.add(part.operations[i]);
+    });
   }
   if (result) toolpathPlans.set(part, {ticket: partTicket + 1, result}); // openPart advances the ticket once.
-  if (isOp) toolpathDirty.delete(current.op);
+  cadTwinMode = false;
   openPart(part, index, "cad", {kind: "op", index});
-  note(result ? uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: result.trace.filter(m => m.op === op.id).length})
+  if (result && edits.length > 1) return note(uiText("已重算 {count} 道修改與後續刀路。",{count:edits.length}));
+  note(result ? uiText("已計算 {id} 的刀路 · {points} 個機台位置。", {id: op.id, points: toolpathTrace(result,op.id).length})
     : uiText("已套用選取，整件仍有待修正的 CAD 參照。"));
 }

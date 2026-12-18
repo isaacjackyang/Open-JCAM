@@ -56,6 +56,7 @@ h.run(async ({ cleanup }) => {
   await page.getByRole('tab', { name: '模型與選取' }).click();
   // Import through the offline Rust engine and review the resulting tools and drafts.
   const dwg = h.fs.readFileSync(h.path.join(__dirname, 'fixtures/jobs.dwg'));
+  await page.locator('.tree-import summary').click();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '匯入 hyperMILL 工單' }).click()]);
   await chooser.setFiles([h.file('jobs.dwg', dwg)]);
   await expect(status).toContainText('已匯入 hyperMILL 工單「測試工單」', { timeout: 10000 });

@@ -690,7 +690,7 @@
    "name": "project_schema"
   },
   {
-   "description": "Plan a kind=part project and run the full interference simulation together. Returns operation IDs, tools, methods, trace count, safety issues, coverage and any dual-channel schedule. Set include_trace for the complete plan. Use simulate for standalone lathe jobs.",
+   "description": "Plan and inspect a part, optionally including the full trace. Set summary_only=true for a compact part or standalone lathe diagnostic with project identity, event counts, coverage gaps and optional NC comparison. A completed inspection is not authorization to run a machine.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -698,8 +698,18 @@
       "default": false,
       "type": "boolean"
      },
+     "nc": {
+      "type": "string"
+     },
+     "nc_asset_sha256": {
+      "type": "string"
+     },
      "project": {
       "type": "object"
+     },
+     "summary_only": {
+      "default": false,
+      "type": "boolean"
      }
     },
     "required": [
@@ -840,7 +850,7 @@
    "name": "trace_nc"
   },
   {
-   "description": "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state.",
+   "description": "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state. If trace_nc lists multiple matching revisions, specify revision.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -855,6 +865,10 @@
        "string",
        "null"
       ]
+     },
+     "revision": {
+      "minimum": 1,
+      "type": "integer"
      }
     },
     "type": "object"
@@ -862,7 +876,7 @@
    "name": "verify_traced"
   },
   {
-   "description": "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. The run identifier makes a repeated call charge nothing; operations limits the charge to the named operations of an interrupted run.",
+   "description": "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. For a new run, specify revision if trace_nc lists multiple matching revisions. Repeating a run identifier charges nothing. Use operations to limit an interrupted run to the named operations.",
    "inputSchema": {
     "additionalProperties": false,
     "properties": {
@@ -886,6 +900,10 @@
        "array",
        "null"
       ]
+     },
+     "revision": {
+      "minimum": 1,
+      "type": "integer"
      },
      "run": {
       "minLength": 1,

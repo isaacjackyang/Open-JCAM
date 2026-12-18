@@ -121,8 +121,8 @@ h.run(async ({ cleanup }) => {
   await expect(page.getByRole('heading', { name: 'drill-plate.step' })).toBeVisible(wait);
   await btn('以此版本更新目前零件模型').click();
   await expect(page.getByText('須重新選面／邊', { exact: false }).first()).toBeVisible(wait);
-  await btn('驗證整件').click();
-  await expect(page.getByText('CAD reference belongs to another revision', { exact: false }).first()).toBeVisible(wait);
+  await expect(btn('驗證整件')).toBeDisabled();
+  await expect(page.locator('.pending-toolpaths')).toContainText('OP1 · 須重選幾何');
   await expect(exportNc).toBeDisabled();
   h.assert(!page.errors.length, page.errors.join('\n'));
   return 'Verified native STEP drop, face/edge clicks, drill centres, NC export, failed import and stale revisions.';

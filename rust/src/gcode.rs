@@ -705,14 +705,14 @@ impl<'a> Run<'a> {
     /// Feed in mm/min and the block's duration over a programmed length (or angle).
     fn feed_time(&mut self, b: &Block, length: f64, turn: f64) -> Result<(f64, f64)> {
         let line = b.line;
-        match self.feed_mode {
+        let (feed, seconds) = match self.feed_mode {
             FeedMode::InverseTime => {
                 let f = b.value('F').ok_or_else(|| format!("line {line}: inverse-time feed (G93) needs F on every feed block"))?;
                 if f <= 0. {
                     return Err(format!("line {line}: inverse-time feed F must be positive"));
                 }
-                let t = 60. / f;
-                Ok((if length > 0. { length / t * 60. } else { 0. }, t))
+                // F is inverse minutes. A pure rotation has no linear tip feed.
+                (length * f, 60. / f)
             }
             mode => {
                 let feed = if mode == FeedMode::PerRevolution { self.feed * self.rpm } else { self.feed };
@@ -723,11 +723,6 @@ impl<'a> Run<'a> {
                         format!("line {line}: feed move without a feed rate (F); the controller stops with an alarm")
                     });
                 }
-                if let Some(max) = self.max_feed {
-                    if feed > max + 1e-9 {
-                        self.finding(json!({"line": line, "kind": "feed_over_limit", "feed_mm_min": feed, "limit_mm_min": max}));
-                    }
-                }
                 // The Mitsubishi Type 1 profile feeds the combined linear and rotary vector
                 // outside TCP; the others feed the tip path, or the rotation alone.
                 let travel = if !self.tcp && self.tcp_profile == "mitsubishi_m800v_type1" {
@@ -737,9 +732,15 @@ impl<'a> Run<'a> {
                 } else {
                     turn
                 };
-                Ok((feed, 60. * travel / feed))
+                (feed, 60. * travel / feed)
+            }
+        };
+        if let Some(max) = self.max_feed {
+            if feed > max + 1e-9 {
+                self.finding(json!({"line": line, "kind": "feed_over_limit", "feed_mm_min": feed, "limit_mm_min": max}));
             }
         }
+        Ok((feed, seconds))
     }
 
     /// A straight move to the programmed point `p`, sampled along the machine path in TCP.

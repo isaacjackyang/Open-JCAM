@@ -240,6 +240,31 @@ fn problems_are_named_by_line() {
 }
 
 #[test]
+fn inverse_time_and_normal_feed_use_the_same_linear_limit() {
+    let mut part = blank_part();
+    part["machine"]["max_cutting_feed_mm_min"] = json!(1000);
+    let data = Temp::new();
+    let mut mcp = Mcp::start(data.path());
+    for (motion, exceeded) in [
+        ("G93 G1 X10. F500.", true), ("G94 G1 X10. F5000.", true),
+        ("G93 G1 X10. F100.", false), ("G93 G1 X1. F500.", false),
+    ] {
+        let nc = format!("T1 M6\nS1200 M3\nG0 G43 H1 X0. Y0. Z5.\n{motion}\nM30\n");
+        let result = replay(&part, &nc);
+        let findings = &result["gcode"]["findings"];
+        assert_eq!(findings.as_array().unwrap().len(), usize::from(exceeded), "{motion}: {findings}");
+        if exceeded {
+            assert_eq!(findings[0]["kind"], "feed_over_limit");
+            assert_eq!(findings[0]["line"], 4);
+            assert_eq!(num(&findings[0]["feed_mm_min"]), 5000.);
+            assert_eq!(num(&findings[0]["limit_mm_min"]), 1000.);
+        }
+        let reply = mcp.ok("replay_gcode", json!({"project": part, "nc": nc}));
+        assert_eq!(&reply["gcode"]["findings"], findings);
+    }
+}
+
+#[test]
 fn machine_limits_and_collisions_are_listed_not_fatal() {
     let mut part = blank_part();
     part["machine"]["max_cutting_feed_mm_min"] = json!(1000);

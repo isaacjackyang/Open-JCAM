@@ -80,7 +80,7 @@ function applyHyperMill(data, cad, matching) {
     } else { manual++; draft.manual = true; }
     for (const k of ["spindle_rpm", "feed_mm_min", "entry_feed_mm_min"]) if (hyperMillValue(k, job[k])) draft.job[k] = job[k];
     const tool = part.tools.find(t => t.id === job.tool_id);
-    draft.tool = tool && toolFitsMethod(tool.role,draft.job.method) ? tool.id : treeTools(part, draft.job.method)[0]?.id ?? "";
+    draft.tool = tool && cutterFitsMethod(tool,draft.job.method) ? tool.id : treeTools(part, draft.job.method)[0]?.id ?? "";
     const missing=missingCorner.find(t=>t.slot===job.tool_slot);
     if (missing || (tool?.role==="bull" && draft.tool!==tool.id)){
       draft.tool="";

@@ -28,6 +28,7 @@ pub mod methods;
 pub mod migrate;
 pub mod orient;
 mod parts;
+mod inspection;
 mod readback;
 mod rest_corner;
 mod scallop_mesh;
@@ -198,7 +199,7 @@ impl Job {
             .setup
             .tools
             .iter()
-            .find(|t| t.id == self.tool_id && t.kind == "endmill" && t.remaining_min > 0.0)
+            .find(|t| t.id == self.tool_id && matches!(t.kind.as_str(), "endmill" | "end_mill") && t.remaining_min > 0.0)
             .ok_or("select an available flat end mill")?;
         let radius = t.diameter_mm / 2.0;
         let [w, h, thick] = self.stock_mm;
@@ -385,6 +386,9 @@ impl LinearOutput<'_> {
     }
 }
 pub fn run(command: &str, input: &Value) -> Result<Value> {
+    if command == "inspect-summary" {
+        return inspection::inspect(input);
+    }
     if command == "import-stl" {
         return stl::import(input);
     }

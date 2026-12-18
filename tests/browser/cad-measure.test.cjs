@@ -97,15 +97,22 @@ h.run(async ({ cleanup }) => {
   // A new edit after undo clears the redo stack.
   await expect(redo).toBeEnabled();
   await expect(btn('rough')).toBeVisible();
+  // A rejected deletion must leave both the stock source and redo history intact.
+  await btn('移除選取工序').click();
+  await expect(page.locator('#status')).toContainText('rough 的剩料仍供 rest');
+  await expect(btn('rough')).toBeVisible();
+  await expect(redo).toBeEnabled();
+  await btn('holes').click();
   page.once('dialog', dialog => dialog.accept());
   await btn('移除選取工序').click();
-  await expect(btn('rough')).toHaveCount(0);
+  await expect(btn('holes')).toHaveCount(0);
   await expect(redo).toBeDisabled();
   // Inside a text field Ctrl+Z stays with the browser.
   await page.getByLabel('零件名稱').press('Control+z');
-  await expect(btn('rough')).toHaveCount(0);
+  await expect(btn('holes')).toHaveCount(0);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+z');
+  await expect(btn('holes')).toBeVisible();
   await expect(btn('rough')).toBeVisible();
   // A rename that does not re-render is still its own history step.
   const name = page.getByLabel('零件名稱');

@@ -1,11 +1,14 @@
 use crate::{feature_nc, methods, validate, Result};
 use serde_json::{json, Value};
 pub const SCHEMA: &str = include_str!("../../schemas/part.schema.json");
+#[path = "cutters.rs"]
+mod cutters;
 fn call<const N: usize>(name: &str, args: [Value; N]) -> Result<Value> {
     methods::workflow_owned(name, args.into())
 }
 fn validate_inputs(part: &Value) -> Result<()> {
     validate(&serde_json::from_str(SCHEMA).unwrap(), part, "$")?;
+    cutters::check(part)?;
     for op in part["operations"].as_array().unwrap() {
         let job = &op["job"];
         let schema = methods::schema(job["method"].as_str().ok_or("invalid method")?)?;

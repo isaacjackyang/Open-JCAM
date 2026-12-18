@@ -1,0 +1,147 @@
+{
+  "name": "Windows 11 x64 / Threadripper 1950X / OCCT 7.8.1",
+  "system": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26100",
+    "cpu": "AMD Ryzen Threadripper 1950X 16-Core Processor",
+    "logical_cpus": 32,
+    "available_cpus": 32,
+    "memory_gb": 128,
+    "node_major": 24,
+    "occt": "7.8.1"
+  },
+  "playback": {
+    "browser": "151.0.7922.34",
+    "renderer": "SwiftShader",
+    "speed": 64,
+    "samples": 12099,
+    "width": 1400,
+    "height": 1000,
+    "window_ms": 4000
+  },
+  "baselines": [
+    {
+      "source": "windows-bench.json",
+      "playback_source": "playback-12099-samples.json",
+      "started": "2026-12-17T09:32:34.385Z",
+      "sha256": [
+        "679eb75d4d0d990e3b8b11f24980120fbbc10874db1d0498dc2da580e03fc244",
+        "147c14305b64386daeb0340f023ba4373842263dd82eab87e0c5d197ddcebd88"
+      ],
+      "cold": {
+        "import": {
+          "seconds": 2.0497006,
+          "peak_mb": 80.1328125
+        },
+        "plan": {
+          "seconds": 17.689317199999998,
+          "peak_mb": 893.23828125
+        },
+        "verify": {
+          "seconds": 37.4391694,
+          "peak_mb": 1165.625
+        },
+        "post": {
+          "seconds": 39.896206,
+          "peak_mb": 1334.8984375
+        },
+        "replay": {
+          "seconds": 47.0138324,
+          "peak_mb": 1568.25390625
+        }
+      },
+      "warm": {
+        "import": {
+          "seconds": 1.5038581,
+          "peak_mb": 79.81640625
+        },
+        "plan": {
+          "seconds": 11.763464899999999,
+          "peak_mb": 891.3203125
+        },
+        "verify": {
+          "seconds": 22.906072599999998,
+          "peak_mb": 1166.0234375
+        },
+        "post": {
+          "seconds": 29.093812099999997,
+          "peak_mb": 1338.26171875
+        },
+        "replay": {
+          "seconds": 58.2595701,
+          "peak_mb": 1559.79296875
+        }
+      },
+      "first_playback": {
+        "fps": 20.123669093703104,
+        "p95_frame_ms": 133.40000000000146
+      },
+      "repeat_playback": {
+        "fps": 22.549206955857063,
+        "p95_frame_ms": 133.29999999999927
+      }
+    },
+    {
+      "source": "windows-calibration-2.json",
+      "playback_source": "playback-calibration-2.json",
+      "started": "2026-12-17T12:23:08.744Z",
+      "sha256": [
+        "9f38cbf46ab55bb641792638574cea1a55199e904b5e72f63dbf95ed6632fb81",
+        "c177b77b1351a4222de293ab45dd0f702aba339bb5b06ad7b992d6ebfad6d4a5"
+      ],
+      "cold": {
+        "import": {
+          "seconds": 2.2302337,
+          "peak_mb": 83.703125
+        },
+        "plan": {
+          "seconds": 7.0947882,
+          "peak_mb": 880.5390625
+        },
+        "verify": {
+          "seconds": 12.3820658,
+          "peak_mb": 1158.31640625
+        },
+        "post": {
+          "seconds": 18.8580602,
+          "peak_mb": 1330.22265625
+        },
+        "replay": {
+          "seconds": 36.365259699999996,
+          "peak_mb": 1557.7421875
+        }
+      },
+      "warm": {
+        "import": {
+          "seconds": 1.2044390999999999,
+          "peak_mb": 68.4375
+        },
+        "plan": {
+          "seconds": 8.5320196,
+          "peak_mb": 884.4375
+        },
+        "verify": {
+          "seconds": 12.603229899999999,
+          "peak_mb": 1162.7578125
+        },
+        "post": {
+          "seconds": 22.9882474,
+          "peak_mb": 1326.7890625
+        },
+        "replay": {
+          "seconds": 38.8450507,
+          "peak_mb": 1556.125
+        }
+      },
+      "first_playback": {
+        "fps": 18.491263821276263,
+        "p95_frame_ms": 116.70000000000073
+      },
+      "repeat_playback": {
+        "fps": 17.14372482525646,
+        "p95_frame_ms": 100
+      }
+    }
+  ]
+}

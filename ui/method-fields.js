@@ -2,6 +2,12 @@
 // outside the serializable project, and validate only currently editable fields.
 const methodRawInputs = new WeakMap();
 const methodRates = ["feed_mm_min", "entry_feed_mm_min", "spindle_rpm"];
+// Beyond region-capable milling, certain fixed-axis methods also emit
+// ordinary XYZ cutting strokes. Do not include synchronized or rotary moves.
+function supportsCornerSlowdown(key,op) {
+  return !op?.indexed_ac_options?.length &&
+    (!!CAM_METHODS.methods[key]?.machining_region || CAM_EXTRA_CORNER_METHODS.includes(key));
+}
 const methodCutKeys = new Set([...methodRates, "step", "down", "surface_step", "peck"]);
 function rawInputsFor(owner) {
   if (!methodRawInputs.has(owner)) methodRawInputs.set(owner, new Map());

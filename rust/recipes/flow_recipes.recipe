@@ -481,6 +481,10 @@ def choose_index(ctx, part, op, setup, job, options):
     )
 
 
+def radial_assembly(tool):
+    return tool["role"] == "turn" or tool["role"] == "live_radial"
+
+
 def holder_body(ctx, start, end, radius, radial, rings):
     body = {"id": "holder", "frame": "spindle",
             "min_mm": [start,-radius,-radius] if radial else [-radius,-radius,start],
@@ -959,6 +963,13 @@ def prepare_part(ctx, part):
             if not voxel_rest:
                 sim = ctx.child_stock(final,plan)
                 stock = sim["stock_grid"]
+        # Schedule feed only after clipping, fixture routing and stock sampling.
+        # Splitting a sloped stroke must not change the target for a rest operation.
+        slowdown = ctx.getv(op, "corner_slowdown", None)
+        if slowdown != None:
+            require(ctx.can_slow_corners(method) and coordinates == "XYZ" and len(options) == 0, "corner slowdown requires a supported fixed-axis milling operation")
+            nominal = min(final["feed_mm_min"], cutting_feed_limit(ctx, machine))
+            plan = ctx.corner_slowdown(plan, slowdown, nominal, 1000000 - total)
         total = total + len(plan["moves"])
         require(total <= 1000000, "part toolpath budget exceeded")
         report = {
@@ -1478,6 +1489,70 @@ def check_twin(ctx, part, reports, trace):
     return check_twin_from(ctx,part,reports,trace,part["machine"]["park"])
 
 
+def front_station(ctx, bodies, pivot):
+    # Like the spindle head audit, use the tool's local frame. Only fixed
+    # obstacles stay in machine coordinates when switching stations.
+    result = []
+    for i in ctx.steps(len(bodies)):
+        b = bodies[i]
+        if b["frame"] == "fixed":
+            lo = b["min_mm"]
+            hi = b["max_mm"]
+            vertices = ctx.getv(b, "convex_vertices_mm", [])
+            points = []
+            for j in ctx.steps(len(vertices)):
+                p = vertices[j]
+                points.append([2*pivot[0]-p[0], 2*pivot[1]-p[1], p[2]])
+            b = ctx.overlay(b, {"min_mm":[2*pivot[0]-hi[0], 2*pivot[1]-hi[1], lo[2]],
+                                "max_mm":[2*pivot[0]-lo[0], 2*pivot[1]-lo[1], hi[2]],
+                                "convex_vertices_mm":points})
+        result.append(b)
+    return result
+
+
+def swept_chuck_check(ctx, body, chuck, a, b, pivot, pad, near, depth):
+    # A spinning chuck sweeps an annulus even at constant commanded C.
+    # Bound the moving component over the interval, preserving the bore.
+    m = [(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,(a[3]+b[3])/2,(a[4]+b[4])/2]
+    box = rotated_box(ctx,body,m,pivot)
+    band = chuck["spin_radius"]
+    margin = swept_pad(body,a,b,pivot) + pad + 0.000001
+    lo = []
+    hi = []
+    for k in ctx.steps(3):
+        motion = abs((a[k]-b[k])*body["axis_factors"][k])/2 + margin
+        lo.append(box[0][k]-motion)
+        hi.append(box[1][k]+motion)
+    gap = max(chuck["min_mm"][2]-hi[2],lo[2]-chuck["max_mm"][2])
+    if gap > near:
+        return [0,gap]
+    span = chuck_band(lo,hi,pivot)
+    gap = max(gap,band[0]-span[1],span[0]-band[1])
+    if gap > 0:
+        return [0 if gap > near else 1,gap]
+    mid = chuck_band(box[0],box[1],pivot)
+    if box[0][2] <= chuck["max_mm"][2] and box[1][2] >= chuck["min_mm"][2] and mid[0] <= band[1] and mid[1] >= band[0]:
+        return [3,0]
+    if depth >= 10:
+        return [2,0]
+    first = swept_chuck_check(ctx,body,chuck,a,m,pivot,pad,near,depth+1)
+    if first[0] == 3:
+        return first
+    second = swept_chuck_check(ctx,body,chuck,m,b,pivot,pad,near,depth+1)
+    return [max(first[0],second[0]),min(first[1],second[1])]
+
+
+def machine_pair_check(ctx, u, v, a, b, pivot, pad, near, spinning):
+    # Two chuck-mounted components rotate rigidly together.
+    if spinning and (u["frame"] == "chuck_c") != (v["frame"] == "chuck_c"):
+        if u["frame"] == "chuck_c":
+            return swept_chuck_check(ctx,v,u,a,b,pivot,pad,max(0,near),0)
+        return swept_chuck_check(ctx,u,v,a,b,pivot,pad,max(0,near),0)
+    if near >= 0:
+        return swept_check(ctx,u,v,a,b,pivot,0,pad,near)
+    return [3 if swept_collision(ctx,u,v,a,b,pivot,0,pad) else 0,0]
+
+
 def check_twin_from(ctx, part, reports, trace, initial):
     machine = part["machine"]
     bodies = machine["bodies"]
@@ -1487,6 +1562,8 @@ def check_twin_from(ctx, part, reports, trace, initial):
         "C-frame layout requires a mill",
     )
     resolved = []
+    lathe = turning_model(machine["model"])
+    pivot = machine["pivot_mm"]
     pairs = machine["collision_pairs"]
     require(ctx.unique(bodies, "id"), "duplicate machine component")
     for j in ctx.steps(len(bodies)):
@@ -1497,6 +1574,8 @@ def check_twin_from(ctx, part, reports, trace, initial):
         )
         for k in ctx.steps(3):
             require(body["min_mm"][k] < body["max_mm"][k], "invalid component bounds")
+        if lathe and body["frame"] == "chuck_c":
+            body = ctx.overlay(body, {"spin_radius":chuck_spin_band(ctx,body,pivot)})
         resolved.append(
             ctx.overlay(body, {"axis_factors": linear_frame(body["frame"], layout)})
         )
@@ -1517,6 +1596,7 @@ def check_twin_from(ctx, part, reports, trace, initial):
         gaps.append(1e20)
     close = []
     issues = []
+    spinning = False
     last = initial
     i = 0
     while i < len(trace):
@@ -1537,6 +1617,10 @@ def check_twin_from(ctx, part, reports, trace, initial):
                 require(inside, "machine travel exceeded")
         if rec["kind"] == "begin":
             t = ctx.lookup(part["tools"], rec["tool"])
+            if lathe:
+                front_station_active = ctx.getv(rec,"front",ctx.getv(t,"mount_side","rear") == "front")
+                bodies = front_station(ctx,resolved,pivot) if front_station_active else resolved
+                spinning = t["role"] == "turn" or ctx.getv(ctx.lookup(reports,rec["op"]),"rotating_envelope",False)
             stick = t["stickout_mm"]
             flute = t["flute_mm"]
             length = t["holder_length_mm"]
@@ -1544,8 +1628,11 @@ def check_twin_from(ctx, part, reports, trace, initial):
             if t["role"] == "t_slot":
                 r = t["neck_diameter_mm"] / 2
                 flute = t["head_thickness_mm"]
+            r = ctx.getv(t, "shank_diameter_mm", 2*r)/2
+            if ctx.getv(t,"cutter_type","") == "lollipop":
+                r = max(r,t["special"]["neck_mm"]/2) if ctx.getv(t,"shank_diameter_mm",0) > 0 else t["special"]["neck_mm"]/2
             h = t["holder_diameter_mm"] / 2
-            radial = t["role"] == "live_radial"
+            radial = radial_assembly(t)
             step = ctx.getv(t, "holder_front_step", {})
             shoulder = stick + ctx.getv(step, "length_mm", length)
             front = ctx.getv(step, "diameter_mm", 2*h)/2
@@ -1588,31 +1675,20 @@ def check_twin_from(ctx, part, reports, trace, initial):
                 else ctx.lookup(bodies, pair[1])
             )
             margin = max(arc_pad,tcp_pad)
+            verdict = machine_pair_check(ctx,u,v,last,q,pivot,margin,near,spinning)
+            if verdict[0] < 3 and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
+                back = machine_pair_check(ctx,rear if pair[0] == "holder" else u,rear if pair[1] == "holder" else v,last,q,pivot,margin,near,spinning)
+                verdict = [max(verdict[0], back[0]), min(verdict[1], back[1])]
             if near >= 0:
-                verdict = swept_check(ctx, u, v, last, q, machine["pivot_mm"], 0, margin, near)
-                if verdict[0] < 3 and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
-                    back = swept_check(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin, near)
-                    verdict = [max(verdict[0], back[0]), min(verdict[1], back[1])]
                 gaps = with_item(ctx, gaps, j, min(gaps[j], verdict[1]))
                 if verdict[0] >= 2:
                     issues.append({"op": rec["op"], "source": rec["source"], "sample": i, "pair": pair, "state": "collision" if verdict[0] == 3 else "undecided"})
                     require(len(issues) <= 1000, "too many overlapping enclosures")
                 elif verdict[0] == 1 and len(close) < 1000:
                     close.append({"op": rec["op"], "source": rec["source"], "sample": i, "pair": pair, "gap_mm": verdict[1]})
-            else:
-                hit = swept_collision(ctx, u, v, last, q, machine["pivot_mm"], 0, margin)
-                if not hit and rear != None and (pair[0] == "holder" or pair[1] == "holder"):
-                    hit = swept_collision(ctx, rear if pair[0] == "holder" else u, rear if pair[1] == "holder" else v, last, q, machine["pivot_mm"], 0, margin)
-                if hit:
-                    issues.append(
-                        {
-                            "op": rec["op"],
-                            "source": rec["source"],
-                            "sample": i,
-                            "pair": pair,
-                        }
-                    )
-                    require(len(issues) <= 1000, "too many overlapping enclosures")
+            elif verdict[0] >= 2:
+                issues.append({"op": rec["op"], "source": rec["source"], "sample": i, "pair": pair})
+                require(len(issues) <= 1000, "too many overlapping enclosures")
         if rec["kind"] == "begin" and rear == None:
             run = ctx.clear_linear_run(trace, i, machine, bodies, holder, shank, gaps)
             if run != None:
@@ -1861,6 +1937,8 @@ def part_blocks(ctx, part, reports, trace):
                 job["post"] == dialect, "all operations must use the same controller"
             )
             op = ctx.lookup(part["operations"], rec["op"])
+            linux_corner = dialect == "linuxcnc" and ctx.getv(op, "corner_slowdown", None) != None
+            split_edge = False
             setup = ctx.lookup(part["setups"], op["setup"])
             tool = ctx.lookup(part["tools"], rep["tool"])
             length_offset = ctx.getv(tool,"offset",tool["slot"])
@@ -2037,6 +2115,14 @@ def part_blocks(ctx, part, reports, trace):
             feed = min(override if override>0 else feed, cut_limit if cutting else machine["linear_rate"])
             travel = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
             rotated = mode == "tool_pose" or mode == "XYZAC" or mode == "XYZA" or live
+            # G61.1 would force a stop at every inserted feed change. Use
+            # exact path (no blending tolerance) only within the original edge.
+            split_point = False
+            if linux_corner and kind == "cut":
+                split_point = ctx.getv(rep["plan"]["moves"][rec["source"]], "corner_split", False)
+                if split_point and not split_edge:
+                    rows.append([["G", 61]])
+                    split_edge = True
             if native_arc and kind == "entry":
                 arc_start = q
             if native_arc and kind == "cut":
@@ -2157,6 +2243,9 @@ def part_blocks(ctx, part, reports, trace):
                     seconds = 60 * travel / feed
                     row.append(["F", feed])
                 rows.append(row)
+            if split_edge and not split_point:
+                rows.append([["G", 61.1]])
+                split_edge = False
             if kind == "park":
                 rows.append([["G", feed_mode]])
                 if live:
@@ -2770,6 +2859,13 @@ def qualified_sister(ctx, t, base):
         group != ""
         and ctx.getv(t, "sister_group", "") == group
         and t["role"] == base["role"]
+        and ctx.getv(t,"cutter_type","") == ctx.getv(base,"cutter_type","")
+        and ctx.getv(t,"special",{}) == ctx.getv(base,"special",{})
+        and ctx.getv(t,"shank_diameter_mm",0) == ctx.getv(base,"shank_diameter_mm",0)
+        and ctx.getv(t,"insert_code","") == ctx.getv(base,"insert_code","")
+        and ctx.getv(t,"insert_grade","") == ctx.getv(base,"insert_grade","")
+        and ctx.getv(t,"coating","") == ctx.getv(base,"coating","")
+        and ctx.getv(t,"presets",[]) == ctx.getv(base,"presets",[])
         and t["diameter_mm"] == base["diameter_mm"]
         and ctx.getv(t,"corner_radius_mm",0) == ctx.getv(base,"corner_radius_mm",0)
         and ctx.getv(t,"tip_radius_mm",0) == ctx.getv(base,"tip_radius_mm",0)

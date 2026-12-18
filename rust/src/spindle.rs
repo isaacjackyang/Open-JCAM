@@ -405,6 +405,15 @@ fn fixed_points(mut pts: Vec<P>, m: &Value, tool: &Value) -> Vec<P> {
     }
     pts
 }
+
+fn assembly_axis(tool: &Value) -> usize {
+    if matches!(tool["role"].as_str(), Some("turn" | "live_radial")) {
+        0
+    } else {
+        2
+    }
+}
+
 fn targets(part: &Value, op: &Value, tool: &Value, inferred: &Value) -> Result<Vec<Target>> {
     let m = &part["machine"];
     let setup = id(&part["setups"], &op["setup"])?;
@@ -603,11 +612,7 @@ pub fn audit(part: &Value, reports: &Value, trace: &Value, report: &mut Value) -
                 mounted["mount_side"] = json!(if front { "front" } else { "rear" });
                 tool = &mounted;
             }
-            let axis = if matches!(tool["role"].as_str(), Some("turn" | "live_radial")) {
-                0
-            } else {
-                2
-            };
+            let axis = assembly_axis(tool);
             let (head_key, spec) = moving_head(m, tool);
             let mut base = p(&spec["position_mm"]);
             let stick = n(&tool["stickout_mm"]);
@@ -714,11 +719,7 @@ pub fn audit(part: &Value, reports: &Value, trace: &Value, report: &mut Value) -
 // Both slides translate in a common machine frame. Sweep in their relative
 // frame so crossing assemblies are detected even between sampled positions.
 fn assembly(m: &Value, tool: &Value) -> Result<Vec<(&'static str, Section, f64)>> {
-    let k = if matches!(tool["role"].as_str(), Some("turn" | "live_radial")) {
-        0
-    } else {
-        2
-    };
+    let k = assembly_axis(tool);
     let stick = n(&tool["stickout_mm"]);
     let cylinder = |lo: f64, hi: f64, r: f64| {
         let mut origin = [0.; 3];

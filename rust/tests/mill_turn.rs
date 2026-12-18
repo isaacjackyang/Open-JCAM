@@ -3,6 +3,149 @@ use common::*;
 use serde_json::json;
 
 #[test]
+fn turning_holder_and_shank_extend_from_the_tip_along_x() {
+    let mut part = fixture("xyzc-dual-turn-mill.part.json");
+    part.as_object_mut().unwrap().remove("dual_channels");
+    part["operations"].as_array_mut().unwrap().truncate(1);
+    let machine = &mut part["machine"];
+    machine["collision_pairs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(["holder", "stop"]));
+    machine["bodies"].as_array_mut().unwrap().push(json!({
+        "id":"stop","frame":"fixed","min_mm":[12,-1,9],"max_mm":[14,1,11]
+    }));
+    let clear = ok("inspect-part", &part);
+    assert_eq!(clear["simulation"]["issues"], json!([]));
+    let nc = ok("post", &part)["nc"].take();
+    ok("verify", &json!({"project":part,"nc":nc}));
+
+    // At X12 the shank spans X20..30 and the holder X30..55.
+    for (component, x) in [("holder", 34), ("shank", 22)] {
+        let machine = &mut part["machine"];
+        let stop = machine["bodies"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        stop["min_mm"] = json!([x, -1, -16]);
+        stop["max_mm"] = json!([x + 2, 1, -14]);
+        let pair = json!([component, "stop"]);
+        *machine["collision_pairs"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap() = pair.clone();
+        let result = ok("inspect-part", &part);
+        let trace = &result["plan"]["trace"];
+        assert!(result["simulation"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| {
+                let row = &trace[hit["sample"].as_u64().unwrap() as usize];
+                hit["pair"] == pair && row["kind"] == "cut" && row["q"][0] == 12.
+            }));
+        assert!(fails("post", &part).contains("stop"));
+        assert!(fails("verify", &json!({"project":part,"nc":nc})).contains("stop"));
+    }
+}
+
+#[test]
+fn front_station_reverses_fixed_obstacles_and_keeps_both_holder_steps() {
+    let mut part = fixture("xyzc-dual-turn-mill.part.json");
+    part.as_object_mut().unwrap().remove("dual_channels");
+    part["operations"].as_array_mut().unwrap().truncate(1);
+    part["tools"][0]["mount_side"] = json!("front");
+    part["tools"][0]["holder_front_step"] = json!({"diameter_mm":8,"length_mm":5});
+    part["tools"][0]["holder_chamfer_mm"] = json!(1);
+    let machine = &mut part["machine"];
+    machine["near_mm"] = json!(0.5);
+    machine["collision_pairs"].as_array_mut().unwrap().push(json!(["stop","holder"]));
+    machine["bodies"].as_array_mut().unwrap().push(json!({
+        "id":"stop","frame":"fixed","min_mm":[-31,-7,-16],"max_mm":[-30,-6,-14]
+    }));
+    // The narrow nose clears the stop. The wider rear section does not.
+    ok("post", &part);
+    let stop = part["machine"]["bodies"].as_array_mut().unwrap().last_mut().unwrap();
+    stop["min_mm"] = json!([-42,-7,-16]);
+    stop["max_mm"] = json!([-41,-6,-14]);
+    let sim = ok("simulate", &part);
+    assert!(sim["issues"].as_array().unwrap().iter().any(|h|
+        h["pair"] == json!(["stop","holder"]) && h["state"] == "collision"));
+    assert!(fails("post", &part).contains("stop"));
+    part["tools"][0]["mount_side"] = json!("rear");
+    ok("post", &part);
+}
+
+#[test]
+fn turning_chuck_sweeps_the_second_live_head_at_any_start_angle() {
+    let mut part = fixture("xyzc-dual-turn-mill.part.json");
+    part["machine"]["live_axial_head"] = json!({
+        "reference":"tip","position_mm":[35,0,0],
+        "sections":[{"shape":"round","length_mm":8,"size_mm":[4,4]}]
+    });
+    part["machine"]["bodies"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"stop","frame":"chuck_c","min_mm":[-1,134,-2],"max_mm":[1,136,0]
+        }));
+    let post = ok("post", &part);
+    assert_eq!(post["extension"], "dual.jsonl");
+    ok("verify", &json!({"project":part,"nc":post["nc"]}));
+    let mut samples = Vec::new();
+    for (x, y) in [(35, 0), (0, 35)] {
+        let stop = part["machine"]["bodies"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        stop["min_mm"] = json!([x - 1, y - 1, -2]);
+        stop["max_mm"] = json!([x + 1, y + 1, 0]);
+        let result = ok("inspect-part", &part);
+        let hits: Vec<_> = result["simulation"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|h| h["channel"] == 2 && h["pair"] == json!(["live_axial_head", "stop"]))
+            .map(|h| h["sample"].clone())
+            .collect();
+        assert!(!hits.is_empty());
+        samples.push(hits);
+        assert!(fails("post", &part).contains("stop"));
+        assert!(fails("verify", &json!({"project":part,"nc":post["nc"]})).contains("stop"));
+        assert!(fails("replay-nc", &part).contains("stop"));
+    }
+    assert_eq!(samples[0], samples[1]);
+
+    // The same live operation alone uses indexed C and clears the stop at 90°.
+    part.as_object_mut().unwrap().remove("dual_channels");
+    part["operations"].as_array_mut().unwrap().remove(0);
+    ok("post", &part);
+}
+
+#[test]
+fn paired_holder_checks_follow_the_same_spin_as_the_live_head() {
+    let mut part = fixture("xyzc-dual-turn-mill.part.json");
+    let m = &mut part["machine"];
+    m["near_mm"] = json!(0.5);
+    m["collision_pairs"].as_array_mut().unwrap().push(json!(["stop","holder"]));
+    m["bodies"].as_array_mut().unwrap().push(json!({
+        "id":"stop","frame":"chuck_c","min_mm":[-1,13,18],"max_mm":[1,15,20]
+    }));
+    let sim = ok("simulate", &part);
+    assert!(sim["issues"].as_array().unwrap().iter().any(|h|
+        h["channel"] == 2 && h["pair"] == json!(["stop","holder"])));
+    assert!(fails("post", &part).contains("stop"));
+    // The annulus has a bore. A sufficiently distant stop must clear.
+    let stop = part["machine"]["bodies"].as_array_mut().unwrap().last_mut().unwrap();
+    stop["min_mm"] = json!([-1,25,18]);
+    stop["max_mm"] = json!([1,27,20]);
+    ok("post", &part);
+}
+
+#[test]
 fn left_hand_turns_towards_the_face_from_the_operator_station() {
     let mut part = fixture("xz-sleeve.part.json");
     part["tools"][0]["mount_side"] = json!("front");

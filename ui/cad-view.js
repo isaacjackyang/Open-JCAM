@@ -3,6 +3,7 @@
 const toolpathKinds = [
   ["rapid", "快速移動 G0", "#e0ae5c", [5, 4], 1],
   ["cut", "切削", "#37e0a8", [], 1.6],
+  ["corner", "轉角減速", "#ff8a47", [], 2.6],
   ["retract", "退刀", "#ffd54f", [], 1.4],
   ["lead_in", "水平切入", "#4fc3f7", [], 2],
   ["ramp", "斜坡／螺旋下刀", "#c77dff", [], 2],
@@ -20,6 +21,7 @@ function toolpathCategories(moves) {
     if (!i) return null;
     if (m.kind === "rapid" || m.kind === "approach") return "rapid";
     if (m.kind === "retract") return "retract";
+    if (m.kind === "cut" && m.segment_role === "corner") return "corner";
     if (m.kind !== "entry") return "cut";
     const a = moves[i - 1].xyz, b = m.xyz, dz = b[2] - a[2], dxy = Math.hypot(b[0] - a[0], b[1] - a[1]);
     return dz < -1e-6 ? (dxy < 1e-4 ? "plunge" : "ramp") : "lead_in";

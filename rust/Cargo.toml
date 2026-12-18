@@ -8,7 +8,9 @@ license = "Apache-2.0"
 
 [lib]
 name = "axiscam"
-crate-type = ["rlib", "cdylib"]
+# The WASM build requests cdylib explicitly. Native builds only need the rlib,
+# leaving axiscam.pdb to the compatibility CLI on Windows.
+crate-type = ["rlib"]
 
 [dependencies]
 serde = {version = "1", features = ["derive"]}

@@ -88,21 +88,57 @@ function modelBounds(cad) {
         }
   return { lo, hi };
 }
-function availableTool(part, job) {
+// Compare like-for-like geometry before stock removal. The cap test mirrors
+// access.rs, but the final verdict always comes from the actual path inspection.
+function autoToolReach(tool, depth) {
+  if (tool.flute_mm < depth) return 0;
+  return tool.flute_mm > depth + tool.diameter_mm/2 &&
+    tool.stickout_mm > depth + tool.holder_diameter_mm/2 ? 2 : 1;
+}
+function rankedCutters(part, methods, depth, accept=()=>true) {
+  const cap=toolCapacity(part);
+  return part.tools.filter(t=>t.slot+(t.occupied_slots??1)-1<=cap && t.remaining_min!==0 &&
+    t.flute_mm<=t.stickout_mm && accept(t) && methods.every(key=>cutterFitsMethod(t,key)))
+    .map(tool=>({
+      tool,
+      reach:autoToolReach(tool,typeof depth==="function" ? depth(tool) : depth),
+      material:!!toolPresetFor(tool,part.material_id),
+    }))
+    .sort((a,b)=>b.reach-a.reach || b.tool.diameter_mm-a.tool.diameter_mm ||
+      b.material-a.material || !!b.tool.cutter_type-!!a.tool.cutter_type ||
+      (b.tool.remaining_min??0)-(a.tool.remaining_min??0) ||
+      b.tool.flute_mm-a.tool.flute_mm || b.tool.stickout_mm-a.tool.stickout_mm ||
+      a.tool.slot-b.tool.slot)
+    .map(r=>r.tool);
+}
+function autoCutterDetails(tool,op,report,usedPreset) {
+  const details=["T"+tool.slot+" "+cutterName(tool)+" Ø"+tool.diameter_mm];
+  if (report?.requested_tool && report.requested_tool!==report.tool)
+    details.push(uiText("替代 {id}",{id:report.requested_tool}));
+  if (usedPreset)details.push(uiText("已套用材料配方"));
+  if (report?.remaining_after_min!=null)
+    details.push(uiText("加工後剩餘 {n} min",{n:+report.remaining_after_min.toFixed(3)}));
+  const job=report?.job??op.job;
+  const feed=toolpathFeedKind(job.method)==="entry" ? job.entry_feed_mm_min : job.feed_mm_min;
+  details.push("S"+job.spindle_rpm+" · F"+(+feed.toFixed(3)));
+  return details.join(" · ");
+}
+function availableTool(part, job, depth=job.parameters.depth??0, managed=!!part.tool_library_name) {
   const spec = CAM_METHODS.methods[job.method],
     dia =
       job.parameters.dia ??
       job.parameters.prepared?.diameter ??
       job.parameters.hole_dia ??
       4;
-  const match = part.tools.find(
-    (t) => t.role === spec.tool_role && t.diameter_mm === dia,
-  );
+  const match=rankedCutters(part,[job.method],depth,
+    t=>t.role===spec.tool_role && Math.abs(t.diameter_mm-dia)<1e-6)[0];
   if (match) return match;
-  if(part.tool_library_name)throw Error("「"+part.tool_library_name+"」沒有相符刀具（"+spec.tool_role+"，Ø"+dia+" mm）。請修改工序刀徑，或到加工工序的整件刀庫新增刀具。");
-  const slot =
-    1 +
-    Math.max(0, ...part.tools.map((t) => t.slot + (t.occupied_slots || 1) - 1));
+  if(managed || part.tool_library_name)
+    throw Error(uiText("找不到可用的{role} Ø{dia} mm，請檢查刀型、刀位與剩餘壽命。",
+      {role:uiText(treeToolRoles[spec.tool_role]),dia}));
+  let slot=1;
+  while(slot<=toolCapacity(part) && occupiedTool(part,slot))slot++;
+  if(slot>toolCapacity(part))throw Error(uiText("沒有空刀位可建立虛擬刀具。"));
   const tool = newProjectTool(part,spec.tool_role,dia,slot);
   part.tools.push(tool);
   return tool;
@@ -270,7 +306,7 @@ function nativeSceneBounds(part, setup) {
       [0,1,2].map(k => extreme(...corners.map(point => point[k])) + (side === 0 ? -pad : pad)));
   });
 }
-async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = false) {
+async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = false, signal) {
   if (!canPrepareNativeFace(cad)) throw Error(uiText("請從本機工作台開啟原始 STEP 或 IGES，才能準備原生面刀路。"));
   if (ids.length !== 1) throw Error(uiText("原生五軸精修一次可選取一個面。"));
   const p = job.parameters;
@@ -285,12 +321,12 @@ async function prepareNativeFace(cad, setup, ids, job, tool, part, restAxial = f
     holder_length_mm:tool.holder_length_mm};
   if (request.axis_search && part.machine.model === "xyzac") request.machine_travel = nativeMachineTravel(part.machine, setup);
   if (Array.isArray(p.native_source.fixture_bounds_mm)) request.fixture_bounds_mm = nativeSceneBounds(part,setup);
-  const response = await streamFetch("/prepare-native-face", {method:"POST", headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)}, "準備原生面刀路");
+  const response = await streamFetch("/prepare-native-face", {method:"POST", signal, headers:{"X-AxisCAM-Key":token, "Content-Type":"application/json"}, body:JSON.stringify(request)}, "準備原生面刀路");
   const result = await response.json();
   if (!response.ok) throw Error(nativeFaceError(result.error));
   job.parameters = result.job.parameters;
 }
-async function refreshNativeMachineTravel(part, fixturesOnly = false) {
+async function refreshNativeMachineTravel(part, fixturesOnly = false, signal) {
   if (part.machine.model !== "xyzac") return;
   for (const op of part.operations) {
     if (op.job.method !== "native_ball_uv" || !op.job.parameters.native_source.axis_search) continue;
@@ -300,7 +336,7 @@ async function refreshNativeMachineTravel(part, fixturesOnly = false) {
     const changedTravel = !previous || Object.entries(current).some(([k,v]) => JSON.stringify(v) !== JSON.stringify(previous[k]));
     const changedFixtures = Array.isArray(fixtures) && JSON.stringify(fixtures) !== JSON.stringify(nativeSceneBounds(part,setup));
     if ((!fixturesOnly && changedTravel) || changedFixtures) {
-      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part, op.voxel_rest === true);
+      await prepareNativeFace(part.cad, setup, op.faces ?? [], op.job, tool, part, op.voxel_rest === true, signal);
     }
   }
 }
@@ -368,6 +404,9 @@ function groupedMethodChoices(select, keys, current) {
   }
   select.value = keys.includes(current) ? current : keys[0];
 }
+// An explicit pane choice survives redraws of the same selection, without carrying
+// another workpiece's inspector into a freshly opened model.
+const cadDrawerState = new WeakMap();
 function cadWorkspace(host) {
   // Viewport commands sit on top of the viewport column; the page itself does not scroll.
   const toolbarMain=el("div",undefined,"row cad-actions");
@@ -384,7 +423,43 @@ function cadWorkspace(host) {
   const matchingModel = !cadModel || sameCadModel(cadModel, partDraft.cad);
   const treePanel=el("aside",undefined,"cam-tree");
   layout.classList.add("with-tree");layout.prepend(treePanel);
+  if(!cadTwinMode){
+    const tabs=el("nav",undefined,"cad-drawers");
+    tabs.setAttribute("aria-label","工作區");
+    const part=partDraft, selection=treeSelection, remembered=cadDrawerState.get(part);
+    const panes=[["view","模型視圖",stage],["tree","特徵樹",treePanel],["settings","加工參數",inspector]];
+    function show(key){
+      cadDrawerState.set(part,{key,selection});
+      layout.dataset.drawer=key;
+      for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.drawer===key));
+      if(key==="tree")requestAnimationFrame(()=>{
+        // The drawer is created before its rows. Also wait for translated labels.
+        if(layout.isConnected && layout.dataset.drawer==="tree" && !treePanel.querySelector(".tree-row:focus")){
+          treePanel.querySelector('.tree-row[tabindex="0"]:not([hidden])')?.scrollIntoView({block:"center",container:"nearest"});
+        }
+      });
+    }
+    for(const [key,label,panel] of panes){
+      const button=projectButton(tabs,label,()=>show(key));
+      button.dataset.drawer=key;
+      panel.id="cad-pane-"+key;
+      button.setAttribute("aria-controls",panel.id);
+    }
+    tabs.onkeydown=e=>{
+      if(e.altKey||e.ctrlKey||e.metaKey)return;
+      const buttons=[...tabs.children],i=buttons.indexOf(e.target);
+      if(i<0)return;
+      const next={ArrowLeft:(i+buttons.length-1)%buttons.length,ArrowRight:(i+1)%buttons.length,Home:0,End:buttons.length-1}[e.key];
+      if(!Number.isInteger(next))return;
+      e.preventDefault();
+      buttons[next].focus();
+      show(buttons[next].dataset.drawer);
+    };
+    layout.prepend(tabs);
+    show(remembered?.selection===selection ? remembered.key : selection?"settings":"view");
+  }
   const treeItem=featureTree(treePanel,cadModel,matchingModel);
+  if(!cadTwinMode)methodBrowserButton(toolbarMain,cadModel,matchingModel);
   if(cadModel){
     if(!isLathe(partDraft.machine.model))autoMachiningButton(toolbarMain,cadModel);
     for(const [label,command] of [["移動工件","move"],["旋轉工件","rotate"]]){
@@ -592,7 +667,7 @@ function cadWorkspace(host) {
   function configureTool(previous) {
     const job=toolJob=newMethod(method.value);
     toolPart=target.value==="new" ? {tools:[],machine:preferredMachine()?.machine ?? CAM_PART.machine} : partDraft;
-    const selected=managed ? treeTools(toolPart,method.value)[0]?.id : undefined;
+    const selected=managed ? rankedCutters(toolPart,[method.value],job.parameters.depth??0)[0]?.id : undefined;
     choice=previous ?? initialToolChoice(toolPart,job,selected);
     toolHost.replaceChildren();
     picker=toolSelector(toolHost,toolPart,job,choice,toolErrors,()=>{

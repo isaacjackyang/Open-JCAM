@@ -10,21 +10,91 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 const CAD_BYTES: usize = 32 * 1024 * 1024;
 const STL_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
 const NATIVE_LIMIT: usize = 1024 * 1024 * 1024;
 const HEADER_LIMIT: usize = 64 * 1024;
+const MAX_CONNECTIONS: usize = 24;
+const MAX_RUNNING: usize = 2;
+const MAX_WAITING: usize = 6;
+
+// Reserve room for saving revisions, cancelling work and other lightweight requests.
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+struct ConnectionSlot;
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+// Admit heavy requests in arrival order, before buffering their potentially large bodies.
+// A job stays in the list until its child has been reaped and scratch space released.
+struct Job {
+    id: String,
+    cancelled: AtomicBool,
+    peer: TcpStream,
+}
+static JOBS: Mutex<Vec<Arc<Job>>> = Mutex::new(Vec::new());
+static CHANGED: Condvar = Condvar::new();
+thread_local! {
+    static ACTIVE: std::cell::RefCell<Option<Arc<Job>>> = const { std::cell::RefCell::new(None) };
+}
+
+struct Permit(Arc<Job>);
+impl Drop for Permit {
+    fn drop(&mut self) {
+        ACTIVE.with_borrow_mut(|slot| *slot = None);
+        JOBS.lock().unwrap().retain(|job| !Arc::ptr_eq(job, &self.0));
+        CHANGED.notify_all();
+    }
+}
+
+fn admit(stream: &mut TcpStream, id: &str) -> std::io::Result<Option<Permit>> {
+    let mut jobs = JOBS.lock().unwrap();
+    if jobs.len() >= MAX_RUNNING + MAX_WAITING || (!id.is_empty() && jobs.iter().any(|j| j.id == id)) {
+        drop(jobs);
+        busy(stream)?;
+        return Ok(None);
+    }
+    let job = Arc::new(Job { id: id.into(), cancelled: AtomicBool::new(false), peer: stream.try_clone()? });
+    jobs.push(job.clone());
+    let permit = Permit(job.clone());
+    while !jobs.iter().take(MAX_RUNNING).any(|j| Arc::ptr_eq(j, &job)) && !job.cancelled.load(Ordering::Acquire) {
+        jobs = CHANGED.wait(jobs).unwrap();
+    }
+    drop(jobs);
+    if job.cancelled.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    ACTIVE.with_borrow_mut(|slot| *slot = Some(job));
+    Ok(Some(permit))
+}
+
+fn cancel(id: &str) -> bool {
+    let jobs = JOBS.lock().unwrap();
+    let Some(job) = jobs.iter().find(|j| !id.is_empty() && j.id == id) else { return false };
+    job.cancelled.store(true, Ordering::Release);
+    // Wake an upload blocked reading its body, or a child blocked writing progress.
+    let _ = job.peer.shutdown(std::net::Shutdown::Both);
+    CHANGED.notify_all();
+    true
+}
+
+fn busy(stream: &mut TcpStream) -> std::io::Result<()> {
+    send(stream, 503, "application/json", br#"{"error":"Workbench busy, retry shortly"}"#)
+}
 /// Engine commands the page may hand to the native engine for parts on a cached large mesh,
 /// which the in-page WebAssembly core cannot read.
 const NATIVE_COMMANDS: &[&str] = &[
-    "plan", "post", "simulate", "inspect-part", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
+    "plan", "post", "simulate", "inspect-part", "inspect-summary", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
     "volume", "cutting-data", "orient", "surface", "solve",
 ];
 const POSTS: &[&str] = &[
-    "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision",
+    "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision", "/recovery",
     "/prepare-native-face", "/compare-cad", "/lathe",
 ];
 
@@ -120,7 +190,7 @@ thread_local! {
 fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     let folder = Scratch::new("run")?;
     let result = folder.0.join("result.json");
-    let mut child = Command::new(engine()?)
+    let child = Command::new(engine()?)
         .args(args)
         .arg("--progress")
         .stdin(Stdio::null())
@@ -128,21 +198,65 @@ fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut errors = String::new();
-    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
-        let line = String::from_utf8_lossy(line.map_err(|e| e.to_string())?.as_bytes()).trim().to_owned();
-        if line.starts_with("{\"progress\"") {
-            EMIT.with_borrow(|emit| if let Some(emit) = emit { emit(&line) });
-        } else {
-            errors.push_str(&line);
-            errors.push('\n');
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(last_line(&errors));
-    }
+    finish_child(child, &|line| EMIT.with_borrow(|emit| if let Some(emit) = emit { emit(line) }))?;
     std::fs::read(&result).map_err(|e| e.to_string())
+}
+
+/// A silent child must also stop after cancellation or disconnect. Read stderr on a
+/// bounded channel and always kill and wait on early exit, even after an I/O error.
+fn finish_child(mut child: std::process::Child, emit: &dyn Fn(&str)) -> Result<(), String> {
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+    let stderr = child.stderr.take().unwrap();
+    let (tx, rx) = sync_channel(16);
+    let pump = std::thread::Builder::new().spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            if tx.send(line).is_err() { break; }
+        }
+    });
+    let result = (|| {
+        if let Err(e) = &pump { return Err(e.to_string()); }
+        let job = ACTIVE.with_borrow(Clone::clone);
+        if let Some(job) = &job {
+            // The request body has been read. Each connection serves only one request.
+            job.peer.set_read_timeout(Some(Duration::from_millis(1))).map_err(|e| e.to_string())?;
+        }
+        let mut last = String::new();
+        let mut check = std::time::Instant::now();
+        loop {
+            if let Some(job) = &job {
+                if job.cancelled.load(Ordering::Acquire) { return Err("Cancelled".into()); }
+                if check.elapsed() >= Duration::from_millis(150) {
+                    match job.peer.peek(&mut [0]) {
+                        Ok(0) => return Err("Client disconnected".into()),
+                        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(e.to_string()),
+                        _ => {}
+                    }
+                    check = std::time::Instant::now();
+                }
+            }
+            match rx.recv_timeout(Duration::from_millis(75)) {
+                Ok(line) => {
+                    let line = line.map_err(|e| e.to_string())?;
+                    if line.starts_with("{\"progress\"") { emit(&line); }
+                    else if !line.trim().is_empty() { last = line; }
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                        return if status.success() { Ok(()) } else { Err(last_line(&last)) };
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    })();
+    drop(rx);
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    if let Ok(pump) = pump { let _ = pump.join(); }
+    result
 }
 
 /// The requests a page may ask to stream: progress lines, then the result or the error.
@@ -229,6 +343,7 @@ fn send(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std::io
         404 => "Not Found",
         409 => "Conflict",
         500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "Unprocessable Entity",
     };
     write!(
@@ -257,7 +372,7 @@ fn read_head(reader: &mut BufReader<TcpStream>) -> Result<Request, String> {
     let mut total = 0;
     loop {
         let mut line = String::new();
-        let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+        let n = reader.take((HEADER_LIMIT - total + 1) as u64).read_line(&mut line).map_err(|e| e.to_string())?;
         total += n;
         if n == 0 || total > HEADER_LIMIT {
             return Err("bad request".into());
@@ -404,19 +519,21 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         return receive_stl(reader, size, &name, request.header("X-AxisCAM-Unit").unwrap_or("mm"));
     }
     let limit = match request.path.as_str() {
-        "/exact-stock" | "/project-revision" | "/prepare-native-face" => 2 * CAD_BYTES,
+        "/exact-stock" | "/project-revision" | "/prepare-native-face" | "/recovery" => 2 * CAD_BYTES,
         "/compare-cad" => 8 * ((CAD_BYTES + 2) / 3) + 1024 * 1024,
         _ => CAD_BYTES,
     };
     let data = read_body(reader, size, limit, "STEP file exceeds size limit or is empty")?;
     match request.path.as_str() {
-        "/machine-library" | "/project-revision" => {
+        "/machine-library" | "/project-revision" | "/recovery" => {
             let update = parse(&data)?;
             if !update.is_object() {
                 return Err("Invalid local workbench request".into());
             }
             let value = if request.path == "/machine-library" {
                 machine_library::update(&update)?
+            } else if request.path == "/recovery" {
+                crate::recovery::request(&update)?
             } else {
                 axiscam::project_store::revision(&update)?
             };
@@ -424,7 +541,12 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         }
         "/hypermill" => {
             let name = percent_decode(request.header("X-AxisCAM-Name").unwrap_or("drawing.dwg"));
-            Ok(axiscam::hypermill::import_bytes(&data, &name)?.to_string().into_bytes())
+            let folder = Scratch::new("dwg")?;
+            let file = folder.0.join("drawing.dwg");
+            std::fs::write(&file, data).map_err(|e| e.to_string())?;
+            let mut result = parse(&run(&["import-hypermill".as_ref(), file.as_os_str()])?)?;
+            result["source"] = json!(name);
+            Ok(result.to_string().into_bytes())
         }
         "/exact-stock" => Ok(run_json("exact-stock", &parse(&data)?)?),
         "/compare-cad" => Ok(run_json("compare-cad", &parse(&data)?)?),
@@ -496,26 +618,14 @@ fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
         if !bytes.is_empty() { let _ = std::fs::write(&cache,bytes); }
         process.env("OPEN_JCAM_PREVIEW_BUFFER",&cache);
     }
-    let mut child = process
+    let child = process
         .args([command.as_ref(), source.as_os_str(), "--progress".as_ref()])
         .stdin(Stdio::null())
         .stdout(std::fs::File::create(&result).map_err(|e| e.to_string())?)
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut last = String::new();
-    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
-        let line = String::from_utf8_lossy(line.map_err(|e| e.to_string())?.as_bytes()).trim().to_owned();
-        if line.starts_with("{\"progress\"") {
-            emit(&line);
-        } else if !line.is_empty() {
-            last = line;
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(if last.is_empty() { "native engine failed".into() } else { last });
-    }
+    finish_child(child, emit)?;
     if preview {
         if let Ok(bytes) = std::fs::read(&cache) {
             *LAST_PREVIEW.lock().unwrap() = bytes;
@@ -525,6 +635,8 @@ fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
 }
 
 fn handle(host: &Host, stream: TcpStream) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut stream = stream;
     let Ok(request) = read_head(&mut reader) else {
@@ -554,13 +666,22 @@ fn handle(host: &Host, stream: TcpStream) -> std::io::Result<()> {
             send(&mut stream, 200, "text/html; charset=utf-8", &page)
         }
         "POST" => {
-            if !POSTS.contains(&request.path.as_str())
+            if (!POSTS.contains(&request.path.as_str()) && request.path != "/cancel")
                 || !same_host
                 || request.header("Origin") != Some(format!("http://{origin}").as_str())
                 || !keyed
             {
                 return send_error(&mut stream, 403);
             }
+            let id = request.header("X-AxisCAM-Job").unwrap_or("");
+            if request.path == "/cancel" {
+                return send(&mut stream, 200, "application/json", json!({"cancelled": cancel(id)}).to_string().as_bytes());
+            }
+            stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+            let _permit = if request.path == "/native" || STREAMED.contains(&request.path.as_str()) {
+                let Some(permit) = admit(&mut stream, id)? else { return Ok(()) };
+                Some(permit)
+            } else { None };
             if request.path == "/native" {
                 return native(&mut stream, &request, &mut reader);
             }
@@ -631,6 +752,34 @@ fn check() -> Result<String, String> {
     }
 }
 
+// A custom Windows ephemeral range can include ports browsers reject for HTTP.
+// Honour an explicit CLI port. For automatic selection keep rejected listeners
+// bound until another port is chosen, so the OS cannot hand it straight back.
+fn browser_blocks_port(port: u16) -> bool {
+    matches!(port, 1719 | 1720 | 1723 | 2049 | 3659 | 4045 | 5060 | 5061 | 6000 | 6566 | 6665..=6669 | 6697 | 10080)
+}
+
+fn workbench_listener(requested: u16) -> std::io::Result<TcpListener> {
+    let mut skipped = Vec::new();
+    loop {
+        let listener = TcpListener::bind(("127.0.0.1", requested))?;
+        if requested != 0 || !browser_blocks_port(listener.local_addr()?.port()) {
+            return Ok(listener);
+        }
+        skipped.push(listener);
+    }
+}
+
+#[test]
+fn automatic_ports_avoid_browser_restrictions() {
+    assert!(browser_blocks_port(5060));
+    assert!(browser_blocks_port(5061));
+    assert!(!browser_blocks_port(5062));
+    let port = workbench_listener(0).unwrap().local_addr().unwrap().port();
+    assert_ne!(port, 0);
+    assert!(!browser_blocks_port(port));
+}
+
 pub fn main(args: &[String]) -> Result<(), String> {
     let (mut port, mut browser, mut page) = (0u16, true, None);
     let mut rest = args.iter();
@@ -648,7 +797,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
     }
     let page = page.or_else(find_page).ok_or("The workbench HTML is missing. Restore the project files or rebuild the UI.")?;
     let page = std::fs::read(&page).map_err(|e| format!("cannot read {}: {e}", page.display()))?;
-    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    let listener = workbench_listener(port).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let host = Arc::new(Host { page, token: token(), port });
     let url = format!("http://127.0.0.1:{port}/");
@@ -658,9 +807,16 @@ pub fn main(args: &[String]) -> Result<(), String> {
         open_browser(&url);
     }
     for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
+        let Ok(mut stream) = stream else { continue };
+        if CONNECTIONS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < MAX_CONNECTIONS).then_some(n + 1)).is_err() {
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+            let _ = busy(&mut stream);
+            continue;
+        }
+        let slot = ConnectionSlot;
         let host = host.clone();
-        std::thread::spawn(move || {
+        let _ = std::thread::Builder::new().spawn(move || {
+            let _slot = slot;
             let _ = handle(&host, stream);
         });
     }

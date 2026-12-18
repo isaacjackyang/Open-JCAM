@@ -118,6 +118,40 @@ fn links_travel_on_the_safe_plane() {
 }
 
 #[test]
+fn links_keep_their_feeds_after_clipping_and_posting() {
+    for mode in ["vertical", "ramp", "helix"] {
+        let mut part = with_op(0, json!({
+            "links": {
+                "plunge": {"mode":mode,"feed_mm_min":83},
+                "lead_in": {"mode":"line","distance_mm":0.4,"feed_mm_min":77},
+                "lead_out": {"mode":"arc","radius_mm":0.5,"feed_mm_min":237}
+            },
+            "safe_plane_mm":8
+        }));
+        for trim in [false, true] {
+            if trim {
+                part["operations"][0]["z_range"] = json!({"top_mm":0,"bottom_mm":-2});
+            }
+            let out = moves(&part, 0);
+            for (role, rate) in [("plunge",83), ("lead_in",77), ("lead_out",237)] {
+                assert!(out.iter().any(|m| m["segment_role"] == role), "{mode} {role}");
+                for m in out.iter().filter(|m| m["segment_role"] == role) {
+                    assert_eq!(num(&m["feed_mm_min"]), f64::from(rate));
+                }
+            }
+            assert!(out.iter().filter(|m| m["kind"]=="entry").all(|m| !m["segment_role"].is_null()));
+            assert!(out.iter().filter(|m| m["kind"]=="retract").all(|m| m["feed_mm_min"].is_null()));
+            let post = ok("post", &part);
+            let nc = post["nc"].as_str().unwrap();
+            for feed in [" F83.", " F77.", " F237."] {
+                assert!(nc.contains(feed), "{mode} {feed}");
+            }
+            ok("verify", &json!({"project":part,"nc":nc}));
+        }
+    }
+}
+
+#[test]
 fn invalid_z_settings_are_rejected() {
     for (fields, message) in [
         (json!({"safe_plane_mm": -5}), "safe plane is below"),

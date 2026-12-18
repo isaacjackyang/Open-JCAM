@@ -1,0 +1,15 @@
+.toolpath-editor details.feed-calculator{margin:7px 0 10px;padding:0 10px;background:var(--panel,#fff);min-width:0}
+.feed-calculator>summary{cursor:pointer;color:var(--accent);font-weight:650;overflow-wrap:anywhere}
+.feed-calculator p{font-size:12px;line-height:1.45;color:var(--muted);margin:6px 0;overflow-wrap:anywhere}
+.feed-calculator .feed-line{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center;gap:6px;margin:6px 0}
+.feed-calculator .feed-line>*{width:100%;min-width:0;font-size:12px;margin:0}
+.feed-calculator .feed-line input,.feed-calculator .feed-line select{padding:5px}
+.feed-calculator .feed-line input[readonly]{background:#edf2f3;color:#405568}
+.feed-calculator output{display:block;overflow-wrap:anywhere;line-height:1.55;font-size:13px;font-weight:600}
+.feed-calculator output:not(:empty){background:#edf7f6;color:#126460;padding:7px;border-left:3px solid var(--accent);border-radius:3px}
+.feed-calculator output>span{display:inline-block;margin-right:9px}
+.feed-calculator output>span:last-child{margin-right:0}
+.feed-calculator output.error{background:#ffefe9;color:#9b3416;border-color:currentColor}
+.feed-calculator .feed-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;justify-content:flex-end}
+.feed-calculator .feed-actions button{font-size:12px;padding:6px 8px}
+.feed-calculator [hidden]{display:none}

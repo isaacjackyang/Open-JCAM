@@ -30,6 +30,26 @@ h.run(async ({ cleanup }) => {
   await dialog.getByLabel('修訂號碼').fill('1');
   await dialog.getByRole('button', { name: '開啟指定修訂' }).click();
   await expect(page.getByRole('heading', { name: original.project.name, exact: true })).toBeVisible();
+  await h.stage(page,'輸出');
+  const card=page.locator('.inspection-card');
+  await expect(card).toContainText('revision-test #1',{timeout:30000});
+  await card.locator('summary').click();
+  const summary=JSON.parse((await h.download(page,()=>card.getByRole('button',{name:'下載檢查摘要'}).click())).toString());
+  expect(summary.revision).toEqual({id:'revision-test',number:1});
+  expect(summary.project_sha256).toBe(h.engine(['inspect-summary'],original.project).project_sha256);
+  // Exporting an edited project file must not attach the old stored revision.
+  await h.download(page,()=>page.evaluate(()=>{
+    partDraft.name+=' v3';
+    partTicket++;
+    saveWorkpieceFile(partDraft);
+    render();
+  }));
+  await expect(card).toContainText(' v3',{timeout:30000});
+  await expect(card).not.toContainText('revision-test #1');
+  await card.locator('summary').click();
+  const changed=JSON.parse((await h.download(page,()=>card.getByRole('button',{name:'下載檢查摘要'}).click())).toString());
+  expect(changed.project_sha256).not.toBe(summary.project_sha256);
+  expect(changed.revision).toBeUndefined();
   h.assert(!page.errors.length, page.errors.join('\n'));
   return 'Workbench and CLI share local revisions; a stale base is refused.';
 });

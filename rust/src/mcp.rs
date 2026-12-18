@@ -140,7 +140,7 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("project_schema", "Get XYZ machining project schema.", None),
     (
         "inspect_part",
-        "Plan a kind=part project and run the full interference simulation together. Returns operation IDs, tools, methods, trace count, safety issues, coverage and any dual-channel schedule. Set include_trace for the complete plan. Use simulate for standalone lathe jobs.",
+        "Plan and inspect a part, optionally including the full trace. Set summary_only=true for a compact part or standalone lathe diagnostic with project identity, event counts, coverage gaps and optional NC comparison. A completed inspection is not authorization to run a machine.",
         Some("project"),
     ),
     (
@@ -180,12 +180,12 @@ const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "verify_traced",
-        "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state.",
+        "Read a traced NC program back against the revision that produced it and list the tools it calls with their library state. If trace_nc lists multiple matching revisions, specify revision.",
         None,
     ),
     (
         "record_run",
-        "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. The run identifier makes a repeated call charge nothing; operations limits the charge to the named operations of an interrupted run.",
+        "Charge a traced NC program's planned cutting minutes to the physical tools after it ran on the machine. For a new run, specify revision if trace_nc lists multiple matching revisions. Repeating a run identifier charges nothing. Use operations to limit an interrupted run to the named operations.",
         None,
     ),
     (
@@ -282,6 +282,13 @@ fn import_stl(args: &Value) -> Result<Value, String> {
 fn nc_bytes(args: &Value) -> Result<Vec<u8>, String> {
     asset_store::nc_text(args).map(String::into_bytes)
 }
+
+fn trace_revision(args: &Value) -> Result<Option<i64>, String> {
+    args.get("revision")
+        .map(|v| v.as_i64().filter(|n| *n > 0).ok_or_else(|| "revision requires a positive integer".to_owned()))
+        .transpose()
+}
+
 fn exchange_topology(name: &str, args: &Value) -> Result<Value, String> {
     let (key, file) = if name == "import_step" { ("step_base64", "model.step") } else { ("iges_base64", "model.igs") };
     let inline = args.get(key).filter(|value| !value.is_null());
@@ -310,6 +317,15 @@ fn inspect_part(args: &Value) -> Result<Value, String> {
     let full = args.get("include_trace").map(|v| v.as_bool().ok_or("include_trace must be a boolean"))
         .transpose()?.unwrap_or(false);
     let project = &args["project"];
+    let summary = args.get("summary_only").map(|v| v.as_bool().ok_or("summary_only must be a boolean"))
+        .transpose()?.unwrap_or(false);
+    let has_nc = !args["nc"].is_null() || !args["nc_asset_sha256"].is_null();
+    if summary {
+        if full { return Err("summary_only cannot include a trace".into()); }
+        if !has_nc { return axiscam::run("inspect-summary", project); }
+        return axiscam::run("inspect-summary", &json!({"project":project,"nc":asset_store::nc_text(args)?}));
+    }
+    if has_nc { return Err("optional NC requires summary_only".into()); }
     if project["kind"] != "part" {
         return Err("inspect_part requires kind=part".into());
     }
@@ -490,7 +506,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             let current = args.get("project").filter(|v| !v.is_null());
             crate::trace_store::trace_nc(&nc_bytes(args)?, current)
         }
-        "verify_traced" => crate::trace_store::verify_traced(&nc_bytes(args)?),
+        "verify_traced" => crate::trace_store::verify_traced(&nc_bytes(args)?, trace_revision(args)?),
         "record_run" => {
             let run = args["run"].as_str().filter(|run| !run.trim().is_empty())
                 .ok_or("record_run requires a run identifier")?;
@@ -500,7 +516,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                     .map(|op| op.as_str().map(str::to_owned).ok_or("operations lists operation names"))
                     .collect::<Result<Vec<_>, _>>()?),
             };
-            crate::trace_store::record_run(&nc_bytes(args)?, run, operations)
+            crate::trace_store::record_run(&nc_bytes(args)?, run, operations, trace_revision(args)?)
         }
         "tool_library" => match args.get("update").filter(|v| !v.is_null()) {
             None => crate::trace_store::read_library(),
@@ -623,7 +639,8 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                         "required":["project"],"additionalProperties":false,
                     }),
                     "inspect_part" => json!({
-                        "type":"object","properties":{"project":{"type":"object"},"include_trace":{"type":"boolean","default":false}},
+                        "type":"object","properties":{"project":{"type":"object"},"include_trace":{"type":"boolean","default":false},
+                            "summary_only":{"type":"boolean","default":false},"nc":{"type":"string"},"nc_asset_sha256":{"type":"string"}},
                         "required":["project"],"additionalProperties":false,
                     }),
                     "stock_history" => json!({
@@ -710,11 +727,13 @@ fn response(req: Value, ready: &mut bool, jobs: &Mutex<Jobs>) -> Option<Value> {
                     "verify_traced" => json!({
                         "type":"object","properties":{
                             "nc":{"type":["string","null"]},"nc_asset_sha256":{"type":["string","null"]},
+                            "revision":{"type":"integer","minimum":1},
                         },"additionalProperties":false,
                     }),
                     "record_run" => json!({
                         "type":"object","properties":{
                             "nc":{"type":["string","null"]},"nc_asset_sha256":{"type":["string","null"]},
+                            "revision":{"type":"integer","minimum":1},
                             "run":{"type":"string","minLength":1},
                             "operations":{"type":["array","null"],"items":{"type":"string"}},
                         },"required":["run"],"additionalProperties":false,

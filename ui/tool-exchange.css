@@ -1,0 +1,25 @@
+.tool-exchange{width:min(1100px,96vw);max-height:92vh;padding:18px 20px;border:1px solid var(--line);border-radius:10px;color:var(--ink);box-shadow:0 8px 60px #10293838}
+.tool-exchange::backdrop{background:#112d3866}
+.tool-exchange[open]{display:flex;flex-direction:column;gap:12px;overflow:auto}
+.tool-exchange [hidden]{display:none!important}
+.tool-exchange :is(p,h2,details){margin:0}
+.tool-exchange .exchange-info{color:#456372;overflow-wrap:anywhere;max-height:72px;overflow:auto;font-size:13px}
+.tool-exchange .exchange-tools{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.tool-exchange .exchange-tools:last-child{justify-content:flex-end}
+.tool-exchange .exchange-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.tool-exchange details{padding:8px 0}
+.tool-exchange details .exchange-grid{margin-top:10px;max-height:21vh;overflow:auto}
+dialog.tool-exchange[open] label:has(>input,>select){display:grid;grid-template-columns:minmax(0,1fr)!important;gap:4px;min-width:0;font-size:13px;padding:0}
+.tool-exchange .exchange-tools label{min-width:170px}
+.tool-exchange .exchange-grid :is(input,select){width:100%}
+.tool-exchange .exchange-grid{align-items:end}
+.tool-exchange :is(input,select){margin:0;max-width:100%;min-width:0}
+.tool-exchange input[type=checkbox]{width:16px;height:16px;accent-color:#00796e}
+.tool-exchange .exchange-list{overflow:auto;min-height:min(130px,30vh);flex:1}
+.tool-exchange .exchange-list:empty{display:none}
+.tool-exchange table{width:100%;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tool-exchange :is(td,th){border-bottom:1px solid var(--line);padding:7px;text-align:left;white-space:nowrap}
+.tool-exchange td:is(:nth-child(5),:last-child){white-space:normal;min-width:105px;max-width:230px;overflow-wrap:anywhere}
+.tool-exchange th{background:#eef4f7;position:sticky;top:0}
+.tool-exchange .rejected{color:#a43118;background:#fff6ef}
+.tool-exchange .exchange-status{font-weight:600}

@@ -257,7 +257,6 @@ fn nc_hashes(raw: &[u8]) -> [String; 2] {
     [sha256(raw), other]
 }
 
-/// Library records of an NC file, newest revision first.
 /// Every library record of an NC program by its SHA-256, newest first, each with the project
 /// that produced it (equal programs can come from projects that differ only in settings the NC
 /// does not show).
@@ -283,6 +282,7 @@ pub fn outputs(nc_sha256: &str) -> Result<Vec<Value>> {
     rows.collect::<std::result::Result<Vec<_>, _>>().map_err(err)
 }
 
+/// Library records of an NC file, newest revision first.
 fn outputs_for(db: &Connection, raw: &[u8]) -> Result<Vec<Value>> {
     let mut query = db
         .prepare(
@@ -312,6 +312,31 @@ fn outputs_for(db: &Connection, raw: &[u8]) -> Result<Vec<Value>> {
         }
     }
     Err("NC program not in the revision library".into())
+}
+
+/// Different revisions can post identical text while assigning different physical tools
+/// to a pocket. Only an unambiguous NC/revision pair may be verified or charged.
+fn select_output(db: &Connection, raw: &[u8], revision: Option<i64>) -> Result<Value> {
+    let mut found = outputs_for(db, raw)?;
+    if let Some(number) = revision {
+        found.retain(|row| row["revision"] == number);
+        if found.is_empty() {
+            return Err(format!("revision {number} did not produce this NC program"));
+        }
+    }
+    let mut candidates: Vec<i64> = found.iter().map(|row| row["revision"].as_i64().unwrap()).collect();
+    candidates.dedup(); // outputs_for groups records by revision.
+    if candidates.len() > 1 {
+        return Err(format!(
+            "ambiguous NC program: matching revisions {candidates:?}. Inspect trace-nc or trace_nc and specify --revision (MCP: revision)"
+        ));
+    }
+    // A project can have been posted by different engine or recipe versions. Even an
+    // explicit revision cannot distinguish incompatible tool usage within that revision.
+    if found.iter().skip(1).any(|row| row["usage"] != found[0]["usage"]) {
+        return Err(format!("conflicting tool usage for revision {} of this NC program", candidates[0]));
+    }
+    Ok(found.remove(0))
 }
 
 fn by_id(list: &Value) -> Map<String, Value> {
@@ -355,8 +380,11 @@ fn staleness(old: &Value, current: &Value) -> Value {
     let added: Vec<Value> = new_ops.iter().skip(old_ops.len()).map(|op| op["id"].clone()).collect();
     let stale_operations: Vec<Value> =
         first.map(|i| old_ops[i..].iter().map(|op| op["id"].clone()).collect()).unwrap_or_default();
+    // Standalone jobs have machining inputs (paths, setup, tools, etc.) but no operation
+    // IDs to list. Their NC can still be stale even when stale_operations is empty.
+    let stale = first.is_some() || !added.is_empty() || (old_ops.is_empty() && old.get("tools") != current.get("tools"));
     json!({
-        "stale": !stale_operations.is_empty() || !added.is_empty(),
+        "stale": stale,
         "changed": changed,
         "changed_tools": changed_tools,
         "changed_operations": changed_operations,
@@ -383,12 +411,31 @@ pub fn trace_nc(raw: &[u8], current: Option<&Value>) -> Result<Value> {
 /// Charges the planned minutes of a traced NC program to its physical tools after it ran on the
 /// machine. `operations` limits the charge to the operations that ran (an interrupted run). A
 /// repeated run identifier returns the first record without charging again.
-pub fn record_run(raw: &[u8], run: &str, operations: Option<Vec<String>>) -> Result<Value> {
-    if run.is_empty() {
+pub fn record_run(raw: &[u8], run: &str, operations: Option<Vec<String>>, selected: Option<i64>) -> Result<Value> {
+    if run.trim().is_empty() {
         return Err("record-run requires a run identifier".into());
     }
     let mut db = open()?;
-    let output = outputs_for(&db, raw)?.remove(0);
+    // Hold the write lock while resolving the revision. A concurrent post cannot add
+    // another matching revision between the ambiguity check and the tool-life charge.
+    let tx = immediate(&mut db)?;
+    let earlier: Option<(String, i64, String)> = tx
+        .query_row("SELECT nc_sha256, revision, charged FROM runs WHERE run = ?1", [run], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()
+        .map_err(err)?;
+    if let Some((hash, rev, charged)) = earlier {
+        if !nc_hashes(raw).contains(&hash) {
+            return Err(format!("run {run} is already recorded for another NC program"));
+        }
+        if selected.is_some_and(|number| number != rev) {
+            return Err(format!("run {run} is already recorded for revision {rev}"));
+        }
+        return Ok(json!({"run": run, "revision": rev, "nc_sha256": hash,
+            "charged": serde_json::from_str::<Value>(&charged).map_err(err)?, "repeated": true}));
+    }
+    let output = select_output(&tx, raw, selected)?;
     let nc_sha256 = output["nc_sha256"].as_str().unwrap().to_owned();
     let revision = output["revision"].as_i64().unwrap();
     let ops: Vec<String> = output["project"]["operations"]
@@ -402,20 +449,6 @@ pub fn record_run(raw: &[u8], run: &str, operations: Option<Vec<String>>) -> Res
         if let Some(bad) = list.iter().find(|id| !ops.contains(id)) {
             return Err(format!("operation {bad} is not in revision {revision}"));
         }
-    }
-    let tx = immediate(&mut db)?;
-    let earlier: Option<(String, i64, String)> = tx
-        .query_row("SELECT nc_sha256, revision, charged FROM runs WHERE run = ?1", [run], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .optional()
-        .map_err(err)?;
-    if let Some((hash, rev, charged)) = earlier {
-        if hash != nc_sha256 {
-            return Err(format!("run {run} is already recorded for another NC program"));
-        }
-        return Ok(json!({"run": run, "revision": rev, "nc_sha256": hash,
-            "charged": serde_json::from_str::<Value>(&charged).map_err(err)?, "repeated": true}));
     }
     let project_tools = by_id(&output["project"]["tools"]);
     let mut charged = Vec::new();
@@ -485,8 +518,8 @@ fn words(line: &str) -> Vec<(char, f64)> {
 /// tool calls from the NC text: for each tool change the operation, line, pocket (`T`), length
 /// or edge offset (`H` after `G43`, or Siemens `D`), and the physical tool in that pocket with
 /// its stickout and gauge length.
-pub fn verify_traced(raw: &[u8]) -> Result<Value> {
-    let output = outputs_for(&open()?, raw)?.remove(0);
+pub fn verify_traced(raw: &[u8], revision: Option<i64>) -> Result<Value> {
+    let output = select_output(&open()?, raw, revision)?;
     let nc = std::str::from_utf8(raw).map_err(|_| "NC program is not UTF-8 text")?;
     let project = &output["project"];
     let mut out = axiscam::run("verify", &json!({"project": project, "nc": nc}))?;
@@ -529,6 +562,7 @@ pub fn verify_traced(raw: &[u8]) -> Result<Value> {
     }
     out["trace"] = json!({
         "revision": output["revision"],
+        "project_sha256": output["project_sha256"],
         "nc_sha256": output["nc_sha256"],
         "engine": output["engine"],
         "recipes_sha256": output["recipes_sha256"],

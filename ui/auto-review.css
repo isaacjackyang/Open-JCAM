@@ -1,0 +1,50 @@
+.auto-machining{padding:14px 18px}
+.auto-machining[open]{display:flex;flex-direction:column;overflow:hidden;max-height:94dvh}
+.auto-machining>.row{flex:none}
+.auto-machining .auto-peek{display:none}
+.auto-machining .cad-stage{display:flex;flex-direction:column}
+.auto-machining .cad-stage>.cad-pick{min-height:300px}
+.auto-outcome{flex:none;overflow:auto;max-height:24vh}
+.auto-outcome p{margin:3px 0;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.auto-outcome .auto-repeat{margin-bottom:5px}
+.auto-machining .actions{padding-top:8px}
+.auto-machining .auto-layout{margin-bottom:4px}
+.auto-machining .auto-layout{min-height:0;grid-template-columns:minmax(0,1.3fr) minmax(370px,1fr);gap:14px}
+.auto-machining .auto-layout>section{min-height:0;overflow:auto;overscroll-behavior:contain}
+.auto-machining .auto-layout>section:last-child{padding:2px 7px 2px 4px;overflow-wrap:anywhere}
+.auto-machining .auto-layout label{min-width:0;font-size:13px}
+.auto-machining .auto-layout :is(select,input[type=number]){padding:5px 7px;min-width:0;min-height:32px;margin:3px 0 0}
+.auto-machining .auto-goal{align-items:flex-end;padding-bottom:9px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.auto-goal button{font-size:13px;min-height:32px;padding:4px 7px}
+.auto-stock,.auto-stage-info{font-size:13px;line-height:1.45}
+.auto-stock{display:flex;flex-wrap:wrap;gap:3px 10px}
+.auto-stock .auto-depth{margin:0}
+.auto-stats{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;margin:6px 0;color:var(--muted);font-size:13px}
+.auto-stats strong{color:var(--green)}
+.auto-machining .auto-rows{max-height:32vh;padding:4px}
+.auto-machining .auto-rows button{padding:7px 10px;gap:2px 6px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);font-size:13px}
+.auto-machining .auto-rows button>*:nth-child(even){text-align:right}
+.auto-machining .auto-rows button small{font-size:12px}
+.auto-machining .auto-rows button[data-reused=true]:not([aria-pressed=true]){background:#f1f5f4}
+.auto-stage-info:not(:empty){display:grid;gap:3px;padding:8px 10px;border-radius:5px;background:#eef5f6}
+.auto-stage-info strong{color:var(--ink)}
+.auto-stage-info small{font-size:12px}
+.auto-corner-policy:not([hidden]){display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:13px}
+.auto-corner-policy select{flex:1;min-width:0}
+.auto-machining .auto-repeat{display:flex;align-items:flex-start;gap:8px;background:#fff3d9;color:#674208;padding:9px;border-radius:5px}
+.auto-machining .auto-repeat input{flex:0 0 16px;min-height:0;height:16px;width:16px;margin:1px 0 0}
+@media(max-width:780px),(max-height:490px){
+  .auto-machining{padding:10px}
+  .auto-machining .auto-layout{grid-template-columns:minmax(0,1fr);overflow:auto;gap:8px;display:flex;flex-direction:column}
+  .auto-machining .auto-layout>section{flex:none;overflow:visible;max-width:100%;min-width:0}
+  .auto-machining .auto-layout>section:first-child{order:2}
+  .auto-machining .auto-peek{display:block;align-self:flex-start}
+  .auto-machining .cad-stage>.cad-pick{flex:none;min-height:auto}
+  .auto-machining .auto-layout .auto-peek{margin-bottom:6px}
+  .auto-machining .auto-outcome{max-height:20vh}
+  .auto-machining .auto-layout .auto-goal>label{min-width:92px}
+  .auto-machining>.actions{font-size:13px;padding-top:8px}
+  .auto-machining>.actions span{flex-basis:100%}
+  .auto-machining>.actions button{flex:1;padding:5px}
+  .auto-machining .auto-rows button{padding:6px}
+}

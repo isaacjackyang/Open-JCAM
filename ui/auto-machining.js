@@ -111,7 +111,34 @@ function autoMachiningProject(base, cad) {
   return {part,fresh};
 }
 
-async function automaticToolpaths(part, setup, retract, options={}) {
+// undefined keeps the individual tool presets, null explicitly disables all.
+function autoCornerPolicy(host,part,change) {
+  if(!part.tools.some(t=>toolPresetFor(t,part.material_id)?.corner_slowdown))return null;
+  const label=el("label","未勾選時"),policy=el("select");
+  choices(policy,{tool:"沿用各刀具配方",off:"本批全部停用"},"tool");
+  label.className="auto-corner-policy";
+  label.append(policy);
+  host.append(label);
+  policy.onchange=()=>change(policy.value==="off"?null:undefined);
+  return policy;
+}
+function setAutoCornerFeed(op,setting) {
+  if(setting===null)delete op.corner_slowdown;
+  if(setting && supportsCornerSlowdown(op.job.method,op))
+    op.corner_slowdown={...setting};
+}
+function autoCornerSummary(ops,reports) {
+  let count=0,corners=0,segments=0;
+  for(const op of ops)if(op.corner_slowdown) {
+    const row=reports.find(r=>r.id===op.id)?.plan.corner_slowdown;
+    if(!row)throw Error(uiText("工序 {id} 未回報轉角減速，請更新工作台後再試。",{id:op.id}));
+    count++;
+    corners+=row.corners;
+    segments+=row.slowed_segments;
+  }
+  return count ? uiText("本批 {count} 道平滑負載 · {corners} 處轉角 · {segments} 段減速",{count,corners,segments}) : "";
+}
+async function automaticToolpaths(part, setup, retract, options={}, signal) {
   const cad = part.cad, envelope=autoEnvelope(cad,setup), {lo,hi,count}=envelope;
   const stock = part.inspection_stock ?? {};
   const inferred = !stock.min_mm && !stock.max_mm;
@@ -130,55 +157,76 @@ async function automaticToolpaths(part, setup, retract, options={}) {
     part.inspection_stock = {min_mm:min,max_mm:max,pitch_mm:stock.pitch_mm ?? pitch};
   }
   const depth=top-envelope.lowest;
-  function candidates(role) {
-    const list=part.tools.filter(t=>(t.role===role || (role==="flat" && t.role==="bull")) && t.diameter_mm<span &&
-      t.slot<=toolCapacity(part) && t.flute_mm<=t.stickout_mm)
-      .sort((a,b)=>b.diameter_mm-a.diameter_mm || b.flute_mm-a.flute_mm ||
-        b.stickout_mm-a.stickout_mm || a.slot-b.slot);
-    // Retain the longest assembly at each diameter, including for the
-    // smallest tool at the end of the list.
-    const sizes=list.filter((t,i)=>!i || t.diameter_mm!==list[i-1].diameter_mm);
-    const long=sizes.filter(t=>t.flute_mm>=depth);
-    return long.length ? long : sizes;
+  function candidates(role,methods) {
+    const list=rankedCutters(part,methods,depth,t=>
+      (t.role===role || (role==="flat" && t.role==="bull")) && t.diameter_mm<span);
+    // One suitable assembly per diameter. The full inspection is still
+    // needed, since a nominal reach does not predict all collisions.
+    if(!list.length)return [];
+    const reach=autoToolReach(list[0],depth);
+    return list.filter((t,i)=>autoToolReach(t,depth)===reach &&
+      (!i || t.diameter_mm!==list[i-1].diameter_mm));
   }
-  const singleMode=options.mode==="single";
-  const single=singleMode && part.tools.find(t=>t.id===options.toolId);
-  if(singleMode && (!single || !["flat","bull","ball"].includes(single.role) || single.diameter_mm>=span ||
-      single.slot>toolCapacity(part) || single.flute_mm>single.stickout_mm))
-    throw Error(uiText("請選擇平刀、圓鼻刀或球刀，刀徑須小於毛坯短邊。"));
-  const flats=candidates("flat"), flat=flats[0], balls=candidates("ball");
+  const roughOnly=options.goal==="rough", fineFinish=options.goal==="fine";
+  const balls=candidates("ball",["mesh_steep_shallow"]);
+  const leadMethods=["mesh_rough"];
+  if(!roughOnly && options.afterRough)leadMethods.push("rest_flat");
+  const flats=candidates("flat",leadMethods), flat=flats[0];
+  // With one family available use the single-tool strategy. Prefer a tool
+  // reaching the visible depth over forcing an unsuitable second tool.
+  const suggested=options.mode==="auto";
+  const canReach=t=>t && t.flute_mm>=depth;
+  const preferSingle=!flat || !balls.length || (!roughOnly && canReach(flat)!==canReach(balls[0]));
+  const singleMode=options.mode==="single" || (suggested && preferSingle);
+  const allFlat=singleMode && !roughOnly && suggested
+    ? candidates("flat",["mesh_rough","rest_rough","rest_flat"])[0] : flat;
+  const single=singleMode && (suggested
+    ? [allFlat,balls[0]].find(canReach) ?? allFlat ?? balls[0]
+    : part.tools.find(t=>t.id===options.toolId));
+  if(singleMode && (!single || !autoMillTool(part,single) || single.diameter_mm>=span))
+    throw Error(uiText("找不到可用的平刀、圓鼻刀或球刀。請檢查刀型、刀位、剩餘壽命與毛坯短邊。"));
   const ball=singleMode ? (single.role==="ball" ? single : null) : balls[0];
   const lead=single||flat;
-  const projection=singleMode ? !!ball : options.projection??true;
+  const projection=!roughOnly && (singleMode ? !!ball : options.projection??true);
   const ballFinish=options.singleFinish==="geodesic" ? "geodesic" : "projection";
-  const finish=singleMode ? (ball ? ballFinish : "grid") : options.finish??"projection";
+  const finish=roughOnly ? "none" : singleMode ? (ball ? ballFinish : "grid") : options.finish??"projection";
   if (!singleMode && (!flat || (!ball && (projection || finish!=="none"))))
     throw Error(uiText("粗加工需平刀或圓鼻刀，曲面投影需球刀。請檢查刀徑、刃長和刀號。"));
   const deep=depth>=1.25*lead.diameter_mm;
-  const corner=!singleMode && (options.corner??deep), small=!singleMode && (options.small??deep);
-  const afterRough=!!options.afterRough, afterMiddle=singleMode && !!options.afterMiddle;
-  const settings={projection,corner,small,finish,afterRough,afterMiddle,singleMode};
+  const corner=!roughOnly && !singleMode && (options.corner??deep);
+  const small=!roughOnly && !singleMode && (options.small??deep);
+  const afterRough=!roughOnly && !!options.afterRough, afterMiddle=!roughOnly && singleMode && !!options.afterMiddle;
+  const settings={projection,corner,small,finish,afterRough,afterMiddle,singleMode,roughOnly,fineFinish};
   const area = (hi[0]-lo[0])*(hi[1]-lo[1]);
   const minStep = Math.sqrt(area/4800);
   const fine=singleMode ? ball : balls.filter(t=>t.diameter_mm>=minStep*4).at(-1)??ball;
-  const smaller=flats.filter(t=>t.diameter_mm<flat.diameter_mm);
+  const smaller=singleMode ? [] : candidates("flat",["rest_rough","rest_flat"])
+    .filter(t=>t.diameter_mm<flat.diameter_mm && t.flute_mm>=depth);
   const midBall=!singleMode && projection && balls.find(t=>t.diameter_mm<ball.diameter_mm-0.002 && t.diameter_mm>=minStep*4);
   const cell = Math.max(0.01,Math.max(sx,sy)/(singleMode && !ball ? 40 : 32));
   const round = n => Math.round(n*10000)/10000;
-  const leave = round(Math.min(0.4,lead.diameter_mm*0.08,(singleMode?depth:top-lo[2])*0.25));
-  if (leave < 0.003) throw Error(uiText("毛坯沒有足夠的加工餘量，請核對毛坯頂面。"));
+  const recommendedLeave = round(Math.min(0.4,lead.diameter_mm*0.08,depth*0.25));
+  const leave = round(options.leave ?? recommendedLeave);
+  if (recommendedLeave < 0.003) throw Error(uiText("毛坯沒有足夠的加工餘量，請核對毛坯頂面。"));
+  if (!Number.isFinite(leave) || leave<0.003 || leave>=depth)
+    throw Error(uiText("粗加工留量至少 0.003 mm，且須小於估計切深 {depth} mm。",{depth:round(depth)}));
   const clearance = Math.max(4,lead.diameter_mm);
   const density = Math.sqrt(count/38400);
-  const finishStep = fine && Math.max(0.01, fine.diameter_mm*Math.max(0.1,density), minStep);
-  const mediumStep = ball && Math.max(ball.diameter_mm*Math.max(0.22,density),finishStep*1.5);
+  const standardStep = fine && Math.max(0.01, fine.diameter_mm*Math.max(0.1,density), minStep);
+  const finishStep = fine && Math.max(0.01,standardStep*(fineFinish?0.65:1));
+  // Keep rough and semi-finish paths unchanged when refining the finish.
+  const mediumStep = ball && Math.max(ball.diameter_mm*Math.max(0.22,density),standardStep*1.5);
   if ((fine && finish!=="none" && finishStep>fine.diameter_mm) || (projection && mediumStep>ball.diameter_mm))
     throw Error(uiText("刀徑相對於加工範圍過小，請在刀庫加入較大的球刀。"));
   let n=1;
-  while (part.operations.some(o=>o.id.startsWith("AUTO"+n+"-"))) n++;
+  const taken=part.operations.map(o=>o.id).concat(options.reserved??[]);
+  while (taken.some(id=>id.startsWith("AUTO"+n+"-"))) n++;
   const faces = cad.faces.filter(f=>f.triangles_mm.length).map(f=>f.id);
-  const ops=[], tools=[], notes=[];
+  const ops=[], tools=[], notes=[],presetOps=new Set();
   function add(code,method,tool,params,parent=null) {
-    if(part.operations.length+ops.length>=128)throw Error(uiText("工序超過 128 道，請減少工序或改用小刀投影。"));
+    if(ops.length>=128)throw Error(uiText("工序超過 128 道，請減少工序或改用小刀投影。"));
+    if(!cutterFitsMethod(tool,method))
+      throw Error(uiText("T{slot} 無法完成 {method}，請換刀或改用多刀模式。",{slot:tool.slot,method}));
     const job=newMethod(method);
     // The automatic stages specify their own entry, linking and XY projection rules.
     for(const option of CAM_METHODS.methods[method].options ?? [])delete job.parameters[option];
@@ -221,7 +269,7 @@ async function automaticToolpaths(part, setup, retract, options={}) {
       nx:Math.max(2,Math.ceil(sx/cell)),ny:Math.max(2,Math.ceil(sy/cell)),
       grid_origin_mm:[min[0],min[1],top],base:min[2]-top});
     if(afterRough)grid=cleanup("A",grid,leave,midLeave);
-    if(singleMode) {
+    if(singleMode && !roughOnly) {
       let middle=add("M","rest_rough",lead,{...layers(lead,midLeave),
         step:round(lead.diameter_mm*0.24)},grid);
       if(afterMiddle)middle=cleanup("B",middle,midLeave,0);
@@ -258,7 +306,7 @@ async function automaticToolpaths(part, setup, retract, options={}) {
   }
   part.operations.push(...ops);
   if (part.material_id) {
-    const data = await nativeCall("cutting-data",part);
+    const data = await nativeCall("cutting-data",part,undefined,signal);
     for (const [i,row] of data.operations.slice(-ops.length).entries()) {
       const op=ops[i];
       Object.assign(op.job,row.rates);
@@ -275,10 +323,52 @@ async function automaticToolpaths(part, setup, retract, options={}) {
       else op.manual_cutting=true;
     }
   }
-  return {ops,tools,inferred,min,max,settings,depth,deep,notes};
+  if(singleMode && !ball && fineFinish) {
+    const p=ops.at(-1).job.parameters;
+    p.step=Math.max(0.01,round(p.step*0.65));
+  }
+  // The operator's explicit corner choice takes precedence over a preset.
+  // Apply both before testing whether an existing stage can be reused.
+  for (const [i,op] of ops.entries()) {
+    if(applyToolPreset(part,op,tools[i]))presetOps.add(op);
+    setAutoCornerFeed(op,options.corner_slowdown);
+  }
+  if(suggested && singleMode)
+    notes.push(uiText("依刀徑、刃長與刀庫選用 T{slot} 單刀流程。",{slot:single.slot}));
+  if(roughOnly)notes.push(uiText("本次只開粗，保留 {leave} mm 供後續加工。",{leave}));
+  const reused=autoReuseStages(part,ops);
+  if(part.operations.length>128)throw Error(uiText("工序超過 128 道，請減少工序或改用小刀投影。"));
+  return {ops,tools,inferred,min,max,settings,depth,deep,notes,reused,recommendedLeave,presetOps};
 }
 
-async function autoPlanBatch(part,{ops,tools,notes,settings},plan) {
+// Reuse only exact auto operations on this same setup and CAD. Database
+// round trips can reorder keys. A rest pass must refer to the actual parent
+// in the final part before it can itself be recognized as a duplicate.
+function operationSignature({id,...op}) {
+  return JSON.stringify(op,(_,v)=>v && typeof v==="object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+}
+function autoReuseStages(part,ops,reused=new Set()) {
+  const previous=part.operations.slice(0,part.operations.length-ops.length+reused.size);
+  if(!previous.length)return reused;
+  const matches=previous.map(o=>autoStageName(o.id) ? operationSignature(o) : null);
+  let last=-1;
+  for(const [i,op] of ops.entries()) {
+    if(reused.has(op)){ last=previous.indexOf(op);continue; }
+    last=matches.indexOf(operationSignature(op),last+1);
+    // Only a prefix can be reused. Never move a new roughing pass behind
+    // an existing finish and silently count that old finish as the last cut.
+    if(last===-1)break;
+    const prior=previous[last];
+    for(const child of ops)if(child.stock_from===op.id)child.stock_from=prior.id;
+    part.operations.splice(part.operations.indexOf(op),1);
+    ops[i]=prior;
+    reused.add(prior);
+  }
+  return reused;
+}
+
+async function autoPlanBatch(part,{ops,tools,notes,settings,reused},inspect) {
   // Drop empty optional passes before recalculating the stock chain and trace.
   function omit(i) {
     const [op]=ops.splice(i,1);
@@ -288,25 +378,41 @@ async function autoPlanBatch(part,{ops,tools,notes,settings},plan) {
     notes.push(uiText("{stage}沒有可切削的殘料，已略過。",{stage:autoStageName(op.id)}));
   }
   for(;;) {
-    let result;
-    try { result=await plan(); }
+    let checked;
+    try { checked=await inspect(); }
     catch(e) {
-      const i=ops.findIndex(o=>o.job.method==="mesh_rest_corner" && o.job.parameters.previous_allow===undefined);
-      if(i===-1 || !String(e).includes("no rest material above the minimum thickness"))throw e;
-      omit(i);
+      const emptyRest=error=>String(error).includes("no rest material above the minimum thickness");
+      if(!emptyRest(e))throw e;
+      const corners=ops.filter(o=>!reused.has(o) && o.job.method==="mesh_rest_corner");
+      if(!corners.length)throw e;
+      // The engine error does not include an operation ID. Inspect the
+      // prefix if both rough and intermediate cleanups were requested.
+      let missing=corners.at(-1);
+      for(const corner of corners.slice(0,-1)) {
+        try { await inspect(part.operations.slice(0,part.operations.indexOf(corner)+1)); }
+        catch(error) {
+          if(!emptyRest(error))throw error;
+          missing=corner;
+          break;
+        }
+      }
+      omit(ops.indexOf(missing));
+      autoReuseStages(part,ops,reused);
       continue;
     }
-    const reports=result.operations.slice(-ops.length);
+    const result=checked.plan, reports=ops.map(op=>result.operations.find(r=>r.id===op.id));
     const empty=[];
     for(const [i,r] of reports.entries()) {
       if(r.plan.moves.some(m=>m.kind==="cut"))continue;
       const op=ops[i];
-      if(op.job.method==="mesh_rest_corner" || op.job.parameters.corner_band_mm ||
-         (!settings.singleMode && op.stock_from))empty.push(i);
+      if(!reused.has(op) && (op.job.method==="mesh_rest_corner" || op.job.parameters.corner_band_mm ||
+         (!settings.singleMode && op.stock_from)))empty.push(i);
       else throw Error(uiText("{stage}沒有可切削區域，請檢查毛坯餘量或刀徑。",{stage:autoStageName(op.id)}));
     }
-    if(!empty.length)return {result,reports};
-    empty.forEach((i,removed)=>omit(i-removed));
+    if(!empty.length)return {result,reports,checked};
+    // Removing one stock source can change which later stages have work.
+    omit(empty[0]);
+    autoReuseStages(part,ops,reused);
   }
 }
 
@@ -316,6 +422,25 @@ function autoMachiningButton(host,cad) {
   button.title=uiText("依目前定位產生粗加工、中加工與精加工刀路");
 }
 
+function autoStageReason(op,settings) {
+  const p=op.job.parameters;
+  if(p.corner_band_mm || op.job.method==="mesh_rest_corner")
+    return uiText("只清理上一階段留在角落的材料。");
+  if(p.layer_only && !op.stock_from)
+    return uiText(settings.singleMode?"以指定刀具分層開粗，保留後續加工餘量。":"優先以較大且刃長足夠的平刀或圓鼻刀開粗。");
+  if(op.job.method==="rest_rough")
+    return uiText("依前一道工序的剩料高度補切。");
+  if(p.allow>0)return uiText(p.stock_top_mm!==undefined?"以球刀分層開粗並預留餘量。":"用球刀投影去除餘量，依斜率區分陡面與緩面。");
+  if(op.job.method==="surface_equidistant")return uiText("從開放邊界沿曲面等距精修。");
+  if(p.follow_grid)return uiText("依剩料高度格精修，斜面可能留下階差。");
+  return uiText(settings.fineFinish?"縮小精加工道距，加密曲面刀路。":"以球刀精修目前刀軸可達的表面。");
+}
+
+function autoMillTool(part,t) {
+  return ["ball","flat","bull"].includes(t.role) && t.remaining_min!==0 &&
+    t.slot+(t.occupied_slots??1)-1<=toolCapacity(part) && t.flute_mm<=t.stickout_mm &&
+    cutterFitsMethod(t,t.role==="ball"?"mesh_steep_shallow":"mesh_rough");
+}
 function autoMachiningDialog(cad) {
   const base = partDraft, ticket = partTicket, revision = cadRevision;
   const initial = autoMachiningProject(base,cad);
@@ -328,6 +453,13 @@ function autoMachiningDialog(cad) {
   header.append(el("h2","自動加工"),uiVerbatim(el("strong",cad.source)));
   dialog.append(header,content,actions);
   content.append(viewer,panel);
+  const intent=el("div",undefined,"row auto-goal"), goal=el("select"), leave=el("input");
+  const goalLabel=el("label","加工目標"), leaveLabel=el("label","粗加工留量 mm");
+  choices(goal,{standard:"建議流程",rough:"只做粗加工",fine:"精細曲面"},"standard");
+  leave.type="number";leave.min="0.003";leave.step="any";
+  leave.placeholder=uiText("自動");
+  goalLabel.append(goal);leaveLabel.append(leave);
+  intent.append(goalLabel,leaveLabel);
   const setupLabel=el("label","裝夾"), turnLabel=el("label","折返方式");
   setupLabel.append(setup); turnLabel.append(turn);
   const setups=initial.part.setups;
@@ -339,13 +471,12 @@ function autoMachiningDialog(cad) {
   const modeLabel=el("label","刀具模式"), cutterLabel=el("label","全程刀具");
   mode.setAttribute("aria-label","刀具模式");
   cutter.setAttribute("aria-label","全程刀具");
-  const library=initial.part.tools.filter(t=>["ball","flat","bull"].includes(t.role) &&
-    t.slot<=toolCapacity(initial.part) && t.flute_mm<=t.stickout_mm)
+  const library=initial.part.tools.filter(t=>autoMillTool(initial.part,t))
     .sort((a,b)=>a.slot-b.slot);
-  choices(mode,{multi:"多刀模式",single:"單刀模式"},library.length===1?"single":"multi");
+  choices(mode,{auto:"依工件建議",multi:"多刀模式",single:"單刀模式"},"auto");
   for(const t of library) {
     const slot="T"+t.slot;
-    const entry=el("option",slot+" · "+uiText(treeToolRoles[t.role])+" Ø"+t.diameter_mm+
+    const entry=el("option",slot+" · "+cutterName(t)+" Ø"+t.diameter_mm+
       (t.id===slot?"":" · "+t.id));
     entry.value=t.id;
     cutter.append(entry);
@@ -368,105 +499,207 @@ function autoMachiningDialog(cad) {
   }
   finish.setAttribute("aria-label","精加工");
   finishLabel.append(finish);
-  function updateMode() {
-    const single=mode.value==="single";
+  function updateMode(single=mode.value==="single") {
     options.mode=mode.value;
     options.toolId=cutter.value;
-    cutterLabel.hidden=!single;
+    cutterLabel.hidden=mode.value!=="single";
+    stages.hidden=goal.value==="rough";
     for(const key of ["projection","corner","small"])inputs[key].parentElement.hidden=single;
     inputs.afterMiddle.parentElement.hidden=!single;
-    finishLabel.hidden=single && library.find(t=>t.id===cutter.value)?.role!=="ball";
+    finishLabel.hidden=stages.hidden || (single && library.find(t=>t.id===cutter.value)?.role!=="ball");
     if(single)choices(finish,{projection:"投影",geodesic:"沿面等距"},options.singleFinish??"projection");
     else choices(finish,{projection:"小刀投影",geodesic:"小刀沿面等距",none:"不精加工"},options.finish??"projection");
     for(const [key,box] of Object.entries(inputs))box.checked=options[key]??(key==="projection");
   }
   updateMode();
   mode.onchange=cutter.onchange=()=>{updateMode();calculate();};
-  finish.onchange=()=>{options[mode.value==="single"?"singleFinish":"finish"]=finish.value;calculate();};
-  const fields=[setup,turn,mode,cutter,finish,...Object.values(inputs)];
+  let effectiveSingle=false;
+  finish.onchange=()=>{options[effectiveSingle?"singleFinish":"finish"]=finish.value;calculate();};
+  const cornerBox=el("div",undefined,"auto-corner");
+  let cornerDelay,cornerError;
+  const corners=cornerFeedControls(cornerBox,undefined,(value,error)=>{
+    if(policy)policy.parentElement.hidden=!!value;
+    options.corner_slowdown=value??(policy?.value==="off"?null:undefined);
+    cornerError=error;
+    // The corner controls stay editable while planning. An interrupted
+    // preview must not retain an enabled Apply button or a stale result.
+    invalidate();
+    for(const field of fields)field.disabled=false;
+    if(error) {
+      status.className="error";
+      status.textContent=error;
+      return;
+    }
+    status.textContent=uiText("正在更新轉角減速預覽…");
+    cornerDelay=setTimeout(()=>{if(valid())calculate();},320);
+  });
+  const policy=autoCornerPolicy(cornerBox,initial.part,value=>{
+    options.corner_slowdown=value;calculate();
+  });
+  const restore=projectButton(intent,"重設建議",()=>{
+    for(const key of Object.keys(options))delete options[key];
+    corners.reset();
+    if(policy){policy.value="tool";policy.parentElement.hidden=false;}
+    cornerError=null;
+    leave.value="";mode.value="auto";turn.value="stay";goal.value="standard";
+    updateMode();calculate();
+  });
+  const fields=[setup,turn,mode,cutter,finish,goal,leave,restore,...Object.values(inputs)];
   status.setAttribute("role","status");
-  panel.append(controls,toolRow,summary,stages,finishLabel,rows,progressHost,status,
-    el("p","僅規劃目前刀軸可達的上表面。側壁、倒扣與孔位請另行檢查。","editor-hint"));
-  actions.append(el("span",initial.fresh?"套用後建立新工件專案。":"套用後追加工序，保留原有刀路。"));
-  projectButton(actions,"取消",()=>dialog.close());
+  const stageInfo=el("div",undefined,"auto-stage-info"),stats=el("div",undefined,"auto-stats");
+  const review=el("label",undefined,"auto-repeat"),repeat=el("input");
+  repeat.type="checkbox";review.hidden=true;
+  review.append(repeat,el("span","此裝夾已有其他自動刀路。我已核對加工順序與剩料，仍要接續加工。"));
+  stageInfo.setAttribute("aria-live","polite");
+  summary.className="auto-stock";
+  panel.append(intent,controls,toolRow,summary,stages,finishLabel,cornerBox,stats,rows);
+  const caption=el("span",initial.fresh?"套用後建立新工件專案。":"套用後追加工序，保留原有刀路。");
+  actions.append(caption);
+  const preview=projectButton(actions,"查看刀路",()=>viewer.scrollIntoView({block:"start"}));
+  preview.className="auto-peek";
+  const back=projectButton(viewer,"返回設定",()=>panel.scrollIntoView({block:"start"}));
+  back.className="auto-peek";
+  projectButton(actions,"取消",()=>{request?.abort();dialog.close();});
   const apply=el("button","套用工序","primary");
   apply.disabled=true;
   actions.append(apply);
   byId("content").append(dialog);
   dialog.showModal();
   const view=cadPicker(viewer,cad,"view",[],()=>{},cadCameras.get(cad)?.(),(initial.part.scene_objects??[]).map(sceneFace));
+  viewer.append(stageInfo,el("p","僅規劃目前刀軸可達的上表面。側壁、倒扣與孔位請另行檢查。","editor-hint"));
+  const outcome=el("div",undefined,"auto-outcome");
+  outcome.append(progressHost,status,review);
+  actions.before(outcome);
   const valid=()=>dialog.open && dialog.isConnected && ticket===partTicket && revision===cadRevision && base===partDraft;
   const mm=n=>Number(n.toFixed(4));
-  let progress;
-  dialog.onclose=()=>{progress?.fail();dialog.remove();};
-  async function calculate() {
-    for(const field of fields)field.disabled=true;
-    apply.disabled=true;
-    apply.onclick=null;
+  let progress,request;
+  dialog.onclose=()=>{clearTimeout(cornerDelay);request?.abort();progress?.fail();dialog.remove();};
+  function invalidate() {
+    clearTimeout(cornerDelay);
+    request?.abort();progress?.fail();
+    apply.disabled=true;apply.onclick=null;repeat.onchange=null;
     apply.textContent=uiText("套用工序");
-    status.textContent=summary.textContent="";
+    repeat.checked=false;review.hidden=true;
     rows.replaceChildren();view.setPaths([]);
-    progressHost.replaceChildren();progress=progressPanel(progressHost);
-    progress.step("準備加工幾何",0,3);
+    progressHost.replaceChildren();
+    stageInfo.textContent=stats.textContent=status.textContent=summary.textContent="";
+    status.className="editor-hint";
+  }
+  async function calculate() {
+    invalidate();
+    request=new AbortController();
+    const {signal}=request;
+    const current=()=>valid() && !signal.aborted;
+    for(const field of fields)field.disabled=true;
+    progress=progressPanel(progressHost);
+    progress.step("準備加工幾何",0,2);
     try {
+      if(cornerError)throw Error(cornerError);
+      if(leave.validity.badInput)throw Error(uiText("請輸入有效的粗加工留量。"));
       const {part,fresh}=autoMachiningProject(base,cad);
       const selected=part.setups.find(s=>s.id===setup.value);
-      const batch=await automaticToolpaths(part,selected,turn.value==="retract",options);
-      const {ops,tools,inferred,min,max,settings,depth,deep,notes}=batch;
+      const reserved=fresh ? [] : [...partToolpathDrafts(base),...base.operations.filter(o=>toolpathDirty.has(o)).map(o=>toolpathEdits.get(o))]
+        .map(item=>item?.id).filter(Boolean);
+      const batch=await automaticToolpaths(part,selected,turn.value==="retract",
+        {...options,reserved,goal:goal.value,leave:leave.value?leave.valueAsNumber:undefined},signal);
+      if(!current())return;
+      const {ops,tools,inferred,min,max,settings,depth,deep,notes,reused}=batch;
+      effectiveSingle=settings.singleMode;
+      if(mode.value==="auto" && effectiveSingle)cutter.value=tools[0].id;
+      updateMode(effectiveSingle);
+      leave.placeholder=uiText("自動 {n}",{n:batch.recommendedLeave});
       for(const [key,box] of Object.entries(inputs))box.checked=settings[key];
-      if(!valid())return;
       summary.textContent=uiText(inferred?"推算方料 {size} mm · 頂面加料 1 mm":"指定方料 {size} mm",
         {size:max.map((v,i)=>mm(v-min[i])).join(" × ")});
       summary.append(el("span",uiText(deep?"深件，估計切深 {depth} mm":"估計切深 {depth} mm",{depth:mm(depth)}),"auto-depth"));
-      const {result,reports}=await autoPlanBatch(part,batch,()=>timedPlan("auto-machining",part,progress,1,3));
-      if(!valid())return;
+      // Use the same full-precision report for the drawn paths and verdict.
+      // Any optional pass removed by autoPlanBatch causes a fresh inspection.
+      const {result,reports,checked}=await autoPlanBatch(part,batch,(operations)=>{
+        signal.throwIfAborted();
+        progress.step("計算刀路並檢查整件",1,2);
+        const project=operations ? {...part,operations} : part;
+        return nativeCall("inspect-summary",{project,include_report:true},p=>progress.core(p),signal);
+      });
+      if(!current())return;
       const short=[...new Set(tools.filter(t=>t.flute_mm<depth).map(t=>"T"+t.slot))];
       if(short.length)notes.push(uiText("{tools} 刃長小於估計切深，請核對刀桿與刀柄間隙。",{tools:short.join("、")}));
+      const added=ops.filter(op=>!reused.has(op));
+      const positions=reports.reduce((sum,r,i)=>sum+(reused.has(ops[i])?0:r.plan.moves.length),0);
+      stats.append(el("strong",uiText("新增 {count} 道",{count:added.length})));
+      if(reused.size)stats.append(el("span",uiText("沿用 {count} 道",{count:reused.size})));
+      if(positions)stats.append(el("span",uiText("{count} 個刀位",{count:positions})));
+      const cornerSummary=autoCornerSummary(ops,reports);
+      if(cornerSummary)stats.append(el("span",cornerSummary,"auto-corner-summary"));
       const buttons=ops.map((op,i)=>{
-        const report=reports[i], p=report.job.parameters, tool=tools[i];
+        const report=reports[i], p=report.job.parameters, tool=part.tools.find(t=>t.id===report.tool)??tools[i];
         const button=projectButton(rows,autoStageName(op.id),()=>{
           buttons.forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
           view.setPaths(operationPaths(part,result,op));
+          const why=autoStageReason(op,settings);
+          const from=op.stock_from ? uiText("剩料來源 {id}",{id:op.stock_from}) : uiText("依裝夾模型計算");
+          stageInfo.replaceChildren(uiVerbatim(el("strong",op.id)),el("span",why),
+            el("small",[from,uiText("刃長 {n} mm",{n:tool.flute_mm}),
+              uiText("{count} 個刀位",{count:report.plan.moves.length})].join(" · ")));
+          const reason=autoCutterDetails(tool,op,report,batch.presetOps.has(op));
+          stageInfo.append(uiVerbatim(el("small",reason,"auto-tool-data")));
+          if(op.corner_slowdown)cornerFeedReport(stageInfo,report.plan.corner_slowdown);
         });
-        button.replaceChildren(el("strong",autoStageName(op.id)),el("span","T"+tool.slot+" · "+uiText(treeToolRoles[tool.role])+" Ø"+tool.diameter_mm),
+        button.dataset.op=op.id;
+        button.dataset.reused=String(reused.has(op));
+        button.replaceChildren(el("strong",(reused.has(op)?uiText("沿用")+" · ":"")+autoStageName(op.id)),el("span","T"+tool.slot+" · "+cutterName(tool)+" Ø"+tool.diameter_mm),
           el("small",uiText("留量 {allow} mm · 道距 {step} mm",{allow:mm(p.allow??p.floor),step:mm(p.surface_step??p.step)})),
           el("small",p.down?uiText("降深 {down} mm",{down:mm(p.down)}):uiText("{count} 個刀位",{count:report.plan.moves.length})));
         return button;
       });
-      buttons[0].click();
-      progress.step("檢查機台與治具干涉",2,3);
-      const audit=await nativeCall("simulate",part);
-      if(!valid())return;
-      if(audit.issues.length)throw Error(uiText("整件檢查發現 {count} 處干涉，請先檢查刀具與裝夾。",{count:audit.issues.length})+" "+JSON.stringify(audit.issues[0]).slice(0,200));
+      const {events,scope}=checked.inspection_summary;
+      const first=ops.findIndex(op=>op.id===events.first?.op);
+      buttons[first>=0?first:Math.max(0,ops.indexOf(added[0]))].click();
+      if(events.count)throw Error([inspectionCounts(events),
+        events.first && inspectionLocation(events.first,result,part)].filter(Boolean).join(" · "));
       progress.done("刀路已計算");
+      progressHost.replaceChildren();
       status.className="editor-hint";
-      status.textContent=uiText(audit.coverage?.pairs?.length?"已檢查設定的機件配對。":"機件碰撞配對未配置。");
+      status.textContent=uiText(scope.pairs?.length?"已檢查設定的機件配對。":"機件碰撞配對未配置。");
+      if(scope.not_checked.length)notes.push(uiText("未檢查項目包含 {items}",{items:scope.not_checked.map(k=>uiText(inspectionGaps[k]??k)).join(", ")}));
       if(reports.some(r=>r.plan.fixture_routing?.skipped_cut_spans))status.textContent+=" "+uiText("治具遮蔽處仍有剩料。");
+      if(!fresh && hasToolpathEdits(base))notes.push(uiText("將保留草稿與未套用修改，本次檢查只包含已套用工序及新刀路。"));
+      if(!added.length)notes.unshift(uiText("工件已有相同刀路，未重複加入。請調整目標或編輯既有工序。"));
       status.textContent+=" "+notes.join(" ");
-      apply.textContent=uiText("套用 {count} 道工序",{count:ops.length});
-      apply.disabled=false;
+      if(!added.length)return;
+      const existing=part.operations.slice(0,-added.length).filter(op=>op.setup===selected.id && autoStageName(op.id));
+      review.hidden=!existing.length || reused.has(existing.at(-1));
+      apply.textContent=uiText("套用 {count} 道工序",{count:added.length});
+      apply.disabled=!review.hidden;
+      repeat.onchange=()=>{apply.disabled=!repeat.checked;};
       apply.onclick=()=>{
-        if(!valid()){dialog.close();return;}
-        const index=part.operations.length-ops.length;
+        if(!current()){dialog.close();return;}
+        if(!review.hidden && !repeat.checked)return;
+        const index=part.operations.length-added.length;
         toolpathPlans.set(part,{ticket:ticket+1,result});
         treeCollapsed.delete("setup:"+selected.id);
         if(fresh) {
-          if(!replaceWorkpiece(part,"cad",undefined,false))return;
+          if(!replaceWorkpiece(part,"cad",undefined,false,{kind:"op",index}))return;
         } else {
           treeSelection={kind:"op",index};
           cadTwinMode=false;openPart(part,index,"cad");
         }
         dialog.close();
-        note(uiText("已加入 {count} 道工序。請模擬並核對剩料。",{count:ops.length}));
+        note(uiText("已加入 {count} 道工序。請模擬並核對剩料。",{count:added.length}));
       };
     } catch(e) {
+      if(!current())return;
       progress.fail();
       status.className="error";
       status.textContent=e.message;
     } finally {
-      if(valid())for(const field of fields)field.disabled=false;
+      if(current())for(const field of fields)field.disabled=false;
     }
   }
   setup.onchange=turn.onchange=calculate;
+  goal.onchange=()=>{updateMode(effectiveSingle);calculate();};
+  leave.oninput=()=>{invalidate();status.textContent=uiText("按 Enter 或移出欄位以重新計算。");};
+  leave.onchange=calculate;
+  leave.onblur=()=>{if(valid() && request?.signal.aborted)calculate();};
+  leave.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();leave.blur();}};
   calculate();
 }

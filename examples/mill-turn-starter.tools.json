@@ -1,0 +1,72 @@
+{
+  "kind": "tool_library",
+  "version": 1,
+  "name": "車銑刀型範例（虛擬）",
+  "tools": [
+    {
+      "id": "T1",
+      "slot": 1,
+      "role": "turn",
+      "cutter_type": "turn_insert",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 1
+    },
+    {
+      "id": "T2",
+      "slot": 2,
+      "role": "turn",
+      "cutter_type": "grooving",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 1,
+      "special": {
+        "width_mm": 2
+      }
+    },
+    {
+      "id": "T3",
+      "slot": 3,
+      "role": "turn",
+      "cutter_type": "thread_turn",
+      "diameter_mm": 2,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 1,
+      "thread_angle_deg": 60
+    },
+    {
+      "id": "T4",
+      "slot": 4,
+      "role": "live_axial",
+      "cutter_type": "live_axial",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 118
+    },
+    {
+      "id": "T5",
+      "slot": 5,
+      "role": "live_radial",
+      "cutter_type": "live_radial",
+      "diameter_mm": 3,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2
+    }
+  ]
+}

@@ -11,6 +11,15 @@ type Tri = [P; 3];
 const EPS: f64 = 1e-10;
 const MAX_PAIRS: usize = 2_000_000;
 
+/// Spiral samples feed the facet clipper. A one-ulp difference in sin/cos
+/// between the native and WASM math libraries can split one chord at a mesh
+/// seam on only one target. Snap the analytic XY sample to 1e-10 mm before
+/// clipping, without widening facets or changing contact heights or other paths.
+pub(crate) fn spiral_xy(x: f64, y: f64, r: f64, t: f64) -> [f64; 2] {
+    let snap = |v: f64| (v * 1e10).round() / 1e10;
+    [snap(x + r * t.cos()), snap(y + r * t.sin())]
+}
+
 /// A standalone surface project for a mesh in mm: the template's settings (by default
 /// `examples/crown.surface.json`) with the mesh, the stock top at the model's highest point and
 /// the stock bottom at its lowest. The result is checked against the surface schema.

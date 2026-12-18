@@ -1,0 +1,13 @@
+.tool-presets,.preset-preview{min-width:0;margin:9px 0;font-size:13px;line-height:1.5}
+.tool-presets .preset-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tool-presets .preset-card{margin:8px 0;background:#f1f7f6;border:1px solid #cfdfdc;padding:10px;border-radius:6px}
+.tool-presets .preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:10px;align-items:end}
+.tool-presets .preset-card .preset-grid label:has(>input[data-preset],>select[data-preset]){margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;font-size:12px;padding:0}
+.tool-presets .preset-grid :is(input,select){min-width:0;width:100%;padding:6px 7px;font-size:13px;line-height:1.4}
+.tool-presets .preset-grid button{justify-self:end}
+.tool-presets .preset-grid input:user-invalid{border-color:#bd4c1e;background:#fff4ee}
+.tool-presets .corner-feed{margin:9px 0 0}
+.preset-preview{background:#eaf6f4;border:1px solid #a5d4cc;border-radius:6px;padding:9px 10px}
+.preset-preview p{margin:6px 0;overflow-wrap:anywhere}
+.preset-preview p>span{display:inline-block;margin:2px 5px 2px 0;padding:2px 5px;color:#155b4a;background:#fff;border-radius:3px;font-weight:550}
+.preset-preview[hidden]{display:none!important}

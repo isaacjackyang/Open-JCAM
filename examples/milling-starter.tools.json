@@ -1,0 +1,429 @@
+{
+  "kind": "tool_library",
+  "version": 1,
+  "name": "銑削刀型範例（虛擬）",
+  "tools": [
+    {
+      "id": "T1",
+      "slot": 1,
+      "role": "flat",
+      "cutter_type": "end_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2
+    },
+    {
+      "id": "T2",
+      "slot": 2,
+      "role": "flat",
+      "cutter_type": "face_mill",
+      "diameter_mm": 25,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2
+    },
+    {
+      "id": "T3",
+      "slot": 3,
+      "role": "flat",
+      "cutter_type": "fly_cutter",
+      "diameter_mm": 32,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 1
+    },
+    {
+      "id": "T4",
+      "slot": 4,
+      "role": "flat",
+      "cutter_type": "indexable_mill",
+      "diameter_mm": 16,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "insert_code": "DEMO-04",
+      "insert_edges": 4,
+      "insert_edge": 1
+    },
+    {
+      "id": "T5",
+      "slot": 5,
+      "role": "ball",
+      "cutter_type": "ball_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2
+    },
+    {
+      "id": "T6",
+      "slot": 6,
+      "role": "bull",
+      "cutter_type": "bull_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "corner_radius_mm": 0.5,
+      "shank_diameter_mm": 6,
+      "overall_length_mm": 50,
+      "holder_front_step": {
+        "diameter_mm": 12,
+        "length_mm": 8
+      },
+      "collet": "ER11"
+    },
+    {
+      "id": "T7",
+      "slot": 7,
+      "role": "t_slot",
+      "cutter_type": "t_slot",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "neck_diameter_mm": 2,
+      "head_thickness_mm": 2
+    },
+    {
+      "id": "T8",
+      "slot": 8,
+      "role": "v",
+      "cutter_type": "v_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "v_angle_deg": 90,
+      "tip_radius_mm": 0
+    },
+    {
+      "id": "T9",
+      "slot": 9,
+      "role": "v",
+      "cutter_type": "chamfer_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "v_angle_deg": 90,
+      "tip_radius_mm": 0
+    },
+    {
+      "id": "T10",
+      "slot": 10,
+      "role": "v",
+      "cutter_type": "engraver",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "v_angle_deg": 90,
+      "tip_radius_mm": 0
+    },
+    {
+      "id": "T11",
+      "slot": 11,
+      "role": "form",
+      "cutter_type": "dovetail",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "width_mm": 2,
+        "neck_mm": 2,
+        "flank_deg": 15
+      }
+    },
+    {
+      "id": "T12",
+      "slot": 12,
+      "role": "form",
+      "cutter_type": "thread_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2
+    },
+    {
+      "id": "T13",
+      "slot": 13,
+      "role": "drill",
+      "cutter_type": "twist_drill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 118
+    },
+    {
+      "id": "T14",
+      "slot": 14,
+      "role": "drill",
+      "cutter_type": "center_drill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 90
+    },
+    {
+      "id": "T15",
+      "slot": 15,
+      "role": "drill",
+      "cutter_type": "spot_drill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 90
+    },
+    {
+      "id": "T16",
+      "slot": 16,
+      "role": "drill",
+      "cutter_type": "reamer",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 180
+    },
+    {
+      "id": "T17",
+      "slot": 17,
+      "role": "drill",
+      "cutter_type": "boring_bar",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 180
+    },
+    {
+      "id": "T18",
+      "slot": 18,
+      "role": "drill",
+      "cutter_type": "tap",
+      "diameter_mm": 6,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "pitch_mm": 1
+      },
+      "point_angle_deg": 180
+    },
+    {
+      "id": "T19",
+      "slot": 19,
+      "role": "drill",
+      "cutter_type": "counterbore",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 180
+    },
+    {
+      "id": "T20",
+      "slot": 20,
+      "role": "v",
+      "cutter_type": "countersink",
+      "diameter_mm": 12,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "v_angle_deg": 90,
+      "tip_radius_mm": 0
+    },
+    {
+      "id": "T21",
+      "slot": 21,
+      "role": "drill",
+      "cutter_type": "step_drill",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "point_angle_deg": 180,
+      "cutting_sections": [
+        {
+          "start_mm": 0,
+          "end_mm": 2,
+          "start_diameter_mm": 6,
+          "end_diameter_mm": 6
+        },
+        {
+          "start_mm": 2,
+          "end_mm": 8,
+          "start_diameter_mm": 10,
+          "end_diameter_mm": 10
+        }
+      ]
+    },
+    {
+      "id": "T22",
+      "slot": 22,
+      "role": "flat",
+      "cutter_type": "tapered_mill",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "taper_deg": 3
+      }
+    },
+    {
+      "id": "T23",
+      "slot": 23,
+      "role": "ball",
+      "cutter_type": "tapered_ball",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "taper_deg": 3
+      }
+    },
+    {
+      "id": "T24",
+      "slot": 24,
+      "role": "form",
+      "cutter_type": "barrel",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "profile_radius_mm": 40
+      }
+    },
+    {
+      "id": "T25",
+      "slot": 25,
+      "role": "form",
+      "cutter_type": "lens",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "profile_radius_mm": 50
+      }
+    },
+    {
+      "id": "T26",
+      "slot": 26,
+      "role": "ball",
+      "cutter_type": "lollipop",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "neck_mm": 2
+      }
+    },
+    {
+      "id": "T27",
+      "slot": 27,
+      "role": "form",
+      "cutter_type": "corner_round",
+      "diameter_mm": 10,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "profile_radius_mm": 2
+      }
+    },
+    {
+      "id": "T28",
+      "slot": 28,
+      "role": "t_slot",
+      "cutter_type": "slitting_saw",
+      "diameter_mm": 20,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "neck_diameter_mm": 8,
+      "head_thickness_mm": 2
+    },
+    {
+      "id": "T29",
+      "slot": 29,
+      "role": "form",
+      "cutter_type": "probe",
+      "diameter_mm": 4,
+      "flute_mm": 8,
+      "stickout_mm": 18,
+      "holder_diameter_mm": 16,
+      "holder_length_mm": 25,
+      "flutes": 2,
+      "special": {
+        "neck_mm": 2
+      }
+    }
+  ]
+}

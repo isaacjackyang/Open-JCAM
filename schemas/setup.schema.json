@@ -887,11 +887,14 @@
               "endmill",
               "ballmill",
               "drill",
+              "end_mill", "face_mill", "fly_cutter", "indexable_mill", "ball_mill", "bull_mill", "t_slot", "v_mill", "chamfer_mill", "engraver", "dovetail", "thread_mill", "twist_drill", "center_drill", "spot_drill", "reamer", "boring_bar", "tap", "counterbore", "countersink", "step_drill", "tapered_mill", "tapered_ball", "barrel", "lens", "lollipop", "corner_round", "slitting_saw", "probe", "grooving", "thread_turn",
+              "bull", "v", "form",
               "turn_insert",
               "live_axial",
               "live_radial"
             ]
           },
+          "assembly": {"type":"object"},
           "slot": {
             "type": "integer",
             "minimum": 1

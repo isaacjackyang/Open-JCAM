@@ -110,6 +110,39 @@
           },
           "mount_side": {"enum": ["front", "rear"]},
           "handedness": {"enum": ["right", "left"]},
+          "cutter_type": {"enum":["end_mill","face_mill","fly_cutter","indexable_mill","ball_mill","bull_mill","t_slot","v_mill","chamfer_mill","engraver","dovetail","thread_mill","twist_drill","center_drill","spot_drill","reamer","boring_bar","tap","counterbore","countersink","step_drill","tapered_mill","tapered_ball","barrel","lens","lollipop","corner_round","slitting_saw","probe","turn_insert","grooving","thread_turn","live_axial","live_radial"]},
+          "brand": {"type":"string","minLength":1,"maxLength":120},
+          "model": {"type":"string","minLength":1,"maxLength":120},
+          "coating": {"type":"string","minLength":1,"maxLength":120},
+          "insert_code": {"type":"string","minLength":1,"maxLength":120},
+          "insert_grade": {"type":"string","minLength":1,"maxLength":120},
+          "insert_edges": {"type":"integer","minimum":1,"maximum":32},
+          "insert_edge": {"type":"integer","minimum":1,"maximum":32},
+          "shank_diameter_mm": {"type":"number","minimum":0.01,"maximum":1000},
+          "overall_length_mm": {"type":"number","minimum":0.01,"maximum":3000},
+          "collet": {"type":"string","minLength":1,"maxLength":120},
+          "special": {"type":"object","additionalProperties":false,"properties":{"pitch_mm":{"type":"number","minimum":0.001,"maximum":2000},"taper_deg":{"type":"number","minimum":0.001,"maximum":89.9},"neck_mm":{"type":"number","minimum":0.001,"maximum":2000},"width_mm":{"type":"number","minimum":0.001,"maximum":2000},"flank_deg":{"type":"number","minimum":0.001,"maximum":89.9},"profile_radius_mm":{"type":"number","minimum":0.001,"maximum":2000}}},
+          "presets": {
+            "type": "array", "maxItems": 77,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["material_id","speed_mode","speed","feed_mode","feed"],
+              "properties": {
+                "material_id": {"enum":["1050-O","1100-H14","2017-T4","2024-T351","5052-H32","5083-H116","6061-T6","6063-T5","6082-T6","7075-T6","7075-T651","7075-T7351","A356-T6","ADC12 鑄態","ARMCO 商業純鐵","JIS FC200","JIS FC250","JIS FC300","JIS FCD400-18","JIS FCD450-10","JIS FCD500-7","JIS FCD600-3","ASTM A36 熱軋","SS400 熱軋","Q235B 熱軋","AISI 1018 冷拉","AISI 1020 正常化","JIS S45C 退火","JIS S45C 正常化","JIS S45C 調質 25–30 HRC","JIS S50C 正常化","AISI 1045 正常化","AISI 4130 退火","AISI 4140 退火","AISI 4140 調質 28–32 HRC","JIS SCM440 調質 28–32 HRC","AISI 4340 退火","P20 預硬 28–32 HRC","H13 退火","D2 退火","JIS SKD11 退火","AISI 303 退火","AISI 304 退火","AISI 304L 退火","AISI 316 退火","AISI 316L 退火","AISI 410 退火","AISI 420 退火","AISI 430 退火","17-4 PH H1150","17-4 PH H900","2205 雙相 固溶","ASTM Grade 1 退火","ASTM Grade 2 退火","ASTM Grade 3 退火","ASTM Grade 4 退火","Grade 5 Ti-6Al-4V 退火","Grade 23 Ti-6Al-4V ELI 退火","Grade 9 Ti-3Al-2.5V 退火","POM-C 未填充共聚","POM-H 未填充均聚","松木 乾燥軟木","雲杉 乾燥軟木","西部紅柏 乾燥軟木","山毛櫸 乾燥硬木","硬楓木 乾燥硬木","白橡木 乾燥硬木","黑胡桃木 乾燥硬木","樺木 乾燥硬木","樺木夾板","MDF 中密度纖維板","HDF 高密度纖維板","GFRP 玻璃纖維／環氧層壓板","G10 玻纖／環氧層壓板","FR-4 玻纖／環氧層壓板（無銅箔）","CFRP 單向碳纖維／環氧層壓板","CFRP 編織碳纖維／環氧層壓板"]},
+                "speed_mode": {"enum":["vc","rpm"]},
+                "speed": {"type":"number","minimum":0.01,"maximum":100000},
+                "feed_mode": {"enum":["minute","tooth","rev"]},
+                "feed": {"type":"number","minimum":0.000001,"maximum":10000},
+                "entry_feed_mm_min": {"type":"number","minimum":0.01,"maximum":10000},
+                "plunge_feed_mm_min": {"type":"number","minimum":0.01,"maximum":10000},
+                "lead_in_feed_mm_min": {"type":"number","minimum":0.01,"maximum":10000},
+                "lead_out_feed_mm_min": {"type":"number","minimum":0.01,"maximum":10000},
+                "down_mm": {"type":"number","minimum":0.01,"maximum":10000},
+                "step_mm": {"type":"number","minimum":0.01,"maximum":10000},
+                "corner_slowdown": {"type":"object","description":"Fixed-axis milling feed reduction around changes in cutting direction.","additionalProperties":false,"required":["angle_deg","min_feed_percent","distance_mm"],"properties":{"angle_deg":{"type":"number","minimum":1,"maximum":180},"min_feed_percent":{"type":"number","minimum":1,"maximum":99},"distance_mm":{"type":"number","minimum":0.01,"maximum":1000}}}
+              }
+            }
+          },
           "role": {
             "enum": [
               "flat",
@@ -454,6 +487,17 @@
                 "minimum": 1e-06,
                 "maximum": 1000
               }
+            }
+          },
+          "corner_slowdown": {
+            "type": "object",
+            "description": "Fixed-axis milling feed reduction around changes in cutting direction.",
+            "additionalProperties": false,
+            "required": ["angle_deg", "min_feed_percent", "distance_mm"],
+            "properties": {
+              "angle_deg": { "type": "number", "minimum": 1, "maximum": 180 },
+              "min_feed_percent": { "type": "number", "minimum": 1, "maximum": 99 },
+              "distance_mm": { "type": "number", "minimum": 0.01, "maximum": 1000 }
             }
           },
           "links": {

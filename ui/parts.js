@@ -24,7 +24,7 @@ function machinePreview(canvas,part,trace) {
   function shape(b){return b.convex_vertices_mm||Array.from({length:8},(_,i)=>[0,1,2].map(k=>(i&(1<<k)?b.max_mm:b.min_mm)[k]));}
   const fixtures=machine.bodies.map(b=>({id:b.id,frame:b.frame,points:shape(b)}));
   function objects(m){
-    const tool=tools.get(m.tool),radial=tool.role==='live_radial'||(m.front!==undefined&&tool.role==='turn');
+    const tool=tools.get(m.tool),radial=tool.role==='live_radial'||tool.role==='turn';
     const box=(id,lo,hi,r)=>({id,frame:'spindle',points:shape({min_mm:radial?[lo,-r,-r]:[-r,-r,lo],max_mm:radial?[hi,r,r]:[r,r,hi]})});
     const base=tool.stickout_mm,r=tool.holder_diameter_mm/2,c=tool.holder_chamfer_mm??0;
     const holders=[];
@@ -169,12 +169,23 @@ function projectSettings(host,part,kind){
     button(next,"下一步：刀具",()=>switchProjectStage("tools"),true);
   }else{
     host.append(el("h2","專案刀庫"),el("p","刀具的實際尺寸、刀柄與壽命決定刀路、碰撞檢查與換刀。","editor-hint"));
-    const roles={flat:"平刀",ball:"球刀",form:"成形刀",drill:"鑽刀",turn:"車刀",live_axial:"軸向動力刀",live_radial:"徑向動力刀"};
+    async function commitLibrary(tools){
+      const ticket=partTicket, draft=structuredClone(part);
+      if(part!==partDraft || host.querySelector('[aria-label="整件刀庫項目"]')?.disabled)
+        throw Error("請先儲存或取消刀具編輯。");
+      draft.tools=structuredClone(tools);
+      checkToolLibrary(draft.tools);
+      if(draft.tools.some(t=>t.slot+(t.occupied_slots??1)-1>toolCapacity(draft)))throw Error("所選刀庫的刀位超出這台機台的容量。");
+      await validateWorkpiece(draft);
+      if(part!==partDraft||ticket!==partTicket)throw Error("專案已變更，請重新檢查刀庫。");
+      openPart(draft,partSelected,"tools");
+    }
+    toolExchangeControls(host,part,commitLibrary);
     const table=el("table",undefined,"project-tools"),head=el("tr");
     for(const t of ["刀具","刀位","刀具類型","刀徑 mm","伸出量 mm","可用壽命 min","工序",...(isLathe(part.machine.model)?["刀具安裝側","刀具方向"]:[])])head.append(el("th",t));table.append(head);
     for(const tool of part.tools){
       const row=el("tr"),uses=part.operations.filter(o=>o.tool===tool.id).map(o=>o.id).join(", ");
-      row.append(uiVerbatim(el("td",tool.id)),el("td",String(tool.slot)),el("td",roles[tool.role]??tool.role),el("td",String(tool.diameter_mm)),el("td",String(tool.stickout_mm??"")),el("td",tool.remaining_min===undefined?"—":String(tool.remaining_min)),uiVerbatim(el("td",uses||"—")));
+      row.append(uiVerbatim(el("td",tool.id)),el("td",String(tool.slot)),el("td",cutterName(tool)),el("td",String(tool.diameter_mm)),el("td",String(tool.stickout_mm??"")),el("td",tool.remaining_min===undefined?"—":String(tool.remaining_min)),uiVerbatim(el("td",uses||"—")));
       if(isLathe(part.machine.model)) {
         const dir=toolOrientation(tool);
         row.append(el("td",TOOL_MOUNTS[dir.mount_side]),el("td",TOOL_HANDS[dir.handedness]));
@@ -185,10 +196,24 @@ function projectSettings(host,part,kind){
     const capacity=el("div");
     partForms(host,part,button,pending,capacity,["tools"]);
     host.append(capacity);
-    host.querySelector("details")?.setAttribute("open","");
+    const selector=host.querySelector('[aria-label="整件刀庫項目"]');
+    selector.closest("details").open=true;
+    if(typeof libraryActions==="function")libraryActions(host,table,part,selector,commitLibrary);
     button(next,"下一步：建立工序",()=>switchProjectStage("cad"),true);
   }
   host.append(msg,next);
+}
+// Reuse only an identical, completed inspection in this session. The twin's
+// replay, external NC, precision previews and desktop mesh handles never qualify.
+const exactInspections=new WeakMap();
+async function inspectCurrentPart(part,progress,force=false){
+  const inspect=()=>nativeCall("inspect-summary",{project:part,include_report:true},progress);
+  if(usesMeshCache(part) || hasPendingToolpaths(part))return inspect();
+  const ticket=partTicket, key=JSON.stringify(part), saved=exactInspections.get(part);
+  if(!force && saved?.ticket===ticket && saved.key===key)return saved.result;
+  const result=await inspect();
+  if(ticket===partTicket && JSON.stringify(part)===key)exactInspections.set(part,{ticket,key,result});
+  return result;
 }
 function partPanel(host){
   const part=partDraft;
@@ -226,29 +251,40 @@ function partPanel(host){
     return;
   }
   if(!part.tool_library_name)button(bar,'新建無模型零件',newStockPart);
+  let autoInspect=false, inspectedTicket=null, summary=null;
   const run=button(bar,'驗證整件',async()=>{
-    const rev=++partTicket;report=null;twin=null;plot.replaceChildren();post.disabled=mapButton.disabled=true;lineMap=null;
+    if(hasPendingToolpaths(part))return;
+    const force=!autoInspect;
+    autoInspect=false;
+    const rev=force?++partTicket:partTicket;report=null;twin=null;plot.replaceChildren();post.disabled=mapButton.disabled=true;lineMap=null;
     note("");
     msg.classList.remove("error");
     msg.textContent='計算工序與構件掃掠中…';
-    const {plan:planned,simulation:checked}=await nativeCall('inspect-part',part);
-    if(rev!==partTicket||!run.isConnected)return;
-    report=planned;twin=checked;post.disabled=checked.issues.length!==0;
-    msg.textContent=part.operations.length+' 道工序 · '+planned.trace.length+' 個機台位置 · '+checked.issues.length+' 個包絡干涉 · '+(checked.coverage.pairs.length?'已檢查 '+checked.coverage.pairs.length+' 組機件配對':'機件碰撞配對未配置');
+    const {plan:planned,simulation:checked,inspection_summary:brief}=await inspectCurrentPart(part,undefined,force);
+    if(rev!==partTicket||!run.isConnected||hasPendingToolpaths(part))return;
+    report=planned;twin=checked;summary=brief;post.disabled=brief.events.count!==0;
+    inspectedTicket=rev;
+    recordInspectionIssues(part,checked.issues);
+    msg.textContent=part.operations.length+' 道工序 · '+planned.trace.length+' 個機台位置 · '+inspectionSummary(checked.issues,brief.events)+' · '+(checked.coverage.pairs.length?'已檢查 '+checked.coverage.pairs.length+' 組機件配對':'機件碰撞配對未配置');
+    if(checked.coverage.near?.length)msg.textContent+=" · "+uiText("接近警示 {n} 筆",{n:checked.coverage.near.length});
     msg.classList.toggle("error",post.disabled);
     const blocked=planned.operations.reduce((n,r)=>n+(r.plan.fixture_routing?.skipped_cut_spans??0),0);
     if(blocked)msg.textContent+=" · 治具遮蔽 "+blocked+" 段切削，該處保留材料";
     showTrace();
   },true);
   const post=button(bar,part.dual_channels?'匯出雙通道虛擬程式':'回讀並匯出整件 NC',async()=>{
+    if(!twin || summary.events.count || hasPendingToolpaths(part) || inspectedTicket!==partTicket)return;
     const rev=partTicket,result=await nativeCall('post',part);
-    if(rev!==partTicket||!post.isConnected)return;
+    if(rev!==partTicket||!post.isConnected||hasPendingToolpaths(part))return;
     // The generated milling program has already passed readback in post.
     // Keep the independent channel and controller-motion checks.
     const read=part.dual_channels || isLathe(part.machine.model) ||
       (part.machine.tcp && part.machine.tcp!=="cam_axes") || !result.readback?.source_map
       ? await nativeCall('verify',{project:part,nc:result.nc}) : result.readback;
-    if(rev!==partTicket||!post.isConnected)return;
+    if(rev!==partTicket||!post.isConnected||hasPendingToolpaths(part))return;
+    const updated=await withCheckedNc(summary,result.nc,read.lines);
+    if(rev!==partTicket||!post.isConnected||hasPendingToolpaths(part))return;
+    plot.querySelector(".inspection-card")?.replaceWith(partInspectionCard(updated));
     downloadText(part.name+'.'+result.extension,result.nc,'text/plain');
     msg.textContent=read.lines+' 行已回讀。';mapButton.disabled=false;lineMap=read.source_map;
   });
@@ -260,6 +296,7 @@ function partPanel(host){
   let lineMap=null;
   const mapButton=button(bar,'下載 NC 行號對照',()=>downloadText(part.name+'.lines.json',JSON.stringify(lineMap,null,2),'application/json'));
   post.disabled=mapButton.disabled=true;
+  run.disabled=hasPendingToolpaths(part);
   const timing=el('section');timing.id='part-time';timing.setAttribute('aria-live','polite');host.append(timing);
   const timeButton=button(bar,'估算加工時間',async()=>{
     const rev=partTicket;timing.textContent='正在估算各工序時間…';
@@ -333,7 +370,25 @@ function partPanel(host){
         bar.prepend(dialect);
         host.append(el("p","僅供虛擬驗證。JCAM_WAIT 代表待整合的 PLC 訊號，請勿直接上機。"));
       }
-      host.append(plot);run.click();
+      host.append(plot);
+      if(run.disabled){
+        plot.append(el("h3","輸出前待處理"),el("p","請從上方提示列選取刀路，完成重算、重選幾何或放棄修改。新增的草稿要先計算或刪除。"));
+        const table=el("table",undefined,"project-tools"),head=el("tr");
+        for(const label of ["工序","裝夾","刀具","刀路狀態"])head.append(el("th",label));
+        table.append(head);
+        for(const entry of [...part.operations,...partToolpathDrafts(part)]){
+          const row=el("tr"),[state,label]=entry.uid?["draft","未計算"]:treeStatus(part,entry);
+          for(const value of [entry.id,entry.setup,entry.tool])row.append(uiVerbatim(el("td",value || "—")));
+          const status=el("td");status.append(el("span",label,"tree-badge "+state));row.append(status);table.append(row);
+        }
+        for(const draft of pendingTurningProfiles(part)){
+          const row=el("tr");
+          row.append(el("td",draft.id||"新輪廓"),el("td",part.setups[0].id),el("td",draft.values.tool??"—"),el("td","輪廓未套用"));
+          table.append(row);
+        }
+        const count=part.operations.filter(op=>treeStatus(part,op)[0]!=="ok").length+partToolpathDrafts(part).length+pendingTurningProfiles(part).length;
+        plot.append(el("p",uiText("尚有 {n} 道工序待處理，暫停驗證與輸出。",{n:count})),table);
+      }else{autoInspect=true;run.click();}
     }
     return;
   }
@@ -350,10 +405,12 @@ function partPanel(host){
   });
   const edits=el('div',undefined,'row actions');host.append(edits);
   button(edits,'加入工序',()=>openMethod(part.tool_library_name?(isLathe(part.machine.model)?'turn_face':'slot'):methodKey));
-  function move(by){const i=partSelected,j=i+by;if(j<0||j>=part.operations.length)return;[part.operations[i],part.operations[j]]=[part.operations[j],part.operations[i]];openPart(part,j);}
+  methodBrowserButton(edits,part.cad,true);
+  button(edits,'編輯工法',()=>selectTreeItem({kind:"op",index:partSelected}));
+  function move(by){const i=partSelected,j=i+by;if(j<0||j>=part.operations.length||!canReorderOperation(part,i,j))return;[part.operations[i],part.operations[j]]=[part.operations[j],part.operations[i]];openPart(part,j);}
   button(edits,'工序上移',()=>move(-1)).disabled=partSelected===0;
   button(edits,'工序下移',()=>move(1)).disabled=partSelected===part.operations.length-1;
-  button(edits,'移除選取工序',()=>{if(!confirm(uiText("刪除此刀路？")))return;part.operations.splice(partSelected,1);openPart(part,partSelected);}).disabled=part.operations.length<2 && !part.tool_library_name;
+  button(edits,'移除選取工序',()=>{if(!canRemoveOperation(part,partSelected)||!confirm(uiText("刪除此刀路？")))return;part.operations.splice(partSelected,1);openPart(part,partSelected);}).disabled=part.operations.length<2 && !part.tool_library_name;
   const assigned=el('div',undefined,'row');host.append(assigned);
   function selector(name,options,val,fn,parent=assigned){
     const l=el('label',name),s=el('select');choices(s,options,val);l.append(s);parent.append(l);s.onchange=()=>{fn(s.value);openPart(part,partSelected)};return s;
@@ -440,8 +497,15 @@ function partPanel(host){
   else showSettings({rates:{},parameters:{}});
 
   host.append(plot);
+  function partInspectionCard(data,jumpSample){
+    const card=inspectionCard(data,{revision:matchingProjectRevision(part),jumpSample});
+    card.addEventListener("revision",()=>card.replaceWith(partInspectionCard(data,jumpSample)));
+    return card;
+  }
   function showTrace(){
-    plot.replaceChildren(el('h2','機台軌跡與檢查結果'));
+    plot.replaceChildren(partInspectionCard(summary,sample=>{
+      playing=false;play.textContent='播放軌跡';slider.value=sample;draw();slider.focus();
+    }),el('h2','機台軌跡與檢查結果'));
     for(const r of report.operations){if(r.plan.indexed_ac)plot.append(el('p',r.id+' · 選用 A '+r.plan.indexed_ac[0]+'° / C '+r.plan.indexed_ac[1]+'°'));}
     for(const r of report.operations)if(r.requested_tool)plot.append(el('p',r.id+' · 指定 '+r.requested_tool+' → 使用 '+r.tool+' · 預估切削 '+r.cut_minutes.toFixed(2)+' min · 預計剩餘 '+r.remaining_after_min.toFixed(2)+' min'));
     const cov=twin.coverage;
@@ -480,12 +544,17 @@ function partPanel(host){
         read.textContent=[m,m.peer].map((r,i)=>"CH"+(i+1)+" · "+r.op+" · "+twinMotionName(r.kind)+" · XYZAC "+r.q.map(v=>v.toFixed(2)).join(" / ")).join("   ");
       }
       if(views.value==='machine'){
-        const hits=new Set(twin.issues.filter(h=>h.sample===n).flatMap(h=>h.pair));
+        const hits=new Set(twin.issues.filter(h=>h.sample===n).flatMap(h=>h.pair??[]));
         if(hits.has('shank')||hits.has('ball'))hits.add('tool');
         paintMachine(m,hits);
       }
     }slider.oninput=views.onchange=draw;draw();
-    for(const hit of twin.issues.slice(0,30))button(plot,hit.op+' · '+hit.pair.join(' / ')+' · 刀位 '+hit.source,()=>{slider.value=hit.sample;draw()});
+    if(twin.issues.length)plot.append(el("h3",inspectionSummary(twin.issues,summary.events)));
+    if(twin.issues.length>30)plot.append(el("p","僅列出前 30 筆，完整事件請查看模擬。"));
+    for(const hit of twin.issues.slice(0,30)){
+      const jump=button(plot,inspectionLocation(hit,report,part),()=>{playing=false;play.textContent='播放軌跡';slider.value=hit.sample;draw()});
+      jump.disabled=!trace[hit.sample];
+    }
     if(twin.chuck_stock)chuckStockSection(plot,twin.chuck_stock);
     for(const t of twin.turning){if(t.state==='sampled_chuck_voxels'){plot.append(el('p',t.id+' · 移除 '+t.removed_mm3.toFixed(2)+' mm³'));continue;}if(!t.occupied){plot.append(el('p',t.id+' · 已進入非軸對稱加工或重新裝夾。'));continue;}
       plot.append(el('p',t.id+' · 車削移除 '+t.removed_mm3.toFixed(2)+' mm³'));

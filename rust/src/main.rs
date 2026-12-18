@@ -12,6 +12,8 @@ mod occt;
 mod mcp_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 mod machine_library;
+#[cfg(not(target_arch = "wasm32"))]
+mod recovery;
 mod commission;
 mod trace_store;
 #[cfg(not(target_arch = "wasm32"))]
@@ -86,7 +88,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|plan|simulate|inspect-part|inspect-summary|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|post-traced|trace-nc|verify-traced|record-run|tool-library|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -199,17 +201,32 @@ fn main() {
             let current = flag("--project").map(read_json).transpose()?;
             return trace_store::trace_nc(&std::fs::read(path).map_err(|e| e.to_string())?, current.as_ref());
         }
-        if command == "verify-traced" {
-            // Reads an NC program back against its revision and lists the tools it calls.
-            let path = args.get(2).ok_or("verify-traced requires an NC file")?;
-            return trace_store::verify_traced(&std::fs::read(path).map_err(|e| e.to_string())?);
-        }
-        if command == "record-run" {
-            // Charges a traced NC program's cutting minutes to the physical tools after it ran.
-            let path = args.get(2).ok_or("record-run requires an NC file")?;
-            let run = flag("--run").ok_or("record-run requires --run <identifier>")?;
-            let ops = flag("--operations").map(|list| list.split(',').map(str::to_owned).collect());
-            return trace_store::record_run(&std::fs::read(path).map_err(|e| e.to_string())?, run, ops);
+        if command == "verify-traced" || command == "record-run" {
+            // Never silently discard a malformed selector or interrupted-run restriction.
+            let path = args.get(2).ok_or_else(|| format!("{command} requires an NC file"))?;
+            let (mut revision, mut run, mut ops) = (None, None, None);
+            for pair in args[3..].chunks(2) {
+                let flag = pair[0].as_str();
+                let value = pair.get(1).filter(|v| !v.starts_with("--"))
+                    .ok_or_else(|| format!("{flag} requires a value"))?;
+                match flag {
+                    "--revision" if revision.is_none() => {
+                        revision = Some(value.parse::<i64>().ok().filter(|n| *n > 0)
+                            .ok_or("--revision requires a positive integer")?);
+                    }
+                    "--run" if command == "record-run" && run.is_none() => run = Some(value.as_str()),
+                    "--operations" if command == "record-run" && ops.is_none() => {
+                        ops = Some(value.split(',').map(str::to_owned).collect());
+                    }
+                    _ => return Err(format!("unknown or duplicate {command} option {flag}")),
+                }
+            }
+            let raw = std::fs::read(path).map_err(|e| e.to_string())?;
+            if command == "verify-traced" {
+                return trace_store::verify_traced(&raw, revision);
+            }
+            let run = run.ok_or("record-run requires --run <identifier>")?;
+            return trace_store::record_run(&raw, run, ops, revision);
         }
         if command == "tool-library" {
             // The physical tool table: measured life, offset, gauge length and stickout.
@@ -276,7 +293,7 @@ fn main() {
         if command == "project-revision" {
             return axiscam::project_store::revision(&project);
         }
-        if matches!(command.as_str(), "verify" | "simulate-nc" | "replay-nc" | "replay-gcode") {
+        if matches!(command.as_str(), "verify" | "inspect-summary" | "simulate-nc" | "replay-nc" | "replay-gcode") {
             if let Some(option) = args.get(3) {
                 if args.len() != 5 {
                     return Err("provide only one NC file or asset option".into());
