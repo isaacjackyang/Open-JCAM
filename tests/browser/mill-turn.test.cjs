@@ -33,6 +33,17 @@ h.run(async ({ cleanup }) => {
   await h.stage(page, '工序');
   await button('自動車銑').click();
   const dialog = page.getByRole('dialog');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const layout = await dialog.locator('legend label').evaluateAll(labels => labels.map(label => ({
+    box: label.querySelector('input').offsetWidth,
+    lines: label.querySelector('span').offsetHeight,
+  })));
+  expect(layout).toHaveLength(3);
+  for (const { box, lines } of layout) {
+    expect(box).toBe(16);
+    expect(lines).toBeLessThan(30);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   const diam = dialog.getByLabel('成品外徑 Ø');
   const before = await diam.inputValue();
   await diam.fill('200');
@@ -43,6 +54,22 @@ h.run(async ({ cleanup }) => {
   await diam.fill(before);
   await button('計算並驗證').click();
   await expect(button('加入並模擬')).toBeEnabled({ timeout: 45000 });
+  const scope = dialog.locator('.compound-scope');
+  await expect(scope).toContainText('已檢查配對');
+  await expect(scope).toContainText('刀具側主軸頭 · 未設定，未檢查');
+  await expect(scope).toContainText('夾頭側主軸箱 · 未設定，未檢查');
+  await scope.getByRole('button', { name: '主軸頭形狀' }).click();
+  const spindle = page.getByRole('dialog', { name: '主軸頭形狀' });
+  await spindle.getByLabel('啟用外形與干涉檢查').check();
+  await spindle.getByLabel('啟用外形與干涉檢查').uncheck();
+  await spindle.getByRole('button', { name: '套用主軸頭' }).click();
+  await expect(spindle).toHaveCount(0);
+  await expect(scope).toContainText('刀具側主軸頭 · 已停用，未檢查');
+  await expect(button('加入並模擬')).toBeDisabled();
+  expect((await current()).machine.spindle_head).toBeUndefined();
+  await button('計算並驗證').click();
+  await expect(button('加入並模擬')).toBeEnabled({ timeout: 45000 });
+  await expect(scope).toContainText('刀具側主軸頭 · 已停用，未檢查');
   await button('加入並模擬').click();
   await expect(page.getByText('逐刀去料量', { exact: true })).toBeVisible({ timeout: 45000 });
   const part = await current();

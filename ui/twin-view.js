@@ -113,7 +113,8 @@ function twinCutter(tool, tip, axes, rgb) {
     // Flute relief winds in the selected direction, inside the cutting envelope.
     const radius = tool.diameter_mm/2, length = tool.flute_mm;
     const end = tool.point_angle_deg ? Math.min(length, radius/Math.tan(tool.point_angle_deg*Math.PI/360)) : 0;
-    const face = twinRevolve("tool",tip,axes,[[length,radius],[tool.stickout_mm,radius]],rgb,48);
+    const shank=(tool.shank_diameter_mm??tool.diameter_mm)/2;
+    const face = twinRevolve("tool",tip,axes,[[length,shank],[tool.stickout_mm,shank]],rgb,48);
     const hand = tool.handedness === "left" ? -1 : 1, flutes = Math.max(1,tool.flutes ?? 2);
     const ring = h => Array.from({length:48},(_,i)=>{
       const a = i*Math.PI/24, angle = a+hand*(h-end)*.58/radius;
@@ -156,6 +157,13 @@ function holderProfile(tool) {
   return profile;
 }
 function cutterProfile(tool) {
+  if(tool.cutter_type || tool.shank_diameter_mm){
+    const {cut,shank}=assemblyProfiles(tool);
+    return cut.concat(shank);
+  }
+  return legacyCutterProfile(tool);
+}
+function legacyCutterProfile(tool) {
   const r = tool.diameter_mm / 2, end = [tool.stickout_mm, r];
   if(tool.role==="v"){
     const tip=tool.tip_radius_mm,a=tool.v_angle_deg*Math.PI/360;
@@ -337,10 +345,38 @@ const canReplayNC = part => {
 // Any G-code, from an outside CAM system or edited by hand, runs on a milling machine's twin.
 const canReplayGcode = part => ["xyz", "xyza", "xyzac"].includes(part.machine.model);
 // A twin issue: a contact between two bodies, or an axis past its travel.
-const issueLabel = hit => hit.pair ? hit.pair.map(id=>{
+const issueLabel = hit => Array.isArray(hit.pair) && hit.pair.length ? hit.pair.map(id=>{
   const name=({...spindleTitles,stock:"初始毛坯",workpiece:"工件"})[id];
   return name?uiText(name):id;
-}).join(" / ")+(hit.section && (hit.pair[0]==="spindle_head" || Object.hasOwn(millingHeads,hit.pair[0]))?" · "+uiText("第 {n} 段",{n:hit.section}):"") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("干涉");
+}).join(" / ")+(hit.section && (hit.pair[0]==="spindle_head" || Object.hasOwn(millingHeads,hit.pair[0]))?" · "+uiText("第 {n} 段",{n:hit.section}):"") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("檢查資料不完整");
+
+function inspectionSummary(issues,events) {
+  if(events?.count)return inspectionCounts(events);
+  const counts = new Map();
+  for (const hit of issues) {
+    const key = hit.axis ? "軸超程" : hit.state==="channel_contact" ? "跨通道接觸" :
+      hit.state==="undecided" ? "待確認" : hit.pair?.length ? "包絡干涉" : "檢查資料不完整";
+    counts.set(key,(counts.get(key) ?? 0)+1);
+  }
+  if (!issues.length) counts.set("包絡干涉",0);
+  return [...counts].map(([key,n])=>uiText("{n} 個{type}",{n,type:uiText(key)})).join(" · ");
+}
+function inspectionLocation(hit,report,part) {
+  const sample=report.trace[hit.sample];
+  const row=hit.channel===2 ? sample?.peer : sample;
+  const index=hit.axis ? "XYZAC".indexOf(hit.axis) : -1;
+  const q=row?.q?.[index], limits=part.machine.limits?.[index];
+  const details = [hit.op ?? row?.op,hit.peer_op,issueLabel(hit)];
+  if (hit.channel) details.unshift("CH"+hit.channel);
+  if (Number.isFinite(q) && limits) {
+    const unit=index<3?" mm":"°";
+    details.push(q.toFixed(3)+unit,uiText("行程 {min} 至 {max}",{min:limits[0],max:limits[1]})+unit);
+  }
+  if(hit.source>=0)details.push(uiText("刀位 {n}",{n:hit.source}));
+  if(row?.nc_line)details.push("NC "+row.nc_line);
+  if(sample)details.push(uiText("軌跡位置 {n}",{n:hit.sample}));
+  return details.filter(Boolean).join(" · ");
+}
 
 async function loadTwin(part, progress, nc, foreign = false, precision = null) {
   const cached = twinCache.get(part);
@@ -365,13 +401,13 @@ async function loadTwin(part, progress, nc, foreign = false, precision = null) {
     try {
       replay = await nativeCall("replay-nc", {project: part, nc, fine_preview:true,...precisionRequest(precision)}, p => progress.core(p));
     } catch (e) {
-      if (precision || nc !== undefined || part.dual_channels) throw e;
+      if (e.name==="AbortError" || precision || nc !== undefined || part.dual_channels) throw e;
       replayError = e.message;
     }
   }
   progress.step("規劃整件刀路", 0, 3, planDurations.get("twin-plan") ?? 0);
   let t = performance.now();
-  const checked = replay ?? await nativeCall("inspect-part",part,p=>progress.core(p));
+  const checked = replay ?? await inspectCurrentPart(part,p=>progress.core(p));
   const plan = checked.plan;
   if (!replay && ticket===partTicket) toolpathPlans.set(part,{ticket,result:plan});
   planDurations.set("twin-plan", performance.now() - t);
@@ -485,6 +521,7 @@ function twinPanel(stage, inspector) {
       const twin = await loadTwin(part, progress, nc, foreign);
       if (!body.isConnected || current !== run || twin.ticket !== partTicket) return;
       const events=twinEvents(twin.sim.issues);
+      if(!foreign && nc===undefined)recordInspectionIssues(part,twin.sim.issues);
       const incomplete=!twin.sim.coverage.spindle||
         (isLathe(part.machine.model)&&!spindleEnabled(part.machine.headstock))||
         twin.sim.coverage.spindle.operations.some(o=>o.target===null || (hasMillingSpindle(part.machine)&&!o.head));
@@ -1126,6 +1163,28 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   passSelect.onchange = () => go(passes[Number(passSelect.value)].first);
   stepper.append(passSelect);
   host.append(stepper);
+  const feedLimit = Math.min(part.machine.linear_rate, part.machine.max_cutting_feed_mm_min ?? Infinity);
+  const feedNumber = f => String(Number(f.toFixed(7)));
+  // The trace points back to the final move list, after clipping, fixture
+  // routing and splitting. Entry and lead overrides are not corner slowdowns.
+  const cornerSteps = [];
+  const cornerReports = plan.operations.filter(r => r.plan?.corner_slowdown?.slowed_segments);
+  const isCorner = m => m?.kind === "cut" && reports.get(m.op)?.plan?.moves?.[m.source]?.segment_role === "corner";
+  if (cornerReports.length && !twin.foreign) {
+    for (let i = 0; i < trace.length; i++) if (isCorner(trace[i])) cornerSteps.push(i);
+    if (cornerSteps.length) {
+      const info = el("div", undefined, "row");
+      const count = cornerReports.reduce((n,r) => n + r.plan.corner_slowdown.corners, 0);
+      info.append(el("strong", uiText("轉角減速 · {count} 處，{segments} 段", {count, segments:cornerSteps.length})));
+      projectButton(info, "下一段轉角減速", () => {
+        const current = Number(slider.value);
+        if (!twinDetail) modes.lastElementChild.click();
+        go(cornerSteps.find(index => index > current) ?? cornerSteps[0]);
+        details.scrollIntoView({block:"nearest"});
+      });
+      side.append(info);
+    }
+  }
   side.append(details);
   if(voxels?.cuts?.length){
     const cuts=el("details",undefined,"chuck-passes");
@@ -1162,8 +1221,14 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     const cat = mv && m.source > 0 ? categoriesOf.get(m.op)?.[m.source] : null, kind = toolpathKinds.find(k => k[0] === cat);
     const fmt3 = v => v.map(x => x.toFixed(3)).join(", ");
     const len = mv && pmv ? Math.hypot(...mv.xyz.map((v, i) => v - pmv.xyz[i])) : 0;
-    const job = r?.job ?? {}, rapid = m.kind === "rapid" || m.source < 0;
-    const feed = m.feed_mm_min > 0 ? m.feed_mm_min : rapid ? 0 : (m.kind === "entry" ? job.entry_feed_mm_min : job.feed_mm_min) ?? 0;
+    const job = r?.job ?? {}, corner = isCorner(m), sync = m.spindle_sync;
+    const programmed = sync ? sync.nominal_rpm * sync.lead_mm :
+      m.feed_mm_min > 0 ? m.feed_mm_min : m.kind === "entry" ? job.entry_feed_mm_min :
+      m.kind === "cut" ? job.feed_mm_min : 0;
+    // External G-code is interpreted verbatim. Never mask an over-limit F
+    // from the imported program by displaying the project's capped value.
+    const feed = twin.foreign || sync ? programmed : Math.min(programmed, feedLimit);
+    const seconds = m.motion_s ?? (len && feed > 0 ? len / feed * 60 : 0);
     let removed = 0, removedSoFar = 0;
     for (let i = p.first; i <= p.last; i++) {
       removed += removedAt[i];
@@ -1201,7 +1266,16 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     if (pmv) row("起點", fmt3(pmv.xyz) + " (" + s.id + ")");
     if (mv) row("終點", fmt3(mv.xyz) + " (" + s.id + ")");
     if (len) row("長度", len.toFixed(3) + " mm");
-    row("進給", feed > 0 ? feed.toFixed(0) + " mm/min" + (len ? " · " + (len / feed * 60).toFixed(2) + " s" : "") : uiText("快速移動"));
+    row("進給", (feed > 0 ? feedNumber(feed) + " mm/min" : uiText("快速移動")) +
+      (seconds > 0 ? " · " + seconds.toFixed(3) + " s" : ""));
+    const requested = corner ? job.feed_mm_min : programmed;
+    if (!twin.foreign && !sync && requested > feedLimit)
+      row("機台進給上限", feedNumber(requested) + " → " + feedNumber(feedLimit) + " mm/min");
+    if (corner) {
+      const base = r.plan.corner_slowdown.nominal_feed_mm_min;
+      row("轉角減速", feedNumber(base) + " → " + feedNumber(feed) + " mm/min · " +
+        uiText("降幅 {n}%", {n:Number((100 * (1 - feed / base)).toFixed(1))}));
+    }
     if (stock || voxels) row("此條去料（目前／全程）", removedSoFar.toFixed(3) + " / " + removed.toFixed(3) + " mm³");
     if (m.spindle_sync) {
       const sync = m.spindle_sync;
@@ -1588,13 +1662,16 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       const axes = axisIndices.map(i => "XYZAC"[i]+qInterp[i].toFixed(3)).join(" ");
       const seconds = m.elapsed_motion_s + (canInterp ? alpha*nextM.motion_s : 0);
       let status=readoutPrefix+"\n"+axes;
+      const active=canInterp?nextM:m;
+      if(cornerSteps.length && isCorner(active))
+        status+="\n"+uiText("轉角減速")+" · F"+feedNumber(active.feed_mm_min)+" mm/min";
       if(peer){
         const lane=(id,row,q,kind)=>"CH"+id+" · "+row.op+" · "+row.tool+" · "+uiText(TOOL_MOUNTS[row.front?"front":"rear"])+" · "+twinMotionName(kind)+" · "+row.rpm+" rpm\n"+
           axisIndices.filter(i=>i!==4||!m.work_rpm).map(i=>"XYZAC"[i]+q[i].toFixed(3)).join(" ");
         status=lane(1,m,qInterp,canInterp?nextM.kind:m.kind)+"\n"+lane(2,peer,peerQ,canInterp?nextM.peer.kind:peer.kind);
         if(issuesAt.has(n))status+="\n⚠ "+issuesAt.get(n).map(issueLabel).join("、");
       }
-      readout.textContent = status+"\n"+(n+1)+" / "+trace.length+(twin.replay ? (m.nc_line ? " · NC "+m.nc_line : "")+" · "+seconds.toFixed(3)+" s" : "");
+      readout.textContent = status+"\n"+(n+1)+" / "+trace.length+(twin.replay ? (active.nc_line ? " · NC "+active.nc_line : "")+" · "+seconds.toFixed(3)+" s" : "");
     }
     // The optional slow spindle only changes the rendered pose. Commanded C and the NC trace stay untouched.
     let poseQ=qInterp;

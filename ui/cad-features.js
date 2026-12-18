@@ -189,6 +189,10 @@ function recognizeCadFeatures(cad, setup) {
   return {holes, pockets};
 }
 
+function throughDepth(h, angle=118) {
+  // Account for the selected point, not just the 118° proposal default.
+  return +(-h.bottom+(h.through ? h.dia/2/Math.tan(angle*Math.PI/360)+0.5 : 0)).toFixed(3);
+}
 // Group findings into proposals: one per pocket, one per hole size and depth.
 function featureProposals(found, drillAngle = 118) {
   const out = [], num = v => String(+v.toFixed(3));
@@ -205,7 +209,7 @@ function featureProposals(found, drillAngle = 118) {
   for (const holes of groups.values()) {
     const h = holes[0], depth = -h.bottom;
     // A through hole drills past the exit by the cone length plus 0.5 mm.
-    const drill = +(depth + (h.through ? h.dia / 2 / Math.tan(drillAngle * Math.PI / 360) + 0.5 : 0)).toFixed(3);
+    const drill = throughDepth(h,drillAngle);
     const args = {kind: uiText({hole: "孔", counterbore: "沉頭孔", stepped: "階梯孔"}[h.kind]), count: holes.length, dia: num(h.dia),
       mode: uiText(h.through ? "貫穿" : "盲孔"), depth: num(depth), bore: num(h.bore ?? 0), step: num(-(h.step ?? 0))};
     let label = h.kind === "counterbore"
@@ -219,17 +223,38 @@ function featureProposals(found, drillAngle = 118) {
 }
 
 // Operations for the chosen proposals, appended to `part` in setup `s`.
-async function featureOperations(cad, part, s, chosen, managed, fresh) {
+async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlowdown, presetOps=new Set()) {
   const post = fresh ? (preferredMachine()?.post ?? "linuxcnc") : projectPost(part);
-  const created = [];
-  function add(job, binding) {
+  const created = [], virtual = new Set();
+  const existing=new Set(part.operations.map(operationSignature));
+  const pockets=new Set(part.operations.filter(op=>op.job.method==="poly_pocket")
+    .map(op=>operationSignature({...op,corner_slowdown:undefined})));
+  const reserved=fresh?[]:partToolpathDrafts(partDraft).map(item=>item.id);
+  function add(job, binding, hole) {
     job.post = post;
-    const tool = availableTool(part, job);
+    const depthFor=t=>hole ? throughDepth(hole,t.point_angle_deg) : job.parameters.depth;
+    const before=part.tools.length, tool=availableTool(part,job,depthFor,managed);
+    if(part.tools.length>before)virtual.add(tool);
+    // The engine sweeps rounded shank and holder caps (access.rs). A cap
+    // reaches one radius below its centre. Include the drill point and
+    // breakthrough, rounding strictly up past Z0 for new virtual tools only.
+    const depth=job.parameters.depth=depthFor(tool);
+    if(virtual.has(tool)){
+      tool.flute_mm=Math.max(tool.flute_mm,Math.floor(depth+tool.diameter_mm/2)+1);
+      tool.stickout_mm=Math.max(tool.stickout_mm,tool.flute_mm+1,Math.floor(depth+tool.holder_diameter_mm/2)+1);
+    }
     if (job.parameters.dia !== undefined && CAM_METHODS.methods[job.method].tool_role !== "drill") job.parameters.dia = tool.diameter_mm;
     let n = part.operations.length + 1;
-    while (part.operations.some(op => op.id === "OP" + n)) n++;
+    while (part.operations.some(op => op.id === "OP" + n) || reserved.includes("OP"+n)) n++;
     const op = {id: "OP" + n, setup: s.id, tool: tool.id, job};
     if (binding) bindCad(op, "hole_edges", binding, cad);
+    if(applyToolPreset(part,op,tool))presetOps.add(op);
+    setAutoCornerFeed(op,cornerSlowdown);
+    const signature=operationSignature(op);
+    if(existing.has(signature))return;
+    if(job.method==="poly_pocket" && pockets.has(operationSignature({...op,corner_slowdown:undefined})))
+      throw Error(uiText("此口袋已有相同路徑，請在原工序調整轉角減速。"));
+    existing.add(signature);
     part.operations.push(op);
     created.push(op);
   }
@@ -238,12 +263,14 @@ async function featureOperations(cad, part, s, chosen, managed, fresh) {
       const pocket = pr.pockets[0], job = newMethod("poly_pocket"), p = job.parameters;
       Object.assign(p, {boundary: pocket.boundary, poly_islands: pocket.islands, depth: pocket.depth, side: 0, floor: 0});
       // The largest flat end mill that the planner can fit in the outline.
-      const flats = [...new Set(part.tools.filter(t => t.role === "flat").map(t => t.diameter_mm))].sort((a, b) => b - a);
+      const flats = [...new Set(rankedCutters(part,["poly_pocket"],pocket.depth,
+        t=>t.role==="flat" && t.flute_mm>=pocket.depth).map(t=>t.diameter_mm))];
       const sizes = managed ? flats : [...new Set([...flats, 12, 10, 8, 6, 5, 4, 3, 2, 1])].sort((a, b) => b - a);
       let fit = null;
       for (const dia of sizes) {
         Object.assign(p, {dia, step: +(dia * 0.4).toFixed(3), down: +Math.min(p.down, dia / 2, pocket.depth).toFixed(3)});
-        try { await nativeCall("plan", {...job, post}); fit = dia; break; } catch { /* try a smaller cutter */ }
+        try { await nativeCall("plan", {...job, post}); fit = dia; break; }
+        catch (error) { if(error.name==="AbortError")throw error; /* try a smaller cutter */ }
       }
       if (fit === null) throw Error(uiText("口袋 {face} 找不到可放入的平刀。", {face: pocket.face}));
       add(job);
@@ -255,10 +282,10 @@ async function featureOperations(cad, part, s, chosen, managed, fresh) {
     if (atZero && h.kind === "hole") {
       const ids = pr.holes.map(x => x.opening);
       prepareCadJob(cad, s, "drill", drill, ids, false);
-      add(drill, ids);
+      add(drill, ids, h);
     } else {
       Object.assign(drill.parameters, {holes: pr.holes.map(x => [x.x, x.y]), dia: h.dia});
-      add(drill);
+      add(drill, undefined, h);
     }
     if (h.kind === "counterbore") {
       const bore = newMethod("counterbore"), p = bore.parameters;
@@ -284,6 +311,26 @@ function cadFeaturePanel(host, cad, options) {
   make.hidden = true;
   box.append(summary, el("p", "從裝夾 +Z 方向辨識：軸向平行 Z 的圓孔（含沉頭孔）、Z0 以下朝上開放的平面口袋與台階。建立前可逐項取消。", "editor-hint"), run, list, make, status);
   host.append(box);
+  const cornerBox=el("div");
+  cornerBox.hidden=true;
+  box.insertBefore(cornerBox,make);
+  let cornerValue,cornerError;
+  function showCorners() {
+    cornerBox.hidden=![...list.querySelectorAll("input:checked")].some(c=>prepared.proposals[+c.value].kind==="pocket");
+    if(!cornerBox.hidden && !cornerBox.childElementCount) {
+      cornerFeedControls(cornerBox,undefined,(value,error)=>{
+        if(policy)policy.parentElement.hidden=!!value;
+        cornerValue=value??(policy?.value==="off"?null:undefined);
+        cornerError=error;
+        make.disabled=!!error;
+      });
+      const policy=autoCornerPolicy(cornerBox,prepared.part,value=>{cornerValue=value;});
+      cornerBox.append(el("p","只套用到勾選的口袋與台階，鑽孔不受影響。","editor-hint"));
+    }
+    make.disabled=!cornerBox.hidden && !!cornerError;
+  }
+  list.onchange=showCorners;
+  if(!options.managed)box.insertBefore(el("p","新建虛擬刀具會依加工深度估算刃長與伸出量，請核對實際刀具。","editor-hint"),run);
   let prepared = null;
   function target() {
     const fresh = options.fresh(), part = fresh ? newMillPart(cad.source.replace(/\.(step|stp|igs|iges|cad\.json)$/i, "")) : structuredClone(partDraft);
@@ -296,11 +343,11 @@ function cadFeaturePanel(host, cad, options) {
     return {part, s, fresh, ticket: partTicket, revision: cadRevision};
   }
   run.onclick = () => {
+    prepared=null;make.hidden=cornerBox.hidden=true;list.replaceChildren();
     try {
       prepared = target();
       const found = recognizeCadFeatures(cad, prepared.s);
       prepared.proposals = featureProposals(found);
-      list.replaceChildren();
       for (const [i, pr] of prepared.proposals.entries()) {
         const row = el("label"), check = el("input");
         check.type = "checkbox"; check.checked = true; check.value = i;
@@ -309,19 +356,26 @@ function cadFeaturePanel(host, cad, options) {
         list.append(row);
       }
       make.hidden = !prepared.proposals.length;
+      showCorners();
       status.textContent = prepared.proposals.length
         ? uiText("找到 {holes} 個孔、{pockets} 個口袋或台階。", {holes: found.holes.length, pockets: found.pockets.length})
         : uiText("沒有找到可從裝夾 +Z 加工的孔或口袋。");
     } catch (e) { status.textContent = e.message; }
   };
   make.onclick = async () => {
-    if (!prepared || prepared.ticket !== partTicket || prepared.revision !== cadRevision) {
+    const source=prepared;
+    const current=()=>source && prepared===source && source.ticket===partTicket && source.revision===cadRevision &&
+      source.fresh===options.fresh() && (source.fresh || source.s.id===options.setup());
+    if (!current()) {
       status.textContent = uiText("工件或模型已變更，請重新辨識。");
       return;
     }
     const chosen = [...list.querySelectorAll("input:checked")].map(c => prepared.proposals[+c.value]);
     if (!chosen.length) { status.textContent = uiText("請至少勾選一項。"); return; }
-    make.disabled = true;
+    if(!cornerBox.hidden && cornerError){status.textContent=cornerError;return;}
+    const controls=[make,run,...list.querySelectorAll("input")];
+    controls.forEach(c=>{c.disabled=true;});
+    cornerBox.inert=true;
     status.textContent = uiText("正在建立並計算刀路…");
     try {
       // Work on a copy so a failed attempt leaves nothing behind for the next one.
@@ -329,16 +383,36 @@ function cadFeaturePanel(host, cad, options) {
       part.cad = model;
       const s = part.setups.find(x => x.id === prepared.s.id), fresh = prepared.fresh;
       const first = part.operations.length;
-      const created = await featureOperations(cad, part, s, chosen, options.managed, fresh);
-      await nativeCall("plan", part);
-      if (!make.isConnected || prepared.ticket !== partTicket) return;
+      const presetOps=new Set();
+      const created = await featureOperations(cad, part, s, chosen, options.managed, fresh,
+        cornerBox.hidden?undefined:cornerValue,presetOps);
+      if(!created.length)throw Error(uiText("工件已有相同刀路，未重複加入。請調整目標或編輯既有工序。"));
+      if (!make.isConnected)return;
+      if (!current())throw Error(uiText("工件或模型已變更，請重新辨識。"));
+      const checked=await nativeCall("inspect-summary",{project:part,include_report:true});
+      if (!make.isConnected)return;
+      if (!current())throw Error(uiText("工件或模型已變更，請重新辨識。"));
+      const {events}=checked.inspection_summary;
+      if(events.count)throw Error([inspectionCounts(events),
+        events.first && inspectionLocation(events.first,checked.plan,part)].filter(Boolean).join(" · "));
+      const cornerSummary=autoCornerSummary(created,checked.plan.operations);
+      const selections=[...new Set(created.map(op=>{
+        const report=checked.plan.operations.find(r=>r.id===op.id);
+        const tool=part.tools.find(t=>t.id===report.tool);
+        return autoCutterDetails(tool,op,report,presetOps.has(op));
+      }))];
+      const selection=uiText("依特徵尺寸、可達深度、材料與壽命選刀 · {tools}",{tools:selections.join(" / ")});
+      if(fresh){
+        if(!replaceWorkpiece(part,"operations",undefined,false))return;
+      }else openPart(part, first);
       prepared = null;
-      openPart(part, first);
-      note(uiText("已依辨識結果建立 {count} 道工序，請核對刀具與加工參數。", {count: created.length}));
+      note([uiText("已依辨識結果建立 {count} 道工序，請核對刀具與加工參數。", {count: created.length}),
+        cornerSummary,selection].filter(Boolean).join(" "));
     } catch (e) {
       if (make.isConnected) status.textContent = e.message;
     } finally {
-      make.disabled = false;
+      controls.forEach(c=>{c.disabled=false;});
+      cornerBox.inert=false;
     }
   };
 }

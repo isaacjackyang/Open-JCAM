@@ -76,14 +76,28 @@ function peakMb(pid) {
   } catch { return 0; }
 }
 
-function stage(label, args, out, env) {
+function stage(label, args, out, env, inspect = false) {
   return new Promise((resolve, reject) => {
     const start = process.hrtime.bigint();
     const sink = fs.openSync(out, 'w');
     const proc = spawn(ENGINE, args, { stdio: ['ignore', sink, 'pipe'], env });
     let err = '';
     let peak = 0;
-    proc.stderr.on('data', (d) => { err += d; });
+    const events = [];
+    if (inspect) {
+      const lines = require('node:readline').createInterface({ input: proc.stderr });
+      lines.on('line', line => {
+        if (!line.includes('"progress"')) { err += line + '\n'; return; }
+        if (!line.includes('"audit"') && !line.includes('"stock"')) return;
+        const ms = Number(process.hrtime.bigint() - start) / 1e6;
+        let rss = null;
+        try {
+          const kb = /VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${proc.pid}/status`, 'utf8'));
+          if (kb) rss = Number(kb[1]) / 1024;
+        } catch { /* Non-Linux or the process has already exited. */ }
+        events.push([ms, rss, line]);
+      });
+    } else proc.stderr.on('data', (d) => { err += d; });
     const timer = setInterval(() => { peak = Math.max(peak, peakMb(proc.pid)); }, 100);
     proc.on('error', reject);
     proc.on('close', (code) => {
@@ -92,8 +106,14 @@ function stage(label, args, out, env) {
       if (code) return reject(new Error(`${label} failed: ${err.trim().split('\n').pop()}`));
       const seconds = Number(process.hrtime.bigint() - start) / 1e9;
       console.log(`${label.padEnd(10)} ${seconds.toFixed(1).padStart(8)} s   ${peak ? `${peak.toFixed(0)} MB peak` : 'n/a'}`);
-      stage.last = { seconds, peak_mb: peak || null };
-      resolve(JSON.parse(fs.readFileSync(out, 'utf8')));
+      try {
+        const begin = performance.now();
+        const json = fs.readFileSync(out, 'utf8');
+        const read = performance.now();
+        const result = JSON.parse(json);
+        stage.last = { seconds, peak_mb: peak || null, events, output_read_ms: read - begin, output_parse_ms: performance.now() - read };
+        resolve(result);
+      } catch (error) { reject(error); }
     });
   });
 }

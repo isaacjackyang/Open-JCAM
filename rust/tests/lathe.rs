@@ -203,6 +203,7 @@ fn a_bar_too_thick_for_the_drilled_hole_hits_the_bore() {
     assert!(num(&sim_op(&r, "bore")["collisions"]) > 0.0);
     // The first hit is on the first pass, where the bar meets the drilled hole's far wall.
     assert!(num(&hits[0]["area_mm2"]) > 0.0);
+    assert!(fails("post", &bore_job(16.0, 11.0)).contains("holder collision"));
 }
 
 #[test]
@@ -290,7 +291,25 @@ fn a_thread_removes_one_ring_of_its_section_per_turn() {
 fn a_thread_run_into_the_jaws_is_a_chuck_collision() {
     let r = sim(&thread_job(-30.0));
     let hits = r["simulation"]["collisions"].as_array().unwrap();
-    assert!(!hits.is_empty() && hits.iter().all(|h| h["kind"] == "chuck"), "{hits:?}");
+    assert_eq!(hits.len(), 50);
+    assert!(hits.iter().all(|h| h["kind"] == "chuck"), "{hits:?}");
+    assert_eq!(r["simulation"]["collision_count"], 85);
+    assert_eq!(sim_op(&r, "thread")["collisions"], 85);
+    let tmp = Temp::new();
+    let mut mcp = Mcp::start(tmp.path());
+    for controller in ["linuxcnc", "fanuc"] {
+        let job = with_controller(thread_job(-30.), controller);
+        let err = fails("post", &job);
+        assert!(err.contains("chuck collision") && err.contains("85 contacts"), "{err}");
+        let err = mcp.call("postprocess", json!({"project": job})).unwrap_err();
+        assert!(err.contains("chuck collision"), "{err}");
+        let diagnosis = ok("verify", &job);
+        assert_eq!(diagnosis["readback"]["matches_plan"], true);
+        assert_eq!(diagnosis["export_allowed"], false);
+        assert_eq!(diagnosis["plan_collision_count"], 85);
+        assert_eq!(diagnosis["simulation"]["collision_count"], 85);
+        assert!(diagnosis["simulation"]["collisions"][0]["line"].is_number());
+    }
 }
 
 #[test]
@@ -339,6 +358,10 @@ fn mounts_are_per_tool_and_the_stock_changes_inside_an_operation() {
     let frames = result["simulation"]["playback"]["frames"].as_array().unwrap();
     assert!(num(&frames[0][0]) < op(&result,"face")["moves"].as_array().unwrap().len() as f64);
     assert!(frames.windows(2).all(|p| num(&p[0][0]) < num(&p[1][0])));
+    // This left-hand holder reaches the original jaws. Move them back before posting.
+    assert!(fails("post", &job).contains("chuck collision"));
+    job["chuck"]["z_mm"] = json!(-70);
+    assert_eq!(sim(&job)["simulation"]["collision_count"], 0);
     let nc = posted(&job);
     assert!(nc.contains(" M4") && nc.contains(" M3"));
     assert_eq!(ok("verify", &job)["readback"]["matches_plan"], true);
@@ -356,6 +379,7 @@ fn both_posts_read_back_onto_the_plan() {
         let v = ok("verify", &job);
         let r = &v["readback"];
         assert_eq!(r["matches_plan"], json!(true), "{controller}: {}", r["differences"]);
+        assert_eq!(v["export_allowed"], true);
         // Rounding X (a diameter) and Z to the increment moves an endpoint at most
         // sqrt(0.5² + 0.25²) = 0.56 increments.
         assert!(num(&r["deviation_mm"]) <= 0.56 * step, "{controller}: {}", r["deviation_mm"]);
@@ -425,6 +449,31 @@ fn threads_and_bores_read_back_in_both_dialects() {
 }
 
 #[test]
+fn arc_direction_centre_shape_and_progress_survive_nc_readback() {
+    let job = with_controller(fixture("lathe-shaft.lathe.json"), "linuxcnc");
+    let nc = posted(&job);
+    let arc = "G2 X31.2 Z-46. R1.6";
+    let line = nc.lines().position(|l| l == arc).unwrap() + 1;
+    let read = |replacement: &str| ok("verify", &json!({"project": job, "nc": nc.replacen(arc, replacement, 1)}));
+    for replacement in ["G3 X31.2 Z-46. R1.6", "G2 X31.2 Z-46. R2.", "G1 X31.2 Z-46."] {
+        let result = read(replacement);
+        let rb = &result["readback"];
+        assert_eq!(rb["matches_plan"], false, "{replacement}");
+        assert_eq!(result["export_allowed"], false);
+        assert_eq!(rb["differences"][0]["line"], line);
+        assert!(num(&rb["differences"][0]["deviation_mm"]) > 0.1, "{rb}");
+    }
+    // Same quarter circle, split in half at the rounded 45-degree point.
+    let split = read("G2 X28.9373 Z-45.5314 R1.6\nG2 X31.2 Z-46. R1.6");
+    assert_eq!(split["readback"]["matches_plan"], true, "{}", split["readback"]["differences"]);
+    assert_eq!(split["export_allowed"], true);
+    let backwards = nc.replacen("G1 X28. Z-44.4", "G1 X28. Z-42.\nX28. Z-40.\nX28. Z-44.4", 1);
+    let result = ok("verify", &json!({"project": job, "nc": backwards}));
+    assert_eq!(result["readback"]["matches_plan"], false);
+    assert_eq!(result["readback"]["differences"][0]["line"], line);
+}
+
+#[test]
 fn a_hand_edited_line_is_found_and_its_overcut_replayed() {
     let job = with_controller(fixture("lathe-shaft.lathe.json"), "linuxcnc");
     let nc = posted(&job);
@@ -465,6 +514,8 @@ fn what_the_replay_cannot_model_is_refused_with_its_line() {
     check(swap("G50 S3000", "G71 U2. R0.5"), "canned cycle");
     check(swap("G50 S3000", "G50 X100. Z50."), "coordinate system");
     check(swap("G96 S200 M3", "G96 S200"), "spindle stopped");
+    check(swap("G1 X28. Z-44.4", "G1 X28. Z-44.4\nG2 I1.6 K0."), "full-circle");
+    check(swap("G1 X28. Z-44.4", "G1 X28. Z-44.4\nG2 X28. Z-44.4 I1.6 K0."), "full-circle");
     // The other dialect's words are not this controller's.
     let linux = posted(&with_controller(fixture("lathe-shaft.lathe.json"), "linuxcnc"));
     let e = fails("verify", &json!({"project": job.clone(), "nc": linux}));

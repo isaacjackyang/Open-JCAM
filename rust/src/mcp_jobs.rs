@@ -157,12 +157,14 @@ impl Jobs {
                 std::process::id(),
                 time.as_nanos()
             ));
-            let mut directory = fs::DirBuilder::new();
+            let directory = fs::DirBuilder::new();
             #[cfg(unix)]
-            {
+            let directory = {
                 use std::os::unix::fs::DirBuilderExt;
+                let mut directory = directory;
                 directory.mode(0o700);
-            }
+                directory
+            };
             directory.create(&path)?;
             self.directory = Some(path);
         }

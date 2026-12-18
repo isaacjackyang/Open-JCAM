@@ -2,7 +2,7 @@
 // offline workbench; the native engine plans the saved project.
 'use strict';
 const h = require('./harness.cjs');
-const { featureModel, gridFace, circle } = require('./models.cjs');
+const { featureModel, gridFace, rectFace, lineEdge, circle } = require('./models.cjs');
 const { expect } = h;
 
 const CAD = featureModel();
@@ -51,15 +51,61 @@ h.run(async ({ cleanup }) => {
   const past = Math.round((10 + 3 / Math.tan(59 * Math.PI / 180) + 0.5) * 1000) / 1000;
   expect(drills).toEqual([6, past, past]);
 
+  async function recognize(model) {
+    await page.evaluate(cad => {
+      const t = new DataTransfer();
+      t.items.add(new File([JSON.stringify(cad)], cad.source.replace(/\.step$/, '.cad.json')));
+      document.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t }));
+    }, model);
+    const heading = page.getByRole('heading', { name: model.source });
+    const error = page.locator('#status.error');
+    await heading.or(error).waitFor({ state: 'visible', timeout: 30000 });
+    if (await error.isVisible()) throw new Error(await error.innerText());
+    await page.getByText('自動辨識孔與口袋', { exact: true }).click();
+    await btn('辨識孔與口袋').click();
+  }
+
+  const create = btn('建立勾選的工序');
+  const panel = page.locator('.cad-features');
+  const status = panel.getByRole('status');
+  async function planSelected(count) {
+    const started = Date.now();
+    const initial = await status.innerText();
+    const success = page.locator('#status').filter({ hasText: '已依辨識結果建立' });
+    // On failure the panel stays open and the action is re-enabled. During
+    // calculation the same status element carries a progress message.
+    const failure = panel.filter({ has: page.locator('button.primary:enabled') })
+      .getByRole('status').filter({ hasNotText: initial });
+    const terminal = success.or(failure);
+    let message;
+    try {
+      await create.click();
+      await terminal.waitFor({ state: 'visible', timeout: 60000 });
+      message = await terminal.innerText();
+    } catch (cause) {
+      const states = await page.locator('#status, .cad-features [role=status], .error:visible').allTextContents();
+      throw new Error(`CAD planning did not finish after ${Date.now() - started} ms. ${states.join(' / ')}`, { cause });
+    }
+    const elapsed = Date.now() - started;
+    console.log(`CAD planning after ${elapsed} ms. ${message}`);
+    if (!message.includes(`已依辨識結果建立 ${count} 道工序`)) {
+      throw new Error(`CAD planning failed after ${elapsed} ms. ${message}`);
+    }
+  }
+
+  // A 0.5 mm wide step cannot admit even the smallest 1 mm candidate.
+  // Exercise the real WASM planner, including its unsuccessful tool retries.
+  await recognize({
+    kind: 'step_topology', source: 'narrow.step', sha256: 'narrow', deflection_mm: 0.05,
+    edges: [lineEdge('E1', [0, 0, 0], [5, 0, 0])],
+    faces: [rectFace('Top', 0, 0, 5, 5, 0), rectFace('Narrow', 5, 0, 5.5, 5, -0.5)],
+  });
+  await expect(status).toHaveText('找到 0 個孔、1 個口袋或台階。');
+  await expect(planSelected(1)).rejects.toThrow(/CAD planning failed after \d+ ms\. 口袋 Narrow 找不到可放入的平刀。/);
+  await expect(create).toBeEnabled();
+
   // The workbench panel creates the checked operations and plans them.
-  await page.evaluate(([name, data]) => {
-    const t = new DataTransfer();
-    t.items.add(new File([data], name));
-    document.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t }));
-  }, ['features.cad.json', JSON.stringify(CAD)]);
-  await expect(page.getByRole('heading', { name: 'features.step' })).toBeVisible();
-  await page.getByText('自動辨識孔與口袋', { exact: true }).click();
-  await btn('辨識孔與口袋').click();
+  await recognize(CAD);
   await expect(page.getByText('找到 4 個孔、4 個口袋或台階。')).toBeVisible();
   const rows = page.locator('.feature-proposal');
   await expect(rows).toHaveCount(7);
@@ -67,8 +113,7 @@ h.run(async ({ cleanup }) => {
   await expect(rows.nth(6)).toContainText('沉頭孔 × 1 · Ø6 / Ø10 mm');
   // Leave the pin top out.
   await rows.nth(0).locator('input').uncheck();
-  await btn('建立勾選的工序').click();
-  await expect(page.getByText('已依辨識結果建立 7 道工序', { exact: false })).toBeVisible();
+  await planSelected(7);
   const part = JSON.parse(await h.download(page, () => btn('儲存零件專案').click()));
   const ops = part.operations;
   expect(ops.map((o) => o.job.method)).toEqual(['poly_pocket', 'poly_pocket', 'poly_pocket', 'drill', 'drill', 'drill', 'counterbore']);

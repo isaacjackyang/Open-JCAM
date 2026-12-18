@@ -1,0 +1,18 @@
+{
+  "holder": [
+    {"min_mm":[34,-1,-16],"max_mm":[36,1,-14],"contact":true},
+    {"min_mm":[12,-1,9],"max_mm":[14,1,11],"contact":false}
+  ],
+  "live_axial_head": {
+    "reference":"tip","position_mm":[35,0,0],
+    "sections":[{"shape":"round","length_mm":8,"size_mm":[4,4]}]
+  },
+  "jaws":[[35,0],[0,35],[0,135]],
+  "thread":{
+    "kind":"lathe","version":1,
+    "stock":{"od_mm":20,"length_mm":40,"front_mm":0},"chuck":{"z_mm":-35},
+    "profile":{"od":[[0,20],[-34,20]]},
+    "tools":[{"id":"T7","type":"thread","insert":{"angle_deg":60,"tip_radius_mm":0.1}}],
+    "operations":[{"id":"thread","method":"thread","tool":"T7","pitch_mm":1.5,"d_mm":20,"z_start_mm":3.75,"z_end_mm":-30,"infeed":"radial","rpm":600}]
+  }
+}

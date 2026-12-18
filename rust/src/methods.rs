@@ -4,6 +4,7 @@ use crate::{surface, table, validate, Result};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
+mod corner;
 mod projection;
 mod terrain;
 
@@ -366,6 +367,15 @@ impl Machine {
     }
     /// Call a recipe function with owned arguments, which move into its frame uncopied.
     fn invoke(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        if name == "corner_slowdown" {
+            let mut args = args.into_iter();
+            let plan = args.next().ok_or("missing corner slowdown plan")?;
+            let cfg = args.next().ok_or("missing corner slowdown settings")?;
+            let feed = args.next().and_then(|n| n.as_f64()).ok_or("invalid corner feed")?;
+            let budget = args.next().and_then(|n| n.as_f64()).ok_or("invalid part toolpath budget")?;
+            self.spend(plan["moves"].as_array().ok_or("missing moves")?.len())?;
+            return corner::schedule(plan, &cfg, feed, budget as usize);
+        }
         let funcs = &*RECIPES;
         let Some(f) = funcs.get(name) else {
             return self.call(name, &args);
@@ -392,7 +402,9 @@ impl Machine {
             "move" | "joint" | "sync" => {
                 self.put(args[0].as_str().unwrap(), [x(1)?, x(2)?, x(3)?])?;
                 let last = self.moves.last_mut().unwrap();
-                if name == "joint" {
+                if name == "move" {
+                    preserve_feed(last, args.get(4));
+                } else if name == "joint" {
                     last["ac_deg"] = json!([x(4)?, x(5)?]);
                 }
                 if name == "sync" {
@@ -410,6 +422,7 @@ impl Machine {
                 let m = self.moves.last_mut().unwrap();
                 m["arc_end"] = args[3].clone();
                 m["arc_tolerance_mm"] = args[4].clone();
+                preserve_feed(m, args.get(5));
                 Ok(Value::Null)
             }
             "keep_target" => {
@@ -512,6 +525,11 @@ impl Machine {
                     cat["methods"][args[0].as_str().ok_or("unknown method")?]["machining_region"]
                         == true
                 ))
+            }
+            "can_slow_corners" => {
+                let key = args[0].as_str().ok_or("unknown method")?;
+                let extra: Vec<&str> = serde_json::from_str(include_str!("../../data/corner-methods.json")).unwrap();
+                Ok(json!(CATALOG_DATA["methods"][key]["machining_region"] == true || extra.contains(&key)))
             }
             "projected_outline" => projected_outline(&args[0]),
             "tool_class" | "method_machine" => {
@@ -937,6 +955,18 @@ impl Machine {
         Ok(())
     }
 }
+// Z clipping rebuilds XYZ and path indices. Keep the feed of each surviving
+// segment without carrying over geometry (e.g. an arc clipped to a chord).
+fn preserve_feed(out: &mut Value, source: Option<&Value>) {
+    if let Some(m) = source {
+        for key in ["segment_role", "feed_mm_min"] {
+            if let Some(value) = m.get(key) {
+                out[key] = value.clone();
+            }
+        }
+    }
+}
+
 pub(crate) fn merge(lo: f64, hi: f64, mut a: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     a.sort_by(|u, v| u[0].total_cmp(&v[0]).then_with(|| u[1].total_cmp(&v[1])));
     let mut out: Vec<[f64; 2]> = Vec::new();

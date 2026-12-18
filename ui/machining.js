@@ -4,7 +4,7 @@ let geometryDraft = structuredClone(CAM_EXAMPLE),
   worker = null;
 let previousResult = null;
 const pending = new Map();
-let callId = 0;
+let callId = 0, activeWasmCall = null;
 function cancelView() {
   computeToken++;
   liveView?.dispose();
@@ -18,10 +18,12 @@ function usesMeshCache(project) {
   const q = p?.parameters;
   return !!(p?.cad?.mesh?.cache || q?.mesh?.mesh_cache || q?.surface_mesh?.mesh_cache);
 }
-async function desktopCall(command, project, onProgress) {
+async function desktopCall(command, project, onProgress, job) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 START_UI.cmd（或 open-jcam serve） 開啟。"));
-  const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content, "Content-Type": "application/json"}, body: JSON.stringify({command, project})});
+  const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content,
+    ...(job ? {"X-AxisCAM-Job": job.id} : {}), "Content-Type": "application/json"}, signal: job?.signal,
+    body: JSON.stringify({command, project})});
   if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
   const reader = res.body.getReader(), decoder = new TextDecoder();
   // One result can span hundreds of chunks. Scan each character only once.
@@ -52,25 +54,71 @@ async function desktopCall(command, project, onProgress) {
   if (result.error) throw Error(result.error);
   return result.value;
 }
-// Every engine call reports its progress: to the caller's panel when it passes onProgress,
-// otherwise to a row in the floating progress tray.
-function nativeCall(command, project, onProgress) {
-  return withProgress(CALL_TITLES[command] ?? "計算中", onProgress, report => engineCall(command, project, report), command);
+// Desktop requests and offline worker calls use separate cancellation paths.
+function desktopRoute(command, project) {
+  const input = project?.project ?? project;
+  const adaptive = input?.method === "mesh_adaptive" || input?.operations?.some?.(op => op.job?.method === "mesh_adaptive");
+  if (adaptive) return "adaptive";
+  return usesMeshCache(project) && !command.startsWith("import-") ? "mesh" : null;
 }
-function engineCall(command, project, onProgress) {
+function nativeCall(command, project, onProgress, signal) {
+  const route = desktopRoute(command, project);
+  return withProgress(CALL_TITLES[command] ?? "計算中", onProgress,
+    (report, job) => engineCall(command, project, report, job, route), command, !!route, signal);
+}
+function engineCall(command, project, onProgress, job, route = desktopRoute(command, project)) {
   if (project?.project && (command==="stock-history" || command==="replay-gcode" ||
       (command==="replay-nc" && project.fine_preview))) {
     project={...project,reuse_preview:true};
   }
-  // Adaptive roughing uses the native planner even for small, inline meshes.
-  const input = project?.project ?? project;
-  if (input?.method === "mesh_adaptive" || input?.operations?.some?.(op => op.job?.method === "mesh_adaptive")) {
-    if (!document.querySelector('meta[name="axiscam-step"]')) {
-      throw Error(uiText("三角網格三維自適應開粗需在桌面工作台計算，請用 START_UI.cmd 或 open-jcam serve 開啟。"));
-    }
-    return desktopCall(command, project, onProgress);
+  if (route === "adaptive" && !document.querySelector('meta[name="axiscam-step"]')) {
+    throw Error(uiText("三角網格三維自適應開粗需在桌面工作台計算，請用 START_UI.cmd 或 open-jcam serve 開啟。"));
   }
-  if (usesMeshCache(project) && !command.startsWith("import-")) return desktopCall(command, project, onProgress);
+  if (route) return desktopCall(command, project, onProgress, job);
+  const id = ++callId, signal = job?.signal;
+  signal?.throwIfAborted();
+  // postMessage snapshots an immediate call synchronously. Waiting inputs need
+  // their own snapshot because the editor can change them before dispatch.
+  const queued = pending.size > 0;
+  const message = {id, command, project: queued ? structuredClone(project) : project};
+  return new Promise((resolve, reject) => {
+    const task = {id, message, resolve, reject, onProgress, signal, waiting: job?.waiting};
+    task.cancel = () => interruptWasmCall(task, signal.reason);
+    signal?.addEventListener("abort", task.cancel, {once: true});
+    pending.set(id, task);
+    if (queued) task.waiting?.(true);
+    dispatchWasmCall();
+  });
+}
+// Only the running call is sent to the worker. Terminating synchronous WASM
+// cannot discard another call or its progress listener.
+function dispatchWasmCall() {
+  if (activeWasmCall || !pending.size) return;
+  const task = activeWasmCall = pending.values().next().value;
+  try {
+    task.waiting?.(false);
+    wasmWorker().postMessage(task.message);
+    task.message = null;
+  } catch (e) { interruptWasmCall(task, e); }
+}
+function finishWasmCall(task, error, value) {
+  if (!pending.delete(task.id)) return;
+  task.signal?.removeEventListener("abort", task.cancel);
+  if (activeWasmCall === task) {
+    activeWasmCall = null;
+    queueMicrotask(dispatchWasmCall);
+  }
+  if (error) task.reject(error);
+  else task.resolve(value);
+}
+function interruptWasmCall(task, error) {
+  if (activeWasmCall === task) {
+    worker?.terminate();
+    worker = null;
+  }
+  finishWasmCall(task, error);
+}
+function wasmWorker() {
   if (!worker) {
     const source = `let modulePromise,current=0;const stages=${JSON.stringify(CAM_PROGRESS_STAGES)};
       const imports={env:{progress:(s,done,total,fraction)=>postMessage({id:current,progress:{stage:stages[s]??"other",done,total,fraction}})}};
@@ -83,29 +131,21 @@ function engineCall(command, project, onProgress) {
     const url = URL.createObjectURL(
       new Blob([source], { type: "text/javascript" }),
     );
-    worker = new Worker(url);
-    URL.revokeObjectURL(url);
+    try { worker = new Worker(url); }
+    finally { URL.revokeObjectURL(url); }
+    const current = worker;
     worker.onmessage = ({ data: { id, value, progress } }) => {
-      if (progress) { pending.get(id)?.onProgress?.(progress); return; }
-      const task = pending.get(id);
-      pending.delete(id);
-      if (task) {
-        if (value.error) task.reject(Error(value.error));
-        else task.resolve(value);
-      }
+      const task = activeWasmCall;
+      if (worker !== current || task?.id !== id) return;
+      if (progress) { task.onProgress?.(progress); return; }
+      finishWasmCall(task, value?.error ? Error(value.error) : null, value);
     };
-    worker.onerror = (e) => {
-      for (const task of pending.values()) task.reject(Error(e.message));
-      pending.clear();
-      worker.terminate();
-      worker = null;
+    worker.onerror = worker.onmessageerror = e => {
+      if (worker !== current || !activeWasmCall) return;
+      interruptWasmCall(activeWasmCall, Error(e.message || uiText("原生引擎沒有回應")));
     };
   }
-  const id = ++callId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress });
-    worker.postMessage({ id, command, project });
-  });
+  return worker;
 }
 function downloadText(name, raw, type) {
   const url = URL.createObjectURL(new Blob([raw], { type })),
@@ -171,7 +211,7 @@ function machining(content) {
     tool = el("select");
   toolLabel.append(tool);
   dims.append(toolLabel);
-  const tools = config.tools.filter((t) => t.type === "endmill");
+  const tools = config.tools.filter((t) => ["endmill","end_mill"].includes(t.type));
   choices(
     tool,
     {

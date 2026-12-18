@@ -518,6 +518,7 @@ fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) 
     let mut frames = Vec::new();
     let mut step = 0usize;
     let mut all_hits = Vec::new();
+    let mut collision_count = 0usize;
     let jaw_lo = [p.chuck_z - job.chuck_len, p.stock_r];
     let jaw_hi = [p.chuck_z, job.chuck_r];
     for (k, o) in passes.iter().enumerate() {
@@ -594,6 +595,7 @@ fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) 
                 frames.push(json!([step, changes]));
             }
         }
+        collision_count += count;
         all_hits.extend(hits.iter().cloned());
         stages.push(json!({"operation": o.id, "section": stock.section(1500).into_iter().map(|(z, iv)| json!([sim::round6(z), iv])).collect::<Vec<_>>()}));
         sims.push(json!({"id": o.id, "removed_mm3": sim::round6(removed), "collisions": count, "events": hits}));
@@ -608,6 +610,7 @@ fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) 
         "remaining_mm3": sim::round6(left),
         "remaining_rows_mm3": sim::round6(stock.volume_rows()),
         "operations": sims,
+        "collision_count": collision_count,
         "collisions": all_hits,
         "compare": cmp,
         "stages": stages,
@@ -667,23 +670,75 @@ fn dialect(job: &Job) -> R<post::Dialect> {
 
 /// The NC program for the machine's controller.
 pub fn post_nc(project: &Value) -> R<Value> {
-    let job = Job::parse(project)?;
-    let (ops, _) = plan_all(&job)?;
-    if crate::spindle::enabled(&project["machine"]["headstock"]) {
-        let report = replay(&job, project, &passes_of(&ops))?;
-        if let Some(hit) = report["collisions"].as_array().unwrap().iter().find(|h| h["kind"] == "headstock") {
-            return Err(format!("headstock collision: {hit}"));
-        }
-    }
-    post::post(&job, &ops, dialect(&job)?)
+    post_with_report(project, false)
 }
 
-/// Where a read-back tool call departs from the planned operation: each NC move's end must lie
-/// on the planned moves in order (arcs may be split), within `tol`.
+fn post_with_report(project: &Value, include_report: bool) -> R<Value> {
+    let job = Job::parse(project)?;
+    let (ops, cam_minutes) = plan_all(&job)?;
+    // A controller's rounding can create or hide a contact. Check both paths.
+    require_clear(&replay(&job, project, &passes_of(&ops))?)?;
+    let d = dialect(&job)?;
+    let mut output = post::post(&job, &ops, d)?;
+    let mut checked = check_program(&job, project, &ops, cam_minutes, d, output["nc"].as_str().unwrap())?;
+    require_clear(&checked["simulation"])?;
+    let rb = &checked["readback"];
+    if rb["matches_plan"] != true || rb["warnings"] != json!([]) {
+        return Err(format!("NC readback failed: {}, warnings: {}", rb["differences"][0], rb["warnings"]));
+    }
+    output["export_allowed"] = json!(true);
+    if include_report {
+        checked["posted"] = json!(true);
+        checked["export_allowed"] = json!(true);
+        checked["plan_collision_count"] = json!(0);
+        checked["inspection_summary"] = crate::inspection::summarize(project, output["nc"].as_str(), &checked)?;
+        output["report"] = checked;
+    }
+    Ok(output)
+}
+
+fn require_clear(sim: &Value) -> R<()> {
+    // Event details are capped per operation. The total covers every contact.
+    if sim["collision_count"] != 0 {
+        let hit = &sim["collisions"][0];
+        return Err(format!("{} collision ({} contacts): {hit}", hit["kind"].as_str().unwrap_or("unknown"), sim["collision_count"]));
+    }
+    Ok(())
+}
+
+/// Compare an NC move with its part of a planned move, including the curve between endpoints.
+/// For n equal intervals the maximum error between samples is bounded by the sum of the
+/// circular interpolation errors (max |p''| / 8n²). A line contributes zero.
+fn path_deviation(planned: Seg, from: f64, to: f64, actual: Seg, tol: f64) -> f64 {
+    let acceleration = |s: Seg, span: f64| match s {
+        Seg::Arc { r, .. } => r * (s.sweep() * span).powi(2),
+        Seg::Line { .. } => 0.,
+    };
+    let bound = (acceleration(planned, to - from) + acceleration(actual, 1.)) / 8.;
+    let error = |t: f64| dist(planned.at(from + (to - from) * t), actual.at(t));
+    let mut worst = dist(planned.at(from), actual.start()).max(dist(planned.at(to), actual.end()));
+    // I/K rounding can also displace the endpoints of the reconstructed circle.
+    worst = worst.max(error(0.)).max(error(1.));
+    let mut n = 1usize;
+    while worst <= tol && worst + bound / (n as f64).powi(2) > tol {
+        if n >= 65536 {
+            return worst + bound / (n as f64).powi(2);
+        }
+        n *= 2;
+        for i in (1..n).step_by(2) {
+            worst = worst.max(error(i as f64 / n as f64));
+        }
+    }
+    worst
+}
+
+/// Track progress on the current move so that equivalent splits are allowed, but
+/// backtracking, cutting across an arc or following a different circle are reported.
 fn match_moves(cam: &[Move], nc: &[Move], lines: &[usize], tol: f64) -> (f64, Vec<Value>) {
     let mut worst: f64 = 0.0;
     let mut diffs = Vec::new();
     let mut j = 0;
+    let mut progress = 0.;
     let usable = |m: &Move| m.seg.length() > 2.0 * tol;
     for (i, m) in nc.iter().enumerate() {
         let q = m.seg.end();
@@ -694,25 +749,37 @@ fn match_moves(cam: &[Move], nc: &[Move], lines: &[usize], tol: f64) -> (f64, Ve
             diffs.push(json!({"line": lines[i], "reason": "beyond the planned moves", "at": [sim::round6(q[0]), sim::round6(q[1] * 2.0)]}));
             continue;
         }
-        let end = dist(q, cam[j].seg.end());
+        let seg = cam[j].seg;
+        let end = dist(q, seg.end());
         let kind_ok = m.kind == cam[j].kind && (m.kind == MoveKind::Rapid || (m.feed - cam[j].feed).abs() < 1e-9);
-        if end <= tol {
-            worst = worst.max(end);
-            if !kind_ok {
-                diffs.push(json!({"line": lines[i], "move": j, "reason": "different move kind or feed"}));
+        let (to, on) = if end <= tol { (1., end) } else { nc::project(q, &seg) };
+        if on <= tol {
+            let deviation = path_deviation(seg, progress, to, m.seg, tol);
+            worst = worst.max(deviation);
+            let reason = match (seg, m.seg) {
+                _ if !kind_ok => Some("different move kind or feed"),
+                _ if to <= progress => Some("no forward progress on the planned move"),
+                (Seg::Arc { ccw: a, .. }, Seg::Arc { ccw: b, .. }) if a != b => Some("different arc direction"),
+                (Seg::Line { .. }, Seg::Arc { .. }) | (Seg::Arc { .. }, Seg::Line { .. }) => Some("different path geometry"),
+                _ if deviation > tol => Some("off the planned path"),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                diffs.push(json!({"line": lines[i], "move": j, "reason": reason, "deviation_mm": sim::round6(deviation)}));
             }
-            j += 1;
-            continue;
-        }
-        let on = nc::distance(q, &cam[j].seg);
-        if on <= tol && kind_ok {
-            worst = worst.max(on);
+            if end <= tol {
+                j += 1;
+                progress = 0.;
+            } else {
+                progress = to;
+            }
             continue;
         }
         // Resynchronise on a later planned move ending here.
         if let Some(k) = (j + 1..cam.len().min(j + 40)).find(|&k| dist(q, cam[k].seg.end()) <= tol) {
             diffs.push(json!({"line": lines[i], "move": j, "reason": "planned moves skipped", "skipped": k - j}));
             j = k + 1;
+            progress = 0.;
             continue;
         }
         worst = worst.max(end.min(on));
@@ -738,7 +805,17 @@ pub fn verify(input: &Value) -> R<Value> {
         Some(t) => (t.to_string(), false),
         None => (post::post(&job, &ops, d)?["nc"].as_str().unwrap().to_string(), true),
     };
-    let back = nc::read(&job, &text, d)?;
+    let plan_count = replay(&job, project, &passes_of(&ops))?["collision_count"].take();
+    let mut result = check_program(&job, project, &ops, cam_minutes, d, &text)?;
+    result["posted"] = json!(posted);
+    result["export_allowed"] = json!(plan_count == 0 && result["simulation"]["collision_count"] == 0
+        && result["readback"]["matches_plan"] == true && result["readback"]["warnings"] == json!([]));
+    result["plan_collision_count"] = plan_count;
+    Ok(result)
+}
+
+fn check_program(job: &Job, project: &Value, ops: &[OpResult], cam_minutes: f64, d: post::Dialect, text: &str) -> R<Value> {
+    let back = nc::read(job, text, d)?;
     let tol = 1.5 * 10f64.powi(-(d.digits() as i32)) + 1e-6;
     let mut sections = Vec::new();
     let mut worst: f64 = 0.0;
@@ -779,11 +856,10 @@ pub fn verify(input: &Value) -> R<Value> {
             lines: Some(&s.lines),
         })
         .collect();
-    let simulation = replay(&job, project, &passes)?;
+    let simulation = replay(job, project, &passes)?;
     Ok(json!({
         "kind": "lathe",
         "post": d.name(),
-        "posted": posted,
         "nc_lines": text.lines().count(),
         "readback": {
             "sections": sections,
@@ -803,6 +879,8 @@ pub fn run(command: &str, project: &Value) -> R<Value> {
     match command {
         "plan" => plan(project),
         "simulate" => simulate(project),
+        "post" if project["project"]["kind"] == "lathe" && project["include_report"] == true =>
+            post_with_report(&project["project"], true),
         "post" => post_nc(project),
         "verify" | "replay-gcode" | "replay-nc" | "simulate-nc" => verify(project),
         "lathe-schema" => Ok(serde_json::from_str(SCHEMA).unwrap()),

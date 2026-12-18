@@ -97,12 +97,19 @@ h.run(async ({ cleanup }) => {
   await page.locator('.lathe-tabs').getByRole('button', { name: 'NC 輸出' }).click();
   await page.locator('select[data-field="controller"]').selectOption('fanuc');
   await page.getByRole('button', { name: '產生 NC' }).click();
-  await expect(status).toContainText('已產生 FANUC 0i-TF NC');
+  await expect(status).toContainText('已產生 FANUC 0i-TF NC', { timeout: CALC });
+  const downloadNc = page.getByRole('button', { name: '下載 NC' });
+  await expect(downloadNc).toBeEnabled();
   const area = page.getByLabel('NC 程式');
   const nc = await area.inputValue();
+  await expect(page.locator('.inspection-card')).toHaveAttribute('data-readback','matched');
+  const autoSummary=await page.evaluate(()=>latheCheck.inspection_summary);
+  expect(autoSummary.nc_sha256).toBe(h.sha256(nc));
   h.assert(nc.includes('T0101') && nc.includes('G50 S3000'), 'FANUC tool call and speed clamp');
   await page.getByRole('button', { name: '讀回並重跑模擬' }).click();
   await expect(page.locator('.lathe-check.ok')).toContainText('讀回與刀路一致', { timeout: CALC });
+  await expect(page.getByRole('button',{name:'下載 NC'})).toBeEnabled({timeout:CALC});
+  expect(await page.evaluate(()=>latheCheck.inspection_summary)).toEqual(autoSummary);
   const ncFile = await h.download(page, () => page.getByRole('button', { name: '下載 NC' }).click());
   h.assert(ncFile.toString() === (nc.endsWith('\n') ? nc : nc + '\n'), 'downloaded NC');
   const lines = nc.split('\n');
@@ -112,9 +119,12 @@ h.run(async ({ cleanup }) => {
   h.assert(from > 0 && k > from, 'a finishing feed move');
   lines[k] = lines[k].replace(/X(\d+\.?\d*)/, (_, x) => 'X' + (Number(x) - 0.2).toFixed(3));
   await area.fill(lines.join('\n'));
+  await expect(downloadNc).toBeDisabled();
+  await expect(page.locator('.lathe-check.ok')).toHaveCount(0);
   await page.getByRole('button', { name: '讀回並重跑模擬' }).click();
   await expect(page.locator('.lathe-check.bad')).toContainText('讀回與刀路不同', { timeout: CALC });
   await expect(page.locator('.lathe-check.bad')).toContainText(`第 ${k + 1} 行`);
+  await expect(downloadNc).toBeDisabled();
   const overcut = await page.evaluate(() => latheCheck.simulation.compare.overcut_mm);
   h.assert(overcut > 0.05, `the edit overcuts ${overcut} mm`);
 
@@ -122,6 +132,62 @@ h.run(async ({ cleanup }) => {
   const saved = JSON.parse((await h.download(page, () => page.getByRole('button', { name: '儲存車床工作' }).click())).toString());
   h.assert(saved.kind === 'lathe' && saved.machine.controller === 'fanuc', 'saved controller');
   h.assert(saved.operations.find((o) => o.id === 'finish').feed_mm_rev === 0.1, 'saved feed');
+
+  // An imported program may have the right endpoints and still cut the wrong arc.
+  await page.locator('select[data-field="controller"]').selectOption('linuxcnc');
+  const linux = h.engine(['post'], { ...saved, machine: { ...saved.machine, controller: 'linuxcnc' } }).nc;
+  const arc = 'G2 X31.2 Z-46. R1.6';
+  const arcLine = linux.split('\n').indexOf(arc) + 1;
+  h.assert(arcLine, 'quarter circle in LinuxCNC program');
+  const verifyNc = page.getByRole('button', { name: '讀回並重跑模擬' });
+  const loadNc = page.locator('input[accept^=".ngc"]');
+  await loadNc.setInputFiles(h.file('reversed.ngc', linux.replace(arc, arc.replace('G2', 'G3'))));
+  await expect(area).toHaveValue(/G3 X31\.2 Z-46\. R1\.6/);
+  await expect(downloadNc).toBeDisabled();
+  await verifyNc.click();
+  await expect(page.locator('.lathe-check.bad')).toContainText(`第 ${arcLine} 行`, { timeout: CALC });
+  const summary=page.locator('.inspection-card');
+  await expect(summary).toHaveAttribute('data-readback','different');
+  await expect(summary).toContainText('圓弧方向不同');
+  await summary.getByRole('button',{name:`跳至 NC 第 ${arcLine} 行`}).click();
+  await expect(area).toBeFocused();
+  h.assert(await area.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd))===arc.replace('G2','G3'),'selected wrong NC block');
+  await expect(downloadNc).toBeDisabled();
+  await area.fill(linux);
+  await expect(summary).toHaveCount(0);
+  await verifyNc.click();
+  await expect(page.locator('.lathe-check.ok')).toBeVisible({ timeout: CALC });
+  await expect(downloadNc).toBeEnabled();
+
+  // The same thread program is safe with the chuck farther back. Bringing it forward
+  // produces 85 contacts in one operation, of which only 50 have detailed records.
+  const thread = { version: 1, kind: 'lathe', name: 'Thread', stock: { od_mm: 20, length_mm: 50, front_mm: 0 },
+    chuck: { z_mm: -35 }, profile: { od: [[0, 20], [-34, 20]] },
+    tools: [{ id: 'T7', type: 'thread', insert: { angle_deg: 60, tip_radius_mm: 0.1 } }],
+    operations: [{ id: 'thread', method: 'thread', tool: 'T7', pitch_mm: 1.5, d_mm: 20,
+      z_start_mm: 3.75, z_end_mm: -30, infeed: 'radial', rpm: 600 }] };
+  const threadNc = h.engine(['post'], { ...thread, chuck: { z_mm: -45 } }).nc;
+  await page.locator('#file').setInputFiles(h.file('thread.lathe.json', thread, 'application/json'));
+  await expect(page.locator('.lathe-head h2')).toHaveText('Thread');
+  await settled();
+  await expect(page.locator('.lathe-stats .tile').filter({ hasText: '碰撞' })).toContainText('85');
+  await page.locator('.lathe-tabs').getByRole('button', { name: 'NC 輸出' }).click();
+  await expect(summary).toHaveAttribute('data-verdict','collision');
+  await expect(summary).toHaveAttribute('data-readback','not_checked');
+  await page.getByRole('button', { name: '產生 NC' }).click();
+  await expect(status).toContainText('chuck collision', { timeout: CALC });
+  await expect(area).toHaveValue('');
+  await expect(downloadNc).toBeDisabled();
+  await loadNc.setInputFiles(h.file('thread.ngc', threadNc));
+  await expect(area).toHaveValue(threadNc);
+  await expect(downloadNc).toBeDisabled();
+  await verifyNc.click();
+  await expect(page.locator('.lathe-check.bad')).toContainText('碰撞 85 處', { timeout: CALC });
+  await expect(summary).toHaveAttribute('data-verdict','collision');
+  await expect(summary).toContainText('共 85 筆，保留 50 筆明細');
+  await expect(page.locator('.lathe-check.bad')).toContainText('第 13 行');
+  expect(await page.evaluate(() => latheCheck.readback.matches_plan)).toBe(true);
+  await expect(downloadNc).toBeDisabled();
 
   // A revolved STL becomes a lathe job in the page: profile, operations, no collisions.
   const stl = revolvedStl(shaft.profile.od);

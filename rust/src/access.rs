@@ -8,7 +8,8 @@ fn point(v: &Value) -> P {
 pub(crate) type Envelope = (usize, &'static str, f64, f64);
 fn envelopes(tool: &Value) -> Result<Vec<Envelope>> {
     let r = tool["diameter_mm"].as_f64().unwrap() / 2.;
-    let mut envelopes = vec![(0, "shank", tool["flute_mm"].as_f64().unwrap(), r)];
+    let shank = tool["shank_diameter_mm"].as_f64().unwrap_or(2. * r) / 2.;
+    let mut envelopes = vec![(0, "shank", tool["flute_mm"].as_f64().unwrap(), shank)];
     envelopes.extend(
         crate::fixture::holder_bands(tool)?
             .into_iter()

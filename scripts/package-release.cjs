@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
+const { workbench, sha256, checkWorkbench, listFiles } = require('./release-files.cjs');
 const { execFileSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -28,6 +28,7 @@ const out = path.resolve(option('--out', path.join(root, 'dist', 'release')));
 const version = fs.readFileSync(path.join(root, 'rust', 'Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1];
 const name = `open-jcam-${version}-${target}`;
 const dir = path.join(out, name);
+const revision = commit();
 
 function copy(from, to) {
   fs.mkdirSync(path.dirname(path.join(dir, to)), { recursive: true });
@@ -69,17 +70,6 @@ function bundleVcRuntime() {
   return dlls;
 }
 
-function sha256(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
-
-function listFiles(base, rel = '') {
-  return fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap(e => {
-    const p = rel ? `${rel}/${e.name}` : e.name;
-    return e.isDirectory() ? listFiles(base, p) : [p];
-  }).sort();
-}
-
 function commit() {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return null; }
@@ -87,19 +77,30 @@ function commit() {
 
 if (!fs.existsSync(engine)) throw new Error(`no engine at ${engine}; cargo build --release --features occt first`);
 const occt = JSON.parse(execFileSync(engine, ['occt-version'], { encoding: 'utf8' })).occt;
+// A stale artifact must fail before replacing any previously staged release.
+const expected = process.env.OPEN_JCAM_WORKBENCH_SHA256;
+const pageHash = expected === undefined ? sha256(workbench) : checkWorkbench(workbench, expected);
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
 
 fs.copyFileSync(engine, path.join(dir, exe));
 fs.chmodSync(path.join(dir, exe), 0o755);
-copy('dist/Open-JCAM-Setup.html', 'Open-JCAM-Workbench.html');
-for (const f of ['LICENSE', 'README.md', 'README.en.md']) copy(f, f);
+const page = path.join(dir, 'Open-JCAM-Workbench.html');
+fs.copyFileSync(workbench, page);
+checkWorkbench(page, pageHash);
+copy('LICENSE', 'LICENSE');
+copy('docs/demos/arc-plate.part.json', 'docs/demos/arc-plate.part.json');
+// The Windows installer also uses the shell script for Hermes running under WSL.
+const hermes = 'scripts/install-hermes-mcp.sh';
+copy(hermes, hermes);
+fs.chmodSync(path.join(dir, hermes), 0o755);
 copyTree('THIRD-PARTY');
 copyTree('examples');
 copyTree('schemas');
 let runtime = [];
 if (windows) {
   copy('START_UI.cmd', 'START_UI.cmd');
+  copy('INSTALL_HERMES_MCP.cmd', 'INSTALL_HERMES_MCP.cmd');
   runtime = bundleVcRuntime();
 } else {
   const start = path.join(dir, 'start-ui.sh');
@@ -107,8 +108,39 @@ if (windows) {
   fs.chmodSync(start, 0o755);
 }
 
+// Keep the offline instructions specific to the unpacked platform. The full
+// development manuals and animated demos are available online when requested.
+const online = `https://github.com/isaacjackyang/Open-JCAM/blob/${revision || 'main'}`;
+const start = windows ? 'START_UI.cmd' : './start-ui.sh';
+const install = windows ? 'INSTALL_HERMES_MCP.cmd' : './scripts/install-hermes-mcp.sh';
+const cli = windows ? '.\\open-jcam.exe' : './open-jcam';
+fs.writeFileSync(path.join(dir, 'README.md'), `# Open-JCAM ${version} 離線入門
+
+[English](README.en.md)
+
+1. 解壓縮整個資料夾。在此目錄執行 [${start}](${start})，保留終端機視窗，直到工作台使用完畢。也可直接開啟[離線工作台](Open-JCAM-Workbench.html)，STEP 與 IGES 匯入則需啟動原生引擎。
+2. 在工作台開啟[圓弧銑削範例](docs/demos/arc-plate.part.json)或[雙通道車銑範例](examples/xyzc-dual-turn-mill.part.json)，執行模擬並檢視干涉。虛擬輸出仍需按實際機台配置驗證。
+3. 在此目錄執行 \`${cli} simulate examples/slot.project.json\` 可檢查[直槽範例](examples/slot.project.json)的去料體積。
+
+已安裝 Hermes 的使用者可選擇執行 [${install}](${install}) 註冊 MCP。
+
+[線上完整說明與動畫](${online}/README.md) · [授權條款](LICENSE) · [檔案清單與 SHA-256](manifest.json)
+`);
+fs.writeFileSync(path.join(dir, 'README.en.md'), `# Open-JCAM ${version} offline quick start
+
+[繁體中文](README.md)
+
+1. Extract the entire folder. Run [${start}](${start}) here and keep the terminal open while using the workbench. You can also open the [offline page](Open-JCAM-Workbench.html) directly. STEP and IGES import require the native engine.
+2. Open the [arc milling project](docs/demos/arc-plate.part.json) or the [dual-channel project](examples/xyzc-dual-turn-mill.part.json). Simulate the toolpath and inspect contacts. Validate any virtual output against the actual machine configuration.
+3. Run \`${cli} simulate examples/slot.project.json\` in this folder to check the material removed from the [slot example](examples/slot.project.json).
+
+If you use Hermes, run [${install}](${install}) to register the MCP server.
+
+[Full documentation and animations online](${online}/README.en.md) · [License](LICENSE) · [Files and SHA-256 digests](manifest.json)
+`);
+
 const files = listFiles(dir).map(p => ({ path: p, bytes: fs.statSync(path.join(dir, p)).size, sha256: sha256(path.join(dir, p)) }));
-const manifest = { name, version, target, commit: commit(), occt, vc_runtime: runtime, files };
+const manifest = { name, version, target, commit: revision, occt, vc_runtime: runtime, files };
 fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
 
 const archive = path.join(out, windows ? `${name}.zip` : `${name}.tar.gz`);

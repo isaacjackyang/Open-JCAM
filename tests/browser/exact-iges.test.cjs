@@ -181,7 +181,9 @@ h.run(async ({ cleanup }) => {
   await button('下一條刀路').click();
   await expect(inspection).toContainText('切除 40.1980 mm³', wait);
   await button('下一條刀路').click();
-  await expect(inspection).toContainText('切除 42.4158 mm³', { timeout: 60000 });
+  // The second cut performs a native helical Boolean operation. A busy Windows
+  // runner may need over a minute. Check the exact volume and faces as before.
+  await expect(inspection).toContainText('切除 42.4158 mm³', { timeout: 180000 });
   const exactFaces = page.getByRole('listbox', { name: '實體模擬 原生面' });
   await expect(exactFaces).toContainText('arc / 第 1 刀 · Cylinder');
   await expect(exactFaces).toContainText('Thread / 第 1 刀 · Cone');

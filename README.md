@@ -29,6 +29,8 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台。匯入 STEP、IGES 或 STL 後，�
 
 工作臺可隨時切換 **A 銑床 3–5 軸**、**B 車床 XZ** 和 **C 車銑複合 XZC／XYZC**。每種模式在目前分頁保留各自的工件與復原紀錄。關閉或重新整理前，請分別儲存需要保留的工件。C 模式預設為虛擬 XYZC，新增工件時也可選 XZC。[車銑軸套範例](examples/sleeve.part.json)涵蓋外徑車削、端面鑽孔與 C 軸圓柱插補。
 
+橘點表示該模式有未儲存修改。原生工作台按模式將復原草稿儲存在本機 `recovery.sqlite3`，離線版使用瀏覽器儲存空間，容量有限。重開後可選擇復原。正式工件檔只含已套用工序，若有未套用修改、草稿或待重選的 CAD 參照，請先處理再驗證及匯出 NC。詳見[工作台操作與復原](docs/workbench-ui.zh-TW.md)。
+
 ### 雙通道加工
 
 在 **C 車銑複合 → 工序 → 雙通道加工** 勾選一組相鄰工序，設定 CH2 啟動延遲和兩組刀具之間的最小間隙，再選「套用並模擬」。CH1 使用原刀座，CH2 使用對向滑座。兩刀共用一件圓棒，各自移動，兩邊都退回後才進入下一組。「全部分開加工」會恢復原工序順序。
@@ -375,6 +377,8 @@ CLI 提供 `materials`、`cutting-data PART.json` 與 `stock-history PART.json`�
 rust/target/release/open-jcam serve
 ```
 
+桌面工作台最多同時處理 24 個連線。模型匯入和原生運算等重型工作同時執行 2 項，另外 6 項依序排隊。佇列已滿時會回覆 HTTP 503，請稍後重試。可在右下角進度列按「取消」移除候位工作或中止運算。儲存工件修訂和取消請求不必等候重型工作完成。
+
 1. 將 `examples/drill-plate.step` 拖進工作台，或按「開啟 STEP 或專案」。選「新建三軸零件」與「直鑽」，輸入刀尖深度 **2.5 mm**。
 2. 切換「俯視」，在板頂依次點選兩個孔口圓邊。清單會同步選到 Edge10 與 Edge11。按「從選取幾何建立工序」。試件的模型孔心為 (16, 28) 與 (28, 28) mm，新裝夾以左下角 (10, 20) 為 XY 原點，兩個程式孔位為 **(6, 8)** 與 **(18, 8)**。孔深與刀尖角由工序指定。
 3. 點「驗證整件」，在軌跡與碰撞報告確認結果，再按「回讀並匯出整件 NC」。可儲存包含模型、原生拓樸識別碼、裝夾、刀具與加工參數的零件專案。
@@ -546,6 +550,8 @@ open-jcam post examples/crown.surface.json
 
 `open-jcam post-traced <專案> --nc <檔案>` 後處理並把專案修訂、NC 雜湊、引擎與配方版本記入本機修訂庫（資料目錄下的 `revisions.sqlite3`）。`open-jcam trace-nc <NC 檔> [--project <目前專案>]` 由 NC 查回產生它的修訂與設定，並列出上游變更後過時的工序；`open-jcam verify-traced <NC 檔>` 以該修訂回讀，列出每次換刀的刀位、補正號與實體刀具的伸出量。`open-jcam tool-library [更新檔]` 管理實體刀具的實測壽命、補正、刀長與伸出量，後處理會套用這些值並在壽命不足時改用姊妹刀；`open-jcam record-run <NC 檔> --run <識別碼>` 在實際加工後扣除壽命，同一識別碼只扣一次，規劃與模擬不扣。MCP 對應的工具為 `postprocess_traced`（可設 `store_nc`）、`trace_nc`、`verify_traced`、`record_run` 與 `tool_library`（帶 `update` 的 `set`／`remove` 即更新），NC 以 `nc` 文字或 `nc_asset_sha256` 傳入。
 
+獨立專案沒有工序編號，變更路徑、切深或設定後，即使 `stale_operations` 為空，`trace-nc --project` 的 `current.stale` 仍會是 `true`。若多個修訂產生相同 NC，先用 `open-jcam trace-nc part.ngc` 查對專案與實體刀具。假設實際使用的是修訂 1，請以 `open-jcam verify-traced part.ngc --revision 1` 驗證，加工後再用 `open-jcam record-run part.ngc --run A --revision 1` 登錄。MCP 對應參數為整數 `revision`。多個修訂相符時，未指定修訂就無法驗證或登錄新加工。重送同一加工識別碼不會重複扣除壽命，也不能改記到其他修訂。
+
 **實機調機紀錄**　`open-jcam commission <紀錄.json> [--save]`（MCP `commission_machine`）檢查一台實機的量測紀錄，格式見 [examples/commissioning.record.json](examples/commissioning.record.json)（數值為虛擬範例）。紀錄指定機台庫中的設定檔（`profile_id`）或內嵌設定檔（`profile`），並帶控制器廠牌、型號與版本、各軸方向檢查（指令移動量與實測移動量）、實測行程、旋轉中心探測點、工件座標零點檢查、OEM M 碼與 I/O、實測刀補，以及空跑與試切。每項回報通過、失敗或缺少：控制器廠牌須與設定檔的後處理相同；軸向反向或移動量超差、停機位置落在實測行程外、旋轉中心探測點不在同一圓上、零點超差都算失敗。空跑與試切只認修訂庫中的 NC（`post-traced` 產生），且產生它的修訂必須用同一個後處理與量測後的機台設定；試切另列實測偏差與公差。全部通過才標為已調機。加 `--save` 且沒有失敗項目時，紀錄存為資產，量測後的設定檔寫入機台庫（附 `commissioning` 摘要），刀補寫入實體刀具表；量測完成後先存檔、用這份設定檔出空跑與試切程式，加工後把結果補進紀錄再檢查一次。
 
 同一排刀路往返均以正 X 或正 Y 的投影定義前進方向。局部切平面上以兩個設定角的正切作為傾斜分量，再正規化刀軸。引擎取每個 XY 刀位正下方最高三角面的上向法線，同高共享邊依輸入面順序取第一面，刀位之間以球面插值旋轉。此策略涵蓋從 +Z 可見的上表面；側壁、倒勾、原生 B-rep 面的精確接觸法線與自動避障屬後續策略。
@@ -653,6 +659,10 @@ post 的結果物件包含 nc 文字和 extension 副檔名。verify 的 --nc �
 
 把 `kind=part` 的工件交給 `inspect_part` 的 `project` 參數，一次取得工序、刀位數與完整模擬結果。雙通道工件還會列出排程。需要完整刀路時，將 `include_trace` 設為 `true`。輸出前先核對 `simulation.issues` 和 `simulation.coverage`。大型工件可透過 `start_job` 在背景執行，將 `command` 設為 `inspect-part`。
 
+要取得和工作台相同的輸出摘要，可用 `open-jcam inspect-summary examples/arc.part.json`。另加 `--nc 檔案路徑` 或 `--nc-asset SHA256` 可核對指定 NC。MCP 的 `inspect_part` 設 `summary_only: true` 時可傳入 `part` 或 `lathe` 專案，並選填 `nc` 或 `nc_asset_sha256`。此模式和 `include_trace: true` 互斥。
+
+`completed` 表示計算完成。請分別讀取 `verdict`、`readback.status` 及 `scope.not_checked`。事件總數見 `events.count`，保留的明細數見 `events.listed`。未指定 NC 時，`readback.status` 為 `not_checked`。即使 `verdict` 為 `passed`，也只涵蓋已建模、已檢查的範圍。摘要不授權上機。
+
 | 預覽內容 | MCP 參數 |
 | --- | --- |
 | XYZ 去料 | `stock_history` 可設 `playback` 和 `preview_pitch_mm`。 |
@@ -697,7 +707,7 @@ CLI 可用 `asset-put examples/sloped-plate.step` 登錄本機檔案。MCP 的 `
 cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
 cargo test --release --features occt --manifest-path rust/Cargo.toml
 rustup target add wasm32-unknown-unknown
-cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
+cargo rustc --crate-type=cdylib --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
 npm ci
 npm run build
 ```

@@ -45,6 +45,9 @@ jobs:
 
   native-kernel:
     name: STEP, IGES and B-rep (${{ matrix.os }})
+    needs: workbench
+    env:
+      OPEN_JCAM_WORKBENCH_SHA256: ${{ needs.workbench.outputs.sha256 }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
@@ -53,25 +56,40 @@ jobs:
         os: ${{ fromJSON(inputs.all_platforms && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-workbench
+          path: dist
+      - name: Verify the downloaded workbench before native tests
+        run: node scripts/release-files.cjs
       # Open CASCADE linked into the native engine: STEP/IGES, exact stock, native faces and CAD
       # revisions without FreeCAD. The static OCCT build is cached; a fresh one takes most of an hour.
       - name: Restore the Open CASCADE build
         id: occt
         uses: actions/cache/restore@v4
         with:
-          path: rust/target/release/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
-      - name: Build the native engine with Open CASCADE linked in
+          path: |
+            rust/target/OCCT/include
+            rust/target/OCCT/lib
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v5
+      - name: Build with Open CASCADE and verify reuse on a second build
         shell: bash
+        env:
+          OCCT_CACHE_HIT: ${{ steps.occt.outputs.cache-hit }}
         run: |
           rustup default stable
-          cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+          node scripts/check-occt-cache.cjs --build
       - name: Save the Open CASCADE build
-        if: always() && steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/release/OCCT/include/Standard_Version.hxx') != ''
+        if: steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/OCCT/include/Standard_Version.hxx') != ''
         uses: actions/cache/save@v4
         with:
-          path: rust/target/release/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
+          path: |
+            rust/target/OCCT/include
+            rust/target/OCCT/lib
+          key: ${{ steps.occt.outputs.cache-primary-key }}
       - name: Read a STEP and an IGES model with the linked kernel
         shell: bash
         run: |
@@ -113,14 +131,13 @@ jobs:
           retention-days: 14
       # The shipped page in Chromium: offline, and served by `open-jcam serve` for STEP/IGES/STL
       # upload, revisions, exact stock, native faces, CAD compare and job progress. No Python.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Browser integration tests against the native workbench host
         shell: bash
         run: |
           npm ci
+          node --test tests/bench.test.cjs tests/release.test.cjs
           npx playwright install --with-deps chromium
+          node scripts/release-files.cjs
           node tests/browser/run.cjs
 
   # Performance budgets (SDD §12 G9) on the reference runner: time and peak memory of import,
@@ -128,11 +145,18 @@ jobs:
   # (bench/budgets.json), and the workbench playback frame rate. Over budget fails the run.
   budgets:
     if: inputs.all_platforms
+    needs: workbench
+    env:
+      OPEN_JCAM_WORKBENCH_SHA256: ${{ needs.workbench.outputs.sha256 }}
     name: Performance budgets (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-workbench
+          path: dist
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -146,6 +170,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+          node scripts/release-files.cjs
           OPEN_JCAM_BUDGETS=enforce node tests/browser/run.cjs playback-budget
       - uses: actions/upload-artifact@v4
         if: always()
@@ -159,7 +184,9 @@ jobs:
   # alone, with no network on Linux and Python shadowed, then the workbench in Chromium.
   release-check:
     name: Release package (${{ matrix.os }})
-    needs: native-kernel
+    needs: [native-kernel, workbench]
+    env:
+      OPEN_JCAM_WORKBENCH_SHA256: ${{ needs.workbench.outputs.sha256 }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -181,7 +208,7 @@ jobs:
           archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
           if [ "$RUNNER_OS" = Linux ]; then
             # A network namespace with only loopback: the check cannot reach the internet.
-            sudo env "PATH=$PATH" unshare --net sh -c "ip link set lo up && ! curl -sS -m 5 https://github.com > /dev/null 2>&1 && node scripts/check-release.cjs '$archive'"
+            sudo env "PATH=$PATH" "OPEN_JCAM_WORKBENCH_SHA256=$OPEN_JCAM_WORKBENCH_SHA256" unshare --net sh -c "ip link set lo up && ! curl -sS -m 5 https://github.com > /dev/null 2>&1 && node scripts/check-release.cjs '$archive'"
           else
             node scripts/check-release.cjs "$archive"
           fi
@@ -191,14 +218,20 @@ jobs:
           archive=$(ls "$RUNNER_TEMP"/release/open-jcam-*.*)
           mkdir "$RUNNER_TEMP/unpacked"
           if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; else tar -x -f "$archive" -C "$RUNNER_TEMP/unpacked"; fi
+          cp "$RUNNER_TEMP"/unpacked/open-jcam-*/Open-JCAM-Workbench.html dist/Open-JCAM-Setup.html
           npm ci
           npx playwright install --with-deps chromium
-          OPEN_JCAM_ENGINE=$(ls "$RUNNER_TEMP"/unpacked/open-jcam-*/open-jcam*) node tests/browser/run.cjs step
+          node scripts/release-files.cjs
+          engine=open-jcam
+          if [ "$RUNNER_OS" = Windows ]; then engine=open-jcam.exe; fi
+          OPEN_JCAM_ENGINE=$(ls "$RUNNER_TEMP"/unpacked/open-jcam-*/"$engine") node tests/browser/run.cjs step
 
   # The offline page rebuilt from source; the recipe library compiles in the Rust build (build.rs).
   # The product has no Python runtime dependency (SDD §12 G4): Python files live only in legacy/.
   workbench:
     runs-on: ${{ inputs.all_platforms && 'ubuntu-latest' || 'windows-latest' }}
+    outputs:
+      sha256: ${{ steps.page.outputs.sha256 }}
     defaults:
       run:
         shell: bash
@@ -216,6 +249,15 @@ jobs:
       - name: Rebuild the offline workbench
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
+          cargo rustc --crate-type=cdylib --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
           npm ci
           npm run build
+      - name: Hash the rebuilt page
+        id: page
+        run: node scripts/release-files.cjs --output >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-workbench
+          path: dist/Open-JCAM-Setup.html
+          if-no-files-found: error
+          retention-days: 14

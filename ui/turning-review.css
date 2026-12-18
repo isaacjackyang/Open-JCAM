@@ -1,0 +1,44 @@
+.turning-stock,.turning-suggest,.turning-review li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px}
+.turning-stock,.turning-review{padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:6px;color:var(--accent-dark);font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.turning-suggest{margin-bottom:10px}
+.turning-suggest small{flex:1 1 170px;color:var(--muted)}
+.turning-suggest button{font-size:12px}
+.turning-review:empty{display:none}
+.turning-review ol{padding:0;margin:6px 0}
+.turning-review li{padding:5px 0;border-top:1px solid var(--line)}
+.turning-review li strong{font-weight:500}
+.turning-review li span{margin-left:auto}
+.turning-review .sim-unchecked{color:#874600;flex-basis:100%}
+.turning-review select{min-width:0;max-width:100%;flex:1 1 160px}
+.compound-batch .turning-review .row{margin:6px 0 0}
+.compound-batch input[aria-invalid=true]{border-color:#b13925;background:#fff1ed}
+.compound-batch [role=status]:not(:empty){padding:7px 8px;border-left:3px solid currentColor;font-size:13px}
+.compound-batch form>.row:last-child{margin-bottom:0;justify-content:flex-end}
+.compound-batch .turning-inputs,.compound-batch .turning-results{min-width:0}
+.compound-batch .compound-scope details{margin:4px 0;padding:3px 0;border:0;font-size:13px;background:none}
+.compound-batch .compound-scope summary{cursor:pointer}
+.turning-review .row select{margin:0}
+.turning-rates{margin-top:8px}
+.turning-rates label[hidden],.turning-rates[hidden]{display:none}
+.turning-rates input:enabled:invalid{border-color:#b13925;background:#fff1ed}
+.turning-rates .turning-effective{grid-column:1/-1;color:var(--muted)}
+.turning-rate-summary{font-size:12px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.turning-rate-limit{color:#874600;font-weight:600}
+.turning-effective button{padding:4px 8px;font-size:12px;margin-top:5px}
+.turning-review li>.turning-rate-summary{flex:1 0 100%;color:var(--ink)}
+.compound-batch .grid.turning-rates{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px 8px;font-size:12px}
+.compound-batch .turning-rates :is(input,select){margin:3px 0 0;padding:5px 6px;font-size:13px}
+.compound-batch .turning-effective{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px}
+@media(min-width:961px){
+  .compound-batch{width:min(1020px,96vw);padding:20px}
+  .compound-batch form{display:grid;grid-template-columns:minmax(545px,1.65fr) minmax(0,1fr);column-gap:18px;align-items:start}
+  .compound-batch form>h2,.compound-batch form>p,.compound-batch form>.row{grid-column:1/-1;margin:0 0 12px}
+  .compound-batch .grid{grid-template-columns:1.2fr 1fr 1fr 1fr}
+  .compound-batch .grid select{font-size:12px;padding-inline:6px}
+  .compound-batch form>.row:last-child{position:sticky;bottom:-20px;background:var(--surface,#fff);padding:10px 0 0;border-top:1px solid var(--line)}
+}
+@media(max-width:960px){
+  .compound-batch{padding:12px}
+  .compound-batch form>.row:last-child{position:sticky;bottom:-12px;background:var(--surface,#fff);padding:8px 0;border-top:1px solid var(--line)}
+}
+@media(max-width:540px){.lathe .row select{max-width:100%}.lathe-point{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr) auto;gap:5px;padding:5px 2px}.lathe-point button{padding-inline:4px}}

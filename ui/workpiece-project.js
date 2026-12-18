@@ -15,6 +15,7 @@ function checkToolLibrary(tools){
     if(t.flute_mm>t.stickout_mm)throw Error("請檢查刀具 "+t.id+" 的刃長及伸出量。");
     checkCuttingSections(t);
     checkCutterProfile(t);
+    checkLibraryTool(t);
   }
 }
 function checkWorkpieceFile(part){
@@ -74,6 +75,7 @@ function machineMode(model){
 const modeProjects=new Map();
 function parkWorkpiece(){
   recordProjectHistory();
+  void flushRecovery(machineMode(partDraft.machine.model));
   modeProjects.set(machineMode(partDraft.machine.model),{part:partDraft,selected:partSelected,selection:treeSelection,cad:cadModel,
     history:{...projectHistory},saved:savedProjectText,revision:lastProjectRevision});
 }
@@ -137,6 +139,7 @@ function projectToolbar(host){
   modes.setAttribute("aria-label","工作臺模式");
   for(const [key,spec] of Object.entries(workspaceModes)){
     const b=projectButton(modes,spec.label,()=>switchMachineMode(key));
+    b.dataset.mode=key;
     b.setAttribute("aria-pressed",String(key===machineMode(p.machine.model)));
   }
   row.append(modes,info,actions);head.append(row);host.append(head);
@@ -150,9 +153,63 @@ function projectToolbar(host){
   projectButton(actions,"儲存工件專案",async()=>{
     const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
   });
+  const pending=el("div",undefined,"pending-toolpaths");
+  pending.setAttribute("role","status");head.append(pending);
+  const recovery=el("div",undefined,"project-recovery");
+  recovery.setAttribute("role","status");head.append(recovery);
+  updatePendingToolpaths();
+}
+
+function hasPendingToolpaths(part) {
+  return hasToolpathEdits(part) || cadRebindPending(part);
+}
+function updatePendingToolpaths() {
+  scheduleRecovery();
+  document.querySelector(".cam-tree .tree-filter")?.dispatchEvent(new Event("refresh"));
+  const host=document.querySelector(".pending-toolpaths"), part=partDraft;
+  if(!host)return;
+  host.replaceChildren();
+  host.hidden=!hasPendingToolpaths(part);
+  if(host.hidden)return;
+  const outputs=["nc","simulation"].includes(currentStage()) || projectStage==="operations";
+  host.append(el("span",outputs?"僅顯示已套用工序，暫停 NC 匯出。":"儲存與模擬僅含已套用工序。"));
+  const edits=[];
+  const link=(selection,id,status)=>{
+    const b=projectButton(host,"",()=>{treeSelection=selection;switchProjectStage("cad");});
+    b.append(uiVerbatim(el("span",id)),el("span"," · "+status));
+  };
+  part.operations.forEach((op,index)=>{
+    const [state,label]=treeStatus(part,op);
+    if(state==="ok")return;
+    const item=toolpathEdits.get(op), was=op.job.parameters?.safe, now=item?.job.parameters?.safe;
+    let status=label;
+    if(state==="edited"){
+      edits.push({kind:"op",index,op,item});
+      if(Number.isFinite(was)&&Number.isFinite(now)&&was!==now)status+=" · "+uiText("淨空距離 {old} → {value} mm",{old:was,value:now});
+    }
+    link({kind:"op",index},op.id,status);
+  });
+  for(const item of partToolpathDrafts(part))link({kind:"draft",uid:item.uid},item.id,"未計算");
+  if(partToolpathDrafts(part).length>1)projectButton(host,"批次試算草稿",()=>batchDraftDialog(part));
+  pendingTurningLinks(host,part);
+  if(cadStockStale(part))projectButton(host,"須更新毛坯參照",()=>switchProjectStage("setup"));
+  if(outputs && edits.length && !cadRebindPending(part) && edits.every(e=>!e.item.errors.size&&!e.item.manual)){
+    const run=projectButton(host,"重算受影響工序",async()=>{
+      run.disabled=true;
+      try{await computeToolpath(edits[0],partTicket,null,()=>run.isConnected,edits);}
+      finally{run.disabled=false;}
+    });
+  }
 }
 
 let lastProjectRevision = {id: "", number: 0};
+// Saving a local file also changes savedProjectText. It cannot change which
+// bytes were accepted by the revision store. Keep that snapshot in memory only.
+const revisionSnapshots = new WeakMap();
+function matchingProjectRevision(part) {
+  const rev=lastProjectRevision;
+  if(rev.number && revisionSnapshots.get(rev)===JSON.stringify(part))return {...rev};
+}
 function projectRevisionDialog(host, key) {
   const dialog = el("dialog"), title = el("h2", "本機工件修訂");
   const id = el("input"), revision = el("input"), status = el("p"), actions = el("div", undefined, "row");
@@ -168,6 +225,7 @@ function projectRevisionDialog(host, key) {
   dialog.append(title, el("p", "工件 ID 使用小寫英數、連字號或底線。新工件的基準修訂填 0。", "editor-hint"),
     label("工件 ID", id), label("修訂號碼", revision), status, actions);
   host.append(dialog);
+  if(hasPendingToolpaths(partDraft))dialog.insertBefore(el("p","儲存與模擬僅含已套用工序。","editor-hint"),actions);
   dialog.addEventListener("close", () => dialog.remove());
 
   async function run(mode) {
@@ -200,6 +258,9 @@ function projectRevisionDialog(host, key) {
       } else {
         lastProjectRevision = {id: saved.project_id, number: saved.revision};
         savedProjectText = JSON.stringify(project);
+        revisionSnapshots.set(lastProjectRevision,savedProjectText);
+        document.querySelector(".inspection-card")?.dispatchEvent(new Event("revision"));
+        scheduleRecovery();
         revision.value = saved.revision;
         status.textContent = uiText("已儲存工件修訂 {revision}", {revision: saved.revision});
       }
@@ -218,7 +279,7 @@ function projectRevisionDialog(host, key) {
 
 let savedProjectText="";
 function hasToolpathEdits(part){
-  return partToolpathDrafts(part).length > 0 || part.operations.some(op=>toolpathDirty.has(op));
+  return partToolpathDrafts(part).length > 0 || part.operations.some(op=>toolpathDirty.has(op)) || pendingTurningProfiles(part).length>0;
 }
 function canReplaceProject(){
   return (!hasToolpathEdits(partDraft) && JSON.stringify(partDraft)===savedProjectText) || confirm(uiText("目前工件有尚未儲存的修改。繼續切換工件？"));
@@ -242,12 +303,14 @@ function replaceWorkpiece(part,stage,revision={id:"",number:0},saved=true,select
   cadTwinMode=false;
   twinJumpOp=null;
   savedProjectText=saved ? JSON.stringify(part) : null;
+  if(saved && revision.number)revisionSnapshots.set(revision,savedProjectText);
   openPart(part,0,stage,false);
   return true;
 }
 function saveWorkpieceFile(part){
   savedProjectText=JSON.stringify(part);
   downloadText(part.name+".part.json",JSON.stringify(part,null,2),"application/json");
+  scheduleRecovery();
   note(hasToolpathEdits(part)?"專案檔僅包含已套用的工序。請計算草稿或修改後的刀路，再重新儲存。":"已匯出工件專案。");
 }
 function newProjectDialog(host,architecture){
@@ -267,6 +330,8 @@ function newProjectDialog(host,architecture){
     ["mill",standardLibrary("xyz")],
     ["xz",standardLibrary("xz")],
     ["turn",standardLibrary("xyzc")],
+    ["millTypes",{name:uiText("銑削刀型範例（虛擬）"),tools:CAM_MILL_LIBRARY.tools}],
+    ["turnTypes",{name:uiText("車銑刀型範例（虛擬）"),tools:CAM_TURN_LIBRARY.tools}],
     ["current",{name:partDraft.tool_library_name||partDraft.name+"刀庫",tools:partDraft.tools}]
   ]);
   function listSets(prefer){

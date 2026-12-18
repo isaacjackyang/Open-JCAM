@@ -334,9 +334,9 @@ def emit_feed(ctx, item):
     q = item[1]
     m = item[2]
     if item[4] and ctx.getv(m, "arc_end", None) != None:
-        ctx.arc_move(q[0], q[1], q[2], m["arc_end"], m["arc_tolerance_mm"])
+        ctx.arc_move(q[0], q[1], q[2], m["arc_end"], m["arc_tolerance_mm"], m)
     else:
-        ctx.move(m["kind"], q[0], q[1], q[2])
+        ctx.move(m["kind"], q[0], q[1], q[2], m)
     return q[2]
 
 
@@ -361,6 +361,10 @@ def clip_z_range(ctx, op, plan):
     pend = []
     count = 0
     feed_top = -100000
+    # A new vertical approach after a trim has its own plunge feed. Never
+    # inherit a lead-out or cutting feed from the first surviving cut.
+    descent = ctx.getv(ctx.getv(ctx.getv(op, "links", {}), "plunge", {}), "feed_mm_min", None)
+    approach_data = {} if descent == None else {"segment_role": "plunge", "feed_mm_min": descent}
     for i in ctx.steps(len(moves) - 1):
         m = moves[i + 1]
         span = []
@@ -407,7 +411,7 @@ def clip_z_range(ctx, op, plan):
                         if approach:
                             ctx.move("rapid", begin[0], begin[1], begin[2])
                         else:
-                            ctx.move("entry", begin[0], begin[1], begin[2])
+                            ctx.move("entry", begin[0], begin[1], begin[2], approach_data)
                     feed_top = max(feed_top, begin[2])
                 for j in ctx.steps(len(pend)):
                     feed_top = max(feed_top, emit_feed(ctx, pend[j]))

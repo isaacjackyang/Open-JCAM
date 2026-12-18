@@ -141,6 +141,11 @@ impl Writer {
                 let parts = if self.d == Dialect::LinuxCnc { ((arc.sweep().abs() / 120f64.to_radians()).ceil() as usize).max(1) } else { 1 };
                 for k in 0..parts {
                     let (s, e) = (arc.at(k as f64 / parts as f64), arc.at((k + 1) as f64 / parts as f64));
+                    // A fitted sub-increment arc can round back to its start. Emitting
+                    // that block with I/K would command a full circle on the control.
+                    if arc.sweep().abs() / parts as f64 <= std::f64::consts::PI && self.at.is_some_and(|p| self.xz(p) == self.xz(e)) {
+                        continue;
+                    }
                     let g = self.motion(if ccw { "G3" } else { "G2" });
                     let centre = match self.d {
                         Dialect::LinuxCnc => format!(" R{}", self.n(r)),

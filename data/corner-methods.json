@@ -1,0 +1,4 @@
+[
+  "engrave", "chamfer", "deburr", "t_slot", "dovetail",
+  "adaptive_ring", "trochoid", "mesh_adaptive", "adaptive_pocket"
+]

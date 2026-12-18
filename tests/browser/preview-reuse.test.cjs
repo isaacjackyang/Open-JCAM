@@ -7,6 +7,18 @@ h.run(async ({cleanup}) => {
   const page=await h.newPage(browser);
   await page.setContent(h.fs.readFileSync(h.path.join(h.ROOT,'dist/Open-JCAM-Setup.html'),'utf8'));
   await page.evaluate(async part=>{
+    const first=await inspectCurrentPart(part);
+    if(await inspectCurrentPart(part)!==first)throw Error('unchanged formal inspection repeated');
+    part.tools[0].holder_diameter_mm+=1;
+    const tool=await inspectCurrentPart(part);
+    if(tool===first)throw Error('old holder audit reused');
+    part.machine.near_mm=0.1;
+    part.machine.limits[0][1]=10;
+    const machine=await inspectCurrentPart(part);
+    if(machine===tool || !machine.simulation.issues.some(h=>h.axis==='X'))throw Error('new travel ignored');
+    if(await inspectCurrentPart(part,undefined,true)===machine)throw Error('manual recheck skipped');
+  },h.fixture('arc.part.json'));
+  await page.evaluate(async part=>{
     const check=(condition,msg)=>{if(!condition)throw Error(msg);};
     const cold=[],warm=[],edited=[];
     const run=(project,grid,log)=>engineCall("replay-nc",{project,fine_preview:true,preview_grid:grid},p=>log.push(p.stage));

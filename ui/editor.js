@@ -50,8 +50,13 @@ function semantics(c){
     const error=holderStepError(t);if(error)return error;
     if(ids.has(t.id)||slots.has(t.slot))return '刀具 ID 與實體刀位各自必須唯一。';
     if(c.machine==="xz"&&["live_axial","live_radial"].includes(t.type))return "XZ 車床不支援動力刀或 C 軸。";
-    if(!isLathe(c.machine)&&['turn_insert','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
-    ids.add(t.id);slots.add(t.slot);
+    if(!isLathe(c.machine)&&['turn_insert','grooving','thread_turn','live_axial','live_radial'].includes(t.type))return '所選機台沒有車銑刀塔。';
+    if(t.assembly)try{checkToolLibrary([projectToolFromSetup(t)]);}catch(e){return e.message;}
+    ids.add(t.id);
+    for(let i=0;i<(t.assembly?.occupied_slots??1);i++){
+      if(slots.has(t.slot+i))return "刀庫內有重疊的刀位。";
+      slots.add(t.slot+i);
+    }
   }
   for(const m of c.m_codes){
     if(actions.has(m.action)||codes.has(m.code))return '同一配對中的動作識別碼與 M 碼各自必須唯一。';
@@ -245,6 +250,11 @@ function options(content,post){
 }
 function records(content,kind){
   const tools=kind==='tools', rows=config[kind];
+  if(tools){
+    Object.assign(words,{bull:treeToolRoles.bull,v:treeToolRoles.v,form:treeToolRoles.form},
+      Object.fromEntries(Object.keys(CAM_CUTTERS).map(k=>[k,cutterName({cutter_type:k})])));
+    projectButton(content,"開啟專案刀庫與完整組件",()=>switchProjectStage("tools"));
+  }
   content.append(el('p',tools?'登錄實際組件、刀位、補正號及剩餘壽命。相同刀具可用群組識別姊妹刀。':'每個動作綁定當前機台與控制器。請依機台廠文件登錄用途、允許狀態、完成信號及互斥群組。'));
   if(!tools)machineSettingsLink(content);
   if(!tools&&config.post==='grbl'){content.append(el('p','原版 GRBL 1.1 範本只使用內建命令集。'));return;}
@@ -258,6 +268,7 @@ function edit(kind,index){
   editing={kind,index};const spec=S.properties[kind].items.properties,old=config[kind][index]||{},form=byId('fields');form.replaceChildren();byId('formerror').textContent='';
   byId('dialogtitle').textContent=(index<0?'新增':'編輯')+(kind==='tools'?'刀具':'機台 M 碼');
   for(const [k,p] of Object.entries(spec)){
+    if(k==="assembly")continue;
     if(k==="holder_front_step"){
       editing.holderStep=holderStepEditor(form,old);
       continue;
@@ -266,7 +277,7 @@ function edit(kind,index){
     if(p.enum){
       let values=p.enum;if(k==='phase')values=values.filter(v=>isLathe(config.machine)?v!=='milling'&&(config.machine!=='xz'||!['c_indexed','c_interp'].includes(v)):!['turning','c_indexed','c_interp'].includes(v));
       if(k==='type'&&config.machine==='xz')values=values.filter(v=>!['live_axial','live_radial'].includes(v));
-      if(k==='type'&&!isLathe(config.machine))values=values.filter(v=>!['turn_insert','live_axial','live_radial'].includes(v));
+      if(k==='type'&&!isLathe(config.machine))values=values.filter(v=>!['turn_insert','grooving','thread_turn','live_axial','live_radial'].includes(v));
       choices(ctl,subset(words,values),old[k]??values[0]);
     }else{ctl.type=['integer','number'].includes(p.type)?'number':'text';if(ctl.type==='number'){ctl.step=p.type==='integer'?'1':'any';ctl.min=p.minimum??0;ctl.required=S.properties[kind].items.required.includes(k);if(p.maximum!==undefined)ctl.max=p.maximum;}if(p.minLength)ctl.required=true;if(p.pattern&&k!=='purpose'&&k!=='id')ctl.pattern=p.pattern;ctl.value=old[k]??p.default??'';}
     l.append(ctl);form.append(l);
@@ -278,6 +289,11 @@ function edit(kind,index){
 byId('edit').onsubmit=e=>{e.preventDefault();const {kind,index}=editing,row={};
   for(const ctl of byId('fields').querySelectorAll('input[name],select[name]')){if(ctl.type==='number' && ctl.value==='')continue;row[ctl.name]=ctl.type==='number'?Number(ctl.value):ctl.value.trim();}
   editing.holderStep?.apply(row);
+  if(kind==="tools"&&config.tools[index]?.assembly){
+    if(config.tools[index].type!==row.type){byId('formerror').textContent="請在專案刀庫變更完整組件的刀型。";return;}
+    row.assembly=config.tools[index].assembly;
+    try{row.assembly=projectToolFromSetup(row);}catch(error){byId('formerror').textContent=error.message;return;}
+  }
   const rows=[...config[kind]];rows[index<0?rows.length:index]=row;
   const error=problem({...config,[kind]:rows});if(error){byId('formerror').textContent=error;return;}
   config[kind]=rows;byId('dialog').close();note('項目已儲存在本次設定。');render();
@@ -370,4 +386,5 @@ async function startWorkbench() {
   render();
 }
 initializeUiLanguage();
+void startRecovery();
 startWorkbench();

@@ -87,8 +87,9 @@ function matchingTools(part,role,dia,dimensions={}) {
   return part.tools.filter(t=>t.role===role && Math.abs(t.diameter_mm - dia)<1e-6 &&
     Object.entries(profileRoles).every(([k,kind])=>kind!==role || dimensions[k]==null || Math.abs(t[k]-Number(dimensions[k]))<1e-7));
 }
-function suggestedToolNumber(part,role,dia,dimensions) {
-  const match = matchingTools(part,role,dia,dimensions)[0];
+function suggestedToolNumber(part,role,dia,dimensions,method) {
+  const match = matchingTools(part,role,dia,dimensions).find(t=>
+    (!method||cutterFitsMethod(t,method)) && t.remaining_min!==0);
   if (match) return match.slot;
   for (let slot=1;slot<=toolCapacity(part);slot++) if (!occupiedTool(part,slot)) return slot;
   return "";
@@ -103,15 +104,15 @@ function initialToolChoice(part,job,id,manual=false) {
   const dims={corner_radius_mm:assigned?.corner_radius_mm??p.corner_radius_mm,
     v_angle_deg:assigned?.v_angle_deg??p.angle,tip_radius_mm:assigned?.tip_radius_mm??p.tip_radius_mm,
     neck_diameter_mm:assigned?.neck_diameter_mm??p.neck,head_thickness_mm:assigned?.head_thickness_mm??p.head_h};
-  const match=assigned ?? matchingTools(part,role,dia,dims)[0];
+  const match=assigned ?? matchingTools(part,role,dia,dims).find(t=>cutterFitsMethod(t,job.method)&&t.remaining_min!==0);
   const mode=saved?.mode ?? (!manual && (id || (part.tool_library_name && match)) ? "auto":"manual");
-  const slot=saved?.slot ?? match?.slot ?? suggestedToolNumber(part,role,dia,dims);
+  const slot=saved?.slot ?? match?.slot ?? suggestedToolNumber(part,role,dia,dims,job.method);
   return {...dims,legacy,mode:legacy?"manual":mode,role,dia:String(dia),slot:String(slot),typed:!!(manual || saved || legacy),id:saved?.tool_id ?? id ?? match?.id ?? ""};
 }
 function resolveToolChoice(part,job,state) {
   const role=state.role, required=treeMethodSpec(job.method).tool_role;
   if (state.mode==="auto") {
-    const tool=part.tools.find(t=>t.id===state.id && toolFitsMethod(t.role,job.method));
+    const tool=part.tools.find(t=>t.id===state.id && cutterFitsMethod(t,job.method));
     if (!tool) throw Error("請從刀庫選擇相容的刀具。");
     checkCutterProfile(tool);
     return tool;
@@ -126,7 +127,7 @@ function resolveToolChoice(part,job,state) {
     fresh[k]=state[k]==="" ? NaN : Number(state[k]);
   checkCutterProfile(fresh);
   if (used) {
-    if (used.slot===slot && matchingTools(part,role,dia,state).includes(used)) return used;
+    if (used.slot===slot && cutterFitsMethod(used,job.method) && matchingTools(part,role,dia,state).includes(used)) return used;
     if(state.legacy && used.id===state.id && used.role==="form" && role==="t_slot" && used.diameter_mm===dia)return used;
     throw Error(uiText("T{slot} 已由 {id} 占用，請改用其他刀號。",{slot,id:used.id}));
   }
@@ -161,7 +162,7 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
   const prompt=el("option","選擇刀庫刀具");
   prompt.value="";prompt.disabled=true;library.append(prompt);
   for (const t of candidates) {
-    const option=uiVerbatim(el("option",t.id+" · Ø"+t.diameter_mm+" · T"+t.slot));
+    const option=uiVerbatim(el("option",t.id+" · Ø"+t.diameter_mm+" · T"+t.slot+(t.cutter_type?" · "+cutterName(t):"")));
     option.value=t.id;
     library.append(option);
   }
@@ -273,8 +274,10 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
       if(state.legacy && tool.role==="form")Object.assign(p,{neck:+state.neck_diameter_mm,head_h:+state.head_thickness_mm});
       if (part.machine.model==="xzc" && job.method.endsWith("_slot"))p.channel=tool.diameter_mm;
       const existing=part.tools.includes(tool);
-      info.textContent=(existing?tool.id:uiText("套用時新增 {id}",{id:tool.id}))+" · "+uiText(treeToolRoles[tool.role])+" · "+
+      info.textContent=(existing?tool.id:uiText("套用時新增 {id}",{id:tool.id}))+" · "+cutterName(tool)+" · "+
         uiText("有效刃長")+" "+tool.flute_mm+" mm · "+uiText("伸出量")+" "+tool.stickout_mm+" mm";
+      if(tool.special)for(const [key,value] of Object.entries(tool.special))
+        info.textContent+=" · "+uiText(cutterDimensions[key])+" "+value;
     } catch(e) {
       tool=null;
       errors.set("toolChoice",e.message);
@@ -291,16 +294,16 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
     return tool;
   }
   function suggest() {
-    if(!state.typed)state.slot=String(suggestedToolNumber(part,state.role,+state.dia,state));
+    if(!state.typed)state.slot=String(suggestedToolNumber(part,state.role,+state.dia,state,job.method));
   }
   for (const [mode,title] of [["manual","手動選刀"],["auto","自動對應"]]) {
     const b=el("button",title);b.type="button";b.value=mode;
     b.onclick=()=>{
       if(mode===state.mode)return;
       if(mode==="auto"){
-        const matches=matchingTools(part,state.role,+state.dia,state);
+        const matches=matchingTools(part,state.role,+state.dia,state).filter(t=>candidates.includes(t)&&t.remaining_min!==0);
         state.id=matches.find(t=>t.slot===+state.slot)?.id ?? matches.find(t=>t.id===state.id)?.id ??
-          matches[0]?.id ?? candidates.find(t=>t.id===state.id)?.id ?? candidates[0]?.id ?? "";
+          matches[0]?.id ?? candidates.find(t=>t.id===state.id&&t.remaining_min!==0)?.id ?? candidates.find(t=>t.remaining_min!==0)?.id ?? "";
       } else if(!state.manualEdited) {
         const selected=candidates.find(t=>t.id===state.id);
         if(selected){

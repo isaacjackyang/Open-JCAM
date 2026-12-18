@@ -127,6 +127,19 @@ struct Group {
     rotating: bool,
     clearance: f64,
 }
+
+impl Group {
+    // CH2 shares the spinning workpiece even though its own tool is live.
+    // Use the same scheduled operation for interference and stock replay.
+    fn operation(&self, reports: &Value, index: usize) -> Value {
+        let mut op = reports[index].clone();
+        if self.rotating && self.second == Some(index) {
+            op["rotating_envelope"] = json!(true);
+        }
+        op
+    }
+}
+
 fn pair_rows(
     a: &mut Lane,
     b: &mut Lane,
@@ -389,20 +402,29 @@ fn lane_rows(trace: &[Value], g: &Group, peer: bool) -> Vec<Value> {
 fn inspect(part: &Value, reports: &Value, trace: &[Value], groups: &[Group]) -> Result<Value> {
     let mut samples = vec![];
     let mut indices = vec![];
-    let ops = reports.clone();
+    let mut ops = vec![];
     for group in groups {
-        for peer in [false, true] {
-            if peer && group.second.is_none() {
+        for (peer, index) in [(false, Some(group.first)), (true, group.second)] {
+            let Some(index) = index else {
                 continue;
-            }
+            };
+            ops.push(group.operation(reports, index));
             samples.extend(lane_rows(trace, group, peer));
             indices.extend((group.start..group.end).map(|k| (k, if peer { 2 } else { 1 })));
         }
     }
-    let mut report = super::twin(
-        part,
-        &json!({"operations":ops,"trace":samples,"opposed_slides":true}),
-    )?;
+    let lanes = json!({"operations":ops,"trace":samples,"opposed_slides":true});
+    // The serial NC readback precedes scheduling. Recheck fixtures after
+    // replacing the live channel's indexed C moves by continuous rotation.
+    if groups.iter().any(|g| g.rotating)
+        && part["scene_objects"].as_array().is_some_and(|s| !s.is_empty())
+    {
+        super::call(
+            "verify_rotary_fixture_nc",
+            [part.clone(), lanes["operations"].clone(), lanes["trace"].clone()],
+        )?;
+    }
+    let mut report = super::twin(part, &lanes)?;
     let remap = |hit: &mut Value| -> Result<()> {
         let (step, ch) = indices
             .get(n(&hit["sample"]) as usize)
@@ -464,10 +486,7 @@ fn stock(
             let Some(index) = index else {
                 continue;
             };
-            let mut op = ops[index].clone();
-            if channel == 2 && g.rotating {
-                op["rotating_envelope"] = json!(true);
-            }
+            let op = g.operation(ops, index);
             let path = Value::Array(lane_rows(trace, g, channel == 2));
             let mut r = crate::live_stock::replay(part, &json!([op]), &path)?
                 .ok_or("missing dual chuck stock")?;

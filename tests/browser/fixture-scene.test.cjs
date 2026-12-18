@@ -74,6 +74,10 @@ h.run(async ({ cleanup }) => {
   await btn('毛坯去料與清角檢查').click();
   await expect(page.locator('#material-inspection canvas').first()).toBeVisible();
   await h.stage(page, '輸出');
+  // Wait for the asynchronous enclosure check, including a terminal error.
+  // The button must still be enabled and the downloaded program must detour.
+  await expect(page.locator('.inspection-card, .part-status.error').first()).toBeVisible({timeout:60000});
+  h.assert(!await page.locator('.part-status.error').count(), await page.locator('.part-status').innerText());
   await expect(btn('回讀並匯出整件 NC')).toBeEnabled();
   const nc = String(await h.download(page, () => btn('回讀並匯出整件 NC').click()));
   h.assert(nc.includes('G1') && nc.includes('Y-11.'), 'the detour leaves the clamp');

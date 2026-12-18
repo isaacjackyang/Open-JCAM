@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const crypto = require('crypto');
+const { sha256, checkWorkbench, verifyManifest, localLinks } = require('./release-files.cjs');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 
 const archive = path.resolve(process.argv[2] || '');
@@ -19,7 +19,6 @@ if (!process.argv[2] || !fs.existsSync(archive)) {
   console.error('usage: node scripts/check-release.cjs <archive> [SHA256SUMS]');
   process.exit(2);
 }
-const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const checks = [];
 function ok(cond, what) {
   if (!cond) throw new Error(`release check failed: ${what}`);
@@ -29,8 +28,9 @@ function ok(cond, what) {
 
 const sums = process.argv[3];
 if (sums) {
-  const line = fs.readFileSync(sums, 'utf8').split('\n').find(l => l.trim().endsWith(path.basename(archive)));
-  ok(line && line.split(/\s+/)[0] === sha256(fs.readFileSync(archive)), `${path.basename(archive)} matches SHA256SUMS`);
+  const matches = fs.readFileSync(sums, 'utf8').split(/\r?\n/)
+    .map(line => line.match(/^([a-f0-9]{64})\s+\*?(.+)$/)).filter(m => m?.[2] === path.basename(archive));
+  ok(matches.length === 1 && matches[0][1] === sha256(archive), `${path.basename(archive)} matches SHA256SUMS`);
 }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'open-jcam-release-'));
@@ -40,16 +40,26 @@ process.on('exit', () => {
 // Windows' own bsdtar reads zip; a GNU tar earlier on PATH (Git Bash) cannot.
 const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 execFileSync(tar, ['-x', '-f', archive, '-C', work], { stdio: 'inherit' });
-const [top] = fs.readdirSync(work);
-const dir = path.join(work, top);
+const roots = fs.readdirSync(work, { withFileTypes: true });
+if (roots.length !== 1 || !roots[0].isDirectory()) throw new Error('Expected one top-level release directory');
+const dir = path.join(work, roots[0].name);
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-for (const f of manifest.files) {
-  const file = path.join(dir, f.path);
-  if (!fs.existsSync(file) || sha256(fs.readFileSync(file)) !== f.sha256) throw new Error(`${f.path} does not match manifest.json`);
-}
+verifyManifest(dir, manifest.files);
 ok(manifest.files.length > 0, `all ${manifest.files.length} files match manifest.json`);
-for (const required of ['LICENSE', 'THIRD-PARTY/Open-CASCADE.txt', 'THIRD-PARTY/Rust-crates.txt', 'THIRD-PARTY/Rust-crates-native.txt', 'Open-JCAM-Workbench.html']) {
-  ok(fs.existsSync(path.join(dir, required)), `ships ${required}`);
+const platformFiles = process.platform === 'win32' ? ['open-jcam.exe', 'START_UI.cmd', 'INSTALL_HERMES_MCP.cmd'] : ['open-jcam', 'start-ui.sh'];
+const declared = new Set(['manifest.json', ...manifest.files.map(f => f.path)]);
+for (const required of ['LICENSE', 'THIRD-PARTY/Open-CASCADE.txt', 'THIRD-PARTY/Rust-crates.txt', 'THIRD-PARTY/Rust-crates-native.txt',
+  'Open-JCAM-Workbench.html', 'README.md', 'README.en.md', 'docs/demos/arc-plate.part.json', 'scripts/install-hermes-mcp.sh', ...platformFiles]) {
+  ok(declared.has(required) && fs.statSync(path.join(dir, required)).isFile(), `ships ${required}`);
+}
+if (process.env.OPEN_JCAM_WORKBENCH_SHA256 !== undefined) {
+  ok(checkWorkbench(path.join(dir, 'Open-JCAM-Workbench.html'), process.env.OPEN_JCAM_WORKBENCH_SHA256),
+    'the unpacked workbench matches the HTML built from source');
+}
+for (const doc of ['README.md', 'README.en.md']) {
+  const links = localLinks(dir, doc, declared);
+  ok(links.has('Open-JCAM-Workbench.html') && links.has('docs/demos/arc-plate.part.json'),
+    `${doc}: all ${links.size} local links resolve in the unpacked archive`);
 }
 
 // A shadow Python that records any call: the release must not need one.
@@ -78,6 +88,8 @@ function run(args) {
 
 // CLI: the M1 chain on the straight slot (A02).
 ok(run(['occt-version']).occt === manifest.occt, `Open CASCADE ${manifest.occt} is linked in`);
+const arc = run(['inspect-part', path.join(dir, 'docs/demos/arc-plate.part.json')]);
+ok(arc.plan.trace.length > 0 && arc.simulation.issues.length === 0, 'the offline arc milling demo plans without contacts');
 const slot = example('slot.project.json');
 const plan = run(['plan', slot]);
 const cuts = plan.moves.filter(m => m.kind === 'cut').map(m => m.xyz);

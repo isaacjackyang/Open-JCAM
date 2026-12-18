@@ -29,6 +29,8 @@ Select an animation to enlarge the playback. The lower pair shows the tool posit
 
 Switch between **A Mill** (3–5 axes), **B Lathe** (XZ) and **C Mill-turn** (XZC or XYZC) beside the project name. Each mode keeps its own project and undo history in the current tab. Save each project before refreshing or closing the tab. Mode C starts with a virtual XYZC machine. You can also choose XZC when creating a project. The [sleeve example](examples/sleeve.part.json) combines OD turning, face drilling and cylindrical C-axis interpolation.
 
+An orange dot marks unsaved changes. The native workbench keeps one recovery draft per mode in the local `recovery.sqlite3` database. Offline HTML uses browser storage subject to its quota. Select a draft to restore it after reopening. Project files contain only applied operations. Resolve pending edits, new drafts and stale CAD references before verifying the workpiece and exporting NC.
+
 ### Dual channels
 
 In **C Mill-turn**, open **Dual channels** in the operations or simulation view. Pair adjacent operations with distinct tool numbers in one setup, set the CH2 delay and minimum gap, then choose **Apply and simulate**. CH1 keeps its station and CH2 uses an opposing slide. Both park at C0 before the next group. **Run all separately** restores the original sequence.
@@ -375,6 +377,8 @@ Run the following command in the Open-JCAM project root (or `START_UI.cmd` on Wi
 rust/target/release/open-jcam serve
 ```
 
+The desktop workbench accepts up to 24 concurrent connections. It runs two heavy requests, such as imports or native calculations, at a time and queues six more in arrival order. If the queue fills up, the host returns HTTP 503. Retry after a job finishes. Select **Cancel** in the bottom-right progress tray to remove a queued job or stop a running one. Revision saves and cancellations bypass this queue.
+
 1. Drag `examples/drill-plate.step` into the workbench, or click "Open STEP, IGES or project". Choose a new three-axis part and "Drilling", and enter a tip depth of **2.5 mm**.
 2. Switch to "Top view" and click the two hole-mouth circle edges on the plate top in turn. The list selects Edge10 and Edge11 at the same time. Click "Create operation from selection". The model hole centers of the test piece are (16, 28) and (28, 28) mm; the new setup uses the lower-left corner (10, 20) as its XY origin, so the two programmed holes are at **(6, 8)** and **(18, 8)**. Hole depth and tip angle come from the operation.
 3. Click "Verify part", check the result in the trace and collision report, then click "Verify and export part NC". You can save a part project containing the model, native topology IDs, setups, tools and machining parameters.
@@ -546,6 +550,8 @@ With `machine.near_mm` set, part simulation runs in verification mode: every col
 
 `open-jcam post-traced <project> --nc <file>` posts a project and records its revision, the NC hash, the engine version and the recipe library hash in the local revision library (`revisions.sqlite3` in the data directory). `open-jcam trace-nc <NC file> [--project <current project>]` finds the revision and settings behind an NC program and lists the operations made stale by later upstream changes; `open-jcam verify-traced <NC file>` reads the program back against that revision and lists each tool call with its pocket, offset and the physical tool's stickout. `open-jcam tool-library [update file]` keeps the measured life, offset, gauge length and stickout of physical tools; posting uses them and swaps to a sister tool when life runs short. `open-jcam record-run <NC file> --run <id>` charges tool life after the program has run, once per run identifier; planning and simulation never charge. Over MCP the same work is done by `postprocess_traced` (with optional `store_nc`), `trace_nc`, `verify_traced`, `record_run` and `tool_library` (an `update` with `set`/`remove` changes the library); NC is passed as `nc` text or `nc_asset_sha256`.
 
+Standalone projects have no operation IDs. Changing a path, depth or setup makes `current.stale` true in `trace-nc --project` even when `stale_operations` is empty. If several revisions produced the same NC, use `open-jcam trace-nc part.ngc` to check the project and physical tools. For revision 1, run `open-jcam verify-traced part.ngc --revision 1` and, after machining, `open-jcam record-run part.ngc --run A --revision 1`. Over MCP, pass the integer `revision`. Verification and new runs require this choice when multiple revisions match. Retrying a run ID never charges twice or moves the run to a different revision.
+
 **Machine commissioning records**　`open-jcam commission <record.json> [--save]` (MCP `commission_machine`) checks the measurements taken on a real machine; [examples/commissioning.record.json](examples/commissioning.record.json) shows the format with sample values. A record names a profile in the machine library (`profile_id`) or carries one (`profile`), with the controller family, model and version, axis direction checks (commanded and observed moves), measured travel, rotary centre probe points, work zero checks, OEM M codes and I/O, measured tool offsets, and the dry runs and test cuts. Each item is reported as pass, fail or missing: the controller family must match the profile's post; a reversed or out-of-tolerance axis, a park position outside the measured travel, probe points off one circle and a work zero out of tolerance fail. Dry runs and test cuts count only with NC from the revision library (made by `post-traced`) whose revision used the same post and the measured machine settings; a test cut also lists its measured deviations and tolerance. The machine is commissioned when every item passes. With `--save` and no failed item, the record is stored as an asset, the measured profile goes to the machine library with a `commissioning` summary, and the offsets go to the physical tool library. Save after measuring, post the dry run and test cut with that profile, then add their results to the record and check again.
 
 Both directions of the same row use the projection on positive X or positive Y to define the direction of travel. In the local tangent plane, the tangents of the two set angles are the tilt components, and the tool axis is then normalized. The engine takes the upward normal of the highest triangle directly below each XY position; on shared edges at the same height it takes the first face in input order, and between positions the axis rotates by spherical interpolation. This strategy covers top surfaces visible from +Z; sidewalls, undercuts, exact contact normals on native B-rep faces and automatic obstacle avoidance belong to later strategies.
@@ -653,6 +659,10 @@ To plan a whole part, pass the full workpiece JSON as the `project` parameter of
 
 For a `kind=part` project, call `inspect_part` with the project in `project`. The default response lists operations and the trace count, preserves the full simulation including issues and coverage, and includes the schedule for paired channels. Set `include_trace` to `true` for the complete plan. Check `simulation.issues` and `simulation.coverage` before posting. For large projects use `start_job` with `command` set to `inspect-part`.
 
+Run `open-jcam inspect-summary examples/arc.part.json` to get the workbench export summary. Supply `--nc FILE` or `--nc-asset SHA256` to check a program. In MCP, `inspect_part` with `summary_only: true` accepts a `part` or `lathe` project and an optional `nc` or `nc_asset_sha256`. Omit `include_trace` in this mode.
+
+`completed` means the computation finished. Check `verdict`, `readback.status` and `scope.not_checked` separately. `events.count` includes all events and `events.listed` counts retained records. Without NC, `readback.status` is `not_checked`. A `passed` verdict applies only to the modeled checks performed. The summary does not authorize running a machine.
+
 | Preview | MCP input |
 | --- | --- |
 | XYZ stock | `stock_history` accepts `playback` and `preview_pitch_mm`. |
@@ -697,7 +707,7 @@ The product only needs Rust 1.89 or later and no Python; the offline workbench a
 cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
 cargo test --release --features occt --manifest-path rust/Cargo.toml
 rustup target add wasm32-unknown-unknown
-cargo build --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
+cargo rustc --crate-type=cdylib --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
 npm ci
 npm run build
 ```
