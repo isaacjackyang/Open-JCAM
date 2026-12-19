@@ -1,0 +1,29 @@
+browser CAD bindings passed
+PASS cad-bindings.test.cjs (10 s)
+pending edits blocked, NC line 894 Z4 → Z9 → Z8, discard preserves Z8, draft blocked
+PASS export-gate.test.cjs (10 s)
+Feature tree, twin, hyperMILL import, stock snapshots and transfer passed.
+PASS feature-tree.test.cjs (19 s)
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.
+PASS language.test.cjs (9 s)
+Per-tool mounting and live solid/section seeking verified offline.
+PASS lathe-live.test.cjs (10 s)
+lathe workbench: plan, playback, edit, FANUC read-back, STL and STEP jobs, offline page
+PASS lathe.test.cjs (27 s)
+CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.
+PASS machine-profiles.test.cjs (15 s)
+All 78 methods indexed, machine restrictions, keyboard and bilingual filters, two CAD drafts, dependency protection, edit/discard and complete NC verified.
+PASS method-browser.test.cjs (14 s)
+Independent workbench modes, mixed turret planning, stock replay and checked NC passed.
+PASS mill-turn.test.cjs (12 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (12 s)
+Refined grids and incremental solid playback agree after seek and rewind.
+PASS stock-precision.test.cjs (12 s)
+MTConnect alignment, recordings, polling, restarts and spindle phase passed.
+PASS telemetry.test.cjs (10 s)
+A/B/C layouts, event pause and resume, spindle import and settings passed.
+PASS twin-workspace.test.cjs (12 s)
+Empty project, chosen tool set, multiple operations, simulation and checked NC passed.
+PASS workpiece.test.cjs (14 s)
+14/14 browser tests passed

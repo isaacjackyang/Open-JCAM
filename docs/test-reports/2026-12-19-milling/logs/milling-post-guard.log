@@ -1,0 +1,28 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.35s
+     Running tests\corner_feed.rs (rust\target\debug\deps\corner_feed-a1bba77a5418d36a.exe)
+
+running 2 tests
+test reject_out_of_bounds_incomplete_and_incompatible_settings ... ok
+test cap_before_slowdown_and_restore_after_corner ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.05s
+
+     Running tests\efficiency.rs (rust\target\debug\deps\efficiency-c21d83ce7f8a30a0.exe)
+
+running 3 tests
+test same_boxes_at_zero_rotation_match_the_general_swept_solver ... ok
+test changing_lathe_pitch_reuses_exact_moves_and_invalidates_on_edit ... ok
+test combined_inspection_preserves_both_independent_outputs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.41s
+
+     Running tests\spindle.rs (rust\target\debug\deps\spindle-645eccecd47dfef6.exe)
+
+running 4 tests
+test clearance_and_disable_keep_the_measured_dimensions ... ok
+test tool_side_assembly_uses_the_active_axis_and_blocks_posting ... ok
+test mill_heads_have_separate_mounts_and_follow_station_changes ... ok
+test stock_and_headstock_checks_are_independent_of_rendering ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.08s

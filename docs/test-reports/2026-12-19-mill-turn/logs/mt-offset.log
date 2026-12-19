@@ -1,0 +1,3 @@
+All 14 XZC and 16 XYZC methods produced verified motion and stock removal. Sequence checks passed.
+PASS compound-methods.test.cjs (10 s)
+1/1 browser tests passed

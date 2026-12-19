@@ -1,0 +1,6 @@
+Outside G-code replayed with findings by NC line, before planning and as a read-back fallback.
+PASS gcode-replay.test.cjs (9 s)
+21 X travel violations, first jumps to sample 1, export blocked
+PASS inspection-events.test.cjs (7 s)
+PASS progress.test.cjs (10 s)
+3/3 browser tests passed

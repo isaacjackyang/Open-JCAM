@@ -1,0 +1,162 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.70s
+     Running tests\ac_nc.rs (rust\target\debug\deps\ac_nc-6ccae3e721af7388.exe)
+
+running 7 tests
+test linuxcnc_canonical_motion ... ok
+test speed_and_entry ... ok
+test axis_velocity_and_acceleration_limits ... ok
+test uniform_axis_velocity_matches_default_limits ... ok
+test readback_and_stock ... ok
+test readback_rejects_tampered_program ... ok
+test singularity_report_and_reject ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.66s
+
+     Running tests\corner_feed.rs (rust\target\debug\deps\corner_feed-a1bba77a5418d36a.exe)
+
+running 2 tests
+test reject_out_of_bounds_incomplete_and_incompatible_settings ... ok
+test cap_before_slowdown_and_restore_after_corner ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+
+     Running tests\dialects.rs (rust\target\debug\deps\dialects-83f1d2248014cbf0.exe)
+
+running 7 tests
+test interpreter_follows_modal_state ... ok
+test siemens_reads_back ... ok
+test grbl_reads_back ... ok
+test fanuc_reads_back ... ok
+test mitsubishi_reads_back ... ok
+test linuxcnc_reads_back ... ok
+test tampered_programs_are_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+
+     Running tests\efficiency.rs (rust\target\debug\deps\efficiency-c21d83ce7f8a30a0.exe)
+
+running 3 tests
+test same_boxes_at_zero_rotation_match_the_general_swept_solver ... ok
+test changing_lathe_pitch_reuses_exact_moves_and_invalidates_on_edit ... ok
+test combined_inspection_preserves_both_independent_outputs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.25s
+
+     Running tests\gcode.rs (rust\target\debug\deps\gcode-03af6fe759508f17.exe)
+
+running 8 tests
+test machine_limits_and_collisions_are_listed_not_fatal ... ok
+test a_hand_edited_program_follows_its_modal_state ... ok
+test units_offsets_and_siemens_forms_are_read ... ok
+test the_mcp_tool_returns_the_checks_without_the_motion_unless_asked ... ok
+test problems_are_named_by_line ... ok
+test inverse_time_and_normal_feed_use_the_same_linear_limit ... ok
+test posted_programs_replay_to_the_readback_positions ... ok
+test controller_tcp_programs_replay_through_the_tcp_transform ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 48.02s
+
+     Running tests\inspection.rs (rust\target\debug\deps\inspection-1d1a2c2c7d4fe79f.exe)
+
+running 3 tests
+test completed_does_not_mean_passed ... ok
+test radial_holder_and_rotating_jaws ... ok
+test turning_first_difference_and_full_count has been running for over 60 seconds
+test turning_first_difference_and_full_count ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 77.65s
+
+     Running tests\lathe.rs (rust\target\debug\deps\lathe-cbcd658e3bf0a3f4.exe)
+
+running 17 tests
+test facing_removes_the_front_stock_exactly ... ok
+test turret_stations_are_assigned_and_kept_apart ... ok
+test profiles_and_tools_are_checked ... ok
+test a_thread_removes_one_ring_of_its_section_per_turn ... ok
+test a_groove_the_insert_cannot_reach_is_reported_and_grooved ... ok
+test boring_before_drilling_drives_the_bar_into_the_stock ... ok
+test a_bore_is_drilled_and_bored_to_the_drawing ... ok
+test a_stepped_shaft_is_turned_to_the_drawing ... ok
+test a_bar_too_thick_for_the_drilled_hole_hits_the_bore ... ok
+test a_thread_run_into_the_jaws_is_a_chuck_collision ... ok
+test manual_preview_keeps_the_requested_pitch_and_the_same_motion ... ok
+test a_hand_edited_line_is_found_and_its_overcut_replayed ... ok
+test threads_and_bores_read_back_in_both_dialects ... ok
+test mounts_are_per_tool_and_the_stock_changes_inside_an_operation ... ok
+test arc_direction_centre_shape_and_progress_survive_nc_readback has been running for over 60 seconds
+test both_posts_read_back_onto_the_plan has been running for over 60 seconds
+test what_the_replay_cannot_model_is_refused_with_its_line has been running for over 60 seconds
+test both_posts_read_back_onto_the_plan ... ok
+test arc_direction_centre_shape_and_progress_survive_nc_readback ... ok
+test what_the_replay_cannot_model_is_refused_with_its_line ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 113.34s
+
+     Running tests\mill_turn.rs (rust\target\debug\deps\mill_turn-744b06c984a58af1.exe)
+
+running 11 tests
+test left_hand_turns_towards_the_face_from_the_operator_station ... ok
+test fine_arc_preview_improves_resolution_without_changing_rest_grid ... ok
+test front_station_reverses_fixed_obstacles_and_keeps_both_holder_steps ... ok
+test turning_holder_and_shank_extend_from_the_tip_along_x ... ok
+test paired_holder_checks_follow_the_same_spin_as_the_live_head ... ok
+test dual_clearance_and_synchronization_block_invalid_programs ... ok
+test turning_chuck_sweeps_the_second_live_head_at_any_start_angle ... ok
+test chuck_replay_attributes_removed_cells_to_the_nc_pass ... ok
+test preview_grid_refines_standard_stock_but_preserves_custom_sampling ... ok
+test simultaneous_slides_share_time_and_remove_each_voxel_only_once ... ok
+test mill_turn_replay_separates_tools_but_interpolates_z_and_c ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.66s
+
+     Running tests\milling_posts.rs (rust\target\debug\deps\milling_posts-733a99f63e516765.exe)
+
+running 5 tests
+test grbl_cannot_export_a_rotary_machine_even_if_only_xyz_is_used ... ok
+test read_back_rounding_cannot_cross_machine_travel ... ok
+test fractional_tool_and_offset_numbers_are_rejected ... ok
+test milling_controller_matrix ... ok
+test simultaneous_tcp_controller_matrix ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.13s
+
+     Running tests\oem_actions.rs (rust\target\debug\deps\oem_actions-7cb71dbcbd61a022.exe)
+
+running 3 tests
+test the_work_spindle_and_c_positioning_exclude_each_other ... ok
+test action_deviations_name_the_action_and_line ... ok
+test one_action_maps_to_each_pairings_code ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.86s
+
+     Running tests\planning.rs (rust\target\debug\deps\planning-b620326fe881dec3.exe)
+
+running 9 tests
+test ascii_stl_fixture ... ok
+test stl_units_and_truncated_files ... ok
+test z_range_trim_keeps_feed_inside_without_idle_plunges ... ok
+test links_travel_on_the_safe_plane ... ok
+test z_range_clamp_raises_moves_to_the_bottom ... ok
+test invalid_z_settings_are_rejected ... ok
+test planning_reports_operations_then_trace ... ok
+test machining_commands_report_their_real_stages ... FAILED
+test links_keep_their_feeds_after_clipping_and_posting ... ok
+
+failures:
+
+---- machining_commands_report_their_real_stages stdout ----
+
+thread 'machining_commands_report_their_real_stages' (17692) panicked at tests\planning.rs:68:9:
+assertion `left == right` failed: post
+  left: [Object {"done": Number(0), "stage": String("operation"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("operation"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(0), "stage": String("audit"), "total": Number(1)}, Object {"done": Number(1), "stage": String("audit"), "total": Number(1)}, Object {"done": Number(0), "stage": String("postprocess"), "total": Number(1)}, Object {"done": Number(1), "stage": String("postprocess"), "total": Number(1)}, Object {"done": Number(0), "stage": String("readback"), "total": Number(1)}, Object {"done": Number(1), "stage": String("readback"), "total": Number(1)}, Object {"done": Number(0), "stage": String("audit"), "total": Number(1)}, Object {"done": Number(1), "stage": String("audit"), "total": Number(1)}]
+ right: [Object {"done": Number(0), "stage": String("operation"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("operation"), "total": Number(1)}, Object {"done": Number(0), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(1), "stage": String("trace"), "total": Number(1)}, Object {"done": Number(0), "stage": String("audit"), "total": Number(1)}, Object {"done": Number(1), "stage": String("audit"), "total": Number(1)}, Object {"done": Number(0), "stage": String("postprocess"), "total": Number(1)}, Object {"done": Number(1), "stage": String("postprocess"), "total": Number(1)}]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    machining_commands_report_their_real_stages
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.61s
+
+error: test failed, to rerun pass `--test planning`

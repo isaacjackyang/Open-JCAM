@@ -1,0 +1,15 @@
+127.0.0.1 - - [12/Dec/2026 18:45:21] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:45:22] "GET /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:45:22] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:45:22] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:45:23] "POST /machine-library HTTP/1.1" 409 -
+127.0.0.1 - - [12/Dec/2026 18:46:13] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:31] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:31] "GET /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:31] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:31] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:32] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:34] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:36] "POST /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:47:38] "POST /machine-library HTTP/1.1" 200 -
+CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.

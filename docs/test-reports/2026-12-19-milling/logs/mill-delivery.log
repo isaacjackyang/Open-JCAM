@@ -1,0 +1,15 @@
+browser CAD bindings passed
+PASS cad-bindings.test.cjs (9 s)
+Feature tree, twin, hyperMILL import, stock snapshots and transfer passed.
+PASS feature-tree.test.cjs (19 s)
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.
+PASS language.test.cjs (9 s)
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods.test.cjs (14 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (8 s)
+Milling stock, peck drilling, face milling, slotting, profile restrictions and verified TCP output passed.
+PASS milling.test.cjs (10 s)
+Empty project, chosen tool set, multiple operations, simulation and checked NC passed.
+PASS workpiece.test.cjs (10 s)
+7/7 browser tests passed

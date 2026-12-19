@@ -1,0 +1,8 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.81s
+     Running tests\engine.rs (rust\target\debug\deps\engine-d41c81a428f5b8e2.exe)
+
+running 1 test
+test stdio_server_with_a_real_client ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 9.59s

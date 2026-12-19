@@ -1,0 +1,5 @@
+127.0.0.1 - - [12/Dec/2026 18:12:25] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:12:25] "GET /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:12:28] "POST /step HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:12:29] "POST /step HTTP/1.1" 200 -
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.

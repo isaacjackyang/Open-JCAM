@@ -1,0 +1,52 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.93s
+     Running tests\planning.rs (rust\target\debug\deps\planning-b620326fe881dec3.exe)
+
+running 9 tests
+test ascii_stl_fixture ... ok
+test stl_units_and_truncated_files ... ok
+test z_range_trim_keeps_feed_inside_without_idle_plunges ... ok
+test links_travel_on_the_safe_plane ... ok
+test z_range_clamp_raises_moves_to_the_bottom ... ok
+test invalid_z_settings_are_rejected ... ok
+test planning_reports_operations_then_trace ... ok
+test machining_commands_report_their_real_stages ... ok
+test links_keep_their_feeds_after_clipping_and_posting ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.16s
+
+     Running tests\profile_cutters.rs (rust\target\debug\deps\profile_cutters-ed3a402858f460c7.exe)
+
+running 3 tests
+test exact_groove_volumes_and_pre_slot ... ok
+test zigzag_retract_is_explicit_and_keeps_legacy_paths ... ok
+test replay_profiled_grooves ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
+
+     Running tests\spindle.rs (rust\target\debug\deps\spindle-645eccecd47dfef6.exe)
+
+running 4 tests
+test clearance_and_disable_keep_the_measured_dimensions ... ok
+test tool_side_assembly_uses_the_active_axis_and_blocks_posting ... ok
+test mill_heads_have_separate_mounts_and_follow_station_changes ... ok
+test stock_and_headstock_checks_are_independent_of_rendering ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.55s
+
+     Running tests\strategies.rs (rust\target\debug\deps\strategies-9d445dc2d8fbf00f.exe)
+
+running 11 tests
+test unknown_direction_is_rejected ... ok
+test rest_corner_reports_progress ... ok
+test v_valley_pencil_follows_the_bottom ... ok
+test multi_covers_the_rest_band_both_ways ... ok
+test dome_waterlines_climb_clockwise ... ok
+test rest_corner_rejections ... ok
+test face_rows_follow_the_mode ... ok
+test profiles_follow_the_material_side ... ok
+test pocket_corners_are_cleaned_at_the_wall_foot ... ok
+test climb_and_conventional_are_complementary ... ok
+test planned_and_exempt_jobs_stay_unchanged ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.72s

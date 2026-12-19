@@ -1,0 +1,26 @@
+..F.
+======================================================================
+FAIL: test_tool_change_count (test_lathe.LatheWorkflow.test_tool_change_count)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>\tests\test_lathe.py", line 72, in test_tool_change_count
+    near_tree(self, timing, rust("estimate-time", project))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>\tests\test_methods.py", line 22, in near_tree
+    near_tree(test, a[k], b[k])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "<repo>\tests\test_methods.py", line 26, in near_tree
+    near_tree(test, x, y)
+    ~~~~~~~~~^^^^^^^^^^^^
+  File "<repo>\tests\test_methods.py", line 22, in near_tree
+    near_tree(test, a[k], b[k])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "<repo>\tests\test_methods.py", line 28, in near_tree
+    test.assertAlmostEqual(a, b, delta=1e-7)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: 3 != 4.0 within 1e-07 delta (1.0 difference)
+
+----------------------------------------------------------------------
+Ran 4 tests in 24.996s
+
+FAILED (failures=1)

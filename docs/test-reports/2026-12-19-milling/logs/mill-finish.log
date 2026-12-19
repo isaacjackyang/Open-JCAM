@@ -1,0 +1,16 @@
+Automatic corner feeds matched 218 corners, 1728 slowed cuts, the exported NC and its readback. Mixed CAD holes stayed unchanged.
+PASS auto-corner.test.cjs (31 s)
+Auto cancellation, goals, manual stock, narrow preview, flat-only library, prefix reuse, drafts, duplicates, travel limits and drill reach passed.
+PASS auto-review.test.cjs (15 s)
+PASS auto.test.cjs (7 s)
+Inspected OP5 and OP6, invalidated stale selections, canceled and applied once, restored history and preserved OP7 and OP8.
+PASS draft-batch.test.cjs (9 s)
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.
+PASS language.test.cjs (10 s)
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods.test.cjs (14 s)
+Offline part tree, complete milling and XYZC programs, NC source map, save and reopen passed.
+PASS parts.test.cjs (12 s)
+Precision selection, estimates, grid limits and retained playback verified across milling, turning and mill-turn.
+PASS simulation-precision.test.cjs (20 s)
+8/8 browser tests passed

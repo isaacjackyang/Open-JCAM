@@ -1,0 +1,22 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running tests\acceptance.rs (rust\target\debug\deps\acceptance-346317d5f17d44da.exe)
+
+running 1 test
+acceptance: 288 passed, 0 skipped (no Open CASCADE), 3 failed
+
+thread 'acceptance_files' (51144) panicked at tests\acceptance.rs:592:5:
+
+acceptance\recorded\test_methods.json#Methods.test_catalog_and_default_jobs#0: /fields: keys ["a_deg", "air_side", "allow", "angle", "arc_center", "arc_start_deg", "base", "bevel", "bolt", "bore_r", "boundary", "c_deg", "cap", "cell", "channel", "chord", "count", "depth", "dia", "down", "engagement", "flank", "floor", "flute", "groove_width", "hand", "head_h", "hole_dia", "holes", "islands", "lead", "length", "lift", "link_mm", "lip", "mesh", "mesh_origin", "native_clearance_z", "native_contact_rows", "native_source", "native_step_mm", "neck", "nx", "ny", "offset", "opening", "overlap_mm", "path", "pattern_center", "peck", "pilot", "pitch", "polar_path", "poly_islands", "prepared", "previous_dia", "profile", "radial_passes", "radius", "rail0", "rail1", "ramp_deg", "rest_min", "rest_mode", "rot_path", "ruled_high", "ruled_low", "safe", "scallop", "seed_edges", "side", "slope", "spacing", "split", "split_angle", "start_angle", "start_c_deg", "starts", "station", "step", "stock_grid", "stock_r", "stop_angle", "subdivisions", "surface_mesh", "surface_step", "sweep_deg", "target_r", "thread_depth", "thread_side", "tip_offset", "tool_side", "tool_width", "top", "turn_len", "wall_stock", "width", "width_path", "wrap", "zones"] != ["a_deg", "air_side", "allow", "angle", "arc_center", "arc_start_deg", "base", "bevel", "bolt", "bore_r", "boundary", "c_deg", "cap", "cell", "channel", "chord", "count", "depth", "dia", "down", "engagement", "flank", "floor", "flute", "groove_width", "hand", "head_h", "hole_dia", "holes", "islands", "lead", "length", "lift", "link_mm", "lip", "mesh", "mesh_origin", "native_clearance_z", "native_contact_rows", "native_source", "native_step_mm", "neck", "nx", "ny", "offset", "opening", "overlap_mm", "path", "pattern_center", "peck", "pilot", "pitch", "polar_path", "poly_islands", "prepared", "previous_dia", "profile", "radial_passes", "radius", "rail0", "rail1", "ramp_deg", "rest_min", "rest_mode", "rot_path", "ruled_high", "ruled_low", "safe", "scallop", "seed_edges", "side", "slope", "spacing", "split", "split_angle", "start_angle", "starts", "station", "step", "stock_grid", "stock_r", "stop_angle", "subdivisions", "surface_mesh", "surface_step", "sweep_deg", "target_r", "thread_depth", "thread_side", "tip_offset", "tool_side", "tool_width", "top", "turn_len", "wall_stock", "width", "width_path", "wrap", "zones"]
+acceptance\recorded\test_methods.json#Methods.test_catalog_and_default_jobs#196: /properties/parameters/properties: keys ["bolt", "count", "depth", "safe", "start_c_deg"] != ["bolt", "count", "depth", "safe"]
+acceptance\recorded\test_methods.json#Methods.test_catalog_and_default_jobs#199: /properties/parameters/properties: keys ["count", "depth", "radius", "safe", "start_c_deg", "station"] != ["count", "depth", "radius", "safe", "station"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test acceptance_files ... FAILED
+
+failures:
+
+failures:
+    acceptance_files
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.50s
+
+error: test failed, to rerun pass `--test acceptance`

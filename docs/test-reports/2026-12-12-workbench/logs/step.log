@@ -1,0 +1,8 @@
+127.0.0.1 - - [12/Dec/2026 18:11:38] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:11:38] "GET /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:11:41] "POST /step HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:11:43] "POST /step HTTP/1.1" 422 -
+127.0.0.1 - - [12/Dec/2026 18:11:45] "POST /step HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:13:49] "POST /step HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:13:51] "POST /compare-cad HTTP/1.1" 200 -
+Verified native STEP drop, face/edge clicks, drill centres, NC export, failed import and stale revisions.

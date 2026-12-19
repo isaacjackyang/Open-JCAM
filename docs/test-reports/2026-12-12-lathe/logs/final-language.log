@@ -1,0 +1,7 @@
+127.0.0.1 - - [12/Dec/2026 18:49:26] "GET /Open-JCAM-Setup.html HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:49:27] "GET /Open-JCAM-Setup.html HTTP/1.1" 304 -
+127.0.0.1 - - [12/Dec/2026 18:49:29] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:49:29] "GET /machine-library HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:49:30] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [12/Dec/2026 18:49:30] "GET /machine-library HTTP/1.1" 200 -
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.

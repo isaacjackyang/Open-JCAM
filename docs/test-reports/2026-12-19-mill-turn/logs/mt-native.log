@@ -1,0 +1,63 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.56s
+     Running tests\dialects.rs (rust\target\debug\deps\dialects-83f1d2248014cbf0.exe)
+
+running 7 tests
+test interpreter_follows_modal_state ... ok
+test linuxcnc_reads_back ... ok
+test fanuc_reads_back ... ok
+test mitsubishi_reads_back ... ok
+test grbl_reads_back ... ok
+test siemens_reads_back ... ok
+test tampered_programs_are_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+
+     Running tests\mill_turn.rs (rust\target\debug\deps\mill_turn-744b06c984a58af1.exe)
+
+running 11 tests
+test left_hand_turns_towards_the_face_from_the_operator_station ... ok
+test fine_arc_preview_improves_resolution_without_changing_rest_grid ... ok
+test front_station_reverses_fixed_obstacles_and_keeps_both_holder_steps ... ok
+test turning_holder_and_shank_extend_from_the_tip_along_x ... ok
+test paired_holder_checks_follow_the_same_spin_as_the_live_head ... ok
+test dual_clearance_and_synchronization_block_invalid_programs ... ok
+test chuck_replay_attributes_removed_cells_to_the_nc_pass ... ok
+test turning_chuck_sweeps_the_second_live_head_at_any_start_angle ... ok
+test preview_grid_refines_standard_stock_but_preserves_custom_sampling ... ok
+test simultaneous_slides_share_time_and_remove_each_voxel_only_once ... ok
+test mill_turn_replay_separates_tools_but_interpolates_z_and_c ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.61s
+
+     Running tests\mill_turn_posts.rs (rust\target\debug\deps\mill_turn_posts-863994f6c8de64fe.exe)
+
+running 5 tests
+test invalid_machine_post_and_pair_settings_cannot_export ... ok
+test rounded_nc_must_stay_out_of_reserved_grip_in_each_setup ... ok
+test signed_c_start_is_optional_and_preserves_full_turns ... ok
+test turning_indexed_drilling_and_continuous_c_round_trip ... ok
+test opposed_slide_programs_preserve_both_sources_and_reject_an_edited_peer has been running for over 60 seconds
+test opposed_slide_programs_preserve_both_sources_and_reject_an_edited_peer ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 120.24s
+
+     Running tests\milling_posts.rs (rust\target\debug\deps\milling_posts-733a99f63e516765.exe)
+
+running 5 tests
+test grbl_cannot_export_a_rotary_machine_even_if_only_xyz_is_used ... ok
+test read_back_rounding_cannot_cross_machine_travel ... ok
+test fractional_tool_and_offset_numbers_are_rejected ... ok
+test milling_controller_matrix ... ok
+test simultaneous_tcp_controller_matrix ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.11s
+
+     Running tests\oem_actions.rs (rust\target\debug\deps\oem_actions-7cb71dbcbd61a022.exe)
+
+running 3 tests
+test the_work_spindle_and_c_positioning_exclude_each_other ... ok
+test action_deviations_name_the_action_and_line ... ok
+test one_action_maps_to_each_pairings_code ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.36s

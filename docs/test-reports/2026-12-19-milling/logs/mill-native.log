@@ -1,0 +1,3 @@
+Native cylinder, trimmed spline, cavity, axis search, side exits, swivel, scene fixtures and rest trimming passed.
+PASS native-face.test.cjs (345 s)
+1/1 browser tests passed

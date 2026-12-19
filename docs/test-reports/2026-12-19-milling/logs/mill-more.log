@@ -1,0 +1,16 @@
+PASS auto.test.cjs (8 s)
+CAD revision remap, separate operation/region repair and reissued IGES native preparation passed.
+PASS cad-rebind.test.cjs (26 s)
+Inspected OP5 and OP6, invalidated stale selections, canceled and applied once, restored history and preserved OP7 and OP8.
+PASS draft-batch.test.cjs (10 s)
+IGES selection, CAD re-tessellation and exact stock playback with measured cutter profiles passed.
+PASS exact-iges.test.cjs (101 s)
+All six method families ran offline with rest handover, NC download, editing and reopen.
+PASS methods.test.cjs (11 s)
+Offline part tree, complete milling and XYZC programs, NC source map, save and reopen passed.
+PASS parts.test.cjs (16 s)
+Workbench and CLI share local revisions; a stale base is refused.
+PASS project-revision.test.cjs (9 s)
+Precision selection, estimates, grid limits and retained playback verified across milling, turning and mill-turn.
+PASS simulation-precision.test.cjs (26 s)
+8/8 browser tests passed

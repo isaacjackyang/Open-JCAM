@@ -1,0 +1,15 @@
+browser CAD bindings passed
+PASS cad-bindings.test.cjs (13 s)
+CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.
+PASS machine-profiles.test.cjs (22 s)
+All 78 methods indexed, machine restrictions, keyboard and bilingual filters, two CAD drafts, dependency protection, edit/discard and complete NC verified.
+PASS method-browser.test.cjs (16 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (13 s)
+PASS milling.test.cjs (18 s)
+PASS profile-cutters.test.cjs (9 s)
+Smart cutter selection checked reach, stock, material preset, remaining life, specialized drills, point angle, NC and readback.
+PASS smart-cutters.test.cjs (24 s)
+Empty project, chosen tool set, multiple operations, simulation and checked NC passed.
+PASS workpiece.test.cjs (10 s)
+8/8 browser tests passed

@@ -1,0 +1,406 @@
+test_cross_readback_and_stock (test_ac_nc.AcPost.test_cross_readback_and_stock) ... ok
+test_intermediate_motion_bound (test_ac_nc.AcPost.test_intermediate_motion_bound) ... ok
+test_linuxcnc_canonical_motion (test_ac_nc.AcPost.test_linuxcnc_canonical_motion) ... skipped 'set RS274 to the LinuxCNC standalone interpreter'
+test_readback_rejects_tampered_program (test_ac_nc.AcPost.test_readback_rejects_tampered_program) ... ok
+test_speed_and_entry (test_ac_nc.AcPost.test_speed_and_entry) ... ok
+test_native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes (test_cad_rebind.CADRebind.test_native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes) ... skipped 'requires native OCCT'
+test_pending_geometry_and_region_block_planning_even_at_same_hash (test_cad_rebind.CADRebind.test_pending_geometry_and_region_block_planning_even_at_same_hash) ... skipped 'requires native OCCT'
+test_axial_drill_and_ball_envelopes (test_cutting_conditions.CuttingConditions.test_axial_drill_and_ball_envelopes) ... ok
+test_compact_cut_feed_and_synchronized_pitch (test_cutting_conditions.CuttingConditions.test_compact_cut_feed_and_synchronized_pitch) ... ok
+test_corner_residual_and_pass_ownership (test_cutting_conditions.CuttingConditions.test_corner_residual_and_pass_ownership) ... ok
+test_diameter_teeth_substrate_and_synchronization (test_cutting_conditions.CuttingConditions.test_diameter_teeth_substrate_and_synchronization) ... ok
+test_leads_ramp_helix_and_feed (test_cutting_conditions.CuttingConditions.test_leads_ramp_helix_and_feed) ... ok
+test_machine_presets_and_composite_laminates (test_cutting_conditions.CuttingConditions.test_machine_presets_and_composite_laminates) ... ok
+test_material_library_and_nc (test_cutting_conditions.CuttingConditions.test_material_library_and_nc) ... ok
+test_setup_speed_is_used_by_centerline_nc_and_playback (test_cutting_conditions.CuttingConditions.test_setup_speed_is_used_by_centerline_nc_and_playback) ... ok
+test_speed_levels_share_machine_limits_and_keep_thread_lead (test_cutting_conditions.CuttingConditions.test_speed_levels_share_machine_limits_and_keep_thread_lead) ... ok
+test_climb_and_conventional_are_complementary (test_direction.CutDirection.test_climb_and_conventional_are_complementary) ... ok
+test_dome_waterlines_climb_clockwise (test_direction.CutDirection.test_dome_waterlines_climb_clockwise) ... ok
+test_face_rows (test_direction.CutDirection.test_face_rows) ... ok
+test_planned_and_exempt_jobs_stay_unchanged (test_direction.CutDirection.test_planned_and_exempt_jobs_stay_unchanged) ... ok
+test_profiles_follow_the_material_side (test_direction.CutDirection.test_profiles_follow_the_material_side) ... ok
+test_rust_parity (test_direction.CutDirection.test_rust_parity) ... ok
+test_unknown_mode_is_rejected (test_direction.CutDirection.test_unknown_mode_is_rejected) ... ok
+test_asset_references_are_shared_by_the_two_mcp_servers (test_engine.AgentIntegration.test_asset_references_are_shared_by_the_two_mcp_servers) ... Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+ok
+test_mcp_job_assets_reassemble_in_the_other_engine (test_engine.AgentIntegration.test_mcp_job_assets_reassemble_in_the_other_engine) ... Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+ok
+test_project_revision_shared_by_native_and_python (test_engine.AgentIntegration.test_project_revision_shared_by_native_and_python) ... ok
+test_python_command_json_uses_utf8_without_locale_defaults (test_engine.AgentIntegration.test_python_command_json_uses_utf8_without_locale_defaults) ... ok
+test_retained_jobs_reopen_in_the_other_mcp_service (test_engine.AgentIntegration.test_retained_jobs_reopen_in_the_other_mcp_service) ... Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+ok
+test_running_retained_jobs_survive_restart_and_recover_a_lost_worker (test_engine.AgentIntegration.test_running_retained_jobs_survive_restart_and_recover_a_lost_worker) ... Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+ok
+test_stdio_servers_with_real_client (test_engine.AgentIntegration.test_stdio_servers_with_real_client) ... Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+ok
+test_index_interlock_and_limits (test_engine.Kinematics.test_index_interlock_and_limits) ... ok
+test_internal_ball_sweep (test_engine.Kinematics.test_internal_ball_sweep) ... ok
+test_millturn_interlocks (test_engine.Kinematics.test_millturn_interlocks) ... ok
+test_roundtrip (test_engine.Kinematics.test_roundtrip) ... ok
+test_dialect_roundtrip_and_tamper (test_engine.Machining.test_dialect_roundtrip_and_tamper) ... ok
+test_overlap_and_allowance (test_engine.Machining.test_overlap_and_allowance) ... ok
+test_reject_invalid_projects (test_engine.Machining.test_reject_invalid_projects) ... ok
+test_straight_slot (test_engine.Machining.test_straight_slot) ... ok
+test_analytic_ball_drill_arc_and_tangency (test_exact_stock.ExactStock.test_analytic_ball_drill_arc_and_tangency) ... skipped 'requires native OCCT'
+test_capsule_slot_checkpoint_colour_and_recut (test_exact_stock.ExactStock.test_capsule_slot_checkpoint_colour_and_recut) ... skipped 'requires native OCCT'
+test_common_cutting_fields_and_legacy_profile_agree (test_exact_stock.ExactStock.test_common_cutting_fields_and_legacy_profile_agree) ... skipped 'requires native OCCT'
+test_dense_rtcp_trim_preserves_bounds_and_rewinds (test_exact_stock.ExactStock.test_dense_rtcp_trim_preserves_bounds_and_rewinds) ... skipped 'requires native OCCT'
+test_external_thread_mill_uses_cylindrical_and_separated_sections (test_exact_stock.ExactStock.test_external_thread_mill_uses_cylindrical_and_separated_sections) ... skipped 'requires native OCCT'
+test_five_axis_sweeps_bracket_analytic_ball_cap (test_exact_stock.ExactStock.test_five_axis_sweeps_bracket_analytic_ball_cap) ... skipped 'requires native OCCT'
+test_five_axis_trim_tracks_xyzac_and_sweeps_to_completion (test_exact_stock.ExactStock.test_five_axis_trim_tracks_xyzac_and_sweeps_to_completion) ... skipped 'requires native OCCT'
+test_form_tools_reuse_prepared_slots_and_pilot_holes (test_exact_stock.ExactStock.test_form_tools_reuse_prepared_slots_and_pilot_holes) ... skipped 'requires native OCCT'
+test_hole_finishing_subtracts_only_the_reamed_or_bored_annulus (test_exact_stock.ExactStock.test_hole_finishing_subtracts_only_the_reamed_or_bored_annulus) ... skipped 'requires native OCCT'
+test_indexed_drilling_in_one_material_frame (test_exact_stock.ExactStock.test_indexed_drilling_in_one_material_frame) ... skipped 'requires native OCCT'
+test_indexed_mode_rejects_unverified_rotation (test_exact_stock.ExactStock.test_indexed_mode_rejects_unverified_rotation) ... skipped 'requires native OCCT'
+test_internal_thread_mill_uses_measured_teeth_after_a_pilot (test_exact_stock.ExactStock.test_internal_thread_mill_uses_measured_teeth_after_a_pilot) ... skipped 'requires native OCCT'
+test_native_target_and_iges_surface (test_exact_stock.ExactStock.test_native_target_and_iges_surface) ... skipped 'requires native OCCT'
+test_native_target_follows_workpiece_placement (test_exact_stock.ExactStock.test_native_target_follows_workpiece_placement) ... skipped 'requires native OCCT'
+test_partial_slot_and_pass_boundaries (test_exact_stock.ExactStock.test_partial_slot_and_pass_boundaries) ... skipped 'requires native OCCT'
+test_rotary_flat_sweep_fractional_steps_and_engine_parity (test_exact_stock.ExactStock.test_rotary_flat_sweep_fractional_steps_and_engine_parity) ... skipped 'requires native OCCT'
+test_sloped_engraving_preserves_partial_sweeps_and_direction (test_exact_stock.ExactStock.test_sloped_engraving_preserves_partial_sweeps_and_direction) ... skipped 'requires native OCCT'
+test_tangent_arc_slot_two_depths (test_exact_stock.ExactStock.test_tangent_arc_slot_two_depths) ... skipped 'requires native OCCT'
+test_tapered_cutter_removes_analytic_grooves_and_edge_bevels (test_exact_stock.ExactStock.test_tapered_cutter_removes_analytic_grooves_and_edge_bevels) ... skipped 'requires native OCCT'
+test_thread_profile_is_required_only_for_exact_stock_and_validated_in_both_engines (test_exact_stock.ExactStock.test_thread_profile_is_required_only_for_exact_stock_and_validated_in_both_engines) ... skipped 'requires native OCCT'
+test_arc_posts_only_the_verified_chords_around_fixture (test_fixture_routing.FixtureRouting.test_arc_posts_only_the_verified_chords_around_fixture) ... ok
+test_automatically_routes_low_return_to_park (test_fixture_routing.FixtureRouting.test_automatically_routes_low_return_to_park) ... ok
+test_chuck_indexed_routes_around_a_blocked_hole_and_keeps_stock (test_fixture_routing.FixtureRouting.test_chuck_indexed_routes_around_a_blocked_hole_and_keeps_stock) ... ok
+test_chuck_rotation_rejoins_in_clearance_and_preserves_live_shutdown (test_fixture_routing.FixtureRouting.test_chuck_rotation_rejoins_in_clearance_and_preserves_live_shutdown) ... ok
+test_fixed_and_rotary_park_collisions_fail_closed (test_fixture_routing.FixtureRouting.test_fixed_and_rotary_park_collisions_fail_closed) ... ok
+test_lift_and_detour_reach_nc_and_leave_protected_stock (test_fixture_routing.FixtureRouting.test_lift_and_detour_reach_nc_and_leave_protected_stock) ... ok
+test_overlap_offsets_reference_and_travel (test_fixture_routing.FixtureRouting.test_overlap_offsets_reference_and_travel) ... ok
+test_rotary_fixture_skips_blocked_feed_and_requires_safe_rejoin (test_fixture_routing.FixtureRouting.test_rotary_fixture_skips_blocked_feed_and_requires_safe_rejoin) ... ok
+test_rotary_midpoint_sweep_reroutes_with_clear_endpoints (test_fixture_routing.FixtureRouting.test_rotary_midpoint_sweep_reroutes_with_clear_endpoints) ... ok
+test_rotary_recovers_clear_feeds_on_both_sides_of_the_clamp (test_fixture_routing.FixtureRouting.test_rotary_recovers_clear_feeds_on_both_sides_of_the_clamp) ... ok
+test_rotary_recovery_checks_occupied_voxels_on_each_lift (test_fixture_routing.FixtureRouting.test_rotary_recovery_checks_occupied_voxels_on_each_lift) ... ok
+test_rotated_fixture_routes_at_the_displayed_position (test_fixture_routing.FixtureRouting.test_rotated_fixture_routes_at_the_displayed_position) ... ok
+test_scene_fixture_component_uses_the_midpoint_sweep (test_fixture_routing.FixtureRouting.test_scene_fixture_component_uses_the_midpoint_sweep) ... ok
+test_spinning_fixture_keeps_turning_phase_and_checks_far_side (test_fixture_routing.FixtureRouting.test_spinning_fixture_keeps_turning_phase_and_checks_far_side) ... ok
+test_stepped_holder_routes_only_when_the_clamp_reaches_its_diameter (test_fixture_routing.FixtureRouting.test_stepped_holder_routes_only_when_the_clamp_reaches_its_diameter) ... ok
+test_large_kernel_script_preserves_stdin_and_arguments (test_freecad_runtime.FreeCADRuntime.test_large_kernel_script_preserves_stdin_and_arguments) ... ok
+test_unusable_interpreter_has_actionable_error (test_freecad_runtime.FreeCADRuntime.test_unusable_interpreter_has_actionable_error) ... ok
+test_windows_installs_and_partial_overrides (test_freecad_runtime.FreeCADRuntime.test_windows_installs_and_partial_overrides) ... ok
+test_doubly_curved_annular_patch (test_geodesic.SurfaceDistance.test_doubly_curved_annular_patch) ... ok
+test_folded_strip_and_envelope (test_geodesic.SurfaceDistance.test_folded_strip_and_envelope) ... ok
+test_hole_splits_lanes (test_geodesic.SurfaceDistance.test_hole_splits_lanes) ... ok
+test_invalid_patch_or_seed (test_geodesic.SurfaceDistance.test_invalid_patch_or_seed) ... ok
+test_tilted_plane_true_contact_and_changed_seed (test_geodesic.SurfaceDistance.test_tilted_plane_true_contact_and_changed_seed) ... ok
+test_r2000_bit_stream (test_hypermill.HyperMill.test_r2000_bit_stream) ... ok
+test_r2004_sections (test_hypermill.HyperMill.test_r2004_sections) ... ok
+test_rejections (test_hypermill.HyperMill.test_rejections) ... ok
+test_rust_parity (test_hypermill.HyperMill.test_rust_parity) ... ok
+test_strict_numbers_and_names (test_hypermill.HyperMill.test_strict_numbers_and_names) ... ok
+test_catalog_and_default_jobs (test_methods.Methods.test_catalog_and_default_jobs) ... ok
+test_concave_polygon_and_island (test_methods.Methods.test_concave_polygon_and_island) ... ok
+test_height_grid_stock_transfer (test_methods.Methods.test_height_grid_stock_transfer) ... ok
+test_mesh_cell_bound_including_vertical_wall (test_methods.Methods.test_mesh_cell_bound_including_vertical_wall) ... ok
+test_native_axis_search_changes_direction_midpass_on_center_chord (test_methods.Methods.test_native_axis_search_changes_direction_midpass_on_center_chord) ... skipped 'requires FreeCAD/OCCT'
+test_native_axis_search_preserves_ball_center_and_rejects_closed_approach (test_methods.Methods.test_native_axis_search_preserves_ball_center_and_rejects_closed_approach) ... skipped 'requires FreeCAD/OCCT'
+test_native_ball_finishing (test_methods.Methods.test_native_ball_finishing) ... skipped 'requires FreeCAD/OCCT'
+test_native_cavity_with_verified_tool_and_park (test_methods.Methods.test_native_cavity_with_verified_tool_and_park) ... skipped 'requires FreeCAD/OCCT'
+test_native_search_replans_for_travel_and_uses_available_ac_branch (test_methods.Methods.test_native_search_replans_for_travel_and_uses_available_ac_branch) ... skipped 'requires FreeCAD/OCCT'
+test_native_trimmed_spline_following (test_methods.Methods.test_native_trimmed_spline_following) ... skipped 'requires FreeCAD/OCCT'
+test_peck_and_synchronized_threads (test_methods.Methods.test_peck_and_synchronized_threads) ... ok
+test_planar_controller_matrix (test_methods.Methods.test_planar_controller_matrix) ... ok
+test_reference_interpreter (test_methods.Methods.test_reference_interpreter) ... skipped 'requires LinuxCNC standalone interpreter'
+test_rotary_and_live_frames (test_methods.Methods.test_rotary_and_live_frames) ... ok
+test_spherical_ball_sweep (test_methods.Methods.test_spherical_ball_sweep) ... ok
+test_ascii_fixture (test_model_import.ImportSurface.test_ascii_fixture) ... ok
+test_binary_units_and_invalid_file_preserves_project (test_model_import.ImportSurface.test_binary_units_and_invalid_file_preserves_project) ... ok
+test_deep_trough_rejoins_within_a_single_pass (test_native_rest.NativeRest.test_deep_trough_rejoins_within_a_single_pass) ... skipped 'requires native OCCT'
+test_native_rest_uses_conservative_stock_after_preceding_nc (test_native_rest.NativeRest.test_native_rest_uses_conservative_stock_after_preceding_nc) ... skipped 'requires native OCCT'
+test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin (test_native_rest.NativeRest.test_stock_pass_filter_preserves_cutting_poses_and_checks_rejoin) ... skipped 'requires native OCCT'
+test_baffles_need_multiple_verified_turns (test_native_side_exit.SideExit.test_baffles_need_multiple_verified_turns) ... skipped 'requires FreeCAD/OCCT'
+test_narrow_slot_requires_a_change_of_axis_before_lifting (test_native_side_exit.SideExit.test_narrow_slot_requires_a_change_of_axis_before_lifting) ... skipped 'requires FreeCAD/OCCT'
+test_roof_blocks_direct_axis_and_stock_gates_prepared_links (test_native_side_exit.SideExit.test_roof_blocks_direct_axis_and_stock_gates_prepared_links) ... skipped 'requires FreeCAD/OCCT'
+test_scene_fixture_axes_preserve_contacts_and_all_six_passes (test_native_side_exit.SideExit.test_scene_fixture_axes_preserve_contacts_and_all_six_passes) ... skipped 'requires FreeCAD/OCCT'
+test_freeform_centers_and_ac (test_orientation.SurfaceMotion.test_freeform_centers_and_ac) ... ok
+test_limits_and_fixture (test_orientation.SurfaceMotion.test_limits_and_fixture) ... ok
+test_plane_and_tilt_options (test_orientation.SurfaceMotion.test_plane_and_tilt_options) ... ok
+test_retract_material_contact (test_orientation.SurfaceMotion.test_retract_material_contact) ... ok
+test_c_frame_sign_and_part_line_numbers (test_parts.PartProjects.test_c_frame_sign_and_part_line_numbers) ... ok
+test_cad_revision_selection_and_causal_stock (test_parts.PartProjects.test_cad_revision_selection_and_causal_stock) ... ok
+test_catalog_in_full_virtual_machine_programs (test_parts.PartProjects.test_catalog_in_full_virtual_machine_programs) ... ok
+test_chamfer_sweeps_workpiece_facet (test_parts.PartProjects.test_chamfer_sweeps_workpiece_facet) ... ok
+test_convex_components_with_overlapping_bounding_boxes (test_parts.PartProjects.test_convex_components_with_overlapping_bounding_boxes) ... ok
+test_fanuc_type1_rtcp_at_nonzero_entry_pose_and_multiple_gauges (test_parts.PartProjects.test_fanuc_type1_rtcp_at_nonzero_entry_pose_and_multiple_gauges) ... ok
+test_five_axis_machine_profile_requires_controller_rtcp (test_parts.PartProjects.test_five_axis_machine_profile_requires_controller_rtcp) ... ok
+test_holder_nose_against_machine_components (test_parts.PartProjects.test_holder_nose_against_machine_components) ... ok
+test_in_process_voxel_rest_can_start_from_a_virtual_blank (test_parts.PartProjects.test_in_process_voxel_rest_can_start_from_a_virtual_blank) ... ok
+test_in_process_voxel_rest_recomputes_after_upstream_edits (test_parts.PartProjects.test_in_process_voxel_rest_recomputes_after_upstream_edits) ... ok
+test_intermediate_rotation_and_assembly_reach (test_parts.PartProjects.test_intermediate_rotation_and_assembly_reach) ... ok
+test_linuxcnc_rtcp_posts_workpiece_coordinates_and_audits_readback (test_parts.PartProjects.test_linuxcnc_rtcp_posts_workpiece_coordinates_and_audits_readback) ... ok
+test_live_tool_handoffs_and_timeout (test_parts.PartProjects.test_live_tool_handoffs_and_timeout) ... ok
+test_machine_profile_keeps_indexing_distinct_from_simultaneous_motion (test_parts.PartProjects.test_machine_profile_keeps_indexing_distinct_from_simultaneous_motion) ... ok
+test_measured_pivot_and_degenerate_data (test_parts.PartProjects.test_measured_pivot_and_degenerate_data) ... ok
+test_mesh_scallop_against_independent_points (test_parts.PartProjects.test_mesh_scallop_against_independent_points) ... ok
+test_milling_voxels_follow_material_across_a_saved_flip (test_parts.PartProjects.test_milling_voxels_follow_material_across_a_saved_flip) ... ok
+test_mitsubishi_type1_rtcp_restores_offsets_and_times_g94 (test_parts.PartProjects.test_mitsubishi_type1_rtcp_restores_offsets_and_times_g94) ... ok
+test_multi_setup_and_controller_profiles (test_parts.PartProjects.test_multi_setup_and_controller_profiles) ... ok
+test_native_arcs_replay_each_sample_with_one_nc_line_per_quadrant (test_parts.PartProjects.test_native_arcs_replay_each_sample_with_one_nc_line_per_quadrant) ... ok
+test_native_preparers_and_island_allowance (test_parts.PartProjects.test_native_preparers_and_island_allowance) ... skipped 'requires FreeCAD with its Python modules'
+test_native_step_edge_loop_and_indexed_side (test_parts.PartProjects.test_native_step_edge_loop_and_indexed_side) ... ok
+test_reference_interpreter_combined_with_tool_table (test_parts.PartProjects.test_reference_interpreter_combined_with_tool_table) ... skipped 'requires independent LinuxCNC interpreter'
+test_reprojected_stock_for_different_spacing_and_tilt (test_parts.PartProjects.test_reprojected_stock_for_different_spacing_and_tilt) ... ok
+test_rest_stock_transfer_between_perpendicular_xy_frames (test_parts.PartProjects.test_rest_stock_transfer_between_perpendicular_xy_frames) ... ok
+test_rotary_readback_replay (test_parts.PartProjects.test_rotary_readback_replay) ... ok
+test_rotary_replay_against_linuxcnc (test_parts.PartProjects.test_rotary_replay_against_linuxcnc) ... skipped 'requires independent LinuxCNC interpreter'
+test_rotary_replay_of_virtual_controller_posts (test_parts.PartProjects.test_rotary_replay_of_virtual_controller_posts) ... ok
+test_rtcp_stationary_tip_exposes_midspan_axis_overtravel (test_parts.PartProjects.test_rtcp_stationary_tip_exposes_midspan_axis_overtravel) ... ok
+test_siemens_840d_traori_restores_work_offsets_and_cutting_edges (test_parts.PartProjects.test_siemens_840d_traori_restores_work_offsets_and_cutting_edges) ... ok
+test_synchronized_replay_counts_threading_and_tap_return (test_parts.PartProjects.test_synchronized_replay_counts_threading_and_tap_return) ... ok
+test_synchronous_combined_and_machine_speed (test_parts.PartProjects.test_synchronous_combined_and_machine_speed) ... ok
+test_turning_analytic_volume_and_live_cut_continuity (test_parts.PartProjects.test_turning_analytic_volume_and_live_cut_continuity) ... ok
+test_two_diameter_holder_has_a_square_shoulder_and_only_one_chamfer (test_parts.PartProjects.test_two_diameter_holder_has_a_square_shoulder_and_only_one_chamfer) ... ok
+test_voxel_rest_respects_material_frame_and_rejects_invalid_clearance (test_parts.PartProjects.test_voxel_rest_respects_material_frame_and_rejects_invalid_clearance) ... ok
+test_voxel_rest_trim_keeps_target_and_disjoint_material (test_parts.PartProjects.test_voxel_rest_trim_keeps_target_and_disjoint_material) ... ok
+test_xyzc_replay_and_auxiliary_nc_lines (test_parts.PartProjects.test_xyzc_replay_and_auxiliary_nc_lines) ... ok
+test_machining_commands_report_their_real_stages (test_progress.PlanningProgress.test_machining_commands_report_their_real_stages) ... ok
+test_python_callback_counts_operations_then_trace (test_progress.PlanningProgress.test_python_callback_counts_operations_then_trace) ... ok
+test_python_cli_writes_json_lines (test_progress.PlanningProgress.test_python_cli_writes_json_lines) ... ok
+test_rust_cli_reports_the_same_stages (test_progress.PlanningProgress.test_rust_cli_reports_the_same_stages) ... ok
+test_cad_face_projection_hole_and_internal_seams (test_regions.MachiningRegions.test_cad_face_projection_hole_and_internal_seams) ... ok
+test_directed_line_and_invalid_sketches (test_regions.MachiningRegions.test_directed_line_and_invalid_sketches) ... ok
+test_limit_and_exclude_with_actual_diameter_and_gap (test_regions.MachiningRegions.test_limit_and_exclude_with_actual_diameter_and_gap) ... ok
+test_step_edge_loop_on_sloping_face_and_stock_transfer (test_regions.MachiningRegions.test_step_edge_loop_on_sloping_face_and_stock_transfer) ... ok
+test_arc_dialects_and_sister_reservations (test_release10.VirtualRelease.test_arc_dialects_and_sister_reservations) ... ok
+test_cavity_requires_changing_tilt (test_release10.VirtualRelease.test_cavity_requires_changing_tilt) ... ok
+test_cycle_time_arc_and_machine_events (test_release10.VirtualRelease.test_cycle_time_arc_and_machine_events) ... ok
+test_cycle_time_rotary_sync_and_timeout (test_release10.VirtualRelease.test_cycle_time_rotary_sync_and_timeout) ... ok
+test_native_step_holes_and_setup (test_release10.VirtualRelease.test_native_step_holes_and_setup) ... skipped 'requires FreeCAD'
+test_projected_mesh_chords_preserve_gap (test_release10.VirtualRelease.test_projected_mesh_chords_preserve_gap) ... ok
+test_reclamp_thread_keeps_material (test_release10.VirtualRelease.test_reclamp_thread_keeps_material) ... ok
+test_reference_interpreter_arcs (test_release10.VirtualRelease.test_reference_interpreter_arcs) ... skipped 'requires LinuxCNC reference interpreter'
+test_step_rough_preserves_outside_drive (test_release10.VirtualRelease.test_step_rough_preserves_outside_drive) ... ok
+test_xyz_c_pair_and_nc_interlock (test_release10.VirtualRelease.test_xyz_c_pair_and_nc_interlock) ... ok
+test_multi_covers_the_rest_band_both_ways (test_rest_corner.RestCorner.test_multi_covers_the_rest_band_both_ways) ... ok
+test_pocket_corners_are_cleaned_at_the_wall_foot (test_rest_corner.RestCorner.test_pocket_corners_are_cleaned_at_the_wall_foot) ... ok
+test_progress_is_reported (test_rest_corner.RestCorner.test_progress_is_reported) ... ok
+test_rejections (test_rest_corner.RestCorner.test_rejections) ... ok
+test_rust_parity (test_rest_corner.RestCorner.test_rust_parity) ... ok
+test_v_valley_pencil_follows_the_bottom (test_rest_corner.RestCorner.test_v_valley_pencil_follows_the_bottom) ... ok
+test_box_splits_into_six_faces_and_twelve_creases (test_stl_import.StlTopology.test_box_splits_into_six_faces_and_twelve_creases) ... ok
+test_open_patch_has_one_boundary_loop_and_inch_scaling (test_stl_import.StlTopology.test_open_patch_has_one_boundary_loop_and_inch_scaling) ... ok
+test_python_cli (test_stl_import.StlTopology.test_python_cli) ... ok
+test_request_and_errors (test_stl_import.StlTopology.test_request_and_errors) ... ok
+test_rust_cli_matches (test_stl_import.StlTopology.test_rust_cli_matches) ... ok
+test_gap_thin_island_and_vertical_wall (test_surface.SurfaceFinish.test_gap_thin_island_and_vertical_wall) ... ok
+test_holder_chamfer_clears_nose_but_preserves_body_collision (test_surface.SurfaceFinish.test_holder_chamfer_clears_nose_but_preserves_body_collision) ... ok
+test_holder_only_and_mid_rapid_contacts (test_surface.SurfaceFinish.test_holder_only_and_mid_rapid_contacts) ... ok
+test_inclined_face_and_units (test_surface.SurfaceFinish.test_inclined_face_and_units) ... ok
+test_invalid_input_limits (test_surface.SurfaceFinish.test_invalid_input_limits) ... ok
+test_ridge_between_endpoints (test_surface.SurfaceFinish.test_ridge_between_endpoints) ... ok
+test_scallop_and_removed_volume (test_surface.SurfaceFinish.test_scallop_and_removed_volume) ... ok
+test_stepdown_both_scan_axes (test_surface.SurfaceFinish.test_stepdown_both_scan_axes) ... ok
+test_two_diameter_surface_assembly (test_surface.SurfaceFinish.test_two_diameter_surface_assembly) ... ok
+test_clamp_raises_moves_to_the_bottom (test_z_range.ZRange.test_clamp_raises_moves_to_the_bottom) ... ok
+test_invalid_settings_are_rejected (test_z_range.ZRange.test_invalid_settings_are_rejected) ... ok
+test_links_travel_on_the_safe_plane (test_z_range.ZRange.test_links_travel_on_the_safe_plane) ... ok
+test_rust_matches_python (test_z_range.ZRange.test_rust_matches_python) ... ok
+test_trim_keeps_feed_inside_range_without_idle_plunges (test_z_range.ZRange.test_trim_keeps_feed_inside_range_without_idle_plunges) ... ok
+
+----------------------------------------------------------------------
+Ran 194 tests in 279.509s
+
+OK (skipped=42)

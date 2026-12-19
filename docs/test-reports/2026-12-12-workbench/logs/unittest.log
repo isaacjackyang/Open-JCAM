@@ -1,0 +1,25 @@
+Failed to find real location of <user>\AppData\Local\Programs\Python\Python313\python.exe
+test_cross_readback_and_stock (test_ac_nc.AcPost.test_cross_readback_and_stock) ... ok
+test_intermediate_motion_bound (test_ac_nc.AcPost.test_intermediate_motion_bound) ... ok
+test_linuxcnc_canonical_motion (test_ac_nc.AcPost.test_linuxcnc_canonical_motion) ... skipped 'set RS274 to the LinuxCNC standalone interpreter'
+test_readback_rejects_tampered_program (test_ac_nc.AcPost.test_readback_rejects_tampered_program) ... ok
+test_speed_and_entry (test_ac_nc.AcPost.test_speed_and_entry) ... ok
+test_native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes (test_cad_rebind.CADRebind.test_native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes) ... skipped 'requires native OCCT'
+test_pending_geometry_and_region_block_planning_even_at_same_hash (test_cad_rebind.CADRebind.test_pending_geometry_and_region_block_planning_even_at_same_hash) ... skipped 'requires native OCCT'
+test_axial_drill_and_ball_envelopes (test_cutting_conditions.CuttingConditions.test_axial_drill_and_ball_envelopes) ... ok
+test_compact_cut_feed_and_synchronized_pitch (test_cutting_conditions.CuttingConditions.test_compact_cut_feed_and_synchronized_pitch) ... ok
+test_corner_residual_and_pass_ownership (test_cutting_conditions.CuttingConditions.test_corner_residual_and_pass_ownership) ... ok
+test_diameter_teeth_substrate_and_synchronization (test_cutting_conditions.CuttingConditions.test_diameter_teeth_substrate_and_synchronization) ... ok
+test_leads_ramp_helix_and_feed (test_cutting_conditions.CuttingConditions.test_leads_ramp_helix_and_feed) ... ok
+test_machine_presets_and_composite_laminates (test_cutting_conditions.CuttingConditions.test_machine_presets_and_composite_laminates) ... ok
+test_material_library_and_nc (test_cutting_conditions.CuttingConditions.test_material_library_and_nc) ... ok
+test_setup_speed_is_used_by_centerline_nc_and_playback (test_cutting_conditions.CuttingConditions.test_setup_speed_is_used_by_centerline_nc_and_playback) ... ok
+test_speed_levels_share_machine_limits_and_keep_thread_lead (test_cutting_conditions.CuttingConditions.test_speed_levels_share_machine_limits_and_keep_thread_lead) ... ok
+test_climb_and_conventional_are_complementary (test_direction.CutDirection.test_climb_and_conventional_are_complementary) ... ok
+test_dome_waterlines_climb_clockwise (test_direction.CutDirection.test_dome_waterlines_climb_clockwise) ... ok
+test_face_rows (test_direction.CutDirection.test_face_rows) ... ok
+test_planned_and_exempt_jobs_stay_unchanged (test_direction.CutDirection.test_planned_and_exempt_jobs_stay_unchanged) ... ok
+test_profiles_follow_the_material_side (test_direction.CutDirection.test_profiles_follow_the_material_side) ... ok
+test_rust_parity (test_direction.CutDirection.test_rust_parity) ... ERROR
+test_unknown_mode_is_rejected (test_direction.CutDirection.test_unknown_mode_is_rejected) ... ok
+test_asset_references_are_shared_by_the_two_mcp_servers (test_engine.AgentIntegration.test_asset_references_are_shared_by_the_two_mcp_servers) ...

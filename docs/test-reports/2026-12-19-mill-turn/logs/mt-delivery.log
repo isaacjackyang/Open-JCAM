@@ -1,0 +1,11 @@
+All 14 XZC and 16 XYZC methods produced verified motion and stock removal. Sequence checks passed.
+PASS compound-methods.test.cjs (8 s)
+XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (12 s)
+Mill-turn dual eligibility, schedule preview, edit cancellation and NC settings passed.
+PASS mill-turn-dual.test.cjs (12 s)
+Mill-turn live axes, removal and rewind, dual channels and collision inspection passed.
+PASS mill-turn-twin.test.cjs (12 s)
+Independent workbench modes, mixed turret planning, stock replay and checked NC passed.
+PASS mill-turn.test.cjs (10 s)
+5/5 browser tests passed

@@ -1,0 +1,31 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import os,sys
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.environ['CHROMIUM'],args=['--enable-unsafe-swiftshader','--no-sandbox'])
+ page=b.new_page(viewport=dict(width=1440,height=900))
+ page.on('pageerror',lambda e:print(e.stack))
+ page.set_default_timeout(6500)
+ page.goto(Path('dist/Open-JCAM-Setup.html').resolve().as_uri())
+ page.wait_for_selector('.cam-tree')
+ def shot(name,w=1440,h=900):
+  page.set_viewport_size(dict(width=w,height=h))
+  page.wait_for_timeout(500)
+  print(name, page.evaluate('''()=>[document.body.scrollWidth,document.body.scrollHeight,Array.from(document.querySelectorAll("body *")).filter(e=>e.getBoundingClientRect().right>innerWidth+5&&e.clientWidth).slice(0,8).map(e=>e.className||e.tagName)]'''))
+  page.screenshot(path='dist/'+name+'.png')
+ btn=lambda text:page.get_by_role('button',name=text,exact=True)
+ shot('start')
+ shot('mid',1100,740)
+ shot('small',390,844)
+ shot('laptop',1366,768)
+ page.get_by_role('tab',name='數位雙生模擬').click()
+ page.wait_for_timeout(2000)
+ shot('twin')
+ btn('加工工序').click()
+ shot('ops')
+ btn('切削模擬').click()
+ page.wait_for_timeout(1000)
+ shot('sim')
+ btn('輸出 G code').click()
+ shot('nc')
+ b.close()

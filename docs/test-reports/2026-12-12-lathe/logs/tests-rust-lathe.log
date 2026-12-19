@@ -1,0 +1,55 @@
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+warning: variable does not need to be mutable
+   --> src\mcp_jobs.rs:160:17
+    |
+160 |             let mut directory = fs::DirBuilder::new();
+    |                 ----^^^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src\bin\..\mcp_jobs.rs:160:17
+    |
+160 |             let mut directory = fs::DirBuilder::new();
+    |                 ----^^^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `open-jcam` (bin "axiscam" test) generated 1 warning (run `cargo fix --bin "axiscam" -p open-jcam --tests` to apply 1 suggestion)
+warning: `open-jcam` (bin "open-jcam" test) generated 1 warning (run `cargo fix --bin "open-jcam" -p open-jcam --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.74s
+     Running unittests src\lib.rs (rust\target\debug\deps\axiscam-0b66836311dd79a7.exe)
+
+running 8 tests
+test hypermill::tests::numbers_follow_the_strict_grammar ... ok
+test hypermill::tests::job_names_carry_the_tool_number ... ok
+test stl::tests::digest_and_base64 ... ok
+test stl::tests::ascii_errors ... ok
+test stl::tests::box_has_six_faces_and_twelve_creases ... ok
+test hypermill::tests::big5_text_decodes ... ok
+test rest_corner::tests::v_valley_pencil_runs_along_the_bottom ... ok
+test progress_tests::plan_reports_operations_then_trace ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+     Running unittests src\bin\axiscam.rs (rust\target\debug\deps\axiscam-837269ed6f307e11.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (rust\target\debug\deps\open_jcam-29556e515ea91051.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests axiscam
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -1,0 +1,15 @@
+Error: expect(received).toBeLessThan(expected)
+
+Expected: < 2
+Received:   90
+    at captureRawStack (<repo>\node_modules\playwright-core\lib\coreBundle.js:8588:17)
+    at callMatcherAsStep (<repo>\node_modules\playwright\lib\matchers\expect.js:13310:57)
+    at Object.toBeLessThan (<repo>\node_modules\playwright\lib\matchers\expect.js:13302:23)
+    at <repo>\tests\browser\compound-methods.test.cjs:84:28
+FAIL compound-methods.test.cjs (11 s)
+XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (11 s)
+Mill-turn dual eligibility, schedule preview, edit cancellation and NC settings passed.
+PASS mill-turn-dual.test.cjs (12 s)
+2/3 browser tests passed
+failed: compound-methods.test.cjs
