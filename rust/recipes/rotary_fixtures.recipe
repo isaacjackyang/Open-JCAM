@@ -46,7 +46,17 @@ def rotary_envelopes(ctx, part, setup, tool):
             margin = ctx.getv(cfg,"clearance_mm",2) + ctx.getv(obj,"tolerance_mm",0)
             body = rotary_box_body(ctx,setup,scene_fixture_corners(ctx,obj,setup),frame,layout,margin,pivot)
             fixtures.append(ctx.overlay(body,{"scene_id":obj["id"]}))
-    bands = [[0,tool["stickout_mm"],tool["diameter_mm"]/2]]
+    flute = tool["flute_mm"]
+    stick = tool["stickout_mm"]
+    diameter = tool["diameter_mm"]
+    shank = ctx.getv(tool,"shank_diameter_mm",diameter)
+    if ctx.getv(tool,"cutter_type","") == "lollipop":
+        shank = max(shank,tool["special"]["neck_mm"])
+    # Keep a single swept body for uniform tools and fully fluted stickouts.
+    if flute < stick and shank != diameter:
+        bands = [[0,flute,diameter/2],[flute,stick,shank/2]]
+    else:
+        bands = [[0,stick,diameter/2]]
     sections = holder_sections(ctx,tool)
     for i in ctx.steps(len(sections)):
         bands.append(sections[i])

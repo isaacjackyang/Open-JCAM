@@ -79,3 +79,49 @@ fn wider_shank_enters_a_fixture_while_cutter_and_holder_clear() {
         .any(|i| i["pair"] == json!(["shank", "gauge"])));
     assert!(fails("post", &p).contains("gauge"));
 }
+
+#[test]
+fn rotary_fixture_checks_the_exposed_shank_only_above_the_flutes() {
+    let mut p = fixture("fourth-axis.part.json");
+    p["operations"] = json!([p["operations"][1]]);
+    p["inspection_stock"] = json!({"min_mm":[-2,-7,-1],"max_mm":[20,1,1],"pitch_mm":1});
+    p["fixture_avoidance"] = json!({"strategy":"lift","safe_z_mm":5,"clearance_mm":0.25});
+    // At A90 the jaw is 4 mm from the first hole, at Z=6..7. With the tip at
+    // Z=-4 the flutes end at Z=4 and the holder starts at Z=14.
+    p["scene_objects"] = json!([{"id":"jaw","name":"jaw","role":"fixture",
+        "min_mm":[-4.5,6,-0.4],"max_mm":[-4,7,0.4],"offset_mm":[0,0,0],
+        "mesh":[[[0,0,0],[1,1,1],[1,0,1]]]}]);
+    let original = ok("post", &p)["nc"].clone();
+    p["tools"][3]["shank_diameter_mm"] = json!(3);
+    assert_eq!(ok("post", &p)["nc"], original);
+
+    p["tools"][3]["shank_diameter_mm"] = json!(10);
+    let routed = ok("post", &p)["nc"].clone();
+    assert_ne!(routed, original);
+    assert!(fails("verify", &json!({"project":p,"nc":original})).contains("A90"));
+    let replay = ok("replay-nc", &json!({"project":p,"nc":routed}));
+    let plan = &replay["plan"];
+    let routing = &plan["operations"][0]["plan"]["fixture_routing"];
+    assert_eq!(num(&routing["skipped_cut_spans"]), 1.);
+    let holes: Vec<_> = plan["trace"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "entry")
+        .map(|row| num(&row["q"][0]))
+        .collect();
+    assert_eq!(holes, [15.]);
+
+    // With no exposed shank, the original path must still be available.
+    p["tools"][3]["flute_mm"] = json!(18);
+    assert_eq!(ok("post", &p)["nc"], original);
+    p["tools"][3]["flute_mm"] = json!(8);
+    p["operations"][0]["job"]["parameters"]["holes"] = json!([[0, 0]]);
+    for command in ["simulate", "post"] {
+        assert!(fails(command, &p).contains("rotary fixture blocks every cutting pass"));
+    }
+
+    // Lower the jaw to Z=1..2, alongside only the 3 mm cutting diameter.
+    p["scene_objects"][0]["offset_mm"] = json!([0, -5, 0]);
+    ok("post", &p);
+}
