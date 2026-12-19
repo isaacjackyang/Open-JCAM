@@ -1,0 +1,19 @@
+Started 2026-12-19T23:54:57.2845664+08:00
+Offline XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (15 s)
+Recovered invalid inputs, compared six 90° turns, verified a four-step 240 to 96 mm/min cut and independent lead feeds, copied and disabled slowdown.
+PASS corner-feed.test.cjs (13 s)
+Compared committed and draft paths, reverted one field, navigated two errors, canceled a preview, checked NC and preserved downstream stock edits across single and batch renames.
+PASS edit-review.test.cjs (18 s)
+Recovered invalid helix pitch, rejected an unsafe plane, inspected and verified three custom feeds in NC, reverted and copied link settings.
+PASS link-editor.test.cjs (12 s)
+Mill-turn dual eligibility, schedule preview, edit cancellation and NC settings passed.
+PASS mill-turn-dual.test.cjs (13 s)
+Workbench and CLI share local revisions; a stale base is refused.
+PASS project-revision.test.cjs (7 s)
+A/B/C layouts, event pause and resume, spindle import and settings passed.
+PASS twin-workspace.test.cjs (13 s)
+Workspace menus at five widths, stale plan, replacement guards, twin HUD and reversible stock playback passed.
+PASS workspace.test.cjs (13 s)
+8/8 browser tests passed
+Finished 2026-12-19T23:56:42.2400044+08:00 exit 0

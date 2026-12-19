@@ -1,0 +1,7 @@
+Started 2026-12-19T23:53:58.2696398+08:00
+locator.click: Timeout 5000ms exceeded.
+Call log:
+  - waiting for locator('.guide-dialog').getByRole('button', { name: 'Close', exact: true })
+
+    at <repo>\tests\browser\language.test.cjs:52:69
+Finished 2026-12-19T23:54:09.2540052+08:00 exit 1

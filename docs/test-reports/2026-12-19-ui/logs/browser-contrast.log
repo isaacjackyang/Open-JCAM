@@ -1,0 +1,15 @@
+Started 2026-12-19T23:54:52.8479886+08:00
+Offline XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (12 s)
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.
+PASS language.test.cjs (14 s)
+Hole number contrast (centered, above): [
+  [ 6.74795413513892, 6.74795413513892, 6.74795413513892 ],
+  [ 11.803598632000833, 11.803598632000833, 11.803598632000833 ]
+]
+Milling stock, peck drilling, face milling, slotting, profile restrictions and verified TCP output passed.
+PASS milling.test.cjs (13 s)
+Cube faces, 45-degree edges, roll, geometry selection, 14 illustrated pages and tool transfer passed.
+PASS visual-guides.test.cjs (11 s)
+4/4 browser tests passed
+Finished 2026-12-19T23:55:43.0575557+08:00 exit 0

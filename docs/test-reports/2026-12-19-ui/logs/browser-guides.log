@@ -1,0 +1,9 @@
+Started 2026-12-19T23:55:51.4448085+08:00
+Feature tree, twin, hyperMILL import, stock snapshots and transfer passed.
+PASS feature-tree.test.cjs (20 s)
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods.test.cjs (18 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (10 s)
+3/3 browser tests passed
+Finished 2026-12-19T23:56:39.3446959+08:00 exit 0

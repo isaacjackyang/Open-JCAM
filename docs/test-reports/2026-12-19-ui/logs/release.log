@@ -1,0 +1,17 @@
+Started 2026-12-19T23:58:27.1611415+08:00
+Workbench SHA-256: 3b5a03dc92231ecc1d049360e52ab8fcd41df25c548e327b1b9d47a7f7294728
+✔ the CI digest from the build job is mandatory before browser tests (465.3355ms)
+✔ a checksum for a different archive with a matching suffix fails before extraction (118.8808ms)
+✔ a stale workbench fails even with a freshly regenerated release manifest (10.1536ms)
+✔ the extracted file list, sizes and hashes must match in both directions (7.5673ms)
+✔ both offline guides must resolve local links, including escaped paths and fragments (12.8402ms)
+✔ OCCT reuse requires the active Cargo path, stable installation and fresh second executable (20.611ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 758.1008
+Finished 2026-12-19T23:58:28.1892472+08:00 exit 0

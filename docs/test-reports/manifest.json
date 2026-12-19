@@ -1318,5 +1318,61 @@
     "sourceSha256": "5b4810490adc0ed0479442ebfd8a729d3abf75e4077fdafe4bc19f1104efe890",
     "archive": "2026-12-19-final/logs/transport-probe.log",
     "sha256": "0a6c4c358d09457a45ad36a05bc2867ae1987f345103a63132e1e0b87cc294d2"
+  },
+  {
+    "source": "dist/readme-fixes/before-compound.log",
+    "bytes": 969,
+    "sourceSha256": "54a643bcb79c1a39b5759190011f8cdeab36d2cebd4db457d1b4e663194ac7be",
+    "archive": "2026-12-19-ui/logs/before-compound.log",
+    "sha256": "22619b471af5cd1e9817707379ff1706eed271b05722914c99bb2f661b874764"
+  },
+  {
+    "source": "dist/readme-fixes/before-language.log",
+    "bytes": 318,
+    "sourceSha256": "764c9f9fb077b79da7e68d0052f543eb4a820693133fe28fd6741d56da44a65c",
+    "archive": "2026-12-19-ui/logs/before-language.log",
+    "sha256": "aa0140b1fb87eac319731b1b1f803b16ab876efc879448b364cf59ebf744bb6a"
+  },
+  {
+    "source": "dist/readme-fixes/before-milling.log",
+    "bytes": 804,
+    "sourceSha256": "22afda5ccaafcc419ad4c3e3690a5486bbaf7c55384881262751141250197194",
+    "archive": "2026-12-19-ui/logs/before-milling.log",
+    "sha256": "68dad3d55e11298eb04b0577942b8542e101d0a8d22ffcffc65c140819fa1b3c"
+  },
+  {
+    "source": "dist/readme-fixes/browser-contrast.log",
+    "bytes": 858,
+    "sourceSha256": "581e4a4d78d205ad56e7ddb1d32717d7ff8eb0e611f0f3c7e6e2983d1dd7efac",
+    "archive": "2026-12-19-ui/logs/browser-contrast.log",
+    "sha256": "a38f1ecb2e13300e7ee99b8d852eb5fe8af03a2e4c6d78e0249dfcb6056d01b0"
+  },
+  {
+    "source": "dist/readme-fixes/browser-guides.log",
+    "bytes": 475,
+    "sourceSha256": "fce3c324f96adc0cd6600134a2877630ff391ca2818de56bc2229048a5d183aa",
+    "archive": "2026-12-19-ui/logs/browser-guides.log",
+    "sha256": "42929b0f5045eb046816d2c7fa43c48cdebed9a79b2d53f67aafb61c1f7894ab"
+  },
+  {
+    "source": "dist/readme-fixes/browser-other.log",
+    "bytes": 1332,
+    "sourceSha256": "f432315015699d2bb8e6c97f5b77a0d28623db6f0c365600aee8075d1c74ba71",
+    "archive": "2026-12-19-ui/logs/browser-other.log",
+    "sha256": "78ac5970906ebd6a9788ac32add00925036b13568351c6828282b6d80a54af69"
+  },
+  {
+    "source": "dist/readme-fixes/compound-desktop.log",
+    "bytes": 201,
+    "sourceSha256": "0bd79b5a29b7d2ce5e286d070da36038b617b50ba675d9c422e4e8ddd81580ad",
+    "archive": "2026-12-19-ui/logs/compound-desktop.log",
+    "sha256": "f79278b85e8b2d975c90ea61234da70e5052a399f41e5cb88d1bb7bd58ded2cf"
+  },
+  {
+    "source": "dist/readme-fixes/release.log",
+    "bytes": 871,
+    "sourceSha256": "50662296a838975aa3d974b8925d8ec55e76a1c2583d66375350aad9e7566931",
+    "archive": "2026-12-19-ui/logs/release.log",
+    "sha256": "6405373a4bffc56e1719b038a50055bd4bdd19f7e0bc075ce657c9011a190ef0"
   }
 ]
