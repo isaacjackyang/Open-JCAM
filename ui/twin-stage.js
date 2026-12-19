@@ -343,7 +343,7 @@ export function twinStage(host, opts) {
     } else if (part.frame) {
       mesh.matrixAutoUpdate = false;
       machineGroup.add(mesh);
-      machineBodyMeshes.push({ mesh, frame: part.frame, station: part.station, headstock:part.id==="headstock" });
+      machineBodyMeshes.push({ mesh, frame: part.frame, bodyId:part.bodyId, station: part.station, headstock:part.id==="headstock" });
     } else {
       staticGroup.add(mesh);
     }
@@ -751,7 +751,34 @@ export function twinStage(host, opts) {
     }
   };
 
+  // Fit only the current assembly. Inactive magazine tools and path history
+  // can be far outside the working envelope and must not shrink the model.
+  const isOverview=()=>preset.value==="mill" || preset.value==="millTurn";
+  function assemblyOverview(){
+    const bounds=new T.Box3(new T.Vector3(...flo),new T.Vector3(...fhi));
+    scene.updateMatrixWorld(true);
+    for(const group of [machineGroup,staticGroup,toolGroup,peerGroup]){
+      group.traverseVisible(mesh=>{
+        if(mesh.isMesh)bounds.expandByObject(mesh);
+      });
+    }
+    bounds.getCenter(orbit.target);
+    const diagonal=bounds.getSize(new T.Vector3()).length();
+    zoom=Math.max(.15,focusSpan/Math.max(1,diagonal));
+    if(preset.value==="millTurn" && opts.latheView){
+      ({yaw,alt,roll}=opts.latheView);
+    }else{
+      [yaw,alt]=isometricAngles;
+      roll=0;
+    }
+    applySphericalToCamera();
+  }
   preset.onchange = () => {
+    if(isOverview()){
+      assemblyOverview();
+      renderFrame();
+      return;
+    }
     const views = {
       iso: isometricAngles,
       top: [-Math.PI / 2, Math.PI / 2],
@@ -781,6 +808,7 @@ export function twinStage(host, opts) {
   };
 
   fitBtn.onclick = () => {
+    if(isOverview())preset.value=preset.value==="millTurn"?"lathe":"iso";
     orbit.target.copy(center);
     zoom = 1;
     applySphericalToCamera();
@@ -877,10 +905,36 @@ export function twinStage(host, opts) {
   const api = () => ({ yaw, alt, roll, zoom, preset: preset.value });
   // Keep machining and stock resolution intact. Only reduce the animated
   // framebuffer on CPU renderers and restore full detail when playback stops.
-  api.focusContact = (head, peer=false)=>{
-    const pt=head?new T.Vector3(...head.center):new T.Vector3();
-    orbit.target.copy((peer?peerGroup:toolGroup).localToWorld(pt));
-    zoom=Math.min(10,Math.max(1.3,focusSpan/(head?Math.max(head.a*4,head.b*4,2*(head.hi-head.lo)):30)));
+  api.focusContact = (head, peer=false, hit)=>{
+    const bounds=new T.Box3();
+    // A swept contact may occur between two samples. Frame both reported
+    // components rather than claiming an exact point on either surface.
+    if(hit?.state==="channel_contact"){
+      scene.updateMatrixWorld(true);
+      for(const id of hit.pair){
+        const [lane,component]=id.split("/");
+        const second=lane==="CH2", parent=second?peerGroup:toolGroup;
+        if(component==="slide"){
+          const frame=second?"peerSlide":"spindle";
+          for(const item of machineBodyMeshes)if(item.frame===frame && item.bodyId)bounds.expandByObject(item.mesh);
+        }else{
+          for(const entry of toolEntries.values()){
+            if(!entry.group.visible || entry.group.parent!==parent)continue;
+            const mesh=component==="holder"?entry.holder:component==="tool"?entry.cutter:entry.head;
+            if(mesh)bounds.expandByObject(mesh);
+          }
+        }
+      }
+    }
+    if(bounds.isEmpty()){
+      const pt=head?new T.Vector3(...head.center):new T.Vector3();
+      orbit.target.copy((peer?peerGroup:toolGroup).localToWorld(pt));
+      zoom=Math.min(10,Math.max(1.3,focusSpan/(head?Math.max(head.a*4,head.b*4,2*(head.hi-head.lo)):30)));
+    }else{
+      bounds.getCenter(orbit.target);
+      zoom=Math.min(10,Math.max(.15,focusSpan/Math.max(1,bounds.getSize(new T.Vector3()).length())));
+    }
+    preset.value="";
     applySphericalToCamera();renderFrame();
   };
   api.setPlaying = playing => {
@@ -892,6 +946,7 @@ export function twinStage(host, opts) {
     }
   };
   api.volume=volume;
+  let restoreOverview=isOverview();
   api.setState = state => {
     // Workpiece transform
     if (state.workMatrix) {
@@ -930,6 +985,10 @@ export function twinStage(host, opts) {
         if(item.headstock){
           item.mesh.visible=state.showHead;
           item.mesh.material.emissive.setHex(state.headstockHit?0xe42d18:0);
+        }
+        if(item.bodyId){
+          const lane=item.frame==="peerSlide"?state.peer:state;
+          item.mesh.material.emissive.setHex(lane?.bodyHits?.has(item.bodyId)?0xe42d18:0);
         }
         if(item.station)item.mesh.material.emissive.setHex(item.station === (item.frame==="peerSlide"?state.peer:state)?.tool?.slot ? 0xe79223 : 0);
         item.mesh.matrixWorldNeedsUpdate = true;
@@ -987,6 +1046,7 @@ export function twinStage(host, opts) {
       applyPathSegments(state.paths);
     }
 
+    if(restoreOverview){assemblyOverview();restoreOverview=false;}
     renderFrame();
   };
 

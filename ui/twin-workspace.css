@@ -70,6 +70,8 @@ body[data-page="12"] #content .cad-layout.sim-workbench.is-max{position:fixed;in
 .sim-events>h3{font-size:14px;margin:0 0 7px}
 .sim-events p{margin:5px 0;font-size:12px}
 .sim-events .sim-unchecked{color:#85510e}
+.twin-side>.sim-unchecked{padding:7px 9px;border-inline-start:3px solid #ac680f;background:#fff5df;color:#734109;overflow-wrap:anywhere}
+.twin-side .sim-events .twin-hit{overflow-wrap:anywhere;white-space:normal}
 .sim-events .twin-hit{display:block;width:100%;margin:5px 0 0;font-size:12px;text-align:left;padding:6px;border-color:#eac1b6}
 @media(max-width:940px){
   body[data-page="12"] #content .cad-layout.sim-workbench{--left-col:0px;--right-col:0px;min-height:540px}

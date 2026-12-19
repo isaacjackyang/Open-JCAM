@@ -48,11 +48,15 @@ h.run(async ({ cleanup }) => {
   h.assert((await post('/cancel', 'one', null, {'X-AxisCAM-Key': 'wrong'})).status === 403, 'cancel requires session key');
   h.assert(await cancel('one') && await cancel('two'), 'active uploads cancelled');
   for (const response of await Promise.all(waiting)) {
-    h.assert(response?.ok && (await response.text()).includes('"value":'), 'queued jobs resume');
+    h.assert(response?.ok, 'queued jobs resume');
+    h.assert(response.headers.get('transfer-encoding') === 'chunked', 'native result has an explicit end');
+    const rows = (await response.text()).trimEnd().split('\n').map(line => JSON.parse(line));
+    h.assert(rows.at(-1).value && rows.filter(row => 'value' in row).length === 1, 'one complete final result');
   }
   // First progress is sent only once the native engine child is running.
   const model = h.fs.readFileSync(h.path.join(h.ROOT, 'examples/TEST.stl'));
   const stl = await post('/stl', 'import', model, {'X-AxisCAM-Progress': '1'});
+  h.assert(stl.headers.get('transfer-encoding') === 'chunked', 'import also uses framed progress');
   const reader = stl.body.getReader();
   const first = await reader.read();
   h.assert(!first.done && new TextDecoder().decode(first.value).includes('progress'), 'live child progress');

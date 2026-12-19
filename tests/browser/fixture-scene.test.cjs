@@ -15,6 +15,23 @@ h.run(async ({ cleanup }) => {
   cleanup(() => browser.close());
   const page = await h.newPage(browser, { viewport: { width: 1480, height: 990 } });
   page.setDefaultTimeout(60000);
+  // All host requests here should finish. An already rendered result alone
+  // does not guarantee a clean network completion in Chromium.
+  const pending = new Map(), failures = [], finished = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/step' || path === '/native') {
+      pending.set(request, path === '/step' ? 'step' : request.postDataJSON().command);
+    }
+  });
+  page.on('requestfinished', request => {
+    if (pending.has(request)) finished.push(pending.get(request));
+    pending.delete(request);
+  });
+  page.on('requestfailed', request => {
+    if (pending.has(request)) failures.push([pending.get(request), request.failure().errorText]);
+    pending.delete(request);
+  });
   await page.goto(server.url);
   const btn = (s) => page.getByRole('button', { name: s, exact: true });
   const save = async () => JSON.parse(await h.download(page, () => btn('儲存工件專案').click()));
@@ -72,7 +89,12 @@ h.run(async ({ cleanup }) => {
   await expect(page.getByText('黃色為避讓段。', { exact: false })).toContainText(/側繞 [1-9][0-9]* 段/);
   await h.stage(page, '模擬');
   await btn('毛坯去料與清角檢查').click();
-  await expect(page.locator('#material-inspection canvas').first()).toBeVisible();
+  // Stock history runs asynchronously. The page's 60 s timeout does not
+  // apply to Playwright assertions, whose default is only 5 s.
+  const material = page.locator('#material-inspection');
+  const started = Date.now();
+  await expect(material.locator('canvas').first()).toBeVisible({ timeout: 60000 });
+  console.log('Fixture stock canvas ready after ' + (Date.now() - started) + ' ms.');
   await h.stage(page, '輸出');
   // Wait for the asynchronous enclosure check, including a terminal error.
   // The button must still be enabled and the downloaded program must detour.
@@ -117,6 +139,11 @@ h.run(async ({ cleanup }) => {
   await btn('預覽治具避讓刀路').click();
   await expect(page.getByText('黃色為卡盤治具避讓。', { exact: false })).toContainText('X 退刀 1 段，Z 退刀 0 段，保留材料 1 個進給段');
   await twin('因旋轉治具避讓保留了 1 個進給段的材料。', '已對場景治具檢查的機件：turret');
+  await expect.poll(() => pending.size, {timeout: 60000}).toBe(0);
+  expect(failures).toEqual([]);
+  expect(finished.filter(command => command === 'step')).toHaveLength(2);
+  expect(finished).toEqual(expect.arrayContaining(['plan', 'stock-history', 'replay-nc', 'inspect-summary', 'post']));
+  console.log('Completed host requests: ' + finished.join(', '));
   h.assert(!page.errors.length, page.errors.join('\n'));
   return 'STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.';
 });

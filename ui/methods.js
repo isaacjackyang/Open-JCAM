@@ -12,6 +12,9 @@ function newMethod(key) {
   Object.assign(parameters, structuredClone(spec.defaults || {}));
   // New jobs start from the recommended entry ramp and stay-down links; saved jobs without them keep plunging.
   Object.assign(parameters, structuredClone(spec.recommended || {}));
+  // Constant-Z contour zoning uses the desktop engine. Keep imported jobs intact.
+  if(key==="mesh_steep_shallow" && !document.querySelector('meta[name="axiscam-step"]'))
+    parameters.zones="xy";
   const profile = preferredForMethod(spec);
   const post = profile && spec.linear_nc ? profile.post : 'linuxcnc';
   const job = {version:1,method:key,post,parameters};
@@ -175,7 +178,8 @@ function methodPanel(host) {
     ticket++;latest=null;report=null;preview.replaceChildren();if(drawPatch)drawPatch();
     for(const button of actions.querySelectorAll("[aria-busy]"))button.removeAttribute("aria-busy");
     loc.disabled=post.disabled=stock.disabled=rest.disabled=true;
-    add.disabled=save.disabled=run.disabled=pendingErrors.size>0;
+    save.disabled=run.disabled=pendingErrors.size>0;
+    add.disabled=run.disabled || !canAppend;
     feedback.textContent=pendingErrors.size?[...pendingErrors.values()][0]:'參數已變更，請重新計算刀路。';
   }
   const inputs=new Map();
@@ -267,6 +271,8 @@ function methodPanel(host) {
     label.append(rateSource);actions.append(label);
   }
   const add=el("button","加入零件工序");actions.append(add);
+  const canAppend=treeMethodChoices(partDraft).some(([method])=>method===key);
+  if(!canAppend)actions.append(el("span","目前機型不支援此工法。","editor-hint"));
   action(add,active=>{
     const version=selectionVersion;
     return appendMethodToPart(job,state,()=>version===selectionVersion && active(),rateSource.value==="manual");

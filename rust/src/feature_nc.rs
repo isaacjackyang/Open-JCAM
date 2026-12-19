@@ -40,7 +40,10 @@ pub(crate) fn decode_row(
             }
         }
         let v = raw[begin..j].parse::<f64>().map_err(|_| fail())?;
-        let tol = if matches!(key, "G" | "M" | "S") {
+        // Physical identifiers and discrete modes cannot be rounded like
+        // coordinates. A fractional tool or offset number is never a match.
+        // P is a PLC input, live-tool RPM or controller mode in these posts.
+        let tol = if matches!(key, "G" | "M" | "S" | "T" | "H" | "D" | "O" | "L" | "P") {
             0.
         } else {
             5.01e-8

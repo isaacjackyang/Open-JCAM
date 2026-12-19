@@ -113,7 +113,9 @@ jobs:
           exit $status
       - name: Test with the linked kernel, CAD acceptance cases included
         shell: bash
-        run: cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
+        run: |
+          cargo test --release --locked --features occt --manifest-path rust/Cargo.toml
+          node --test --test-concurrency=1 tests/platform-kernel.test.cjs
       # The release package (SDD §12 G3): engine, offline page, start script, licenses, notices for
       # every linked crate, examples and a manifest of SHA-256 digests.
       - name: Check the third-party notices and pack the release
@@ -139,6 +141,7 @@ jobs:
           npx playwright install --with-deps chromium
           node scripts/release-files.cjs
           node tests/browser/run.cjs
+          node tests/browser/compound-workspace.test.cjs --desktop
 
   # Performance budgets (SDD §12 G9) on the reference runner: time and peak memory of import,
   # planning, whole-part verification, posting with read-back and NC replay on one million facets

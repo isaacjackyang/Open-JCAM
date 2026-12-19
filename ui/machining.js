@@ -21,44 +21,18 @@ function usesMeshCache(project) {
 async function desktopCall(command, project, onProgress, job) {
   const bridge = document.querySelector('meta[name="axiscam-step"]');
   if (!bridge) throw Error(uiText("大型 STL 零件需在桌面工作台以原生引擎計算，請用 START_UI.cmd（或 open-jcam serve） 開啟。"));
-  const res = await fetch("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content,
+  const res = await workbenchRequest("/native", {method: "POST", headers: {"X-AxisCAM-Key": bridge.content,
     ...(job ? {"X-AxisCAM-Job": job.id} : {}), "Content-Type": "application/json"}, signal: job?.signal,
-    body: JSON.stringify({command, project})});
+    body: JSON.stringify({command, project})}, onProgress);
   if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || uiText("原生引擎呼叫失敗"));
-  const reader = res.body.getReader(), decoder = new TextDecoder();
-  // One result can span hundreds of chunks. Scan each character only once.
-  const fragments = [];
-  let result = null;
-  const take = line => {
-    if (!line.trim()) return;
-    const msg = JSON.parse(line);
-    if (msg.progress) onProgress?.(msg.progress);
-    else result = msg;
-  };
-  for (;;) {
-    const {value, done} = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, {stream: true});
-    let offset = 0, cut;
-    while ((cut = chunk.indexOf("\n", offset)) >= 0) {
-      fragments.push(chunk.slice(offset, cut));
-      take(fragments.join(""));
-      fragments.length = 0;
-      offset = cut + 1;
-    }
-    if (offset < chunk.length) fragments.push(chunk.slice(offset));
-  }
-  fragments.push(decoder.decode());
-  take(fragments.join(""));
-  if (!result) throw Error(uiText("原生引擎沒有回應"));
-  if (result.error) throw Error(result.error);
-  return result.value;
+  return res.json();
 }
 // Desktop requests and offline worker calls use separate cancellation paths.
 function desktopRoute(command, project) {
   const input = project?.project ?? project;
-  const adaptive = input?.method === "mesh_adaptive" || input?.operations?.some?.(op => op.job?.method === "mesh_adaptive");
-  if (adaptive) return "adaptive";
+  const uses = matches => matches(input) || input?.operations?.some?.(op => matches(op.job));
+  if (uses(job=>job?.method==="mesh_adaptive")) return "adaptive";
+  if (uses(job=>job?.method==="mesh_steep_shallow" && job.parameters?.zones==="contour")) return "contour";
   return usesMeshCache(project) && !command.startsWith("import-") ? "mesh" : null;
 }
 function nativeCall(command, project, onProgress, signal) {
@@ -73,6 +47,9 @@ function engineCall(command, project, onProgress, job, route = desktopRoute(comm
   }
   if (route === "adaptive" && !document.querySelector('meta[name="axiscam-step"]')) {
     throw Error(uiText("三角網格三維自適應開粗需在桌面工作台計算，請用 START_UI.cmd 或 open-jcam serve 開啟。"));
+  }
+  if (route === "contour" && !document.querySelector('meta[name="axiscam-step"]')) {
+    throw Error(uiText("陡區等高分區需用 START_UI.cmd 開啟本機工作台。離線版可改用平行分區。"));
   }
   if (route) return desktopCall(command, project, onProgress, job);
   const id = ++callId, signal = job?.signal;

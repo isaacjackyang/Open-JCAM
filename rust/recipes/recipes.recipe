@@ -1342,8 +1342,9 @@ def turn_thread(ctx, p, method):
 
 
 def live(ctx, p, method):
+    start = ctx.getv(p, "start_c_deg", 0)
     for i in ctx.steps(p["count"]):
-        c = 360 * i / p["count"]
+        c = start + 360 * i / p["count"]
         if method == "live_axial":
             ctx.joint("rapid", p["bolt"], 0, p["safe"], 0, c)
             ctx.joint("entry", p["bolt"], 0, -p["depth"], 0, c)

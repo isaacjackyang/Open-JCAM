@@ -138,33 +138,70 @@ async function withProgress(title, onProgress, work, key = title, desktop = fals
     signal?.removeEventListener("abort", cancel);
   }
 }
-// A request to the local workbench host that streams the engine's progress: the host answers
-// with progress lines, then {"value": ...} or {"error": ..., "status": ...}. The result behaves
-// like the plain response the call site expects (ok, status, json()).
-async function streamFetch(url, init, title, onProgress) {
-  return withProgress(title, onProgress, async (report, job) => {
-    const headers = {...(init.headers ?? {}), "X-AxisCAM-Progress": "1", "X-AxisCAM-Job": job.id};
-    const signal = init.signal ? AbortSignal.any([init.signal, job.signal]) : job.signal;
-    const res = await fetch(url, {...init, headers, signal});
-    if (!/ndjson/.test(res.headers.get("Content-Type") ?? "")) return res;
-    const reader = res.body.getReader(), decoder = new TextDecoder();
-    let buffer = "", final = null;
-    const take = line => {
-      if (!line.trim()) return;
-      const msg = JSON.parse(line);
-      if (msg.progress) report(msg.progress);
-      else final = msg;
-    };
-    for (;;) {
-      const {value, done} = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, {stream: true});
-      let cut;
-      while ((cut = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, cut)); buffer = buffer.slice(cut + 1); }
+// Streaming fetch readers can reach EOF before Chromium records the request as
+// finished. XHR exposes progress separately and settles on load/error/abort.
+function workbenchRequest(url, {method, headers, body, signal}, onProgress) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    const abort = () => xhr.abort();
+    const streamed = () => /ndjson/i.test(xhr.getResponseHeader("Content-Type") ?? "");
+    let offset = 0, result = null, readingResult = false;
+    function consume(complete) {
+      // Progress records are small. Once the large result starts, leave it in
+      // the browser's buffer until load instead of copying it on every event.
+      if (!complete && readingResult) return;
+      const text = xhr.responseText;
+      while (offset < text.length) {
+        const end = text.indexOf("\n", offset);
+        if (end < 0 && !complete) {
+          readingResult = text.startsWith('{"value":', offset);
+          return;
+        }
+        const line = text.slice(offset, end < 0 ? text.length : end);
+        offset = end < 0 ? text.length : end + 1;
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line);
+        if (msg.progress) onProgress?.(msg.progress);
+        else result = msg;
+      }
     }
-    take(buffer);
-    if (!final) final = {error: uiText("原生引擎沒有回應"), status: 502};
-    const ok = !("error" in final);
-    return {ok, status: ok ? 200 : final.status ?? 422, json: async () => ok ? final.value : {error: final.error}};
+    xhr.onprogress = () => {
+      if (!streamed()) return;
+      try { consume(false); } catch (error) { reject(error); xhr.abort(); }
+    };
+    xhr.onload = () => {
+      try {
+        if (!streamed()) {
+          const text = xhr.responseText;
+          resolve({ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json: async () => JSON.parse(text)});
+          return;
+        }
+        consume(true);
+        if (!result || typeof result !== "object" || !("value" in result || "error" in result)) {
+          throw Error(uiText("原生引擎沒有回應"));
+        }
+        const success = xhr.status >= 200 && xhr.status < 300;
+        const ok = success && !("error" in result);
+        const status = success && !ok ? result.status ?? 422 : xhr.status;
+        resolve({ok, status, json: async () => ok ? result.value : result});
+      } catch (error) { reject(error); }
+    };
+    xhr.onerror = () => reject(Error(uiText("原生引擎呼叫失敗")));
+    xhr.onabort = () => reject(signal?.reason ?? new DOMException(uiText("取消"), "AbortError"));
+    const cleanup = () => signal?.removeEventListener("abort", abort);
+    xhr.onloadend = cleanup;
+    signal?.addEventListener("abort", abort, {once: true});
+    try { xhr.send(body); } catch (error) { cleanup(); reject(error); }
+  });
+}
+
+// The host streams progress records and one final result or error.
+function streamFetch(url, init, title, onProgress) {
+  return withProgress(title, onProgress, (report, job) => {
+    const headers = {...init.headers, "X-AxisCAM-Progress": "1", "X-AxisCAM-Job": job.id};
+    return workbenchRequest(url, {...init, headers, signal: job.signal}, report);
   }, url, true, init.signal);
 }

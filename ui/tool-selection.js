@@ -102,7 +102,7 @@ function initialToolChoice(part,job,id,manual=false) {
     p.tip_radius_mm!=null || ["engrave","chamfer","deburr"].includes(job.method)?"v":treeMethodSpec(job.method).tool_role);
   const dia=saved?.diameter_mm ?? assigned?.diameter_mm ?? p.dia ?? p.v_diameter_mm ?? p.prepared?.diameter ?? p.hole_dia ?? 4;
   const dims={corner_radius_mm:assigned?.corner_radius_mm??p.corner_radius_mm,
-    v_angle_deg:assigned?.v_angle_deg??p.angle,tip_radius_mm:assigned?.tip_radius_mm??p.tip_radius_mm,
+    v_angle_deg:assigned?.v_angle_deg??p.angle,tip_radius_mm:assigned?.tip_radius_mm??p.tip_radius_mm??(role==="v"?0:undefined),
     neck_diameter_mm:assigned?.neck_diameter_mm??p.neck,head_thickness_mm:assigned?.head_thickness_mm??p.head_h};
   const match=assigned ?? matchingTools(part,role,dia,dims).find(t=>cutterFitsMethod(t,job.method)&&t.remaining_min!==0);
   const mode=saved?.mode ?? (!manual && (id || (part.tool_library_name && match)) ? "auto":"manual");
@@ -315,7 +315,7 @@ function toolSelector(host,part,job,state,errors,changed,{methods,onMethod,libra
     };
     buttons.append(b);
   }
-  library.onchange=()=>{state.id=library.value;sync();};
+  library.onchange=()=>{state.libraryPicked=true;state.id=library.value;sync();};
   role.onchange=()=>{state.manualEdited=true;state.role=role.value;suggest();refreshSizes();sync();};
   dia.oninput=()=>{
     if (state.mode==="auto" && candidates.find(t=>t.id===state.id)?.diameter_mm!==dia.valueAsNumber) state.mode="manual";

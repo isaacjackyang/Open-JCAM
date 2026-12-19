@@ -62,8 +62,8 @@ fn machining_commands_report_their_real_stages() {
     for (command, last) in [
         ("simulate", tail(&["audit"])),
         ("estimate-time", tail(&["postprocess"])),
-        ("post", tail(&["audit", "postprocess"])),
-        ("replay-nc", tail(&["audit", "postprocess", "readback", "milling-stock"])),
+        ("post", tail(&["audit", "postprocess", "readback", "audit"])),
+        ("replay-nc", tail(&["audit", "postprocess", "readback", "audit", "milling-stock"])),
     ] {
         assert_eq!(progress(&[command, "examples/indexed-side.part.json", "--progress"], &[]), last, "{command}");
     }

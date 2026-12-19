@@ -109,10 +109,7 @@ pub fn estimate_time(part: &Value) -> Result<Value> {
         return Ok(dual::run(part, None, dual::Request::Plan)?["plan"]["schedule"].take());
     }
     let p = methods::progress_span(0.0, 0.85, || plan(part))?;
-    let groups = call(
-        "part_blocks",
-        [part.clone(), p["operations"].clone(), p["trace"].clone()],
-    )?;
+    let groups = part_blocks(part, &p)?;
     call("estimate_cycle", [part.clone(), groups])
 }
 fn twin(part: &Value, p: &Value) -> Result<Value> {
@@ -188,21 +185,35 @@ pub(crate) fn motion_plan(part: &Value) -> Result<Value> {
 fn lathe(part: &Value) -> bool {
     matches!(part["machine"]["model"].as_str(), Some("xz" | "xzc" | "xyzc"))
 }
-fn checked_program(part: &Value) -> Result<Program> {
-    let mut p = methods::progress_span(0.0, 0.6, || plan(part))?;
-    let tcp = controller_tcp(part) || lathe(part);
-    if !tcp {
-        methods::progress_span(0.6, 0.8, || check_enclosure(part, &p))?;
+fn part_blocks(part: &Value, plan: &Value) -> Result<Value> {
+    let groups = call("part_blocks", [
+        part.clone(), plan["operations"].clone(), plan["trace"].clone(),
+    ])?;
+    // The recipe already rejects indexed moves and tool changes. A fixed-axis
+    // job on a rotary mill must obey the same machine restriction as replay.
+    if part["operations"][0]["job"]["post"] == "grbl" && part["machine"]["model"] != "xyz" {
+        return Err("stock GRBL requires an XYZ machine".into());
     }
-    let nc = methods::progress_span(0.8, 0.95, || -> Result<Program> {
-        program(call("part_blocks", [part.clone(), p["operations"].clone(), p["trace"].clone()])?, &part["machine"]["macros"])
+    Ok(groups)
+}
+
+fn checked_program(part: &Value, supplied: Option<&str>) -> Result<(String, Value)> {
+    let mut plan = methods::progress_span(0.0, 0.5, || plan(part))?;
+    if !controller_tcp(part) && !lathe(part) {
+        methods::progress_span(0.5, 0.65, || check_enclosure(part, &plan))?;
+    }
+    let program = methods::progress_span(0.65, 0.8, || {
+        program(part_blocks(part, &plan)?, &part["machine"]["macros"])
     })?;
-    if tcp || crate::spindle::configured(part) {
-        let (_, trace) = read_program_motion(part, &p, &nc, None, true)?;
-        p["trace"] = trace;
-        check_enclosure(part, &p)?;
-    }
-    Ok(nc)
+    let generated = if supplied.is_none() { program.lines.join("\n") + "\n" } else { String::new() };
+    let (verification, trace) = methods::progress_span(0.8, 0.9, || {
+        read_program_motion(part, &plan, &program, Some(supplied.unwrap_or(&generated)), true)
+    })?;
+    // Even without TCP, the NC's decimal rounding can cross a travel or
+    // collision boundary. Audit the executed coordinates before export.
+    plan["trace"] = trace;
+    methods::progress_span(0.9, 1.0, || check_enclosure(part, &plan))?;
+    Ok((generated, verification))
 }
 fn check_enclosure(part: &Value, plan: &Value) -> Result<Value> {
     let report = twin(part, plan)?;
@@ -540,14 +551,9 @@ fn readback(p: &Program, nc: &str, rotary_groups: Option<&mut Vec<Value>>) -> Re
 }
 pub fn post(part: &Value) -> Result<Value> {
     if part.get("dual_channels").is_some() {return dual::run(part,None,dual::Request::Post);}
-    let p = checked_program(part)?;
-    let nc = p.lines.join("\n") + "\n";
+    let (nc, read) = checked_program(part, None)?;
     let dialect = &part["operations"][0]["job"]["post"];
     let profiles: Value = serde_json::from_str(include_str!("../../data/posts.json")).unwrap();
-    let mut read = readback(&p, &nc, None)?;
-    if controller_tcp(part) && p.enables_rtcp() {
-        read["tcp"] = part["machine"]["tcp"].clone();
-    }
     let mut output = json!({"post":dialect,"extension":profiles[dialect.as_str().unwrap()]["extension"],
               "verification":"virtual_part_program"});
     output["readback"] = read;
@@ -556,21 +562,43 @@ pub fn post(part: &Value) -> Result<Value> {
 }
 pub fn verify(part: &Value, nc: &str) -> Result<Value> {
     if part.get("dual_channels").is_some() {return Ok(dual::run(part,Some(nc),dual::Request::Verify)?["readback"].take());}
-    if controller_tcp(part) || lathe(part) {
-        let mut planned = methods::progress_span(0.0, 0.6, || plan(part))?;
-        let (verification, trace) = methods::progress_span(0.6, 0.8, || read_motion(part, &planned, Some(nc), true))?;
-        planned["trace"] = trace;
-        check_enclosure(part, &planned)?;
-        return Ok(verification);
-    }
-    readback(&checked_program(part)?, nc, None)
+    checked_program(part, Some(nc)).map(|(_, readback)| readback)
 }
 fn read_motion(part: &Value, plan: &Value, nc: Option<&str>, verify_access: bool) -> Result<(Value, Value)> {
-    let p = program(call(
-        "part_blocks", [part.clone(), plan["operations"].clone(), plan["trace"].clone()],
-    )?, &part["machine"]["macros"])?;
+    let p = program(part_blocks(part, plan)?, &part["machine"]["macros"])?;
     read_program_motion(part, plan, &p, nc, verify_access)
 }
+
+// The planner checks grip clearance before rounding. Lathe Z words are in
+// the active setup's coordinates, just like the blank. Check the decoded
+// moves before either serial replay or the dual-channel scheduler uses them.
+fn check_nc_grip(part: &Value, plan: &Value, groups: &[Value]) -> Result<()> {
+    let blank = &part["machine"]["turn_blank"];
+    let grip = blank["grip_mm"].as_f64().unwrap_or(0.);
+    if grip <= 0. {
+        return Ok(());
+    }
+    let boundary = grip - blank["length_mm"].as_f64().ok_or("missing blank length")?;
+    for group in groups {
+        let index = group["trace_index"].as_u64().ok_or("missing NC trace index")? as usize;
+        let sample = &plan["trace"][index];
+        if sample["source"].as_f64().is_some_and(|s| s < 0.) {
+            continue; // Park and setup links are outside the operation's moves.
+        }
+        for (i, row) in group["rows"].as_array().unwrap().iter().enumerate() {
+            if row.as_array().unwrap().iter().any(|word| {
+                word[0] == "Z" && word[1].as_f64().is_some_and(|z| z <= boundary)
+            }) {
+                return Err(format!(
+                    "line {}: tool tip reaches reserved chuck grip (operation {}, source {})",
+                    group["line_numbers"][i], sample["op"], sample["source"]
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>,
                        verify_access: bool) -> Result<(Value, Value)> {
     let generated;
@@ -583,6 +611,7 @@ fn read_program_motion(part: &Value, plan: &Value, p: &Program, nc: Option<&str>
     };
     let mut groups = Vec::new();
     let mut verification = readback(p, nc, Some(&mut groups))?;
+    check_nc_grip(part, plan, &groups)?;
     let trace = call("rotary_nc_trace", [part.clone(), plan["trace"].clone(), Value::Array(groups)])?;
     if part["scene_objects"].as_array().is_some_and(|objects| !objects.is_empty()) {
         call("verify_rotary_fixture_nc", [part.clone(), plan["operations"].clone(), trace.clone()])?;
@@ -645,15 +674,13 @@ fn checked_replay(part: &Value, nc: Option<&str>, preview: bool) -> Result<Value
             let (verification, trace) = read_motion(part, &plan, None, true)?;
             plan["trace"] = trace;
             (twin(part, &plan)?, verification)
-        } else if controller_tcp(part) || lathe(part) || crate::spindle::configured(part) {
+        } else {
+            if !controller_tcp(part) && !lathe(part) && !crate::spindle::configured(part) {
+                check_enclosure(part, &plan)?;
+            }
             let (verification, trace) = read_motion(part, &plan, nc, true)?;
             plan["trace"] = trace;
             (check_enclosure(part, &plan)?, verification)
-        } else {
-            let simulation = check_enclosure(part, &plan)?;
-            let (verification, trace) = read_motion(part, &plan, nc, true)?;
-            plan["trace"] = trace;
-            (simulation, verification)
         })
     })?;
     #[allow(unused_mut)]

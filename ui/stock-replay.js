@@ -1,3 +1,33 @@
+function applyPendingStock() {
+  try {
+    for (const form of document.querySelectorAll(".project-stock form")) form.applyStockEdits?.();
+    return true;
+  } catch (e) { note(e.message,true); return false; }
+}
+
+// The voxel engine uses the first programmed setup as the stock frame.
+function millStockSetup(part) {
+  return part.setups.find(s => s.id === part.operations[0]?.setup) ?? part.setups[0];
+}
+function millStockBox(part) {
+  const saved = part.inspection_stock, imported = part.milling_stock?.bounds_mm;
+  if (imported) return {min_mm:imported[0],max_mm:imported[1],pitch_mm:saved?.pitch_mm ?? 0.25};
+  if (saved?.min_mm && saved.max_mm) return {...saved,pitch_mm:saved.pitch_mm ?? 0.25};
+  const setup = millStockSetup(part);
+  if (part.cad && setup) {
+    const lo = [Infinity,Infinity,Infinity], hi = lo.map(()=>-Infinity);
+    for (const face of part.cad.faces) for (const tri of face.triangles_mm) for (const point of tri) {
+      const v = modelToSetup(setup,point);
+      for(let i=0;i<3;i++) {lo[i]=Math.min(lo[i],v[i]);hi[i]=Math.max(hi[i],v[i]);}
+    }
+    if (hi.every((v,i)=>v>lo[i])) {
+      const pitch = Math.max(0.001,Math.max(...hi.map((v,i)=>v-lo[i]))/100);
+      return {min_mm:lo,max_mm:hi,pitch_mm:saved?.pitch_mm ?? Number(pitch.toPrecision(6))};
+    }
+  }
+  return {...defaultBoxStock(),...saved};
+}
+
 // Both replay modes consume the same box in setup coordinates.
 function boxStockForm(host, part, invalidate, refreshView) {
   const section = el("details",undefined,"project-stock"), summary = el("summary");
@@ -29,9 +59,14 @@ function boxStockForm(host, part, invalidate, refreshView) {
     pitch.value = spacing;
     summary.textContent = part.inspection_stock?.min_mm ? "模擬毛坯 · 自訂方料" : "模擬毛坯 · 自動推估";
   }
-  const box = defaultBoxStock(), saved = part.inspection_stock ?? {};
+  const box = millStockBox(part), saved = part.inspection_stock ?? {};
   section.open = !part.cad && !!saved.min_mm;
-  showBounds([saved.min_mm ?? box.min_mm, saved.max_mm ?? box.max_mm], saved.pitch_mm ?? box.pitch_mm);
+  showBounds([box.min_mm,box.max_mm],box.pitch_mm);
+  if (part.milling_stock) {
+    summary.textContent="承接三維剩料";
+    form.replaceChildren(el("p","使用已匯入的三維剩料。要改用方料，請先在模擬頁移除剩料。"));
+    return {section,showBounds() {},open() {section.open=true;},applyEdits() {}};
+  }
   function commit() {
     if (!form.checkValidity()) {
       section.open = true;
@@ -47,17 +82,27 @@ function boxStockForm(host, part, invalidate, refreshView) {
     edited = false;
     invalidate();
     showBounds([lo, hi], pitch.valueAsNumber);
-    status.textContent = "已套用方料。";
+    const cells = [length,width,height].reduce((n,v)=>n*Math.ceil(v/pitch.valueAsNumber),1);
+    status.textContent = cells > 1500000 ? "三維毛坯超過 150 萬格，請加大格距。" : "已套用方料。";
   }
   form.oninput = () => {
     edited = true;
     status.textContent = "模擬或儲存時會套用此尺寸。";
   };
+  form.onchange = () => {
+    if (edited && form.checkValidity()) {
+      try { commit(); } catch (e) { status.textContent=e.message; }
+    }
+  };
   form.onsubmit = event => {
     event.preventDefault();
-    try { commit(); refreshView(); } catch (e) { status.textContent = e.message; }
+    try {
+      if(edited || !part.inspection_stock?.min_mm)commit();
+      refreshView();
+    } catch (e) { status.textContent = e.message; }
   };
-  return {section,showBounds, open() { section.open = true; sizes[0].focus(); }, applyEdits() { if (edited) commit(); }};
+  form.applyStockEdits = () => { if (edited) commit(); };
+  return {section, showBounds, open() { section.open = true; sizes[0].focus(); }, applyEdits:form.applyStockEdits};
 }
 
 // A project may reuse the same method in several operations and with different

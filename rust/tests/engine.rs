@@ -153,12 +153,17 @@ fn internal_ball_sweep() {
 
 #[test]
 fn millturn_interlocks() {
-    let sequence = fixture("xyzc.sequence.json");
-    ok("audit", &sequence);
-    for skip in [3, 4, 8, 13, 16] {
-        let mut bad = sequence.clone();
-        bad["events"].as_array_mut().unwrap().remove(skip);
-        fails("audit", &bad);
+    let mut sequence = fixture("xyzc.sequence.json");
+    sequence["machine"] = json!("xz");
+    fails("audit", &sequence);
+    for model in ["xzc", "xyzc"] {
+        sequence["machine"] = json!(model);
+        ok("audit", &sequence);
+        for skip in [3, 4, 8, 13, 16] {
+            let mut bad = sequence.clone();
+            bad["events"].as_array_mut().unwrap().remove(skip);
+            fails("audit", &bad);
+        }
     }
     let mut seq = sequence.clone();
     seq["m_codes"] =
@@ -366,8 +371,8 @@ fn stdio_server_with_a_real_client() {
     let job = s.wait_job(job, 20);
     assert_eq!(job["state"], json!("completed"), "{}", short(&job));
     assert_eq!(job["source_revision"], pinned);
-    // The last report of a post: the NC program is done, readback still to come.
-    assert_eq!(job["progress"], json!({"stage": "postprocess", "done": 1, "total": 1, "fraction": 0.95}));
+    // Posting now ends with an audit of the rounded, read-back NC positions.
+    assert_eq!(job["progress"], json!({"stage": "audit", "done": 1, "total": 1, "fraction": 1.0}));
     let mapping = job["result"]["readback"]["source_map"].as_array().unwrap();
     assert!(mapping.iter().any(|e| e["op"] == indexed["operations"][0]["id"]));
     assert!(!mapping.iter().any(|e| e["op"] == "changed-id"));

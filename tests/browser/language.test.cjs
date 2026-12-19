@@ -42,6 +42,21 @@ h.run(async ({ cleanup }) => {
   await expect(selector).toHaveValue('en');
   await expect(page.getByRole('heading', { name: 'CAD machining workspace' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Coordinate axes: X, Y, Z' })).toBeVisible();
+  // Dismissing a diagram and turning off all diagrams are distinct actions.
+  await page.locator('.tree-row[data-op]').filter({hasText:'holes'}).first().click();
+  const modes = page.getByRole('radiogroup', { name: 'Parameter diagrams' });
+  const off = modes.getByRole('radio', { name: 'Off', exact: true });
+  await modes.getByRole('radio', { name: 'Per field' }).click();
+  await page.locator('.guide-thumb:visible').first().click();
+  const diagram = page.locator('.guide-dialog');
+  await diagram.getByRole('button', { name: 'Close', exact: true }).click({timeout: 5000});
+  await expect(diagram).toHaveCount(0);
+  await expect(modes.getByRole('radio', { name: 'Per field' })).toBeChecked();
+  await off.click();
+  await selector.selectOption('zh-TW');
+  await expect(page.getByRole('radio', { name: '關閉圖解', exact: true })).toBeChecked();
+  await selector.selectOption('en');
+  await expect(off).toBeChecked();
   // The entire navigation tree and newly rendered pages in English.
   // Five workflow stages and eleven menu entries, each page with an English heading.
   const workspace = page.locator('#workspace');

@@ -58,7 +58,7 @@ const script = [
   read("ui/i18n.js"),
   read("ui/recovery.js"),
   read("ui/inspection.js"),
-  read("ui/method-browser.js"),
+  read("ui/method-browser.js"),read("ui/milling.js"),
   read("ui/edit-review.js"),
   read("ui/feed-calculator.js"),
   "const CAM_EXTRA_CORNER_METHODS="+read("data/corner-methods.json")+";",
@@ -96,11 +96,12 @@ const script = [
     read("examples/xyzc.setup.json") +
     ";",
   read("ui/millturn.js"),
+  read("ui/compound.js"),
   "const CAM_SURFACE=" + read("examples/crown.surface.json") + ";",
   "const CAM_ORIENTATION=" + read("examples/freeform.orientation.json") + ";",
   "const CAM_CAVITY="+read("examples/cavity.orientation.json")+";",read("ui/ac-post.js"),read("ui/orientation.js"), read("ui/stl.js"), read("ui/surface.js"), "const CAM_METHODS="+read("data/methods.json")+";",read("ui/equidistant.js"),read("ui/tool-selection.js"),read("ui/method-fields.js"),read("ui/methods.js"),"const CAM_PART="+read("examples/sloped-plate.part.json")+";const CAM_SLEEVE="+read("examples/sleeve.part.json")+";const CAM_INDEXED="+read("examples/indexed-side.part.json")+";const CAM_FOURTH="+read("examples/fourth-axis.part.json")+";const CAM_COLLISION="+read("examples/sleeve-collision.part.json")+";",read("ui/setting-guides.js"),read("ui/holder-step.js"),read("ui/view-cube.js"),read("ui/cad-measure.js"),read("ui/cad-features.js"),read("ui/cad-detail.js"),read("ui/cad-view.js"),read("ui/cad-project.js"),read("ui/auto-machining.js"),read("ui/cad-rebind.js"),read("ui/cycle-time.js"),"const CAM_MATERIALS="+read("data/materials.json")+";",read("ui/cutting-data.js"),read("ui/part-forms.js"),read("ui/pass-playback.js"),read("ui/simulation-precision.js"),read("ui/stock-replay.js"),read("ui/exact-stock.js"),read("ui/link-settings.js"),read("ui/machining-region.js"),read("ui/parts.js"),read("ui/machine-profiles.js"),read("ui/workpiece-project.js"),read("ui/project-history.js"),read("ui/scene-placement.js"),read("ui/fixture-scene.js"),read("ui/param-guides.js"),read("ui/feature-tree.js"),read("ui/hypermill-import.js"),read("ui/telemetry.js"),read("ui/spindle-import.js"),read("ui/spindle-head.js"),read("ui/dual-channel.js"),read("ui/twin-workspace.js"),read("ui/twin-view.js"),"const CAM_LATHE="+read("examples/lathe-shaft.lathe.json")+";",read("ui/lathe.js"),read("ui/editor.js"),
 ].join("\n");
-const styles = ["twin-workspace","method-browser","auto-review","edit-review","turning-review","feed-calculator","corner-feed","tool-library","tool-presets","tool-exchange"]
+const styles = ["twin-workspace","milling","compound","method-browser","auto-review","edit-review","turning-review","feed-calculator","corner-feed","tool-library","tool-presets","tool-exchange"]
   .map(name=>read("ui/"+name+".css")).join("\n");
 const html = read("ui/index.html").replace("</style>",()=>styles+"</style>").replace(
   "<!-- BUNDLE -->",
@@ -108,4 +109,5 @@ const html = read("ui/index.html").replace("</style>",()=>styles+"</style>").rep
 );
 const target = process.argv[2] || path.join(root, "dist", "Open-JCAM-Setup.html");
 fs.mkdirSync(path.dirname(target), { recursive: true });
-fs.writeFileSync(target, html);
+// Normalize text from mixed Windows checkouts to the repository's HTML line endings.
+fs.writeFileSync(target, html.replaceAll("\r\n", "\n"));

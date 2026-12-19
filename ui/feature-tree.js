@@ -19,7 +19,7 @@ const operationTitles = new Map();
 let treeAutoPath = false;
 try { treeAutoPath = localStorage.getItem("open-jcam.tree.autopath") === "1"; } catch { /* Storage may be unavailable. */ }
 let treeSelection = null, toolpathSerial = 0, treeCollapsed = new Set(["tools"]);
-const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["xyz","xyz_ac","sim_ac"], xz:["xyzc"], xzc:["xyzc"], xyzc:["xyzc"]};
+const treeMachineFamilies = {xyz:["xyz"], xyza:["xyz","xyz_a","sim_a"], xyzac:["xyz","xyz_a","xyz_ac","sim_a","sim_ac"], xz:["xyzc"], xzc:["xyzc"], xyzc:["xyzc"]};
 const treeToolRoles = {flat:"平刀", ball:"球刀", bull:"圓鼻刀", t_slot:"T 型刀", v:"V 型刀", form:"成形刀", drill:"鑽刀", turn:"車刀", live_axial:"軸向動力刀", live_radial:"徑向動力刀"};
 const treeGeometryKeys = ["faces","boundary_edges","hole_edges","edge","island_edges","limit_to_faces","source_sha256","source_deflection_mm","geometry_rebind_required"];
 // Parameters that the CAD binding derives from the picked faces or edges.
@@ -51,7 +51,7 @@ function carryToolpathDrafts(from, to) {
 function treeMethodSpec(key) { return CAM_METHODS.methods[key]; }
 function treeMethodChoices(part) {
   const allowed = treeMachineFamilies[part.machine.model] ?? ["xyz"];
-  return Object.entries(CAM_METHODS.methods).filter(([key, s]) => allowed.includes(s.machine) &&
+  return Object.entries(CAM_METHODS.methods).filter(([key, s]) => allowed.includes(s.machine) && millSupports(part,s) &&
     (part.machine.model !== "xz" || s.tool_role === "turn") &&
     (part.machine.model !== "xzc" || !["live_face_pocket","live_radial_flat"].includes(key)));
 }
@@ -108,9 +108,10 @@ function newToolpathDraft(part, cad, from, method, settings = {}) {
   };
   if(!from && isLathe(part.machine.model))latheDefaults(part,draft);
   if (!from && settings.tool !== undefined) {
-    if (draft.ids.length && cadDrillSized.has(key)) {
+    if (draft.ids.length && cadModes[key]==="hole_edges") {
       const circle=cad?.edges.find(edge=>edge.id===draft.ids[0])?.circle;
-      if (circle) job.parameters.dia=2*circle.radius_mm;
+      if (circle && cadDrillSized.has(key)) job.parameters.dia=2*circle.radius_mm;
+      if (circle && cadOpeningSized.has(key)) job.parameters.hole_dia=2*circle.radius_mm;
     }
     draft.toolChoice=initialToolChoice(part,job,draft.tool,!draft.tool);
   }
@@ -480,7 +481,10 @@ function toolpathEditor(stage, inspector, current) {
   feedback.setAttribute("role", "status");
   const run = el("button", isOp ? "重新計算刀路" : "計算刀路", "primary");
   let editVersion = 0, discard, review, computing = false;
+  let redrawMill,redrawPattern;
   function dirty(changed = true) {
+    redrawMill?.();
+    redrawPattern?.();
     if (changed) {
       editVersion++;
       toolpathEditVersions.set(item,(toolpathEditVersions.get(item) ?? 0) + 1);
@@ -579,7 +583,10 @@ function toolpathEditor(stage, inspector, current) {
     if (!isRestGrid(next)) { item.stockFrom = ""; item.stockTransfer = null; }
     if (!acceptsVoxelRest(next)) item.voxelSource = "";
     item.job = job;
-    if ((item.tool || part.tool_library_name) && !treeTools(part, next).some(t => t.id === item.tool)) item.tool = treeTools(part, next)[0]?.id ?? "";
+    if (item.tool || part.tool_library_name) {
+      const suitable=methodToolsFor(part,next,{...item,method:next});
+      if(!suitable.some(t=>t.id===item.tool))item.tool=suitable[0]?.id ?? "";
+    }
     if(isLathe(part.machine.model))latheDefaults(part,item);
     item.toolChoice=choice;
     dirty(); render();
@@ -866,6 +873,8 @@ function toolpathEditor(stage, inspector, current) {
   }
   // Optional fields (entry ramp, stay-down links) show their catalog default until edited.
   for (const k of spec.options || []) field(strategy, p, k, CAM_METHODS.fields[k]);
+  if(machineMode(part.machine.model)==="combined")
+    redrawPattern=compoundEditorLayout(strategy,part,item,controls);
   if(spec.options?.includes("link_mm") && ["planar","terrain"].includes(spec.routine)) {
     linkHint=el("p",undefined,"editor-hint");
     strategy.append(linkHint);
@@ -949,8 +958,21 @@ function toolpathEditor(stage, inspector, current) {
   const plan = toolpathPlans.get(part);
   if (isOp && plan?.ticket === partTicket) toolpathPreview(inspector, part, plan.result, item.id);
   cadActiveSetup = item.setup;
+  function geometryChanged(){
+    if(!isOp && mode==="hole_edges"){
+      suggestHoleTool(part,item.job,item.toolChoice,cad,item.ids);
+      picker.refresh();
+      item.tool=item.toolChoice.mode==="auto" ? item.toolChoice.id : "";
+      if(auto && !item.manual)updateRates();
+    }
+    showGeometry(); dirty();
+  }
   if (cadTwinMode) twinPanel(stage);
-  else toolpathStage(stage, cad, item, mode, () => { showGeometry(); dirty(); }, isOp ? current.op : null);
+  else {
+    if(!cad && !isLathe(part.machine.model))redrawMill=millDraftPlan(stage,part,item);
+    if(redrawMill)redrawMill();
+    else toolpathStage(stage,cad,item,mode,geometryChanged,isOp ? current.op : null);
+  }
   stageTabs(stage);
 }
 // The planner reports moves in setup coordinates; the CAD view draws model coordinates.
@@ -1125,7 +1147,7 @@ async function applyToolpathEdit(part, current, signal) {
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
   if(!keepPatch)delete job.parameters.drive_facets;
   Object.assign(op, {id: item.id, setup: s.id, job});
-  const holeDia = mode === "hole_edges" ? job.parameters.dia : undefined;
+  const holeDia = mode === "hole_edges" && cadDrillSized.has(key) ? job.parameters.dia : undefined;
   const tool = assignToolChoice(part,op,item.toolChoice ?? initialToolChoice(part,job,item.tool));
   if (holeDia!==undefined && Math.abs(holeDia-tool.diameter_mm)>1e-6) throw Error("請選擇與圓孔直徑相符的鑽刀。");
   if (key === "native_ball_uv") await prepareNativeFace(cad, s, item.ids, job, tool, part, !!item.voxelSource, signal);
@@ -1162,7 +1184,11 @@ async function applyToolpathEdit(part, current, signal) {
     if (item.zBottom !== "") { range.bottom_mm = item.zBottom; if (item.zMode === "clamp") range.bottom_mode = "clamp"; }
     if (Object.keys(range).length) op.z_range = range;
   }
-  if (isOp) part.operations[current.index] = op; else part.operations.push(op);
+  if (isOp) part.operations[current.index] = op;
+  else {
+    useInitialMillStock(part);
+    part.operations.push(op);
+  }
   return op;
 }
 // A trial and a commit run the same binding and planning checks. No editor or

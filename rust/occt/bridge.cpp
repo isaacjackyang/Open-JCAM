@@ -275,25 +275,50 @@ std::string import_shape(const TopoDS_Shape& shape, double deflection, const cha
         TopLoc_Location loc;
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
         int nt = tri.IsNull() ? 0 : tri->NbTriangles();
-        total += nt;
-        // Beyond the inline limits every face keeps its record; their triangles are dropped below.
-        if (!large && (static_cast<std::size_t>(nt) > INLINE_FACE_FACETS || total > INLINE_FACETS)) large = true;
-        if (nt == 0 || (large && !sink.f) || total > MESH_FACETS)
+        if (nt == 0 || total + nt > MESH_FACETS)
             throw std::runtime_error("face tessellation exceeds the machining mesh limits");
         const gp_Trsf& tr = loc.Transformation();
         bool reversed = f.Orientation() == TopAbs_REVERSED;
         std::vector<gp_Pnt> nodes(tri->NbNodes());
         for (int k = 1; k <= tri->NbNodes(); ++k) nodes[k - 1] = tri->Node(k).Transformed(tr);
-        std::vector<int> corners(3 * nt);
+        // At a spherical pole OCCT can assign different indices to the same
+        // point. Drop only collapsed edges, keeping valid steep facets intact.
+        auto coincident = [&](int i, int j) {
+            const gp_Pnt& a = nodes[i - 1];
+            const gp_Pnt& b = nodes[j - 1];
+            return a.X() == b.X() && a.Y() == b.Y() && a.Z() == b.Z();
+        };
+        std::vector<int> corners;
+        corners.reserve(3 * nt);
         for (int k = 1; k <= nt; ++k) {
             int a, b, c;
             tri->Triangle(k).Get(a, b, c);
+            if (coincident(a, b) || coincident(b, c) || coincident(c, a)) continue;
             if (reversed) std::swap(a, b);  // as FreeCAD flips a reversed face
-            corners[3 * (k - 1)] = a - 1;
-            corners[3 * (k - 1) + 1] = b - 1;
-            corners[3 * (k - 1) + 2] = c - 1;
+            corners.push_back(a - 1);
+            corners.push_back(b - 1);
+            corners.push_back(c - 1);
         }
+        nt = static_cast<int>(corners.size() / 3);
+        if (!nt) throw std::runtime_error("face tessellation has no usable triangles");
+        total += nt;
+        // Beyond the inline limits every face keeps its record; their triangles are dropped below.
+        if (static_cast<std::size_t>(nt) > INLINE_FACE_FACETS || total > INLINE_FACETS) large = true;
+        if (large && !sink.f) throw std::runtime_error("face tessellation exceeds the machining mesh limits");
         if (sink.f) {
+            if (nt != tri->NbTriangles()) {
+                // Keep unused vertices out of the cache and its bounding box.
+                std::vector<int> index(nodes.size(), -1);
+                for (int k : corners) index[k] = 0;
+                int kept = 0;
+                for (std::size_t k = 0; k < nodes.size(); ++k) {
+                    if (index[k] < 0) continue;
+                    index[k] = kept;
+                    nodes[kept++] = nodes[k];
+                }
+                nodes.resize(kept);
+                for (int& k : corners) k = index[k];
+            }
             put_u32(sink.f, i);
             put_u32(sink.f, nodes.size());
             put_u32(sink.f, nt);

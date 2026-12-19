@@ -202,6 +202,20 @@ fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     std::fs::read(&result).map_err(|e| e.to_string())
 }
 
+/// The request body is complete. Probe for disconnects without a receive timeout:
+/// a timed-out Winsock read can invalidate the connection used to send the result.
+/// This thread also sends progress, so restore blocking mode before any further I/O.
+fn peer_closed(peer: &TcpStream) -> std::io::Result<bool> {
+    peer.set_nonblocking(true)?;
+    let probe = peer.peek(&mut [0]);
+    peer.set_nonblocking(false)?;
+    match probe {
+        Ok(n) => Ok(n == 0),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// A silent child must also stop after cancellation or disconnect. Read stderr on a
 /// bounded channel and always kill and wait on early exit, even after an I/O error.
 fn finish_child(mut child: std::process::Child, emit: &dyn Fn(&str)) -> Result<(), String> {
@@ -216,20 +230,14 @@ fn finish_child(mut child: std::process::Child, emit: &dyn Fn(&str)) -> Result<(
     let result = (|| {
         if let Err(e) = &pump { return Err(e.to_string()); }
         let job = ACTIVE.with_borrow(Clone::clone);
-        if let Some(job) = &job {
-            // The request body has been read. Each connection serves only one request.
-            job.peer.set_read_timeout(Some(Duration::from_millis(1))).map_err(|e| e.to_string())?;
-        }
         let mut last = String::new();
         let mut check = std::time::Instant::now();
         loop {
             if let Some(job) = &job {
                 if job.cancelled.load(Ordering::Acquire) { return Err("Cancelled".into()); }
                 if check.elapsed() >= Duration::from_millis(150) {
-                    match job.peer.peek(&mut [0]) {
-                        Ok(0) => return Err("Client disconnected".into()),
-                        Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(e.to_string()),
-                        _ => {}
+                    if peer_closed(&job.peer).map_err(|e| e.to_string())? {
+                        return Err("Client disconnected".into());
                     }
                     check = std::time::Instant::now();
                 }
@@ -262,6 +270,28 @@ fn finish_child(mut child: std::process::Child, emit: &dyn Fn(&str)) -> Result<(
 /// The requests a page may ask to stream: progress lines, then the result or the error.
 const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/prepare-native-face", "/lathe"];
 
+// Send an explicit end of message. A close-delimited response can lose its
+// final result when the browser sees a connection reset instead of EOF.
+fn start_lines(out: &mut TcpStream) -> std::io::Result<()> {
+    out.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n")
+}
+
+fn write_line(out: &mut TcpStream, parts: &[&[u8]]) -> std::io::Result<()> {
+    let len = 1 + parts.iter().map(|p| p.len()).sum::<usize>();
+    write!(out, "{len:x}\r\n")?;
+    for part in parts {
+        out.write_all(part)?;
+    }
+    out.write_all(b"\n\r\n")?;
+    out.flush()
+}
+
+fn finish_lines(out: &mut TcpStream) -> std::io::Result<()> {
+    out.write_all(b"0\r\n\r\n")?;
+    out.flush()?;
+    out.shutdown(std::net::Shutdown::Write)
+}
+
 /// Answers a request as JSON lines: the engine's progress lines as they come, then
 /// {"value": result} or {"error": message, "status": code}. The response starts with the first
 /// line, after the request body has been read.
@@ -274,14 +304,9 @@ fn streamed(stream: &TcpStream, request: &Request, reader: &mut BufReader<TcpStr
         fn line(&mut self, text: &[u8]) -> std::io::Result<()> {
             if !self.started {
                 self.started = true;
-                write!(
-                    self.out,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
-                )?;
+                start_lines(&mut self.out)?;
             }
-            self.out.write_all(text)?;
-            self.out.write_all(b"\n")?;
-            self.out.flush()
+            write_line(&mut self.out, &[text])
         }
     }
     let sink = Arc::new(Mutex::new(Lines { out: stream.try_clone()?, started: false }));
@@ -303,7 +328,8 @@ fn streamed(stream: &TcpStream, request: &Request, reader: &mut BufReader<TcpStr
             };
             out.line(json!({"error": message, "status": status}).to_string().as_bytes())
         }
-    }
+    }?;
+    finish_lines(&mut out.out)
 }
 
 /// Runs a command whose input is one JSON document.
@@ -574,29 +600,18 @@ fn native(stream: &mut TcpStream, request: &Request, reader: &mut BufReader<TcpS
         Ok(job) => job,
         Err(failure) => return send_failure(stream, failure),
     };
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
-    )?;
+    start_lines(stream)?;
     stream.flush()?;
     let sink = Arc::new(Mutex::new(stream.try_clone()?));
     let emit = |line: &str| {
         let mut out = sink.lock().unwrap();
-        let _ = out.write_all(line.as_bytes()).and_then(|_| out.write_all(b"\n")).and_then(|_| out.flush());
+        let _ = write_line(&mut out, &[line.as_bytes()]);
     };
     match run_native(&job, &emit) {
-        Ok(value) => {
-            let mut out = sink.lock().unwrap();
-            out.write_all(b"{\"value\":")?;
-            out.write_all(value.trim_ascii())?;
-            out.write_all(b"}\n")?;
-            out.flush()
-        }
-        Err(message) => {
-            emit(&json!({"error": message}).to_string());
-            Ok(())
-        }
+        Ok(value) => write_line(stream, &[b"{\"value\":", value.trim_ascii(), b"}"])?,
+        Err(message) => write_line(stream, &[json!({"error": message}).to_string().as_bytes()])?,
     }
+    finish_lines(stream)
 }
 
 fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
@@ -767,6 +782,28 @@ fn workbench_listener(requested: u16) -> std::io::Result<TcpListener> {
             return Ok(listener);
         }
         skipped.push(listener);
+    }
+}
+
+#[test]
+fn disconnect_probes_preserve_the_response_stream() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    let peer = stream.try_clone().unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    for i in 0..16 {
+        assert!(!peer_closed(&peer).unwrap());
+        stream.write_all(&[i]).unwrap();
+        let mut byte = [0];
+        client.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [i]);
+    }
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+    let start = std::time::Instant::now();
+    while !peer_closed(&peer).unwrap() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

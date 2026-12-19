@@ -104,11 +104,8 @@ function newMillPart(name) {
     },
     setups: [structuredClone(CAM_PART.setups[0])], tools: [], operations: [],
   };
-  const profile=preferredMachine();
-  if(profile) {
-    if(isLathe(profile.machine.model)) throw Error("這是定軸銑削零件，請在機台庫選擇銑床。");
-    assignMachine(part,profile);
-  }
+  const profile=preferredMill();
+  if(profile) assignMachine(part,profile);
   return part;
 }
 function defaultBoxStock() {
@@ -118,7 +115,7 @@ function newStockPart() {
   const part = newMillPart('虛擬毛坯零件');
   part.inspection_stock = defaultBoxStock();
   const job = newMethod('slot');
-  job.post=preferredMachine()?.post ?? job.post;
+  job.post=projectPost(part);
   job.parameters.channel = job.parameters.dia;
   const tool = availableTool(part, job);
   part.operations.push({id: 'OP1', tool: tool.id, setup: part.setups[0].id, job});
@@ -137,6 +134,7 @@ async function appendMethodToPart(job,state,active,manualCutting=false){
   const operation={id:'OP'+n,setup:draft.setups[0].id,job};
   assignToolChoice(draft,operation,state);
   if(manualCutting)operation.manual_cutting=true;
+  useInitialMillStock(draft);
   draft.operations.push(operation);
   await nativeCall("plan",draft);
   if(active() && ticket===partTicket && partPage===page)openPart(draft,draft.operations.length-1);
@@ -158,9 +156,17 @@ function projectSettings(host,part,kind){
     const machineBox=el("details");machineBox.open=true;machineBox.append(el("summary","零件機台與後處理"),settingGuide("machine"));host.append(machineBox);
     machineBox.append(uiVerbatim(el("p",(part.machine_profile_name?part.machine_profile_name+" · ":"")+uiText(names[part.machine.model]))));
     button(machineBox,"管理機台設定檔",()=>gotoPage(13));
-    const postLabel=el("label","整件後處理"),post=el("select");postLabel.append(post);machineBox.append(postLabel);
-    choices(post,isLathe(part.machine.model)?lathePosts():{linuxcnc:"LinuxCNC",siemens:"Siemens",fanuc:"FANUC",mitsubishi:"三菱",grbl:"GRBL"},projectPost(part));
-    post.onchange=()=>{part.project_post=post.value;for(const o of part.operations)o.job.post=post.value;openPart(part,partSelected,"setup");};
+    const postLabel=el("label","整件後處理");machineBox.append(postLabel);
+    if(isLathe(part.machine.model)){
+      const post=el("select");postLabel.append(post);choices(post,lathePosts(),projectPost(part));
+      post.onchange=()=>{
+        if(!applyPendingStock()){post.value=projectPost(part);return;}
+        part.project_post=post.value;for(const o of part.operations)o.job.post=post.value;openPart(part,partSelected,"setup");
+      };
+    }else{
+      postLabel.append(millPostSelector(part,"整件後處理",()=>openPart(part,partSelected,"setup")));
+      millPostHint(machineBox,part);
+    }
     projectSpindleButton(machineBox,part,"setup");
     timingSettings(machineBox,part,button);
     if(isLathe(part.machine.model))chuckStockForm(host,part,button,pending);
@@ -253,7 +259,7 @@ function partPanel(host){
   if(!part.tool_library_name)button(bar,'新建無模型零件',newStockPart);
   let autoInspect=false, inspectedTicket=null, summary=null;
   const run=button(bar,'驗證整件',async()=>{
-    if(hasPendingToolpaths(part))return;
+    if(!applyPendingStock() || hasPendingToolpaths(part))return;
     const force=!autoInspect;
     autoInspect=false;
     const rev=force?++partTicket:partTicket;report=null;twin=null;plot.replaceChildren();post.disabled=mapButton.disabled=true;lineMap=null;
@@ -262,7 +268,7 @@ function partPanel(host){
     msg.textContent='計算工序與構件掃掠中…';
     const {plan:planned,simulation:checked,inspection_summary:brief}=await inspectCurrentPart(part,undefined,force);
     if(rev!==partTicket||!run.isConnected||hasPendingToolpaths(part))return;
-    report=planned;twin=checked;summary=brief;post.disabled=brief.events.count!==0;
+    report=planned;twin=checked;summary=brief;post.disabled=brief.events.count!==0 || (!isLathe(part.machine.model) && !!millPostProblem(part,projectPost(part)));
     inspectedTicket=rev;
     recordInspectionIssues(part,checked.issues);
     msg.textContent=part.operations.length+' 道工序 · '+planned.trace.length+' 個機台位置 · '+inspectionSummary(checked.issues,brief.events)+' · '+(checked.coverage.pairs.length?'已檢查 '+checked.coverage.pairs.length+' 組機件配對':'機件碰撞配對未配置');
@@ -273,7 +279,7 @@ function partPanel(host){
     showTrace();
   },true);
   const post=button(bar,part.dual_channels?'匯出雙通道虛擬程式':'回讀並匯出整件 NC',async()=>{
-    if(!twin || summary.events.count || hasPendingToolpaths(part) || inspectedTicket!==partTicket)return;
+    if(!applyPendingStock() || !twin || summary.events.count || hasPendingToolpaths(part) || inspectedTicket!==partTicket)return;
     const rev=partTicket,result=await nativeCall('post',part);
     if(rev!==partTicket||!post.isConnected||hasPendingToolpaths(part))return;
     // The generated milling program has already passed readback in post.
@@ -361,6 +367,8 @@ function partPanel(host){
       }
     }else{
       bar.replaceChildren(run,post,mapButton);
+      if(machineMode(part.machine.model)==="combined")
+        button(bar,"檢視車銑程式",()=>compoundProgram(host,part)).disabled=hasPendingToolpaths(part);
       if(part.dual_channels){
         host.append(el("p","雙通道僅供虛擬模擬與回讀，無法直接上機。"));
         dualChannelButton(bar,part);
@@ -368,7 +376,12 @@ function partPanel(host){
         const dialect=el("select");dialect.setAttribute("aria-label","虛擬後處理");choices(dialect,lathePosts(),op.job.post);
         dialect.onchange=()=>{part.project_post=dialect.value;for(const o of part.operations)o.job.post=dialect.value;partTicket++;render();};
         bar.prepend(dialect);
+        if(machineMode(part.machine.model)==="combined" && part.machine.turn_blank)dualChannelButton(bar,part);
         host.append(el("p","僅供虛擬驗證。JCAM_WAIT 代表待整合的 PLC 訊號，請勿直接上機。"));
+      }else{
+        bar.prepend(millPostSelector(part,"虛擬後處理",()=>{partTicket++;render();}));
+        millPostHint(host,part);
+        host.append(el("p","僅供離線驗證。匯出前請核對機型、裝夾與刀補。","editor-hint"));
       }
       host.append(plot);
       if(run.disabled){
@@ -415,7 +428,12 @@ function partPanel(host){
   function selector(name,options,val,fn,parent=assigned){
     const l=el('label',name),s=el('select');choices(s,options,val);l.append(s);parent.append(l);s.onchange=()=>{fn(s.value);openPart(part,partSelected)};return s;
   }
-  selector('整件後處理',isLathe(part.machine.model)?lathePosts():{'linuxcnc':'LinuxCNC','siemens':'Siemens','fanuc':'FANUC','mitsubishi':'三菱','grbl':'GRBL'},op.job.post,v=>{part.project_post=v;for(const o of part.operations)o.job.post=v;},machineBox);
+  if(isLathe(part.machine.model))selector("整件後處理",lathePosts(),op.job.post,v=>{part.project_post=v;for(const o of part.operations)o.job.post=v;},machineBox);
+  else{
+    const label=el("label","整件後處理");machineBox.append(label);
+    label.append(millPostSelector(part,"整件後處理",()=>openPart(part,partSelected)));
+    millPostHint(machineBox,part);
+  }
   selector('使用裝夾',Object.fromEntries(part.setups.map(s=>[s.id,s.id+' · G'+s.wcs])),op.setup,v=>op.setup=v);
   if(op.job.method!=="native_ball_uv"){
     const choice=initialToolChoice(part,op.job,op.tool,op.manual_tool);
@@ -594,7 +612,7 @@ function partPanel(host){
   const examples=el('div',undefined,'row actions');host.append(examples);
   button(examples,'載入斜面定位板',()=>replaceWorkpiece(structuredClone(CAM_PART),"operations"));
   button(examples,'載入 3+1 分度鑽孔',()=>replaceWorkpiece(structuredClone(CAM_FOURTH),"operations"));
-  button(examples,'載入 3+2 側壁',()=>replaceWorkpiece(structuredClone(CAM_INDEXED),"operations"));
+  button(examples,'載入 3+2 側壁',()=>replaceWorkpiece(indexedSideDemo(),"operations"));
   button(examples,'載入 XYZC 干涉試件',()=>replaceWorkpiece(structuredClone(CAM_COLLISION),"operations"));
   button(examples,'載入 XYZC 軸套',()=>replaceWorkpiece(structuredClone(CAM_SLEEVE),"operations"));
 }

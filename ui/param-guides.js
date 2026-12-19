@@ -333,7 +333,7 @@ function paramGuideSwitch(host,method,before) {
     for(const b of bar.querySelectorAll("button"))b.setAttribute("aria-checked",String(b.value===mode));
     show(selected??rows[0]);
   }
-  for(const [mode,title] of [["off","關閉"],["each","逐項小圖"],["iso","等角總覽"]]){
+  for(const [mode,title] of [["off","關閉圖解"],["each","逐項小圖"],["iso","等角總覽"]]){
     const b=el("button",title,"param-mode");
     b.type="button";b.value=mode;b.setAttribute("role","radio");
     b.onclick=()=>{setMode(mode);try{localStorage.setItem("open-jcam.param-guides",mode);}catch{}};

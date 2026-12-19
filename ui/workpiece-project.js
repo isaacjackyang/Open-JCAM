@@ -54,6 +54,7 @@ function projectButton(parent,label,fn){
 // (the twin in the same viewport) and nc. "operations" is the operation list and "stock" the
 // per-cut material check; both open from inside a stage.
 function switchProjectStage(stage){
+  if(!applyPendingStock())return;
   // The simulation stage opens with its results in the properties column.
   // A workflow stage leaves the scene editor, which is a mode inside the operations stage.
   sceneMode = false; sceneSelection = null;
@@ -107,6 +108,7 @@ function emptyWorkpiece(name,profile,lib,virtual){
 }
 // Each mode retains its own project, unsaved toolpath drafts and undo stack.
 async function switchMachineMode(mode){
+  if(!applyPendingStock())return;
   const active=machineMode(partDraft.machine.model),ticket=partTicket;
   if(mode===active)return;
   const previous=modeProjects.get(mode);
@@ -144,13 +146,15 @@ function projectToolbar(host){
   }
   row.append(modes,info,actions);head.append(row);host.append(head);
   projectHistoryButtons(actions);
-  projectButton(actions,"新增工件專案",()=>newProjectDialog(host,isLathe(p.machine.model)?p.machine.model:undefined));
+  projectButton(actions,"新增工件專案",()=>newProjectDialog(host,isLathe(p.machine.model)?p.machine.model:
+    preferredMill()?undefined:p.machine_profile_architecture ?? "xyz"));
   const file=el("input");file.type="file";file.hidden=true;file.accept=".part.json,.json";file.setAttribute("aria-label","工件專案檔");
   file.onchange=()=>{if(file.files[0])importWorkbenchFile(file.files[0],true);file.value="";};
   actions.append(file);projectButton(actions,"開啟工件專案",()=>file.click());
   const bridge = document.querySelector('meta[name="axiscam-step"]');
-  if (bridge) projectButton(actions, "本機工件修訂", () => projectRevisionDialog(host, bridge.content));
+  if (bridge) projectButton(actions, "本機工件修訂", () => applyPendingStock() && projectRevisionDialog(host, bridge.content));
   projectButton(actions,"儲存工件專案",async()=>{
+    if(!applyPendingStock())return;
     const rev=partTicket;await validateWorkpieceFile(p);if(rev===partTicket)saveWorkpieceFile(p);
   });
   const pending=el("div",undefined,"pending-toolpaths");

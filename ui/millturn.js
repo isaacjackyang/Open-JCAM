@@ -1,23 +1,28 @@
 let turnEvents = structuredClone(CAM_TURN.events);
 function turnView(content) {
-  const sample = el("button", "載入 XYZC 車銑範例"),
-    run = el("button", "檢查交接", "primary"),
+  const run = el("button", "檢查交接", "primary"),
     save = el("button", "儲存交接專案"),
     bar = el("div", undefined, "row actions");
-  bar.append(run, save, sample);
-  content.append(bar);
-  sample.onclick = () => {
-    remember();
-    config = structuredClone(CAM_TURN_SETUP);
-    turnEvents = structuredClone(CAM_TURN.events);
-    render();
-  };
-  if (config.machine !== "xyzc") {
+  bar.append(run, save);
+  save.disabled = true;
+  for (const [model, label] of [["xzc", "載入 XZC 車銑範例"], ["xyzc", "載入 XYZC 車銑範例"]]) {
+    const sample = el("button", label);
+    sample.onclick = () => {
+      remember();
+      config = structuredClone(CAM_TURN_SETUP);
+      config.machine = model;
+      turnEvents = structuredClone(CAM_TURN.events);
+      render();
+    };
+    bar.append(sample);
+  }
+  content.append(bar, el("p", "此頁獨立檢查交接事件。要核對目前工件的實際程式段，請到「輸出」選「檢視車銑程式」。"));
+  if (!["xzc","xyzc"].includes(config.machine)) {
     run.disabled = save.disabled = true;
     content.append(
       el(
         "p",
-        "選擇 X/Y/Z/C 車銑複合機或載入範例，檢查主軸、C 軸、刀塔與機台 M 碼的工序交接。",
+        "選擇 XZC 或 XYZC 車銑複合機或載入範例，檢查主軸、C 軸、刀塔與機台 M 碼的工序交接。",
       ),
     );
     return;
@@ -74,7 +79,7 @@ function turnView(content) {
     const pick = (row, keys) =>
       Object.fromEntries(keys.map((k) => [k, row[k]]));
     return {
-      machine: "xyzc",
+      machine: config.machine,
       tools: config.tools
         .filter((t) =>
           ["turn_insert", "live_axial", "live_radial"].includes(t.type),
@@ -93,6 +98,7 @@ function turnView(content) {
   };
   run.onclick = async () => {
     const rev = ++revision;
+    save.disabled = true;
     try {
       const project = snapshot(),
         out = await nativeCall("audit", project);
@@ -119,7 +125,7 @@ function turnView(content) {
       save.disabled = false;
       note("已通過 " + out.timeline.length + " 個虛擬事件的交接檢查。");
     } catch (e) {
-      if (view === computeToken) {
+      if (view === computeToken && rev === revision) {
         table.replaceChildren();
         save.disabled = true;
         note(e.message, true);

@@ -265,10 +265,16 @@ function methodCanReuse(cad,key,picks) {
     cadModes[picks.method]===kind && (key!=="native_ball_uv" || picks.ids.length===1));
 }
 function methodToolsFor(part,key,picks) {
-  const hole=methodCanReuse(part.cad,key,picks) && cadDrillSized.has(key) &&
+  const circle=methodCanReuse(part.cad,key,picks) && cadModes[key]==="hole_edges" &&
     part.cad.edges.find(edge=>edge.id===picks.ids[0])?.circle;
-  return treeTools(part,key).filter(t=>t.slot<=toolCapacity(part) &&
-    (!hole || Math.abs(2*hole.radius_mm-t.diameter_mm)<1e-6)).sort((a,b)=>a.slot-b.slot);
+  const opening=circle ? 2*circle.radius_mm : CAM_METHODS.fields.hole_dia.default;
+  // Some operations have an independent finished diameter or a precomputed path.
+  // Don't let a standard 3 mm drill override a 10 mm reamer in a new draft.
+  const fixed=key==="adaptive_pocket" ? CAM_METHODS.fields.prepared.default.diameter :
+    cadFixedOpening.has(key) ? opening : circle && cadDrillSized.has(key) ? opening : null;
+  return treeTools(part,key).filter(t=>t.slot<=toolCapacity(part) && t.remaining_min!==0 &&
+    (fixed===null || Math.abs(fixed-t.diameter_mm)<1e-6) &&
+    (key!=="countersink" || t.diameter_mm>=opening)).sort((a,b)=>a.slot-b.slot);
 }
 function methodDraftSettings(part,key,picks) {
   const reuse=methodCanReuse(part.cad,key,picks);

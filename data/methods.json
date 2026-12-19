@@ -913,6 +913,13 @@
       "maximum": 180,
       "default": 30
     },
+    "start_c_deg": {
+      "title": "首孔 C 角度 (°)",
+      "type": "number",
+      "minimum": -720,
+      "maximum": 720,
+      "default": 0
+    },
     "c_deg": {
       "title": "C 分度角 (°)",
       "type": "number",
@@ -5681,6 +5688,7 @@
         "safe",
         "bolt"
       ],
+      "options": ["start_c_deg"],
       "routine": "live",
       "machine": "xyzc",
       "axes": "XYZC",
@@ -5698,6 +5706,7 @@
         "radius",
         "station"
       ],
+      "options": ["start_c_deg"],
       "routine": "live",
       "machine": "xyzc",
       "axes": "XYZC",

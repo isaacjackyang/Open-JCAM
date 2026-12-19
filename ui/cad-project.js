@@ -30,8 +30,27 @@ const cadModes = {
 };
 // Methods whose tool diameter equals the picked hole: the drill cuts the hole itself.
 const cadDrillSized = new Set(["drill", "peck", "chip_break"]);
+const cadFixedOpening = new Set(["ream","bore","counterbore","enlarge"]);
 // Methods whose finished diameter comes from the picked hole opening.
-const cadOpeningSized = new Set(["ream", "bore", "counterbore", "enlarge", "countersink", "helix_bore"]);
+const cadOpeningSized = new Set([...cadFixedOpening, "countersink", "helix_bore"]);
+function suggestHoleTool(part,job,choice,cad,ids) {
+  const key=job.method, circle=cad.edges.find(e=>e.id===ids[0])?.circle;
+  if(!circle)return;
+  const diameter=2*circle.radius_mm;
+  if(cadOpeningSized.has(key))job.parameters.hole_dia=diameter;
+  if(choice.manualEdited || choice.libraryPicked ||
+      !(cadDrillSized.has(key) || cadFixedOpening.has(key) || key==="countersink"))return;
+  if(choice.mode==="auto"){
+    const fits=t=>key==="countersink" ? t.diameter_mm>=diameter : Math.abs(t.diameter_mm-diameter)<1e-6;
+    const candidates=rankedCutters(part,[key],job.parameters.depth??0,fits);
+    if(candidates.some(t=>t.id===choice.id))return;
+    if(candidates.length){choice.id=candidates[0].id;return;}
+    // No matching magazine tool. Show a proposed manual tool before calculation.
+    choice.mode="manual";
+  }
+  choice.dia=String(diameter);
+  choice.slot=String(suggestedToolNumber(part,choice.role,diameter,choice,key));
+}
 // Parameters the engine recomputes from the picked geometry.
 function cadDerivedField(key, k) {
   return (key === "face" && (k === "length" || k === "width" || k === "depth")) ||
@@ -551,10 +570,14 @@ function cadWorkspace(host) {
   const cad = cadModel;
   if (!cad) {
     const sample=el("button","開啟斜面板範例");sample.onclick=()=>{cadModel=structuredClone(CAM_PART.cad);if(managed){partDraft.cad=cadModel;partTicket++;}cadRevision++;render();};
+    if(managed){
+      millWorkspace(stage,inspector,partDraft,sample);
+      if(projectGuide)inspector.append(projectGuide);
+      return;
+    }
     const empty=el("div",undefined,"stage-empty");stage.append(empty);
     const open=el("button","開啟 STEP / IGES / STL 檔","primary");open.onclick=()=>file.click();
     empty.append(el("p","開啟模型以選取加工面或邊，或拖入 .step、.igs、.stl。"),open,sample);
-    if(managed)projectButton(empty,"從工法庫建立工序",()=>openMethod(isLathe(partDraft.machine.model)?"turn_face":"slot"));
     if(projectGuide)inspector.append(projectGuide);
     return;
   }
@@ -586,11 +609,13 @@ function cadWorkspace(host) {
       : { new: "新建銑削零件" },
     managed?"append":matching ? (cadSelections.get(cad)?.target ?? "append") : "new",
   );
-  groupedMethodChoices(
-    method,
-    Object.keys(cadModes).filter(k => k !== "native_ball_uv" || (canPrepareNativeFace(cad) && partDraft.machine.model === "xyzac")),
-    cadSelections.get(cad)?.method ?? "mesh_radial",
-  );
+  function updateCadMethods(current) {
+    const destination=target.value==="new" ? newMillPart("") : partDraft;
+    const allowed=new Set(treeMethodChoices(destination).map(([key])=>key));
+    groupedMethodChoices(method,Object.keys(cadModes).filter(k=>allowed.has(k) &&
+      (k!=="native_ball_uv" || canPrepareNativeFace(cad))),current);
+  }
+  updateCadMethods(cadSelections.get(cad)?.method ?? "mesh_radial");
   // The machine the operation is planned for: the default profile for a new part, else the
   // project's own; the name opens where it is changed.
   const machineSummary=el("p",undefined,"machine-line"),machineName=el("button",undefined,"machine-pick"),machinePost=el("span");
@@ -646,7 +671,7 @@ function cadWorkspace(host) {
     cadSelections.set(cad,{method:method.value,target:target.value,setup:setup.value,choice,directionJob,depth:depth.value,axisSearch:search.checked,ids,rings,region});
   }
   function showMachine() {
-    const p=preferredMachine();
+    const p=preferredMill();
     const post=target.value==="new" ? p?.post ?? "linuxcnc" : projectPost(partDraft);
     const model=target.value==="new" ? p?.name ?? machines.xyz.name : partDraft.machine_profile_name ?? partDraft.machine.model.toUpperCase();
     machineName.textContent=model;machinePost.textContent=uiText(posts[post]);
@@ -666,7 +691,7 @@ function cadWorkspace(host) {
   };
   function configureTool(previous) {
     const job=toolJob=newMethod(method.value);
-    toolPart=target.value==="new" ? {tools:[],machine:preferredMachine()?.machine ?? CAM_PART.machine} : partDraft;
+    toolPart=target.value==="new" ? {tools:[],machine:preferredMill()?.machine ?? CAM_PART.machine} : partDraft;
     const selected=managed ? rankedCutters(toolPart,[method.value],job.parameters.depth??0)[0]?.id : undefined;
     choice=previous ?? initialToolChoice(toolPart,job,selected);
     toolHost.replaceChildren();
@@ -705,17 +730,8 @@ function cadWorkspace(host) {
     repaint();
   }
   function syncHoleTool() {
-    const key=method.value;
-    if(cadModes[key]!=="hole_edges")return;
-    const circle=cad.edges.find(e=>e.id===ids[0])?.circle;
-    if(!circle)return;
-    const diameter=2*circle.radius_mm;
-    if(cadOpeningSized.has(key))toolJob.parameters.hole_dia=diameter;
-    if(choice.mode==="manual" && !choice.manualEdited && (cadDrillSized.has(key) ||
-        ["ream","bore","counterbore","enlarge"].includes(key))){
-      choice.dia=String(diameter);
-      choice.slot=String(suggestedToolNumber(toolPart,choice.role,diameter));
-    }
+    if(cadModes[method.value]!=="hole_edges")return;
+    suggestHoleTool(toolPart,toolJob,choice,cad,ids);
     picker.refresh();
   }
   function repaint() {
@@ -774,7 +790,13 @@ function cadWorkspace(host) {
       pick.append(el("p", cadHint(key, mode)));
   }
   method.onchange = () => configure();
-  target.onchange = () => {showMachine();setup.disabled=target.value==="new";configureTool();syncHoleTool();epoch++;rememberPicks();create.disabled=!ready();};
+  target.onchange = () => {
+    const previous=method.value;
+    updateCadMethods(previous);
+    showMachine();
+    if(method.value!==previous){configure();return;}
+    setup.disabled=target.value==="new";configureTool();syncHoleTool();epoch++;rememberPicks();create.disabled=!ready();
+  };
   setup.onchange = () => {
     rememberPicks();epoch++;
   };
@@ -795,7 +817,7 @@ function cadWorkspace(host) {
       const s = part.setups.find(
         (s) => s.id === (fresh ? part.setups[0].id : setup.value),
       );
-      job.post=fresh?(preferredMachine()?.post??job.post):projectPost(part);
+      job.post=projectPost(part);
       if (!depth.disabled) p.depth = Number(depth.value);
       prepareCadJob(cad, s, key, job, ids, fresh || (!part.operations.length && (!managed || locate.value==="geometry")));
       const holeDia=mode==="hole_edges" && cadDrillSized.has(key)?p.dia:undefined;

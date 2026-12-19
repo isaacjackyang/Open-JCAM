@@ -328,7 +328,68 @@ function chuckPlayback(part, stock) {
 }
 
 const hasRotaryTable = part => ["xyza", "xyzac"].includes(part.machine.model);
-const rotaryTableFrame = part => ({xyza: "table_a", xyzac: "table_ac", xz: "chuck_c", xzc: "chuck_c", xyzc: "chuck_c"})[part.machine.model];
+const rotaryTableFrame = part => ({xyz:"table", xyza: "table_a", xyzac: "table_ac", xz: "chuck_c", xzc: "chuck_c", xyzc: "chuck_c"})[part.machine.model];
+
+// Illustrative parts are built in neutral machine coordinates, never added to
+// the machine's physical bodies or collision pairs. The A saddle carries the
+// C platter, while its bearings translate with the XY slide without tilting.
+function millingDeck(part, work, bounds, axes) {
+  const {machine} = part, frame = rotaryTableFrame(part);
+  const solids = [], steel = [102,132,145], edge = [142,165,172], dark = [43,67,81];
+  const add = (face, parent=frame) => solids.push({...face,kind:"machine",frame:parent});
+  const lo = [Infinity,Infinity,Infinity], hi = [-Infinity,-Infinity,-Infinity];
+  for(const x of [bounds[0][0],bounds[1][0]])
+    for(const y of [bounds[0][1],bounds[1][1]])
+      for(const z of [bounds[0][2],bounds[1][2]]) {
+        modelToSetup(work,[x,y,z]).forEach((v,i) => {
+          lo[i]=Math.min(lo[i],v+work.origin_mm[i]);
+          hi[i]=Math.max(hi[i],v+work.origin_mm[i]);
+        });
+      }
+  for(const body of machine.bodies??[]) {
+    if(body.frame!==frame)continue;
+    for(const p of body.convex_vertices_mm??[body.min_mm,body.max_mm]){
+      p.forEach((v,i)=>{lo[i]=Math.min(lo[i],v);hi[i]=Math.max(hi[i],v);});
+    }
+  }
+  const pad=Math.max(6,.12*Math.max(hi[0]-lo[0],hi[1]-lo[1]));
+  const z=lo[2]-.05, h=pad*.75;
+  if(frame==="table"){
+    const x0=lo[0]-pad, x1=hi[0]+pad, y0=lo[1]-pad, y1=hi[1]+pad;
+    const pitch=(y1-y0)/7;
+    add(twinBox("table-base",[x0,y0,z-h],[x1,y1,z-h*.24],dark));
+    for(let j=0;j<7;j++){
+      const y=y0+pitch*j;
+      add(twinBox("table-land-"+j,[x0,y+pitch*.045,z-h*.24],[x1,y+pitch*.955,z],steel));
+    }
+    return solids;
+  }
+  const [cx,cy,cz]=machine.pivot_mm;
+  const r=Math.hypot(Math.max(cx-lo[0],hi[0]-cx),Math.max(cy-lo[1],hi[1]-cy))+pad;
+  const center=[cx,cy,z], saddle=frame==="table_ac"?"table_a":frame;
+  add(twinRevolve("platter",center,axes,[[-h*.72,r*.97],[-h*.6,r],[-h*.08,r],[0,r*.99]],steel));
+  add(twinRevolve("platter-rim",center,axes,[[-h*.48,r*1.002],[-h*.32,r*1.002]],edge,64,false));
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4,c=Math.cos(a),s=Math.sin(a);
+    add(twinBox("radial-slot-"+i,[r*.15,-r*.013,.001],[r*.98,r*.013,.015],i?dark:[245,175,65],
+      ([x,y,d])=>[cx+x*c-y*s,cy+y*c+x*s,z+d]));
+  }
+  add(twinBox("saddle",[cx-r-h,cy-r*.52,z-h*1.5],[cx+r+h,cy+r*.52,z-h*.72],dark),saddle);
+  for(const sign of [-1,1]){
+    const x=cx+sign*(r+h*.54);
+    const a=Math.min(cz-h,z-h*1.5), b=Math.max(cz+h,z-h*.72);
+    add(twinBox("saddle-"+sign,[x-h*.45,cy-h,a],[x+h*.45,cy+h,b],steel),saddle);
+    add(twinRevolve("bearing-"+sign,[x,cy,cz],[axes[1],axes[2],axes[0]],
+      [[-h*.5,h*.84],[h*.5,h*.84]],edge,32),"table");
+  }
+  return solids;
+}
+
+function illustratedSpindle(tool,tip,axes){
+  const z=tool.stickout_mm+tool.holder_length_mm, r=Math.max(4,tool.holder_diameter_mm*.68);
+  return twinRevolve("spindle-illustration",tip,axes,[[z,.8*r],[z+.24*r,.8*r],[z+.4*r,r],
+    [z+.65*r,r],[z+.8*r,r*1.28],[z+2.1*r,r*1.28],[z+2.2*r,r*1.18]],spindleSteel,32);
+}
 function rotaryToolTipInSetup(part, setup, q) {
   const machine = part.machine;
   const tip = twinLinear("spindle", machine.layout).map((factor, i) => factor * q[i]);
@@ -401,7 +462,9 @@ async function loadTwin(part, progress, nc, foreign = false, precision = null) {
     try {
       replay = await nativeCall("replay-nc", {project: part, nc, fine_preview:true,...precisionRequest(precision)}, p => progress.core(p));
     } catch (e) {
-      if (e.name==="AbortError" || precision || nc !== undefined || part.dual_channels) throw e;
+      // A rejected project can still be inspected at its planned contact
+      // positions. Never substitute a plan for a file supplied by the user.
+      if (e.name==="AbortError" || precision || nc !== undefined) throw e;
       replayError = e.message;
     }
   }
@@ -681,11 +744,18 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   const side = column ? el("section", undefined, "twin-side") : host;
   const addChip = text => side.append(el("p", text, "editor-hint"));
   if (column) { side.append(el("h3", "模擬結果")); column.insertBefore(side, column.querySelector(":scope>.stage-next-row")); }
+  if(twin.stockError || (!millTurn && !stock && !voxels)){
+    const message=twin.stockError?uiText(twin.stockError):uiText("未取得可回放的毛坯資料。");
+    side.append(el("p",uiText("去料回放受限")+" · "+message,"sim-unchecked"));
+  }
+  if((voxels??stock)?.frames.length===0){
+    side.append(el("p",uiText("取樣未見去料，請核對前序、深度與毛坯精度。"),"sim-unchecked"));
+  }
   if (stock || voxels) side.append(methods.legend);
   if (plan.schedule) dualSummary(side,plan.schedule,twin.replay?.chuck_replay);
   else if (twin.foreign) side.append(el("p", "資料來源：外部 G-code · 通用解譯器 · 時間為指令運動估計", "editor-hint"));
   else if (twin.replay) side.append(el("p", "資料來源：已回讀 NC · 時間為指令運動估計", "editor-hint"));
-  else if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "editor-hint"));
+  if (twin.replayError) side.append(el("p", uiText("只能播放規劃軌跡：") + twin.replayError, "sim-unchecked"));
   if (twin.replay?.readback?.tcp === "linuxcnc_xyzac_trt") {
     side.append(el("p", "已回讀控制器 RTCP · LinuxCNC XYZAC", "editor-hint"));
   } else if (twin.replay?.readback?.tcp === "mitsubishi_m800v_type1") {
@@ -715,7 +785,8 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     const face = twinRevolve("chuck-blank", [0, 0, 0], machineAxes,
       [[h, bore], [h, r], [0, r], [0, bore], [h, bore]], [168, 180, 182], 48, false);
     turnBlank = poseFace(face, point => setupToModel(work, point));
-    if (!voxels) side.append(el("p", "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", "editor-hint"));
+    if (!voxels) side.append(el("p", twin.replayError ? "僅顯示規劃軌跡與初始毛坯，無逐刀去料資料。" :
+      "3D 顯示初始毛坯與受控 C 軸角度，完工餘料另見截面。", twin.replayError?"sim-unchecked":"editor-hint"));
   }
 
   const headKeys=new Set(plan.operations.map(op=>toolHeadKey(part.machine,tools.get(op.tool))));
@@ -723,34 +794,32 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   const issuesAt = new Map();
   for (const hit of sim.issues) { if (!issuesAt.has(hit.sample)) issuesAt.set(hit.sample, []); issuesAt.get(hit.sample).push(hit); }
 
-  // Tool tip in model coordinates for every trace sample that maps to a planned move.
-  const tips = trace.map(m => {
-    if (rotary) return machineTip(m.q);
-    if (twin.replay || hasHead) {
-      const setup = setupAt(m);
-      return setupToModel(setup, m.q.slice(0, 3).map((v, k) => v - setup.origin_mm[k]));
-    }
-    const r = reports.get(m.op), moves = r?.plan?.moves;
-    if (!moves || m.source < 0 || !moves[m.source]?.xyz) return null;
-    return setupToModel(setupOf(r.setup), moves[m.source].xyz);
-  });
-  for (let i = 0, last = null; i < tips.length; i++) { if (tips[i]) last = tips[i]; else tips[i] = last; }
-  const firstTip = tips.find(Boolean);
-  for (let i = 0; i < tips.length && !tips[i]; i++) tips[i] = firstTip;
-
-  // Static machine solids: bodies fixed to the table, scene fixtures and an indicative worktable.
-  const machineToModel = p => setupToModel(work, p.map((v, k) => v - work.origin_mm[k]));
+  // All axes use the same kinematic frames, including XY table motion on
+  // three-axis mills. Positioning and park samples have no source move.
+  const tips = trace.map(m => machineTip(m.q));
+  const isLive=tool=>tool?.role==="live_axial" || tool?.role==="live_radial";
+  const liveDirection=(tool,front)=>uiText(words[tool.role])+" "+(tool.role==="live_axial"?"+Z":front?"−X":"+X");
+  const illustrative=tool=>!part.machine.spindle_head && (millTurn ?
+    isLive(tool) && !part.machine[tool.role+"_head"] :
+    !part.machine.bodies?.some(b=>b.frame==="spindle"));
+  const illustrateHead=plan.operations.some(op=>illustrative(tools.get(op.tool)));
+  if(!millTurn)addChip(uiText("工作台與示意主軸僅供定位，干涉檢查以實際配置為準。"));
+  else if(illustrateHead)addChip(uiText("動力刀主軸外觀為示意，未納入干涉檢查。"));
+  function headFaces(tool,tip,axes,hits){
+    return illustrative(tool)?[illustratedSpindle(tool,tip,axes)]:toolHeadFaces(part.machine,tool,tip,axes,hits);
+  }
   const statics = millTurn ? latheAssembly(part,work,machineAxes) : [];
   if(millTurn && !hasFixed && !hasHead)addChip(uiText("主軸與刀塔外觀為示意，干涉檢查以已配置的配對為準。"));
   for (const b of part.machine.bodies ?? []) {
-    if (b.frame === "spindle" && !rotary) continue;
     const pts = b.convex_vertices_mm ?? [b.min_mm, b.max_mm];
     const lo = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])));
-    // Rotary bodies get their own machine-frame matrix, so their vertices
-    // must stay in machine coordinates. The stationary view uses model space.
-    if(millTurn && /turret/i.test(b.id) && b.frame==="spindle")continue;
-    const shape = millTurn && /^(jcamJaw|jaw)[123]$/.test(b.id) && b.convex_vertices_mm?.length===8 ? latheJawFace(b) : twinBox(b.id, lo, hi, [116, 150, 196], rotary ? undefined : machineToModel);
-    statics.push({...shape, frame: b.frame, lo, hi, kind: "machine"});
+    if(millTurn && /turret/i.test(b.id) && b.frame==="spindle"){
+      // Map the actual turret envelope to the drum, never a decorative jaw.
+      const drum=statics.find(s=>s.id==="turret-drum");
+      if(drum && !drum.bodyId){drum.bodyId=b.id;continue;}
+    }
+    const shape = millTurn && /^(jcamJaw|jaw)[123]$/.test(b.id) && b.convex_vertices_mm?.length===8 ? latheJawFace(b) : twinBox(b.id, lo, hi, [116, 150, 196]);
+    statics.push({...shape, frame: b.frame, lo, hi, kind: "machine", bodyId:b.id});
   }
   for (const o of part.scene_objects ?? []) statics.push({...sceneFace(o), kind: o.role === "fixture" ? "fixture" : "reference"});
 
@@ -779,11 +848,10 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   if (!Number.isFinite(focusExtent[0][0])) tips.forEach((p, i) => {
     if (!p) return;
     const setup = setupAt(trace[i]);
-    growFocus(rotary ? setupToModel(setup, rotaryToolTipInSetup(part, setup, trace[i].q)) : p);
+    growFocus(setupToModel(setup, rotaryToolTipInSetup(part, setup, trace[i].q)));
   });
   if (!Number.isFinite(extent[0][0])) tips.forEach(p => p && grow(p));
-  const pad = Math.max(10, 0.15 * Math.max(extent[1][0] - extent[0][0], extent[1][1] - extent[0][1]));
-  const table = {...twinBox("worktable", [extent[0][0] - pad, extent[0][1] - pad, extent[0][2] - 12], [extent[1][0] + pad, extent[1][1] + pad, extent[0][2] - 0.01], [74, 84, 88]), kind: "table"};
+  if(!millTurn)statics.push(...millingDeck(part,work,focusExtent,machineAxes));
 
   let frame = 0, applied = -1, cachedStockFaces = null, renderedStockFrame = -2;
   function applyStock(n) {
@@ -846,17 +914,27 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     }
     return hits;
   }
+  function bodyHits(hits,other){
+    const ids=new Set();
+    // "slide" names the configured moving assembly, not a specific body.
+    // A stationary jaw or headstock can be hit by either channel.
+    if(hits.size||other?.size)for(const solid of statics){
+      if(!solid.bodyId)continue;
+      const contact=solid.frame==="spindle"?hits.has("slide"):other?.has(solid.bodyId);
+      if(hits.has(solid.bodyId)||contact)ids.add(solid.bodyId);
+    }
+    return ids;
+  }
   function toolFaces(n, tip, m=trace[n]) {
     const tool = tools.get(m?.tool);
     if (!tool || !tip) return [];
-    const r = reports.get(m.op), s = setupOf(r?.setup);
     const radial = tool.role === "live_radial" || tool.role === "turn";
     const axes = millTurn && radial ?
-      [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
+      [machineAxes[1], machineAxes[2], machineAxes[0]] : machineAxes;
     const hits = channelHits(n,m===trace[n]?1:2);
     const red = [235, 84, 70];
     const out = [twinCutter(tool, tip, axes, hits.has("shank") || hits.has("ball") || hits.has("tool") ? red : [222, 186, 102])];
-    if (twinShow.head) out.push(...toolHeadFaces(part.machine,tool,tip,axes,hits));
+    if (twinShow.head) out.push(...headFaces(tool,tip,axes,hits));
     if (twinShow.holder) out.push(twinRevolve("holder", tip, axes, holderProfile(tool), hits.has("holder") ? red : [150, 158, 170]));
     return out;
   }
@@ -1101,6 +1179,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     ["machine", millTurn ? "車銑機台構件" : "工作台／虎鉗／治具"],
     ...(millTurn && twin.replay ? [["slowSpindle", "主軸慢轉示意（非實際相位）"]] : []),
     ...(hasHead || hasFixed ? [["head","主軸頭"]] : []),
+    ...(illustrateHead && !hasHead && !hasFixed ? [["head","主軸示意"]] : []),
     ["holder", "刀把"],
     ...(hasStock ? [["stock", millTurn && !voxels ? "初始毛坯" : "切削後毛坯"]] : []),
     ["path", "刀路"],
@@ -1245,9 +1324,10 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
         const volume=i?peerRemoval[n]:removedAt[n]-peerRemoval[n];
         row("CH"+(i+1),lane.op+" · "+lane.tool+" · Ø"+tool.diameter_mm+" · "+twinMotionName(lane.kind));
         row("刀具安裝側",uiText(TOOL_MOUNTS[lane.front?"front":"rear"])+" · "+uiText(TOOL_HANDS[toolOrientation(tool).handedness]));
+        if(isLive(tool))row("刀具方向",liveDirection(tool,lane.front));
         if(from?.op===lane.op)row("起點",fmt3(from.q.slice(0,3)));
         row("終點",fmt3(lane.q.slice(0,3)));
-        row("此段去料量",volume.toFixed(3)+" mm³");
+        row("此段去料量",voxels?volume.toFixed(3)+" mm³":uiText("未計算"));
       }
       row("干涉",hits?hits.map(issueLabel).join("、"):uiText("無"),hits?"hit":"ok");
       passSelect.value=String(passOf[n]);
@@ -1290,13 +1370,13 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
 
   // Work frame bounds for HUD & WebGL stage.
   const twinCad = {kind: "exact_stock", sha256: cad?.sha256, deflection_mm: cad?.deflection_mm ?? 0.05, faces: [], edges: cad?.edges ?? []};
-  const initial = millTurn ? [...statics] : [table, ...statics];
+  const initial = [...statics];
   if (voxels) initial.push(twinBox("stock",voxels.lo,voxels.hi,blankColor,p=>setupToModel(voxels.reference,p)));
   else if (turnBlank) initial.push(turnBlank);
   else if (grid) initial.push(twinBox("stock", grid.lo, grid.hi, blankColor, p => setupToModel(stockFrame, p)));
   else if (cad) initial.push(...cad.faces);
-  twinCad.frameFaces = turnBlank ? [turnBlank] : cad ? cad.faces : initial.slice((millTurn ? 0 : 1) + statics.length);
-  if (!twinCad.frameFaces.length) twinCad.frameFaces = statics.length ? statics : [table];
+  twinCad.frameFaces = turnBlank ? [turnBlank] : cad ? cad.faces : initial.slice(statics.length);
+  if (!twinCad.frameFaces.length) twinCad.frameFaces = [twinBox("bounds",...focusExtent,blankColor)];
   cadActiveSetup = work.id;
 
   const toLocalWork = p => work.model_axes.map(a =>
@@ -1313,17 +1393,16 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   const toolGeometries = part.tools.map(tool => ({
     id: tool.id,
     cutterTriangles: twinCutter(tool, [0, 0, 0], machineAxes, [222, 186, 102]).triangles_mm,
-    headTriangles: toolHeadFaces(part.machine,tool,[0,0,0],machineAxes).flatMap(s=>s.triangles_mm),
+    headTriangles: headFaces(tool,[0,0,0],machineAxes).flatMap(s=>s.triangles_mm),
     holderTriangles: twinRevolve(tool.id + "-holder", [0, 0, 0], machineAxes, holderProfile(tool), [150, 158, 170]).triangles_mm,
   }));
   const staticParts = [
-    ...(millTurn ? [] : [table]),
     ...statics,
     ...(plan.schedule?statics.filter(b=>b.frame==="spindle").map(b=>({...b,frame:"peerSlide"})):[]),
     ...(turnBlank ? [{...turnBlank, kind: "blank"}] : []),
   ];
-  const focus = rotary ? [ [Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity] ] : focusExtent;
-  if (rotary) {
+  const focus = [ [Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity] ];
+  {
     if(millTurn)for(const solid of statics){
       if(!solid.frame)continue;
       const pose=twinFrame(part.machine,solid.frame,trace[initialStep].q);
@@ -1342,7 +1421,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       if(!tool || seen.has(tool.id) || !tips[i])continue;
       seen.add(tool.id);
       const radial=millTurn && ["live_radial","turn"].includes(tool.role);
-      const axes=radial?[machineAxes[1],machineAxes[2],machineAxes[0]]:rotary?machineAxes:setupAt(row).model_axes;
+      const axes=radial?[machineAxes[1],machineAxes[2],machineAxes[0]]:machineAxes;
       const mount=millTurn && tool.mount_side==="front"?twinFrame(part.machine,"chuck_c",[0,0,0,0,180]):v=>v;
       for(const face of toolHeadFaces(part.machine,tool,tips[i],axes))
         for(const triangle of face.triangles_mm)for(const v of triangle)growInto(focus,mount(v));
@@ -1416,7 +1495,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       frameToggle: "座標與尺寸",
       fitView: "適配視角",
       dragHint: "左鍵旋轉，右鍵平移，滾輪縮放。",
-      views: {...(millTurn ? {lathe:"車床"} : {}), iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back: "後視", left: "左視", right: "右視"},
+      views: {...(millTurn ? {lathe:"車床",...(hasMillingSpindle(part.machine)?{millTurn:"車銑全景"}:{})} : {mill:"銑床全景"}), iso: "等角", top: "俯視", bottom: "仰視", front: "前視", back: "後視", left: "左視", right: "右視"},
     },
   }) : null;
 
@@ -1426,7 +1505,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     volume=stage.volume;
     cadCameras.set(cad ?? part, stage);
   } else {
-    if (rotary) twinCad.frameFaces = twinCad.frameFaces.map(face => poseFace(face, workPoint(part.machine.park)));
+    twinCad.frameFaces = twinCad.frameFaces.map(face => poseFace(face, workPoint(part.machine.park)));
     read = cadPicker(view, twinCad, "view", [], () => {}, cadCameras.get(cad ?? part)?.(), initial);
     cadCameras.set(cad ?? part, read);
   }
@@ -1440,7 +1519,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     const tool=tools.get((peer?row.peer:row)?.tool);
     const key=toolHeadKey(part.machine,tool);
     const head=hit.pair?.[0]===key && tool?toolHeadFocus(part.machine[key],tool,hit.section-1):null;
-    stage?.focusContact(head,peer);
+    stage?.focusContact(head,peer,hit);
   }
   const warnings=el("section",undefined,"sim-events");
   side.prepend(warnings);
@@ -1465,7 +1544,9 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       more.remove();
       for(const hit of events.slice(count,count+20)){
         const line=trace[hit.sample]?.nc_line;
-        const b=uiVerbatim(el("button",hit.op+" · "+issueLabel(hit)+" · "+twinRange(hit)+(line?" · NC "+line:""),"twin-hit"));
+        const where=hit.state==="channel_contact"?uiText("通道間干涉")+" · "+hit.op+" / "+hit.peer_op:
+          (hit.channel?"CH"+hit.channel+" · ":"")+hit.op;
+        const b=uiVerbatim(el("button",where+" · "+issueLabel(hit)+" · "+twinRange(hit)+(line?" · NC "+line:""),"twin-hit"));
         b.type="button"; b.onclick=()=>inspect(hit);
         warnings.append(b);
       }
@@ -1537,8 +1618,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     rotary ? [0, 1, 2, 3, 4] : [0, 1, 2];
   const showTelemetry = telemetryPanel(side, trace, axisIndices, (q, move) => {
     const setup = setupAt(move);
-    const machinePoint = rotary ? twinFrame(part.machine, rotaryTableFrame(part), q, true)(machineTip({q})) : q;
-    return setup.origin_mm.map((origin, i) => machinePoint[i] - origin);
+    return rotaryToolTipInSetup(part,setup,q);
   });
 
   // A track is immutable in work coordinates. The WebGL renderer packs it
@@ -1636,6 +1716,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       if(millTurn && tool){
         const dir=toolOrientation(tool);
         const headKey=toolHeadKey(part.machine,tool);
+        if(isLive(tool))readoutPrefix+=" · "+liveDirection(tool,m.front??dir.mount_side==="front");
         if(Object.hasOwn(millingHeads,headKey))readoutPrefix+=" · "+uiText(spindleTitles[headKey]);
         readoutPrefix+="\n"+uiText("刀塔工位")+" "+tool.slot+" · "+uiText(TOOL_MOUNTS[dir.mount_side])+" · "+uiText(TOOL_HANDS[dir.handedness]);
       }
@@ -1645,7 +1726,8 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
 
     // Interpolate pose between n and n+1 during smooth playback within the same op/tool.
     const nextM = trace[n + 1];
-    const canInterp = alpha > 0 && nextM && m && nextM.op === m.op && nextM.tool === m.tool;
+    const canInterp = alpha > 0 && nextM && m && nextM.op === m.op && nextM.tool === m.tool &&
+      nextM.peer?.op===m.peer?.op && nextM.peer?.tool===m.peer?.tool;
     lastAlpha = canInterp ? alpha : 0;
     const position = n + lastAlpha;
     if (twinShow.stock && grid) applyStock(position);
@@ -1666,8 +1748,12 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       if(cornerSteps.length && isCorner(active))
         status+="\n"+uiText("轉角減速")+" · F"+feedNumber(active.feed_mm_min)+" mm/min";
       if(peer){
-        const lane=(id,row,q,kind)=>"CH"+id+" · "+row.op+" · "+row.tool+" · "+uiText(TOOL_MOUNTS[row.front?"front":"rear"])+" · "+twinMotionName(kind)+" · "+row.rpm+" rpm\n"+
-          axisIndices.filter(i=>i!==4||!m.work_rpm).map(i=>"XYZAC"[i]+q[i].toFixed(3)).join(" ");
+        const lane=(id,row,q,kind)=>{
+          const tool=tools.get(row.tool);
+          const role=isLive(tool)?" · "+liveDirection(tool,row.front):"";
+          return "CH"+id+" · "+row.op+" · "+row.tool+role+" · "+uiText(TOOL_MOUNTS[row.front?"front":"rear"])+" · "+twinMotionName(kind)+" · "+row.rpm+" rpm\n"+
+            axisIndices.filter(i=>i!==4||!m.work_rpm).map(i=>"XYZAC"[i]+q[i].toFixed(3)).join(" ");
+        };
         status=lane(1,m,qInterp,canInterp?nextM.kind:m.kind)+"\n"+lane(2,peer,peerQ,canInterp?nextM.peer.kind:peer.kind);
         if(issuesAt.has(n))status+="\n⚠ "+issuesAt.get(n).map(issueLabel).join("、");
       }
@@ -1686,23 +1772,22 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     // in the same frame, without changing programmed radii or commanded C.
     const front = millTurn && (m?.front ?? (tools.get(m?.tool)?.mount_side === "front"));
     const halfTurn = [0,0,0,0,180];
+    const hits=channelHits(n,1), secondHits=peer?channelHits(n,2):null;
+    const primaryBodies=bodyHits(hits,secondHits), peerBodies=peer?bodyHits(secondHits):null;
     if (stage) {
       const mount = front ? frameMatrix4(part.machine,"chuck_c",halfTurn) : null;
       const mounted = matrix => mount ? mulMatrix4(mount,matrix) : matrix;
       const s = setupAt(m);
       const tool = tools.get(m?.tool);
       const radial = tool?.role === "live_radial" || tool?.role === "turn";
-      const axes = millTurn && radial ? [machineAxes[1], machineAxes[2], machineAxes[0]] : rotary ? machineAxes : s.model_axes;
-      const tip = !m ? [0, 0, 0] : rotary
-        ? machineTip(qInterp)
-        : (canInterp && tips[n] && tips[n + 1] ? tips[n].map((v, i) => v + alpha * (tips[n + 1][i] - v)) : tips[n]);
+      const axes = millTurn && radial ? [machineAxes[1], machineAxes[2], machineAxes[0]] : machineAxes;
+      const tip = m ? machineTip(qInterp) : [0,0,0];
 
-      const hits = channelHits(n,1);
       const toolHit = hits.has("shank") || hits.has("ball") || hits.has("tool");
       const holderHit = hits.has("holder");
 
       let workMatrix = null, machineMatrices = null;
-      if (rotary && m) {
+      if (m) {
         workMatrix = mounted(mulMatrix4(frameMatrix4(part.machine, rotaryTableFrame(part), poseQ), modelToMachineMatrix4(s)));
         machineMatrices = new Map();
         for (const b of statics) {
@@ -1735,11 +1820,10 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
 
       let peerState=null;
       if(peer){
-        const hits=channelHits(n,2);
         const mount=matrix=>peer.front?mulMatrix4(frameMatrix4(part.machine,"chuck_c",halfTurn),matrix):matrix;
         peerState={tool:peerTool,toolPose:mount(basisMatrix4(machineTip(peerQ),stationToolAxes(peerTool))),
-          toolHit:["shank","ball","tool"].some(k=>hits.has(k)),holderHit:hits.has("holder"),
-          headHit:hits.has(toolHeadKey(part.machine,peerTool))};
+          toolHit:["shank","ball","tool"].some(k=>secondHits.has(k)),holderHit:secondHits.has("holder"),
+          headHit:secondHits.has(toolHeadKey(part.machine,peerTool)),bodyHits:peerBodies};
         machineMatrices.set("peerSlide",mount(frameMatrix4(part.machine,"spindle",peerQ)));
       }
       stage.setState({
@@ -1750,7 +1834,8 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
         showHolder: twinShow.holder,
         showHead: twinShow.head,
         headHit: hits.has(toolHeadKey(part.machine,tool)),
-        headstockHit: hits.has("headstock"),
+        bodyHits:primaryBodies,
+        headstockHit: hits.has("headstock") || !!secondHits?.has("headstock"),
         showStock: twinShow.stock,
         showPath: twinShow.path,
         cadMode,
@@ -1766,31 +1851,31 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       const faces = [];
       const mount = front ? twinFrame(part.machine,"chuck_c",halfTurn) : p => p;
       const mounted = map => p => mount(map(p));
-      const map = rotary ? mounted(workPoint(poseQ, setupAt(m))) : p => p;
+      const map = mounted(workPoint(poseQ, setupAt(m)));
       if (twinShow.machine) {
-        if (!millTurn) faces.push(rotary ? poseFace(table, map) : table);
-        for (const solid of statics) {
+        for (const item of statics) {
+          const solid=primaryBodies.has(item.bodyId)?{...item,rgb:spindleRed}:item;
           if (solid.id==="headstock") {
             if(twinShow.head)faces.push({...solid,rgb:issuesAt.get(n)?.some(h=>h.pair?.includes("headstock"))?spindleRed:spindleSteel});
-          } else if (!rotary || solid.frame==="fixed") faces.push(solid);
+          } else if (solid.frame==="fixed") faces.push(solid);
           else if (solid.frame) faces.push(poseFace(solid.station && solid.station===tools.get(m.tool)?.slot ? {...solid,rgb:[255,185,74]} : solid, mounted(twinFrame(part.machine, solid.frame, poseQ))));
           else faces.push(poseFace(solid, map));
         }
       }
       const material = twinShow.stock && voxels ? voxelFaces(position) : twinShow.stock && turnBlank ? [turnBlank] : twinShow.stock && grid ? stockFaces() : [];
-      faces.push(...(rotary ? material.map(face => poseFace(face, map)) : material));
+      faces.push(...material.map(face => poseFace(face, map)));
       if (cadMode !== "off" && cad?.faces?.length) {
-        faces.push(...(rotary ? cad.faces.map(face => poseFace(face, map)) : cad.faces));
+        faces.push(...cad.faces.map(face => poseFace(face, map)));
       }
-      faces.push(...toolFaces(n, rotary ? machineTip(qInterp) : tips[n]).map(face => poseFace(face,mount)));
+      faces.push(...toolFaces(n,machineTip(qInterp)).map(face => poseFace(face,mount)));
       if(peer){
         const pose=peer.front?twinFrame(part.machine,"chuck_c",halfTurn):p=>p;
         faces.push(...toolFaces(n,machineTip(peerQ),peer).map(f=>poseFace(f,pose)));
         if(twinShow.machine)for(const b of statics.filter(b=>b.frame==="spindle"))
-          faces.push(poseFace(b,p=>pose(twinFrame(part.machine,"spindle",peerQ)(p))));
+          faces.push(poseFace(peerBodies.has(b.bodyId)?{...b,rgb:spindleRed}:b,p=>pose(twinFrame(part.machine,"spindle",peerQ)(p))));
       }
       read.setScene(faces);
-      if (twinShow.path && rotary) {
+      if (twinShow.path) {
         const segs = pathSegmentsAt(n).map(seg => ({...seg, points: seg.points.map(map)}));
         read.setPaths(segs);
       } else {

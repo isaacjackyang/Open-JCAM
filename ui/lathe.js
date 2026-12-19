@@ -2,13 +2,15 @@ function isLathe(model) { return ["xz","xzc","xyzc"].includes(model); }
 
 function chuckStockForm(host,part,button,pending){
   const stock=part.machine.turn_blank??CAM_SLEEVE.machine.turn_blank;
-  const section=el("details",undefined,"project-stock"),grid=el("div",undefined,"grid");
-  section.open=true;section.append(el("summary","圓棒毛坯 · mm"),grid);host.append(section);
+  const section=el("details",undefined,"project-stock"),form=el("form"),grid=el("div",undefined,"grid");
+  section.open=true;form.append(grid);section.append(el("summary","圓棒毛坯 · mm"),form);host.append(section);
+  let edited=false;
   const fields=[];
   function value(title,v,min,max,step="any"){
     const input=el("input"),label=el("label",title);
     Object.assign(input,{type:"number",value:v,min,max,step,required:true});
-    label.append(input);grid.append(label);fields.push(input);input.oninput=pending;
+    label.append(input);grid.append(label);fields.push(input);
+    input.oninput=()=>{edited=true;pending();};
     return input;
   }
   const od=value("外徑 Ø",2*stock.radius_mm,.02,2000),bore=value("預孔 Ø",2*stock.bore_mm,0,2000),
@@ -20,17 +22,30 @@ function chuckStockForm(host,part,button,pending){
       "XY "+(+od.value/(2*radial.value)).toFixed(3)+" mm · Z "+(+length.value/axial.value).toFixed(3)+" mm":"";
   };
   grid.oninput=update;update();
-  button(section,"套用圓棒毛坯",async()=>{
-    if(!fields.every(f=>f.reportValidity()))return;
+  function snapshot(){
+    section.open=true;
+    if(!form.reportValidity())throw Error("請填寫有效的圓棒尺寸和格數。");
     if(+bore.value>=+od.value||+grip.value>=+length.value)throw Error("預孔須小於外徑，夾持長度須小於總長。");
     if(4*radial.value**2*axial.value>1500000)throw Error("圓棒格數超過 150 萬，請降低徑向或軸向格數。");
-    const draft=structuredClone(part),ticket=partTicket;
+    const draft={...part,machine:structuredClone(part.machine)};
     draft.machine.turn_blank={...stock,radius_mm:od.value/2,bore_mm:bore.value/2,length_mm:+length.value,
       grip_mm:+grip.value,radial_bins:+radial.value,axial_bins:+axial.value};
     virtualLatheBodies(draft);
+    return draft;
+  }
+  form.applyStockEdits=()=>{
+    if(!edited)return;
+    const draft=snapshot();
+    if(!CAM_VALIDATE_MACHINE(draft.machine))throw Error(uiText("機台參數格式錯誤 ")+CAM_VALIDATE_MACHINE.errors[0].instancePath);
+    part.machine=draft.machine;
+    edited=false;partTicket++;scheduleRecovery();
+  };
+  const apply=button(section,"套用圓棒毛坯",async()=>{
+    const draft=snapshot(),ticket=partTicket;
     await validateWorkpiece(draft);
     if(ticket===partTicket&&section.isConnected)openPart(draft,partSelected,"setup");
   },true);
+  form.onsubmit=event=>{event.preventDefault();apply.click();};
 }
 
 function chuckModel(part){
@@ -241,14 +256,19 @@ function turningReview(host,draft,result,operations){
     host.append(el("p","部分工序未檢查刀具組件與工件干涉，請在輸出前核對。","editor-hint"));
 }
 
-// All dimensions are in the first chuck setup. Preview a complete copy so
-// a failed calculation, edited field or cancelled dialog never appends half a job.
+function equivalentHolePhase(previous,next){
+  if(!next.count)return true;
+  const step=360/next.count,delta=(previous.start_c_deg??0)-(next.start_c_deg??0);
+  return Math.abs(delta-Math.round(delta/step)*step)<1e-8;
+}
+// Preview in the first chuck setup. A failed calculation, edited field or
+// cancelled dialog must never append half a job.
 function compoundBatch(host,part){
   const blank=part.machine.turn_blank, r=blank.radius_mm, free=blank.length_mm-(blank.grip_mm??0);
   const ticket=partTicket,dialog=el("dialog",undefined,"compound-batch"),form=el("form");
   dialog.setAttribute("aria-label","自動車銑");
   host.append(dialog);dialog.append(form);
-  form.append(el("h2","自動車銑"),el("p","依第一組裝夾與下列尺寸追加工序。孔位從 C0 等分，請核對尺寸。","editor-hint"));
+  form.append(el("h2","自動車銑"),el("p","依第一組裝夾追加工序。端面與徑向孔可分別設定首孔 C 角度，沿正向等分。","editor-hint"));
   const controls=el("section",undefined,"turning-inputs"),results=el("section",undefined,"turning-results");
   form.append(controls,results);
   const rows=[],first=part.setups[0].id;
@@ -265,7 +285,7 @@ function compoundBatch(host,part){
     const group=el("fieldset"),legend=el("legend"),label=el("label"),enabled=el("input"),grid=el("div",undefined,"grid");
     enabled.type="checkbox";label.append(enabled,el("span",treeMethodSpec(key).label));legend.append(label);
     group.append(legend,grid);controls.append(group);
-    const tools=treeTools(part,key),tool=el("select"),tag=el("label",treeToolRoles[treeMethodSpec(key).tool_role]);
+    const tools=methodToolsFor(part,key),tool=el("select"),tag=el("label",treeToolRoles[treeMethodSpec(key).tool_role]);
     const recommended=tools.find(t=>!fit||fit(t));
     choices(tool,Object.fromEntries(tools.map(t=>[t.id,t.id+" · Ø"+t.diameter_mm+" · "+uiText("刃長 {n} mm",{n:t.flute_mm})])),(recommended??tools[0])?.id);
     tag.append(tool);grid.append(tag);
@@ -274,6 +294,11 @@ function compoundBatch(host,part){
       Object.assign(input,{type:"number",min:step??.001,step:step??"any",value:mm(v),required:true});
       l.append(input);grid.append(l);return input;
     });
+    if(key!=="turn_od"){
+      inputs[0].max=CAM_METHODS.fields.count.maximum;
+      const angle=CAM_METHODS.fields.start_c_deg;
+      inputs[3].min=angle.minimum;inputs[3].max=angle.maximum;
+    }
     const existing=prior.filter(op=>op.job.method===key).map(op=>op.id);
     enabled.checked=!!recommended&&!existing.length;enabled.disabled=!tools.length;
     if(!tools.length)group.append(el("p","刀塔缺少相容刀具。","editor-hint"));
@@ -317,9 +342,9 @@ function compoundBatch(host,part){
       station,radialDepth:mm(Math.max(.001,Math.min(4,(radiusAt(station)-bore)*.4)))};
   }
   const shape=limits(),holes=holeSuggestion(shape);
-  operation("live_axial",[["端面孔數",4,1],["節圓直徑 Ø",holes.bolt],["軸向孔深 mm",holes.axialDepth]],
+  operation("live_axial",[["端面孔數",4,1],["節圓直徑 Ø",holes.bolt],["軸向孔深 mm",holes.axialDepth],["端面首孔 C (°)",0]],
     t=>t.diameter_mm<Math.min(2*shape.face-holes.bolt,holes.bolt-2*shape.bore,holes.bolt*Math.SQRT1_2)&&t.flute_mm>=.001);
-  operation("live_radial",[["徑向孔數",4,1],["距端面 mm",holes.station],["徑向孔深 mm",holes.radialDepth]],
+  operation("live_radial",[["徑向孔數",4,1],["距端面 mm",holes.station],["徑向孔深 mm",holes.radialDepth],["徑向首孔 C (°)",0]],
     t=>t.diameter_mm/2<Math.min(holes.station,(shape.end||free)-holes.station,(shape.radiusAt(holes.station)-holes.radialDepth)*Math.SQRT1_2)&&t.flute_mm>=.001);
   function suggestHoles(){
     const {bolt,axialDepth,station,radialDepth}=holeSuggestion(limits());
@@ -333,7 +358,7 @@ function compoundBatch(host,part){
   suggestHoles();
   const help=el("div",undefined,"turning-suggest");
   help.append(el("small","孔位依成品外徑、預孔及伸出長度估算，深度受刃長限制。"));
-  projectButton(help,"重算建議孔位與孔深",()=>{invalidate();suggestHoles();});
+  projectButton(help,"重算建議孔位與孔深",()=>{suggestHoles();invalidate();});
   controls.append(help);
   const status=el("p"),actions=el("div",undefined,"row"),preview=el("button","計算並驗證","primary");
   status.setAttribute("role","status");
@@ -341,6 +366,10 @@ function compoundBatch(host,part){
   heading.append(el("strong","碰撞檢查範圍"));
   scope.append(heading,summary);
   const review=el("section",undefined,"turning-review");
+  const drawHoles=compoundHoleLayout(results,blank,rows.slice(1).map(row=>({
+    key:row.key,enabled:row.enabled,count:row.inputs[0],bolt:row.inputs[1],diameter:true,phase:row.inputs[3],
+    toolDiameter:()=>part.tools.find(t=>t.id===row.tool.value)?.diameter_mm??0
+  })),()=>limits().face);
   results.append(scope,status,review);form.append(actions);actions.append(preview);
   let prepared=null,version=0,machine=part.machine,controller;
   function apply(editIndex){
@@ -373,10 +402,10 @@ function compoundBatch(host,part){
   }
   const invalidate=()=>{
     version++;controller?.abort();prepared=null;accept.disabled=true;
-    status.textContent="";review.replaceChildren();showScope();
+    status.textContent="";review.replaceChildren();showScope();drawHoles();
     form.querySelectorAll('[aria-invalid="true"]').forEach(input=>input.removeAttribute("aria-invalid"));
   };
-  form.oninput=e=>{if(!review.contains(e.target))invalidate();};
+  form.oninput=e=>{if(controls.contains(e.target))invalidate();};
   dialog.addEventListener("close",()=>{controller?.abort();for(const row of rows)row.rates.cancel();});
   // Edit a private copy. Cancelling the batch must not change the machine or add operations.
   projectButton(heading,"主軸頭形狀",()=>spindleEditor(machine,updated=>{
@@ -395,7 +424,7 @@ function compoundBatch(host,part){
       const {face,bore,end,radiusAt}=limits();
       for(const row of rows){
         if(!row.enabled.checked)continue;
-        const [a,b,c]=row.values(),job=newMethod(row.key),p=job.parameters;
+        const [a,b,c,phase]=row.values(),job=newMethod(row.key),p=job.parameters;
         const tool=draft.tools.find(t=>t.id===row.tool.value);
         const check=(ok,index,message)=>{
           if(ok)return;
@@ -409,6 +438,9 @@ function compoundBatch(host,part){
           Object.assign(p,{stock_r:r,profile:[[0,a/2],[b,a/2]],down:c});
         }else{
           const half=tool.diameter_mm/2;
+          const [minC,maxC]=machine.limits[4];
+          check(phase>=minC && phase+360*(a-1)/a<=maxC,3,uiText("孔位超出 C 軸行程，請調整首孔角度。"));
+          if(phase!==0)p.start_c_deg=phase;
           check(c<=tool.flute_mm,2,uiText("孔深不得超過刃長 {n} mm。",{n:tool.flute_mm}));
           if(row.key==="live_axial"){
             check(b/2+half<face && b/2-half>bore,1,uiText("孔緣須位於 Ø{min} 與 Ø{max} 之間。",{min:2*bore,max:2*face}));
@@ -428,7 +460,8 @@ function compoundBatch(host,part){
         const next={id:turningOperationId(draft,part),tool:tool.id,setup:first,job};
         row.rates.assign(next);
         const duplicate=prior.find(op=>op.job.method===job.method && op.tool===tool.id &&
-          Object.keys(p).every(key=>JSON.stringify(op.job.parameters[key])===JSON.stringify(p[key])));
+          equivalentHolePhase(op.job.parameters,p) &&
+          Object.keys(p).every(key=>key==="start_c_deg" || JSON.stringify(op.job.parameters[key])===JSON.stringify(p[key])));
         if(duplicate)throw Error(uiText("與 {id} 使用相同刀具和參數，請取消勾選或編輯原工序。",{id:duplicate.id}));
         draft.operations.push(next);
       }
@@ -455,15 +488,15 @@ function compoundBatch(host,part){
 function millTurnWorkspace(stage,inspector,cad){
   const part=partDraft,model=cad??chuckModel(part),blank=part.machine.turn_blank;
   inspector.classList.add("compound-panel");
-  inspector.append(el("h2","車銑複合工作區"));
+  compoundHeader(inspector,part);
   const controls=el("div",undefined,"compound-tools");
-  if(blank)inspector.append(el("p",part.machine.model.toUpperCase()+" · Ø"+2*blank.radius_mm+" × "+blank.length_mm+" mm · G"+part.setups[0].wcs,"editor-hint"));
   inspector.append(controls);
   if(blank)projectButton(controls,"自動車銑",()=>compoundBatch(stage,part)).className="primary";
   projectButton(controls,"圓棒與裝夾",()=>switchProjectStage("setup"));
   projectButton(controls,"刀塔與刀具",()=>switchProjectStage("tools"));
   if(blank)dualChannelButton(controls,part);
   projectButton(controls,"車削輪廓",()=>{profileProject=part;render();});
+  if(part.operations.length)projectButton(controls,"檢視車銑程式",()=>compoundProgram(stage,part));
   const methods=treeMethodChoices(part);
   for(const role of ["turn","live_axial","live_radial"]){
     const group=el("div",undefined,"compound-tools");

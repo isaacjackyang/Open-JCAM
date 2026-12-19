@@ -119,11 +119,19 @@ function workspaceTabs(host) {
     }
   });
   more.ontoggle=()=>{if(more.open){const r=summary.getBoundingClientRect();menu.style.left=Math.min(r.left,innerWidth-190)+"px";menu.style.top=r.bottom+"px";}};
+  more.onkeydown=e=>{
+    if(e.key!=="Escape" || !more.open)return;
+    e.preventDefault();
+    e.stopPropagation();
+    more.open=false;
+    summary.focus({preventScroll:true});
+  };
 }
 document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".ws-more[open]"))if(!d.contains(e.target))d.open=false;});
 const navExpanded = new Map();
 let projectGuide=null;
 function gotoPage(i) {
+  if (!applyPendingStock()) return;
   search="";group="";
   if(i===10){openMethod(methodKey);return;}
   if(i===9){openOrientation(orientationDraft,orientationName);return;}
@@ -351,8 +359,7 @@ async function importWorkbenchFile(file,projectOnly=false,placement,asset){const
     await nativeCall('audit',imported);if(seq!==importSequence)return;
     const all=config.tools;
     // The audit file carries inventory references only. Preserve full tool dimensions from a matching setup.
-    const setup=config.machine==="xyzc"?config:null;
-    if(!setup)throw Error('請先匯入對應的 XYZC 完整設定，以還原刀具尺寸及機台 M 碼。');
+    if(config.machine!==imported.machine)throw Error('請先匯入相同機型的完整設定，以還原刀具尺寸及機台 M 碼。');
     const same=(a,b,keys)=>keys.every(k=>a[k]===b[k]);
     if(imported.tools.some(t=>!all.some(r=>same(r,t,['id','type','slot','remaining_min'])))||imported.m_codes.some(m=>!config.m_codes.some(r=>same(r,m,['action','code','phase','completion','signal','mutex']))))throw Error('交接專案與目前刀具或 M 碼設定不同。');
     turnEvents=imported.events;page=7;render();note('已匯入 '+file.name);return;

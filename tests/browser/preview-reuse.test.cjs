@@ -1,5 +1,53 @@
 'use strict';
 const h = require('./harness.cjs');
+const http = require('node:http');
+const {setTimeout: delay} = require('node:timers/promises');
+
+// Exercise the browser's decoder and the real request lifecycle with small
+// writes that split UTF-8 characters, progress and an unterminated result.
+async function splitResponses(page, cleanup) {
+  const html = h.fs.readFileSync(h.path.join(h.ROOT, 'dist/Open-JCAM-Setup.html'));
+  const bytes = Buffer.from('{"progress":{"stage":"切削"}}\n\n{"value":{"name":"車銑","id":3}}');
+  const server = http.createServer((req, res) => {
+    if (req.url !== '/native') {
+      res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(html);
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      const {size} = JSON.parse(body).project;
+      if (size === 0) return res.writeHead(503, {'Content-Type': 'application/json'}).end('{"error":"busy"}');
+      res.writeHead(200, {'Content-Type': 'application/x-ndjson'});
+      if (size === -1) return res.end('{"error":"invalid result"}\n');
+      if (size === -2) return res.end('{"progress":{"stage":"start"}}\n');
+      if (size === -3) return res.end('{"value":');
+      for (let i = 0; i < bytes.length; i += size) {
+        res.write(bytes.subarray(i, i + size));
+        await delay(2);
+      }
+      res.end();
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  cleanup(() => server.close());
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.evaluate(async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'axiscam-step';
+    document.head.append(meta);
+    for (const size of [1, 2, 7, 1024]) {
+      const steps = [];
+      const v = await desktopCall('plan', {size}, p => steps.push(p.stage));
+      if (steps.join() !== '切削' || v.id !== 3 || v.name !== '車銑') throw Error('split UTF-8 or final record lost');
+    }
+    for (const [size, message] of [[0, 'busy'], [-1, 'invalid result'], [-2, '原生引擎沒有回應'], [-3, null]]) {
+      let error;
+      try { await desktopCall('plan', {size}); } catch (e) { error = e; }
+      if (message ? error?.message !== message : !(error instanceof SyntaxError)) throw Error('invalid response accepted: ' + size);
+    }
+  });
+}
 
 h.run(async ({cleanup}) => {
   const browser=await h.launch();
@@ -36,26 +84,8 @@ h.run(async ({cleanup}) => {
     try{await engineCall("replay-nc",{project:part,nc:post.nc+"extra",fine_preview:true});}
     catch{rejected=true;}
     check(rejected,"edited NC bypassed readback");
-    const meta=document.createElement("meta");
-    meta.name="axiscam-step";document.head.append(meta);
-    const original=window.fetch;
-    try{
-      const bytes=new TextEncoder().encode('{"progress":{"stage":"切削"}}\n\n{"value":{"name":"車銑","id":3}}');
-      for(const size of [1,2,7,1024]){
-        window.fetch=async()=>new Response(new ReadableStream({start(c){
-          for(let i=0;i<bytes.length;i+=size)c.enqueue(bytes.slice(i,i+size));
-          c.close();
-        }}));
-        const steps=[];
-        const v=await desktopCall("plan",{},p=>steps.push(p.stage));
-        check(steps.join()==="切削" && v.id===3 && v.name==="車銑","split UTF-8 or unterminated final record lost");
-      }
-      window.fetch=async()=>new Response('{"error":"invalid result"}\n');
-      let failed=false;
-      try{await desktopCall("plan",{});}catch(e){failed=e.message==="invalid result";}
-      check(failed,"streamed error not forwarded");
-    }finally{window.fetch=original;meta.remove();}
   }, h.fixture("xyzc-dual-turn-mill.part.json"));
+  await splitResponses(page, cleanup);
   const data=h.tempDir();
   cleanup(()=>h.fs.rmSync(data,{recursive:true,force:true}));
   const server=await h.serve(data);
