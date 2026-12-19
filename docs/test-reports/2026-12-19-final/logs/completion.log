@@ -1,0 +1,20 @@
+Started 2026-12-19T23:28:00.3688487+08:00
+>> auto.test.cjs with additional completion guard
+BODY COMPLETE auto.test.cjs
+PASS auto.test.cjs
+>> profile-cutters.test.cjs with additional completion guard
+BODY COMPLETE profile-cutters.test.cjs
+PASS profile-cutters.test.cjs
+>> draft-batch.test.cjs with additional completion guard
+BODY COMPLETE draft-batch.test.cjs
+Inspected OP5 and OP6, invalidated stale selections, canceled and applied once, restored history and preserved OP7 and OP8.
+PASS draft-batch.test.cjs
+>> playback-budget.test.cjs with additional completion guard
+TEST.stl: import 2047 ms, prepare replay 20569 ms, 12099 samples
+Playback 1/1: 20.7 fps, p95 frame 117 ms, longest 133 ms (limits >= 9 fps, p95 <= 267 ms)
+BODY COMPLETE playback-budget.test.cjs
+PASS playback-budget.test.cjs
+>> progress.test.cjs with additional completion guard
+BODY COMPLETE progress.test.cjs
+PASS progress.test.cjs
+Finished 2026-12-19T23:30:08.0809164+08:00 | elapsed 127.7s | exit 0

@@ -1,0 +1,438 @@
+Started 2026-12-19T23:12:39.0581502+08:00
+Executing 2026-12-19T23:16:50.0705303+08:00
+Run 1
+Chromium 151.0.7922.34
+329 ->
+3081 OK
+3297 -> recovery
+3298 -> machine-library
+3459 OK recovery
+3460 OK machine-library
+5314 -> step
+6262 TRACE XHR load /step 200 25887
+6263 OK step
+6263 CDP success 25887
+6535 -> recovery
+6539 OK recovery
+8010 -> step
+8676 TRACE XHR load /step 200 28124
+8676 OK step
+8676 CDP success 28124
+8962 -> recovery
+9125 OK recovery
+9817 -> recovery
+9916 OK recovery
+13407 -> native plan
+13600 -> recovery
+13660 OK recovery
+14030 TRACE XHR load plan 200 10059
+14031 OK native plan
+14046 CDP success 10059
+14330 -> native replay-nc
+14478 -> native stock-history
+14990 TRACE XHR load stock-history 200 6906
+14990 OK native stock-history
+14991 CDP success 6906
+14992 TRACE XHR load replay-nc 200 20071
+14992 OK native replay-nc
+14992 CDP success 20071
+Fixture stock canvas ready after 1075 ms.
+15707 -> native inspect-summary
+16444 TRACE XHR load inspect-summary 200 12135
+16445 OK native inspect-summary
+16445 CDP success 12135
+16895 -> native post
+17221 TRACE XHR load post 200 6049
+17223 OK native post
+17223 CDP success 6049
+17922 -> download
+18047 OK download
+18097 -> recovery
+18120 OK recovery
+21694 -> recovery
+21925 OK recovery
+23901 -> recovery
+24157 OK recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 2
+Chromium 151.0.7922.34
+71 ->
+752 OK
+1109 -> recovery
+1114 -> machine-library
+1289 OK recovery
+1291 OK machine-library
+4052 -> step
+4664 TRACE XHR load /step 200 25887
+4664 OK step
+4665 CDP success 25887
+4986 -> recovery
+5103 OK recovery
+5969 -> step
+6424 TRACE XHR load /step 200 28124
+6424 OK step
+6424 CDP success 28124
+6958 -> recovery
+7079 OK recovery
+8947 -> recovery
+9113 OK recovery
+9343 -> recovery
+9504 OK recovery
+10221 -> native plan
+10568 -> recovery
+10591 OK recovery
+10591 TRACE XHR load plan 200 10059
+10592 OK native plan
+10592 CDP success 10059
+10767 -> native replay-nc
+10856 -> native stock-history
+11331 TRACE XHR load stock-history 200 6906
+11332 OK native stock-history
+11332 CDP success 6906
+Fixture stock canvas ready after 515 ms.
+11553 -> native inspect-summary
+12088 TRACE XHR load replay-nc 200 20071
+12089 OK native replay-nc
+12089 CDP success 20071
+12226 TRACE XHR load inspect-summary 200 12137
+12227 OK native inspect-summary
+12227 CDP success 12137
+12613 -> native post
+13053 TRACE XHR load post 200 6049
+13054 OK native post
+13054 CDP success 6049
+13887 -> download
+13911 -> recovery
+13933 OK recovery
+14146 OK download
+18074 -> recovery
+18165 OK recovery
+19689 -> recovery
+19732 OK recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 3
+Chromium 151.0.7922.34
+29 ->
+358 OK
+643 -> recovery
+644 -> machine-library
+689 OK machine-library
+1721 OK recovery
+2174 -> step
+2569 TRACE XHR load /step 200 25887
+2570 CDP success 25887
+2570 OK step
+3083 -> step
+3138 -> recovery
+3182 OK recovery
+3703 TRACE XHR load /step 200 28124
+3703 CDP success 28124
+3703 OK step
+4033 -> recovery
+4052 OK recovery
+4511 -> recovery
+4543 OK recovery
+6571 -> native plan
+6772 TRACE XHR load plan 200 10059
+6772 CDP success 10059
+6773 OK native plan
+6797 -> recovery
+6813 OK recovery
+7008 -> native replay-nc
+7165 -> native stock-history
+7307 TRACE XHR load stock-history 200 6906
+7307 CDP success 6906
+7307 OK native stock-history
+Fixture stock canvas ready after 176 ms.
+7437 -> native inspect-summary
+7494 TRACE XHR load replay-nc 200 20139
+7494 CDP success 20139
+7495 OK native replay-nc
+8053 TRACE XHR load inspect-summary 200 12137
+8053 CDP success 12137
+8054 OK native inspect-summary
+8486 -> native post
+8732 TRACE XHR load post 200 6049
+8732 CDP success 6049
+8733 OK native post
+9409 -> download
+9474 OK download
+9543 -> recovery
+9559 OK recovery
+12932 -> recovery
+13399 OK recovery
+14441 -> recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 4
+Chromium 151.0.7922.34
+221 ->
+1174 OK
+1459 -> recovery
+1462 -> machine-library
+1550 OK recovery
+1551 OK machine-library
+3862 -> step
+4935 TRACE XHR load /step 200 25887
+4936 OK step
+4939 CDP success 25887
+5041 -> recovery
+5129 OK recovery
+6484 -> step
+7648 TRACE XHR load /step 200 28124
+7648 OK step
+7648 CDP success 28124
+7975 -> recovery
+7988 OK recovery
+8554 -> recovery
+8684 OK recovery
+10412 -> native plan
+10615 -> recovery
+10692 OK recovery
+10883 TRACE XHR load plan 200 10059
+10884 OK native plan
+10884 CDP success 10059
+11086 -> native replay-nc
+11250 -> native stock-history
+11496 TRACE XHR load stock-history 200 6906
+11496 OK native stock-history
+11496 CDP success 6906
+Fixture stock canvas ready after 264 ms.
+11763 -> native inspect-summary
+12209 TRACE XHR load replay-nc 200 20073
+12234 OK native replay-nc
+12234 CDP success 20073
+12596 TRACE XHR load inspect-summary 200 12135
+12598 OK native inspect-summary
+12598 CDP success 12135
+12899 -> native post
+13204 TRACE XHR load post 200 6049
+13207 OK native post
+13208 CDP success 6049
+13934 -> download
+14138 -> recovery
+14203 OK recovery
+14258 OK download
+18292 -> recovery
+18351 OK recovery
+20800 -> recovery
+20871 OK recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 5
+Chromium 151.0.7922.34
+54 ->
+527 OK
+951 -> recovery
+952 -> machine-library
+1086 OK recovery
+1087 OK machine-library
+3561 -> step
+5120 TRACE XHR load /step 200 25887
+5120 OK step
+5121 CDP success 25887
+5340 -> recovery
+5357 OK recovery
+5985 -> step
+7287 TRACE XHR load /step 200 28124
+7288 OK step
+7288 CDP success 28124
+7973 -> recovery
+8036 OK recovery
+13095 -> native plan
+13332 -> recovery
+13495 OK recovery
+13940 TRACE XHR load plan 200 10059
+13941 OK native plan
+13941 CDP success 10059
+14571 -> native replay-nc
+14777 -> native stock-history
+15608 TRACE XHR load stock-history 200 6906
+15609 OK native stock-history
+15609 CDP success 6906
+15856 TRACE XHR load replay-nc 200 20139
+15857 OK native replay-nc
+15857 CDP success 20139
+Fixture stock canvas ready after 1077 ms.
+15972 -> native inspect-summary
+16922 TRACE XHR load inspect-summary 200 12137
+16923 OK native inspect-summary
+16923 CDP success 12137
+17151 -> native post
+17795 TRACE XHR load post 200 6049
+17796 OK native post
+17796 CDP success 6049
+18413 -> download
+18606 -> recovery
+18617 OK download
+18639 OK recovery
+23329 -> recovery
+23346 OK recovery
+24375 -> recovery
+24559 OK recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 6
+Chromium 151.0.7922.34
+41 ->
+306 OK
+682 -> recovery
+682 -> machine-library
+781 OK machine-library
+782 OK recovery
+3494 -> step
+4172 TRACE XHR load /step 200 25887
+4173 OK step
+4173 CDP success 25887
+4465 -> recovery
+4480 OK recovery
+5279 -> step
+5674 TRACE XHR load /step 200 28124
+5674 OK step
+5674 CDP success 28124
+6144 -> recovery
+6191 OK recovery
+9005 -> native plan
+9029 -> recovery
+9087 OK recovery
+9531 TRACE XHR load plan 200 10059
+9537 OK native plan
+9537 CDP success 10059
+9683 -> native replay-nc
+9818 -> native stock-history
+10121 TRACE XHR load stock-history 200 6906
+10122 OK native stock-history
+10122 CDP success 6906
+Fixture stock canvas ready after 377 ms.
+10341 -> native inspect-summary
+11110 TRACE XHR load inspect-summary 200 12135
+11111 OK native inspect-summary
+11111 CDP success 12135
+11225 TRACE XHR load replay-nc 200 20071
+11225 OK native replay-nc
+11225 CDP success 20071
+11594 -> native post
+11894 TRACE XHR load post 200 6049
+11895 OK native post
+11895 CDP success 6049
+12441 -> download
+12593 OK download
+12642 -> recovery
+12705 OK recovery
+17897 -> recovery
+17925 OK recovery
+18786 -> recovery
+18844 OK recovery
+Completed host requests: step, step, plan, stock-history, inspect-summary, replay-nc, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 7
+Chromium 151.0.7922.34
+50 ->
+1003 OK
+1269 -> recovery
+1269 -> machine-library
+1394 OK recovery
+1394 OK machine-library
+3896 -> step
+5165 TRACE XHR load /step 200 25887
+5167 OK step
+5168 CDP success 25887
+5443 -> recovery
+5528 OK recovery
+6347 -> step
+7299 TRACE XHR load /step 200 28124
+7299 OK step
+7299 CDP success 28124
+7886 -> recovery
+8115 OK recovery
+10084 -> recovery
+10105 -> native plan
+10301 OK recovery
+10673 TRACE XHR load plan 200 10059
+10673 OK native plan
+10673 CDP success 10059
+11307 -> native replay-nc
+11400 -> native stock-history
+11847 TRACE XHR load replay-nc 200 20072
+11848 OK native replay-nc
+11855 CDP success 20072
+12120 TRACE XHR load stock-history 200 6906
+12120 OK native stock-history
+12121 CDP success 6906
+Fixture stock canvas ready after 1046 ms.
+12591 -> native inspect-summary
+14201 TRACE XHR load inspect-summary 200 12135
+14202 OK native inspect-summary
+14202 CDP success 12135
+14798 -> native post
+15818 TRACE XHR load post 200 6049
+15818 OK native post
+15818 CDP success 6049
+16732 -> download
+16806 OK download
+16922 -> recovery
+16981 OK recovery
+20116 -> recovery
+20237 OK recovery
+23411 -> recovery
+23612 OK recovery
+Completed host requests: step, step, plan, replay-nc, stock-history, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 8
+Chromium 151.0.7922.34
+34 ->
+343 OK
+637 -> recovery
+637 -> machine-library
+748 OK recovery
+748 OK machine-library
+3741 -> step
+4382 TRACE XHR load /step 200 25887
+4382 OK step
+4383 CDP success 25887
+4689 -> recovery
+4845 OK recovery
+5155 -> step
+5737 TRACE XHR load /step 200 28124
+5738 OK step
+5738 CDP success 28124
+6078 -> recovery
+6102 OK recovery
+6495 -> recovery
+6531 OK recovery
+7797 -> native plan
+8015 -> recovery
+8202 OK recovery
+8284 TRACE XHR load plan 200 10059
+8285 OK native plan
+8285 CDP success 10059
+8829 -> native replay-nc
+8914 -> native stock-history
+9051 TRACE XHR load stock-history 200 6906
+9056 OK native stock-history
+9057 CDP success 6906
+Fixture stock canvas ready after 168 ms.
+9157 -> native inspect-summary
+9324 TRACE XHR load replay-nc 200 20071
+9324 OK native replay-nc
+9324 CDP success 20071
+10050 TRACE XHR load inspect-summary 200 12138
+10051 OK native inspect-summary
+10051 CDP success 12138
+10198 -> native post
+10455 TRACE XHR load post 200 6049
+10455 OK native post
+10456 CDP success 6049
+10890 -> download
+10964 OK download
+11130 -> recovery
+11149 OK recovery
+14825 -> recovery
+15357 OK recovery
+16334 -> recovery
+16675 OK recovery
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Finished 2026-12-19T23:21:12.9797890+08:00 | elapsed 513.9s | exit 0

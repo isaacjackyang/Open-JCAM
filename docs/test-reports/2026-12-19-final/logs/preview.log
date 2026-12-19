@@ -1,0 +1,108 @@
+Started 2026-12-19T23:08:36.8583423+08:00
+
+> open-jcam-setup-editor@0.10.0 build
+> node scripts/build-editor.cjs
+
+Run 1
+Chromium 151.0.7922.34
+17 ->
+258 OK
+442 -> recovery
+443 -> machine-library
+510 OK recovery
+510 OK machine-library
+1373 -> step
+1597 TRACE XHR load /step 200 25887
+1598 OK step
+1598 CDP success 25887
+1977 -> step
+2120 -> recovery
+2133 OK recovery
+2257 TRACE XHR load /step 200 28124
+2258 OK step
+2258 CDP success 28124
+2683 -> recovery
+2697 OK recovery
+3741 -> native plan
+3851 TRACE XHR load plan 200 10059
+3851 OK native plan
+3852 CDP success 10059
+3961 -> native replay-nc
+4057 -> native stock-history
+4160 TRACE XHR load stock-history 200 6906
+4161 OK native stock-history
+4161 CDP success 6906
+4187 TRACE XHR load replay-nc 200 20073
+4188 OK native replay-nc
+4189 CDP success 20073
+Fixture stock canvas ready after 129 ms.
+4236 -> native inspect-summary
+4412 TRACE XHR load inspect-summary 200 12137
+4412 OK native inspect-summary
+4412 CDP success 12137
+4514 -> native post
+4585 -> recovery
+4694 TRACE XHR load post 200 6049
+4694 OK native post
+4694 CDP success 6049
+4778 OK recovery
+4984 -> download
+5034 OK download
+5240 -> recovery
+5263 OK recovery
+8020 -> recovery
+8437 OK recovery
+9421 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+9438 OK recovery
+Run 2
+Chromium 151.0.7922.34
+16 ->
+321 OK
+516 -> recovery
+517 -> machine-library
+533 OK recovery
+533 OK machine-library
+1855 -> step
+2097 TRACE XHR load /step 200 25887
+2097 CDP success 25887
+2097 OK step
+2558 -> step
+2648 -> recovery
+2670 OK recovery
+2868 TRACE XHR load /step 200 28124
+2869 CDP success 28124
+2869 OK step
+4435 -> native plan
+4571 TRACE XHR load plan 200 10059
+4572 CDP success 10059
+4573 OK native plan
+4628 -> native replay-nc
+4731 -> native stock-history
+4829 TRACE XHR load stock-history 200 6906
+4830 CDP success 6906
+4830 OK native stock-history
+4872 TRACE XHR load replay-nc 200 20073
+4873 CDP success 20073
+4873 OK native replay-nc
+Fixture stock canvas ready after 140 ms.
+4949 -> native inspect-summary
+5183 TRACE XHR load inspect-summary 200 12137
+5183 CDP success 12137
+5184 OK native inspect-summary
+5273 -> native post
+5281 -> recovery
+5293 OK recovery
+5378 TRACE XHR load post 200 6049
+5379 CDP success 6049
+5379 OK native post
+5742 -> download
+5809 OK download
+5952 -> recovery
+5967 OK recovery
+8443 -> recovery
+8492 OK recovery
+10768 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+10784 OK recovery
+Finished 2026-12-19T23:09:08.6264161+08:00 | elapsed 31.8s | exit 0

@@ -1,0 +1,17 @@
+Started 2026-12-19T23:07:53.3458333+08:00
+{ round: 1, passes: 7, resets: 0, bad: 0 }
+{ round: 2, passes: 14, resets: 0, bad: 0 }
+{ round: 3, passes: 21, resets: 0, bad: 0 }
+{ round: 4, passes: 28, resets: 0, bad: 0 }
+{ round: 5, passes: 35, resets: 0, bad: 0 }
+{ round: 6, passes: 42, resets: 0, bad: 0 }
+{
+  step: { ok: 6, progress: 312, isolatedTerminal: 2, bytes: 158232 },
+  solid: { ok: 6, progress: 342, isolatedTerminal: 3, bytes: 172080 },
+  plan: { ok: 6, progress: 24, isolatedTerminal: 0, bytes: 15270 },
+  'stock-history': { ok: 6, progress: 30, isolatedTerminal: 1, bytes: 40992 },
+  'replay-nc': { ok: 6, progress: 90, isolatedTerminal: 2, bytes: 38766 },
+  'inspect-summary': { ok: 6, progress: 36, isolatedTerminal: 2, bytes: 24012 },
+  post: { ok: 6, progress: 72, isolatedTerminal: 0, bytes: 15348 }
+}
+Finished 2026-12-19T23:07:59.0467100+08:00 | elapsed 5.7s | exit 0

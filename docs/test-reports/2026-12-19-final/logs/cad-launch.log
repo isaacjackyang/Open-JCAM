@@ -1,0 +1,8 @@
+Started 2026-12-19T23:27:03.7932879+08:00
+Isolated test browser. Active draft-batch for 246 s. No renderer at inspection. Separate run passed.
+node.exe pid=45480 parent=43080 created=2026-12-19T23:22:57.4907070+08:00
+chrome-headless-shell.exe pid=37408 parent=45480 created=2026-12-19T23:22:59.4982940+08:00
+chrome-headless-shell.exe pid=44276 parent=37408 created=2026-12-19T23:23:00.0451690+08:00 --type=gpu-process
+chrome-headless-shell.exe pid=47172 parent=37408 created=2026-12-19T23:23:16.0794890+08:00 --type=utility
+Stopping only the stalled headless instance to let the remaining CAD suite run. This interrupted attempt must be counted separately.
+Finished 2026-12-19T23:27:05.9655996+08:00 | elapsed 2.2s | exit 0

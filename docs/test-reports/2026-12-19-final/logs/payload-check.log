@@ -1,0 +1,16 @@
+Started 2026-12-19T23:25:01.6741489+08:00
+replay-nc comparing every result field except milling_replay.initial.cad_sha256, milling_replay.remaining.cad_sha256
+Round 1 total 20140 progress incl LF 1429 final excl LF 18710 stock done/total@fraction 14/14@0.67 14/14@0.67 0/14@0.67 14/14@0.8 14/14@0.8 0/46@0.8
+Round 2 total 20073 progress incl LF 1362 final excl LF 18710 stock done/total@fraction 14/14@0.67 14/14@0.67 14/14@0.8 14/14@0.8 0/46@0.8
+Round 3 total 20071 progress incl LF 1360 final excl LF 18710 stock done/total@fraction 0/14@0.6 14/14@0.67 0/14@0.67 14/14@0.8 0/46@0.8
+Round 4 total 20073 progress incl LF 1362 final excl LF 18710 stock done/total@fraction 14/14@0.67 14/14@0.67 14/14@0.8 14/14@0.8 0/46@0.8
+Round 5 total 20073 progress incl LF 1362 final excl LF 18710 stock done/total@fraction 14/14@0.67 14/14@0.67 14/14@0.8 14/14@0.8 0/46@0.8
+PASS replay-nc all 5 parsed results matched after excluding the two identifiers. Non-stock progress records matched.
+inspect-summary comparing every result field except inspection_summary.project_content_sha256, inspection_summary.project_sha256
+Round 1 total 12137 progress incl LF 745 final excl LF 11391 stock done/total@fraction 14/14@0.773 14/14@0.773 14/14@1 14/14@1
+Round 2 total 12137 progress incl LF 745 final excl LF 11391 stock done/total@fraction 14/14@0.773 14/14@0.773 14/14@1 14/14@1
+Round 3 total 12138 progress incl LF 746 final excl LF 11391 stock done/total@fraction 14/14@0.773 14/14@0.773 0/14@0.773 14/14@1
+Round 4 total 12137 progress incl LF 745 final excl LF 11391 stock done/total@fraction 14/14@0.773 14/14@0.773 14/14@1 14/14@1
+Round 5 total 12137 progress incl LF 745 final excl LF 11391 stock done/total@fraction 14/14@0.773 14/14@0.773 14/14@1 14/14@1
+PASS inspect-summary all 5 parsed results matched after excluding the two identifiers. Non-stock progress records matched.
+Finished 2026-12-19T23:25:02.2136700+08:00 | elapsed 0.5s | exit 0

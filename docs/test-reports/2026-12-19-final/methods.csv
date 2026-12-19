@@ -1,0 +1,101 @@
+host,machine,method,tool,trace_positions,nc_lines,removed_cells,matched_prior_columns
+offline,xyz,face,T1,106,114,,tool moves lines
+offline,xyz,rect_profile,T1,25,31,,tool moves lines
+offline,xyz,pocket,T1,246,254,,tool moves lines
+offline,xyz,open_pocket,T1,238,246,,tool moves lines
+offline,xyz,slot,T1,349,356,,tool moves lines
+offline,xyz,engrave,T5,9,16,,tool moves lines
+offline,xyz,chamfer,T5,9,16,,tool moves lines
+offline,xyz,deburr,T5,9,16,,tool moves lines
+offline,xyz,t_slot,T5,8,16,,tool moves lines
+offline,xyz,dovetail,T5,8,16,,tool moves lines
+offline,xyz,spot,T4,10,17,,tool moves lines
+offline,xyz,drill,T4,10,17,,tool moves lines
+offline,xyz,ream,T5,10,17,,tool moves lines
+offline,xyz,bore,T5,10,17,,tool moves lines
+offline,xyz,counterbore,T5,10,17,,tool moves lines
+offline,xyz,enlarge,T5,10,17,,tool moves lines
+offline,xyz,peck,T4,16,23,,tool moves lines
+offline,xyz,chip_break,T4,14,21,,tool moves lines
+offline,xyz,countersink,T5,10,17,,tool moves lines
+offline,xyz,helix_bore,T1,238,243,,tool moves lines
+offline,xyz,thread_mill,T5,460,463,,tool moves lines
+offline,xyz,tap,T4,14,19,,tool moves lines
+offline,xyz,zrough,T1,333,341,,tool moves lines
+offline,xyz,rest_rough,T1,333,341,,tool moves lines
+offline,xyz,semi,T1,240,248,,tool moves lines
+offline,xyz,rest_flat,T1,333,341,,tool moves lines
+offline,xyz,adaptive_ring,T1,244,251,,tool moves lines
+offline,xyz,trochoid,T1,1669,1677,,tool moves lines
+offline,xyz,plunge_mill,T1,1300,1308,,tool moves lines
+offline,xyz,waterline,T3,385,392,,tool moves lines
+offline,xyz,scallop,T3,507,514,,tool moves lines
+offline,xyz,radial,T3,1343,1350,,tool moves lines
+offline,xyz,spiral,T3,1102,1108,,tool moves lines
+offline,xyz,steep_shallow,T3,1023,1030,,tool moves lines
+offline,xyz,flow,T3,199,206,,tool moves lines
+offline,xyz,pencil,T3,8,15,,tool moves lines
+offline,xyz_a,index4,T4,12,29,,tool moves lines
+offline,xyz_ac,index5,T4,12,29,,tool moves lines
+offline,sim_a,wrap_a,T1,10,25,,tool moves lines
+offline,sim_a,rotary_a,T1,10,25,,tool moves lines
+offline,sim_ac,swarf,T1,17,44,,tool moves lines
+offline,sim_ac,trim5,T1,17,44,,tool moves lines
+offline,sim_ac,undercut_ball,T3,6077,12164,,tool moves lines
+offline,xyz,poly_profile,T1,28,34,,tool moves lines
+offline,xyz,poly_pocket,T1,280,288,,tool moves lines
+offline,xyz,pencil_rest,T3,24,32,,tool moves lines
+offline,xyz,thread_external,T5,254,262,,tool moves lines
+offline,xyz_a,index4_pocket,T1,246,499,,tool moves lines
+offline,xyz_ac,index5_pocket,T1,246,499,,tool moves lines
+offline,xyz_a,index4_face,T1,198,403,,tool moves lines
+offline,xyz_ac,index5_face,T1,198,403,,tool moves lines
+offline,xyz,mesh_rough,T1,933,941,,tool moves lines
+offline,xyz,surface_equidistant,T3,241,248,,tool moves lines
+offline,xyz,mesh_scallop,T3,129,137,,tool moves lines
+offline,xyz,adaptive_pocket,T5,2740,2697,,tool moves lines
+offline,xyz,mesh_radial,T3,1468,1013,,tool moves lines
+offline,xyz,mesh_spiral,T3,1020,632,,tool moves lines
+offline,xyz,mesh_steep_shallow,T3,676,440,,tool moves lines
+offline,xyz,mesh_rest_corner,T3,592,330,,tool moves lines
+offline,xyz,xy_arc,T1,202,31,,tool moves lines
+desktop,xyz,mesh_adaptive,T1,9744,9745,,
+desktop,xyz,mesh_steep_shallow,T3,635,611,,
+offline,xz,turn_face,T1,14,23,5412,
+offline,xz,turn_od,T1,25,34,14908,
+offline,xz,turn_id,T1,25,34,13956,
+offline,xz,groove_od,T1,16,23,3568,
+offline,xz,groove_id,T1,16,23,3648,
+offline,xz,groove_face,T1,16,23,2676,
+offline,xz,part,T1,25,28,3608,
+offline,xz,turn_thread,T1,20,29,1360,
+offline,xzc,turn_face,T1,14,23,5412,tool moves removed
+offline,xzc,turn_od,T1,25,34,14908,tool moves removed
+offline,xzc,turn_id,T1,25,34,13956,tool moves removed
+offline,xzc,groove_od,T1,16,23,3568,tool moves removed
+offline,xzc,groove_id,T1,16,23,3648,tool moves removed
+offline,xzc,groove_face,T1,16,23,2676,tool moves removed
+offline,xzc,part,T1,25,28,3608,tool moves removed
+offline,xzc,turn_thread,T1,20,29,1360,tool moves removed
+offline,xzc,live_axial,T2,16,139,232,tool moves removed
+offline,xzc,live_radial,T3,16,139,336,tool moves removed
+offline,xzc,wrap_c,T3,10,57,1397,tool moves removed
+offline,xzc,polar,T2,35,107,485,tool moves removed
+offline,xzc,live_face_slot,T2,12,71,492,tool moves removed
+offline,xzc,live_radial_slot,T3,12,71,488,tool moves removed
+offline,xyzc,turn_face,T1,14,23,5412,tool moves removed
+offline,xyzc,turn_od,T1,25,34,14908,tool moves removed
+offline,xyzc,turn_id,T1,25,34,13956,tool moves removed
+offline,xyzc,groove_od,T1,16,23,3568,tool moves removed
+offline,xyzc,groove_id,T1,16,23,3648,tool moves removed
+offline,xyzc,groove_face,T1,16,23,2676,tool moves removed
+offline,xyzc,part,T1,25,28,3608,tool moves removed
+offline,xyzc,turn_thread,T1,20,29,1360,tool moves removed
+offline,xyzc,live_axial,T2,16,139,232,tool moves removed
+offline,xyzc,live_radial,T3,16,139,336,tool moves removed
+offline,xyzc,wrap_c,T3,10,57,1397,tool moves removed
+offline,xyzc,polar,T2,35,107,485,tool moves removed
+offline,xyzc,live_face_pocket,T2,60,167,1988,tool moves removed
+offline,xyzc,live_face_slot,T2,176,399,2224,tool moves removed
+offline,xyzc,live_radial_slot,T3,176,399,2108,tool moves removed
+offline,xyzc,live_radial_flat,T3,68,183,2642,tool moves removed

@@ -1,0 +1,55 @@
+Started 2026-12-19T23:12:02.2623070+08:00
+XZ verified NC replay and stock removal (8): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread
+XZC verified NC replay and stock removal (14): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot
+XYZC verified NC replay and stock removal (16): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot, live_face_pocket, live_radial_flat
+All 38 machine and method combinations (8 XZ, 14 XZC, 16 XYZC) and sequence checks passed.
+PASS compound-methods.test.cjs (54 s)
+Dual slide pairing, concurrent motion, checked virtual export and sequential reset passed.
+PASS dual-channel.test.cjs (37 s)
+Feed calculator: cutter, preset, clamps, manual conversion, peck, turning, synchronization, NC and replay passed.
+PASS feed-calculator.test.cjs (39 s)
+Per-tool mounting and live solid/section seeking verified offline.
+PASS lathe-live.test.cjs (22 s)
+lathe workbench: plan, playback, edit, FANUC read-back, STL and STEP jobs, offline page
+PASS lathe.test.cjs (130 s)
+Offline WASM and native checks agree on turning geometry, CH2 contacts, export and G93/G94 limits.
+PASS machine-checks.test.cjs (24 s)
+CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.
+PASS machine-profiles.test.cjs (57 s)
+All six method families ran offline with rest handover, NC download, editing and reopen.
+PASS methods.test.cjs (20 s)
+Mill-turn dual eligibility, schedule preview, edit cancellation and NC settings passed.
+PASS mill-turn-dual.test.cjs (40 s)
+Mill-turn live axes, removal and rewind, dual channels and collision inspection passed.
+PASS mill-turn-twin.test.cjs (52 s)
+Independent workbench modes, mixed turret planning, stock replay and checked NC passed.
+PASS mill-turn.test.cjs (31 s)
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods.test.cjs (58 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (22 s)
+Milling stock, peck drilling, face milling, slotting, profile restrictions and verified TCP output passed.
+PASS milling.test.cjs (65 s)
+PASS profile-cutters.test.cjs (34 s)
+Precision selection, estimates, grid limits and retained playback verified across milling, turning and mill-turn.
+PASS simulation-precision.test.cjs (66 s)
+Smart cutter selection checked reach, stock, material preset, remaining life, specialized drills, point angle, NC and readback.
+PASS smart-cutters.test.cjs (60 s)
+A/B/C spindle profile editing, contacts and timeline jumps passed.
+PASS spindle.test.cjs (30 s)
+Refined grids and incremental solid playback agree after seek and rewind.
+PASS stock-precision.test.cjs (23 s)
+MTConnect alignment, recordings, polling, restarts and spindle phase passed.
+PASS telemetry.test.cjs (26 s)
+29 CSV and 7 Fusion cutter round trips, CSV mapping, slot conflicts, inches, mixed-unit assemblies, rejected rows, cancellation, downloads and unchanged NC passed.
+PASS tool-exchange.test.cjs (17 s)
+Saved two material presets, exported the library, edited and created toolpaths, replayed S2000 / F200 and corner F80, preserved lead feeds and rejected unmatched or invalid recipes.
+PASS tool-presets.test.cjs (24 s)
+Matched turning Vc and fn with stock diameter, preserved clearance and verified the live axial feed through G93.
+PASS turning-presets.test.cjs (22 s)
+Turning rates: material/manual handoff, entry vs cut, fn, Vc, live spindle, capped G93 and native NC verified.
+PASS turning-rates.test.cjs (47 s)
+Turning profiles, draft restore, guided tool choice, batch preview, manual edits and native NC round trips passed.
+PASS turning-review.test.cjs (40 s)
+25/25 browser tests passed
+Finished 2026-12-19T23:29:22.0934309+08:00 | elapsed 1039.8s | exit 0

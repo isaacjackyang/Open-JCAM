@@ -1,0 +1,6 @@
+Started 2026-12-19T23:26:17.0576127+08:00
+Separate browser process for draft-batch, same final build and default timeout.
+Inspected OP5 and OP6, invalidated stale selections, canceled and applied once, restored history and preserved OP7 and OP8.
+PASS draft-batch.test.cjs (30 s)
+1/1 browser tests passed
+Finished 2026-12-19T23:26:47.5743834+08:00 | elapsed 30.5s | exit 0

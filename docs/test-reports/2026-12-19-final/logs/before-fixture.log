@@ -1,0 +1,236 @@
+Started 2026-12-19T23:05:27.6628882+08:00
+Run 1
+Chromium 151.0.7922.34
+15 ->
+250 OK
+429 -> recovery
+430 -> machine-library
+497 OK recovery
+497 OK machine-library
+1506 -> step
+1618 TRACE response /step 200 chunked
+1715 FAILURE step  net::ERR_ABORTED
+1715 TRACE EOF /step 25887 aborted=false
+1784 CDP failure 25887 net::ERR_ABORTED canceled=true
+2151 -> step
+2250 TRACE response /step 200 chunked
+2284 -> recovery
+2295 OK recovery
+2411 FAILURE step  net::ERR_ABORTED
+2411 TRACE EOF /step 28124 aborted=false
+2436 CDP failure 28124 net::ERR_ABORTED canceled=true
+2905 -> recovery
+2961 OK recovery
+3752 -> native plan
+3757 TRACE response plan 200 chunked
+3877 FAILURE native plan net::ERR_ABORTED
+3877 TRACE EOF plan 10059 aborted=false
+3896 CDP failure 10059 net::ERR_ABORTED canceled=true
+3961 -> native replay-nc
+3966 TRACE response replay-nc 200 chunked
+4043 -> native stock-history
+4046 TRACE response stock-history 200 chunked
+4205 TRACE EOF stock-history 6906 aborted=false
+4245 OK native stock-history
+4245 CDP success 6906
+4246 TRACE EOF replay-nc 20073 aborted=false
+4247 OK native replay-nc
+4247 CDP success 20073
+Fixture stock canvas ready after 242 ms.
+4335 -> native inspect-summary
+4337 TRACE response inspect-summary 200 chunked
+4541 TRACE EOF inspect-summary 12137 aborted=false
+4570 OK native inspect-summary
+4571 CDP success 12137
+4649 -> native post
+4656 TRACE response post 200 chunked
+4676 -> recovery
+4694 OK recovery
+4803 FAILURE native post net::ERR_ABORTED
+4804 TRACE EOF post 6049 aborted=false
+4806 CDP failure 6049 net::ERR_ABORTED canceled=true
+5145 -> download
+5198 OK download
+5395 -> recovery
+5406 OK recovery
+7761 -> recovery
+7776 OK recovery
+8849 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 2
+Chromium 151.0.7922.34
+19 ->
+464 OK
+697 -> recovery
+697 -> machine-library
+716 OK recovery
+737 OK machine-library
+2513 -> step
+2608 TRACE response /step 200 chunked
+2706 TRACE EOF /step 25887 aborted=false
+2760 CDP success 25887
+2761 OK step
+3162 -> step
+3249 TRACE response /step 200 chunked
+3265 -> recovery
+3279 OK recovery
+3403 TRACE EOF /step 28124 aborted=false
+3428 CDP success 28124
+3429 OK step
+3833 -> recovery
+3845 OK recovery
+4716 -> native plan
+4718 TRACE response plan 200 chunked
+4835 TRACE EOF plan 10059 aborted=false
+4859 CDP success 10059
+4860 OK native plan
+4920 -> native replay-nc
+4925 TRACE response replay-nc 200 chunked
+5009 -> native stock-history
+5012 TRACE response stock-history 200 chunked
+5097 TRACE EOF stock-history 6906 aborted=false
+5105 CDP success 6906
+5106 OK native stock-history
+5137 TRACE EOF replay-nc 20073 aborted=false
+5137 CDP success 20073
+5138 OK native replay-nc
+Fixture stock canvas ready after 128 ms.
+5257 -> native inspect-summary
+5260 TRACE response inspect-summary 200 chunked
+5534 TRACE EOF inspect-summary 12137 aborted=false
+5567 CDP success 12137
+5567 OK native inspect-summary
+5575 -> recovery
+5588 OK recovery
+5648 -> native post
+5650 TRACE response post 200 chunked
+5787 TRACE EOF post 6049 aborted=false
+5793 CDP success 6049
+5793 OK native post
+6239 -> download
+6331 OK download
+6421 -> recovery
+6443 OK recovery
+10384 -> recovery
+10405 OK recovery
+11793 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 3
+Chromium 151.0.7922.34
+16 ->
+284 OK
+470 -> recovery
+470 -> machine-library
+537 OK recovery
+538 OK machine-library
+1521 -> step
+1625 TRACE response /step 200 chunked
+1749 FAILURE step  net::ERR_ABORTED
+1750 TRACE EOF /step 25887 aborted=false
+1809 CDP failure 25887 net::ERR_ABORTED canceled=true
+2246 -> step
+2329 -> recovery
+2343 OK recovery
+2407 TRACE response /step 200 chunked
+2571 FAILURE step  net::ERR_ABORTED
+2571 TRACE EOF /step 28124 aborted=false
+2594 CDP failure 28124 net::ERR_ABORTED canceled=true
+3062 -> recovery
+3079 OK recovery
+3855 -> native plan
+3860 TRACE response plan 200 chunked
+3940 FAILURE native plan net::ERR_ABORTED
+3940 TRACE EOF plan 10059 aborted=false
+3955 CDP failure 10059 net::ERR_ABORTED canceled=true
+4064 -> native replay-nc
+4069 TRACE response replay-nc 200 chunked
+4155 -> native stock-history
+4157 TRACE response stock-history 200 chunked
+4245 TRACE EOF stock-history 6906 aborted=false
+4254 OK native stock-history
+4254 CDP success 6906
+4287 TRACE EOF replay-nc 20073 aborted=false
+Fixture stock canvas ready after 130 ms.
+4291 OK native replay-nc
+4291 CDP success 20073
+4333 -> native inspect-summary
+4336 TRACE response inspect-summary 200 chunked
+4524 TRACE EOF inspect-summary 12137 aborted=false
+4553 OK native inspect-summary
+4553 CDP success 12137
+4621 -> native post
+4627 TRACE response post 200 chunked
+4672 -> recovery
+4686 OK recovery
+4750 TRACE EOF post 6049 aborted=false
+4752 OK native post
+4752 CDP success 6049
+5070 -> download
+5119 OK download
+5314 -> recovery
+5328 OK recovery
+8589 -> recovery
+8972 OK recovery
+9944 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+9960 OK recovery
+Run 4
+Chromium 151.0.7922.34
+30 ->
+303 OK
+527 -> recovery
+528 -> machine-library
+596 OK recovery
+596 OK machine-library
+1582 -> step
+1694 TRACE response /step 200 chunked
+1812 FAILURE step  net::ERR_ABORTED
+1813 TRACE EOF /step 25887 aborted=false
+1888 CDP failure 25887 net::ERR_ABORTED canceled=true
+2426 -> step
+2473 -> recovery
+2485 OK recovery
+3584 TRACE response /step 200 chunked
+3758 TRACE EOF /step 28124 aborted=false
+3807 OK step
+3807 CDP success 28124
+4334 -> recovery
+4353 OK recovery
+5769 -> native plan
+5772 TRACE response plan 200 chunked
+5896 FAILURE native plan net::ERR_ABORTED
+5897 TRACE EOF plan 10059 aborted=false
+5918 CDP failure 10059 net::ERR_ABORTED canceled=true
+6000 -> native replay-nc
+6008 TRACE response replay-nc 200 chunked
+6111 -> native stock-history
+6116 TRACE response stock-history 200 chunked
+6229 TRACE EOF stock-history 6906 aborted=false
+6238 OK native stock-history
+6238 CDP success 6906
+6276 TRACE EOF replay-nc 20073 aborted=false
+Fixture stock canvas ready after 159 ms.
+6281 OK native replay-nc
+6282 CDP success 20073
+6350 -> native inspect-summary
+6353 TRACE response inspect-summary 200 chunked
+6566 FAILURE native inspect-summary net::ERR_ABORTED
+6566 TRACE EOF inspect-summary 12137 aborted=false
+6569 CDP failure 12137 net::ERR_ABORTED canceled=true
+6681 -> native post
+6683 TRACE response post 200 chunked
+6688 -> recovery
+6706 OK recovery
+6839 TRACE EOF post 6049 aborted=false
+6852 OK native post
+6852 CDP success 6049
+7363 -> download
+7431 OK download
+7544 -> recovery
+7557 OK recovery
+10670 -> recovery
+10689 OK recovery
+12201 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+12230 OK recovery
+Finished 2026-12-19T23:06:25.6889098+08:00 | elapsed 58s | exit 0

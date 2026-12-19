@@ -1,0 +1,7 @@
+Started 2026-12-19T23:12:02.5014335+08:00
+Large STL workbench passed.
+PASS large-stl.test.cjs (216 s)
+Native cylinder, trimmed spline, cavity, axis search, side exits, swivel, scene fixtures and rest trimming passed.
+PASS native-face.test.cjs (861 s)
+2/2 browser tests passed
+Finished 2026-12-19T23:29:59.6666220+08:00 | elapsed 1077.2s | exit 0

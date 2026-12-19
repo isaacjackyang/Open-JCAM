@@ -1,0 +1,45 @@
+Browser cancellation controls | Chromium 151.0.7922.34 | times in UTC
+Interleaved same-origin POST requests. The Node endpoint sends two NDJSON records (progress, value) in a chunked response with Connection close. The native endpoint runs the arc example through plan.
+read = getReader without signal, readsig = with signal, readboth = AbortSignal.any of two signals.
+text = Response.text, textsig = Response.text with signal, buffer = Response.arrayBuffer, xhr = XMLHttpRequest.
+unlock = getReader with releaseLock after EOF, late = delay first read (20 ms Node, 180 ms native).
+cancel = deliberately call AbortController.abort() after the first read.
+complete = JS reached EOF and parsed a single terminal value with final newline. len = UTF-8 byte length. A length mismatch is reported as changed.
+ok and net::ERR_ABORTED are Playwright requestfinished and requestfailed counts, independent of JS completion.
+aborted = controller signal was aborted. Last block for each server counts ResourceTiming initiatorType/responseStatus/decodedBodySize.
+
+Node HTTP server, 48 requests per mode:
+2026-12-19T15:07:08.645Z mock 1234 48 151.0.7922.34
+read {"complete":48,"len":75028,"ok":37,"net::ERR_ABORTED":11}
+readsig {"net::ERR_ABORTED":15,"complete":48,"len":75028,"ok":33}
+readboth {"complete":48,"len":75028,"ok":34,"net::ERR_ABORTED":14}
+text {"ok":48,"complete":48,"len":75028}
+textsig {"ok":48,"complete":48,"len":75028}
+buffer {"ok":48,"complete":48,"len":75028}
+xhr {"complete":48,"len":75028,"ok":48}
+unlock {"complete":48,"len":75028,"ok":37,"net::ERR_ABORTED":11}
+late {"complete":48,"len":75028,"ok":48}
+cancel {"read AbortError BodyStreamBuffer was aborted":48,"aborted":48,"net::ERR_ABORTED":48}
+{
+  'fetch/200/75028': 384,
+  'xmlhttprequest/200/75028': 48,
+  'fetch/0/0': 48
+}
+
+Native host, 14 requests per mode:
+2026-12-19T15:07:20.599Z native 1234 14 151.0.7922.34
+read {"net::ERR_ABORTED":4,"complete":14,"len":33023,"ok":10}
+readsig {"net::ERR_ABORTED":6,"complete":14,"len":33023,"ok":8}
+readboth {"complete":14,"len":33023,"ok":11,"net::ERR_ABORTED":3}
+text {"ok":14,"complete":14,"len":33023}
+textsig {"ok":14,"complete":14,"len":33023}
+buffer {"ok":14,"complete":14,"len":33023}
+xhr {"complete":14,"len":33023,"ok":14}
+unlock {"net::ERR_ABORTED":4,"complete":14,"len":33023,"ok":10}
+late {"complete":14,"len":33023,"ok":14}
+cancel {"read AbortError BodyStreamBuffer was aborted":14,"aborted":14,"net::ERR_ABORTED":14}
+{
+  'fetch/200/33023': 112,
+  'xmlhttprequest/200/33023': 14,
+  'fetch/0/0': 14
+}

@@ -1,0 +1,29 @@
+Started 2026-12-19T23:11:31.7511513+08:00
+▶ Desktop Open CASCADE kernel
+  ✔ sloped-plate.step imports from a Unicode directory (863.3346ms)
+  ✔ open-cylinder.igs imports from a Unicode directory (360.5247ms)
+  ✔ Exact B-rep slot volume (1037.4009ms)
+  ℹ Removed 44.56637061435919 mm³
+  ✔ Default STEP tessellation preserves the cap and recessed dome (30.7085ms)
+  ℹ 1946 cap triangles, no collapsed edges
+  ✔ Equidistant cap finishing matches the inline mesh (1882.4907ms)
+  ℹ Inline/cached moves 2210/2218, maximum gap 0.000009821238691612678 mm
+  ✔ Scallop bound on the cached cap (1853.2589ms)
+  ℹ 0.3 mm scallop bound, 5009 moves
+  ✔ STEP at 0.001 mm stores and reloads the large mesh across processes (54600.7157ms)
+  ℹ 213376 triangles, 8 faces
+  ✔ Radial finishing on the finely tessellated cap (2391.6184ms)
+  ℹ 3733 cuts, 52969 drive triangles, top Z 0.01451151546324958 mm
+  ✔ Exact B-rep removal through step 40 of the cached cap (171223.3107ms)
+  ℹ Removed 17.678188325706287 mm³
+✔ Desktop Open CASCADE kernel (312782.7598ms)
+ℹ Open CASCADE 7.8.1
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 313069.1727
+Finished 2026-12-19T23:16:45.5307612+08:00 | elapsed 313.8s | exit 0

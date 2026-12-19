@@ -1,0 +1,11 @@
+Started 2026-12-19T23:05:48.5069009+08:00
+Browser 151.0.7922.34 payload 75028
+chunk {"complete":48,"bad":0,"finished":38,"failed":{"net::ERR_ABORTED":10}}
+chunk-hold {"complete":48,"bad":0,"finished":34,"failed":{"net::ERR_ABORTED":14}}
+chunk-keep {"complete":48,"bad":0,"finished":46,"failed":{"net::ERR_ABORTED":2}}
+length {"complete":48,"bad":0,"finished":43,"failed":{"net::ERR_ABORTED":5}}
+length-hold {"complete":48,"bad":0,"finished":28,"failed":{"net::ERR_ABORTED":20}}
+length-keep {"complete":48,"bad":0,"finished":46,"failed":{"net::ERR_ABORTED":2}}
+chunk-one {"complete":48,"bad":0,"finished":46,"failed":{"net::ERR_ABORTED":2}}
+length-one {"complete":48,"bad":0,"finished":44,"failed":{"net::ERR_ABORTED":4}}
+Finished 2026-12-19T23:06:00.7107916+08:00 | elapsed 12.2s | exit 0

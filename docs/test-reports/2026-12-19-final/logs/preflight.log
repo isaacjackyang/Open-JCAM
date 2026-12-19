@@ -1,0 +1,12 @@
+Started 2026-12-19T23:09:30.2577906+08:00
+Fixture stock canvas ready after 142 ms.
+Completed host requests: step, step, plan, stock-history, replay-nc, inspect-summary, post
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (14 s)
+Desktop and offline preview reuse, machine and NC invalidation, chunked UTF-8 and errors passed.
+PASS preview-reuse.test.cjs (12 s)
+PASS progress.test.cjs (14 s)
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (9 s)
+4/4 browser tests passed
+Finished 2026-12-19T23:10:18.9273329+08:00 | elapsed 48.7s | exit 0

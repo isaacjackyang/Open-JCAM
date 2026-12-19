@@ -1,0 +1,87 @@
+Final standalone RS274 verification for freeform.orientation.json
+2026-12-19T23:05:55+08:00
+WSL 2 Ubuntu 22.04 amd64. Private, unprivileged runtime only. No system installation, hardware or PLC.
+gpgv on official Ubuntu Noble InRelease using locally installed Ubuntu archive keys
+ubuntu.InRelease valid release signatures: 1 F6ECB3762474EDA9D21B7022871920D1991BC93C
+ubuntu Packages.xz SHA256 verified: ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a
+ubuntu-debian-archive-keyring 2023.4ubuntu1 SHA256 verified: 569ff79d0f53744f46ef22cc5f88b88180f95a21fd03c065d416b8de4d58efa0
+gpgv on official Debian Bookworm InRelease using the authenticated archive and release keys
+bookworm.InRelease valid release signatures: 2 4CB50190207B4758A3F73A796ED0E7B82643E131, 4D64FEC119C2029067D6E791F8D2585B8783D481
+Additional signing key initially unavailable. Rechecking all signatures with authenticated Bookworm keys.
+bookworm Packages.xz SHA256 verified: 9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5
+bookworm-debian-archive-keyring 2023.3+deb12u2 SHA256 verified: f699e2f88dca05212f2a452b58475f2993cb6993dfbafb1d0205a3291eb8b4b8
+bookworm.InRelease valid release signatures: 3 4CB50190207B4758A3F73A796ED0E7B82643E131, B8E5F13176D2A7A75220028078DBA3BC47EF2265, 4D64FEC119C2029067D6E791F8D2585B8783D481
+Bookworm InRelease final gpgv exit 0. All three signing keys verified.
+libpython3.11-minimal 3.11.2-6+deb12u8 SHA256 verified: f3beaa03994ffedacf73c43a0843d53b062d347115d8af65bee2034552a4e6f9
+libboost-python1.74.0 1.74.0+ds1-21 SHA256 verified: b1210dc31913a657fe7d70eaa68dc9ac58f5de7f279c99a52a99640b3b3d886a
+libedit2 3.1-20221030-2 SHA256 verified: 1cf14abf2716d3279db12d0657a5737cf70074a1e71d3bdf73206625e3c89ce6
+libpython3.11 3.11.2-6+deb12u8 SHA256 verified: 63845d53d5f64d2362cfb6007ec175ad1c6044cebe60a1885eff76d2ce637c35
+libpython3.11-stdlib 3.11.2-6+deb12u8 SHA256 verified: 890b3540dad8a1ccc0deeca025db735bcc82629a76adacbe3b50fcc06ed528ca
+linuxcnc-uspace 2.9.0~pre1+git20230208.f1270d6ed7-1+deb12u2 SHA256 verified: 6163f483df1c626a186bcf722b2e03115c0ad116a3a8411b311071cc3d52176c
+Private dpkg-deb extraction complete
+Standalone rs274 dependency check passed.
+2026-12-19T23:06:39+08:00
+Test started 2026-12-19T23:12:13.0573242+08:00
+Test executable SHA256 EF1470233B2D96ADFFB185B1138712E8D415F69CC29B36E3DFD19C622083FB98
+Release engine SHA256 D09B3808F58CC26B94BA666F969AC7B25E6A441FE54B2683E1531F22107DACE9
+RS274=<private WSL adapter> ac_nc-5a8381e1d7cfceb4.exe --exact linuxcnc_canonical_motion --nocapture
+Adapter runs rs274 -g -t tool.tbl -v sim.var part.ngc. Interpreter stdout passed unchanged to the Rust check.
+
+running 1 test
+
+thread 'linuxcnc_canonical_motion' (50208) panicked at tests\ac_nc.rs:175:5:
+bash: <scratch>/run.sh: No such file or directory
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test linuxcnc_canonical_motion ... FAILED
+
+failures:
+
+failures:
+    linuxcnc_canonical_motion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 48.14s
+
+Rust check exit 101 2026-12-19T23:13:01.9759665+08:00
+Retry: temporary WSL interpreter path missing after distro restart. Recreating the signed runtime before rerunning the same test.
+2026-12-19T23:13:11+08:00
+WSL 2 Ubuntu 22.04 amd64. Private, unprivileged runtime only. No system installation, hardware or PLC.
+gpgv on official Ubuntu Noble InRelease using locally installed Ubuntu archive keys
+ubuntu.InRelease valid release signatures: 1 F6ECB3762474EDA9D21B7022871920D1991BC93C
+ubuntu Packages.xz SHA256 verified: ba9057fa1b91438cc8a1d26808d00c85389fe101d0c1496254df97236405599a
+ubuntu-debian-archive-keyring 2023.4ubuntu1 SHA256 verified: 569ff79d0f53744f46ef22cc5f88b88180f95a21fd03c065d416b8de4d58efa0
+gpgv on official Debian Bookworm InRelease using the authenticated archive and release keys
+bookworm.InRelease valid release signatures: 2 4CB50190207B4758A3F73A796ED0E7B82643E131, 4D64FEC119C2029067D6E791F8D2585B8783D481
+Additional signing key initially unavailable. Rechecking all signatures with authenticated Bookworm keys.
+bookworm Packages.xz SHA256 verified: 9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5
+bookworm-debian-archive-keyring 2023.3+deb12u2 SHA256 verified: f699e2f88dca05212f2a452b58475f2993cb6993dfbafb1d0205a3291eb8b4b8
+bookworm.InRelease valid release signatures: 3 4CB50190207B4758A3F73A796ED0E7B82643E131, B8E5F13176D2A7A75220028078DBA3BC47EF2265, 4D64FEC119C2029067D6E791F8D2585B8783D481
+Bookworm InRelease final gpgv exit 0. All three signing keys verified.
+libpython3.11 3.11.2-6+deb12u8 SHA256 verified: 63845d53d5f64d2362cfb6007ec175ad1c6044cebe60a1885eff76d2ce637c35
+libpython3.11-minimal 3.11.2-6+deb12u8 SHA256 verified: f3beaa03994ffedacf73c43a0843d53b062d347115d8af65bee2034552a4e6f9
+libboost-python1.74.0 1.74.0+ds1-21 SHA256 verified: b1210dc31913a657fe7d70eaa68dc9ac58f5de7f279c99a52a99640b3b3d886a
+libpython3.11-stdlib 3.11.2-6+deb12u8 SHA256 verified: 890b3540dad8a1ccc0deeca025db735bcc82629a76adacbe3b50fcc06ed528ca
+libedit2 3.1-20221030-2 SHA256 verified: 1cf14abf2716d3279db12d0657a5737cf70074a1e71d3bdf73206625e3c89ce6
+linuxcnc-uspace 2.9.0~pre1+git20230208.f1270d6ed7-1+deb12u2 SHA256 verified: 6163f483df1c626a186bcf722b2e03115c0ad116a3a8411b311071cc3d52176c
+Private dpkg-deb extraction complete
+Standalone rs274 dependency check passed.
+2026-12-19T23:13:54+08:00
+Test started 2026-12-19T23:13:56.5132221+08:00
+Test executable SHA256 EF1470233B2D96ADFFB185B1138712E8D415F69CC29B36E3DFD19C622083FB98
+Release engine SHA256 D09B3808F58CC26B94BA666F969AC7B25E6A441FE54B2683E1531F22107DACE9
+RS274=<private WSL adapter> ac_nc-5a8381e1d7cfceb4.exe --exact linuxcnc_canonical_motion --nocapture
+Adapter runs rs274 -g -t tool.tbl -v sim.var part.ngc. Interpreter stdout passed unchanged to the Rust check.
+
+running 1 test
+test linuxcnc_canonical_motion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1.64s
+
+Rust check exit 0 2026-12-19T23:13:59.5804105+08:00
+809697f4bdf951c3081cc6126f80588b25aa296d03fb5a39d3ff60d63fd93d7a  canon.txt
+CANON_EXACT_STOP 1
+PROGRAM_END 1
+STRAIGHT_FEED 1020
+STRAIGHT_TRAVERSE 1
+Result PASS. All 1021 canonical moves matched the posted NC for freeform.orientation.json. Verified rapid/feed types, B=0, XYZAC endpoints within 0.00005001 (mm for XYZ, degrees for AC), exact-stop mode and program end.
+Completed 2026-12-19T23:14:01.1374569+08:00
