@@ -1,0 +1,117 @@
+Started 2026-12-19T22:11:16.6827747+08:00
+>> node tests/browser/milling-methods.test.cjs --details
+METHOD {"host":"offline","key":"face","machine":"xyz","tool":"T1","moves":106,"lines":114}
+METHOD {"host":"offline","key":"rect_profile","machine":"xyz","tool":"T1","moves":25,"lines":31}
+METHOD {"host":"offline","key":"pocket","machine":"xyz","tool":"T1","moves":246,"lines":254}
+METHOD {"host":"offline","key":"open_pocket","machine":"xyz","tool":"T1","moves":238,"lines":246}
+METHOD {"host":"offline","key":"slot","machine":"xyz","tool":"T1","moves":349,"lines":356}
+METHOD {"host":"offline","key":"engrave","machine":"xyz","tool":"T5","moves":9,"lines":16}
+METHOD {"host":"offline","key":"chamfer","machine":"xyz","tool":"T5","moves":9,"lines":16}
+METHOD {"host":"offline","key":"deburr","machine":"xyz","tool":"T5","moves":9,"lines":16}
+METHOD {"host":"offline","key":"t_slot","machine":"xyz","tool":"T5","moves":8,"lines":16}
+METHOD {"host":"offline","key":"dovetail","machine":"xyz","tool":"T5","moves":8,"lines":16}
+METHOD {"host":"offline","key":"spot","machine":"xyz","tool":"T4","moves":10,"lines":17}
+METHOD {"host":"offline","key":"drill","machine":"xyz","tool":"T4","moves":10,"lines":17}
+METHOD {"host":"offline","key":"ream","machine":"xyz","tool":"T5","moves":10,"lines":17}
+METHOD {"host":"offline","key":"bore","machine":"xyz","tool":"T5","moves":10,"lines":17}
+METHOD {"host":"offline","key":"counterbore","machine":"xyz","tool":"T5","moves":10,"lines":17}
+METHOD {"host":"offline","key":"enlarge","machine":"xyz","tool":"T5","moves":10,"lines":17}
+METHOD {"host":"offline","key":"peck","machine":"xyz","tool":"T4","moves":16,"lines":23}
+METHOD {"host":"offline","key":"chip_break","machine":"xyz","tool":"T4","moves":14,"lines":21}
+METHOD {"host":"offline","key":"countersink","machine":"xyz","tool":"T5","moves":10,"lines":17}
+METHOD {"host":"offline","key":"helix_bore","machine":"xyz","tool":"T1","moves":238,"lines":243}
+METHOD {"host":"offline","key":"thread_mill","machine":"xyz","tool":"T5","moves":460,"lines":463}
+METHOD {"host":"offline","key":"tap","machine":"xyz","tool":"T4","moves":14,"lines":19}
+METHOD {"host":"offline","key":"zrough","machine":"xyz","tool":"T1","moves":333,"lines":341}
+METHOD {"host":"offline","key":"rest_rough","machine":"xyz","tool":"T1","moves":333,"lines":341}
+METHOD {"host":"offline","key":"semi","machine":"xyz","tool":"T1","moves":240,"lines":248}
+METHOD {"host":"offline","key":"rest_flat","machine":"xyz","tool":"T1","moves":333,"lines":341}
+METHOD {"host":"offline","key":"adaptive_ring","machine":"xyz","tool":"T1","moves":244,"lines":251}
+METHOD {"host":"offline","key":"trochoid","machine":"xyz","tool":"T1","moves":1669,"lines":1677}
+METHOD {"host":"offline","key":"plunge_mill","machine":"xyz","tool":"T1","moves":1300,"lines":1308}
+METHOD {"host":"offline","key":"waterline","machine":"xyz","tool":"T3","moves":385,"lines":392}
+METHOD {"host":"offline","key":"scallop","machine":"xyz","tool":"T3","moves":507,"lines":514}
+METHOD {"host":"offline","key":"radial","machine":"xyz","tool":"T3","moves":1343,"lines":1350}
+METHOD {"host":"offline","key":"spiral","machine":"xyz","tool":"T3","moves":1102,"lines":1108}
+METHOD {"host":"offline","key":"steep_shallow","machine":"xyz","tool":"T3","moves":1023,"lines":1030}
+METHOD {"host":"offline","key":"flow","machine":"xyz","tool":"T3","moves":199,"lines":206}
+METHOD {"host":"offline","key":"pencil","machine":"xyz","tool":"T3","moves":8,"lines":15}
+METHOD {"host":"offline","key":"index4","machine":"xyz_a","tool":"T4","moves":12,"lines":29}
+METHOD {"host":"offline","key":"index5","machine":"xyz_ac","tool":"T4","moves":12,"lines":29}
+METHOD {"host":"offline","key":"wrap_a","machine":"sim_a","tool":"T1","moves":10,"lines":25}
+METHOD {"host":"offline","key":"rotary_a","machine":"sim_a","tool":"T1","moves":10,"lines":25}
+METHOD {"host":"offline","key":"swarf","machine":"sim_ac","tool":"T1","moves":17,"lines":44}
+METHOD {"host":"offline","key":"trim5","machine":"sim_ac","tool":"T1","moves":17,"lines":44}
+METHOD {"host":"offline","key":"undercut_ball","machine":"sim_ac","tool":"T3","moves":6077,"lines":12164}
+METHOD {"host":"offline","key":"poly_profile","machine":"xyz","tool":"T1","moves":28,"lines":34}
+METHOD {"host":"offline","key":"poly_pocket","machine":"xyz","tool":"T1","moves":280,"lines":288}
+METHOD {"host":"offline","key":"pencil_rest","machine":"xyz","tool":"T3","moves":24,"lines":32}
+METHOD {"host":"offline","key":"thread_external","machine":"xyz","tool":"T5","moves":254,"lines":262}
+METHOD {"host":"offline","key":"index4_pocket","machine":"xyz_a","tool":"T1","moves":246,"lines":499}
+METHOD {"host":"offline","key":"index5_pocket","machine":"xyz_ac","tool":"T1","moves":246,"lines":499}
+METHOD {"host":"offline","key":"index4_face","machine":"xyz_a","tool":"T1","moves":198,"lines":403}
+METHOD {"host":"offline","key":"index5_face","machine":"xyz_ac","tool":"T1","moves":198,"lines":403}
+METHOD {"host":"offline","key":"mesh_rough","machine":"xyz","tool":"T1","moves":933,"lines":941}
+METHOD {"host":"offline","key":"surface_equidistant","machine":"xyz","tool":"T3","moves":241,"lines":248}
+METHOD {"host":"offline","key":"mesh_scallop","machine":"xyz","tool":"T3","moves":129,"lines":137}
+METHOD {"host":"offline","key":"adaptive_pocket","machine":"xyz","tool":"T5","moves":2740,"lines":2697}
+METHOD {"host":"offline","key":"mesh_radial","machine":"xyz","tool":"T3","moves":1468,"lines":1013}
+METHOD {"host":"offline","key":"mesh_spiral","machine":"xyz","tool":"T3","moves":1020,"lines":632}
+METHOD {"host":"offline","key":"mesh_steep_shallow","machine":"xyz","tool":"T3","moves":676,"lines":440}
+METHOD {"host":"offline","key":"mesh_rest_corner","machine":"xyz","tool":"T3","moves":592,"lines":330}
+METHOD {"host":"offline","key":"xy_arc","machine":"xyz","tool":"T1","moves":202,"lines":31}
+METHOD {"host":"desktop","key":"mesh_adaptive","machine":"xyz","tool":"T1","moves":9744,"lines":9745}
+METHOD {"host":"desktop","key":"mesh_steep_shallow","machine":"xyz","tool":"T3","moves":635,"lines":611}
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods
+>> node tests/browser/compound-methods.test.cjs --details
+METHOD {"host":"offline","machine":"xz","key":"turn_face","tool":"T1","moves":14,"lines":23,"removed":5412}
+METHOD {"host":"offline","machine":"xz","key":"turn_od","tool":"T1","moves":25,"lines":34,"removed":14908}
+METHOD {"host":"offline","machine":"xz","key":"turn_id","tool":"T1","moves":25,"lines":34,"removed":13956}
+METHOD {"host":"offline","machine":"xz","key":"groove_od","tool":"T1","moves":16,"lines":23,"removed":3568}
+METHOD {"host":"offline","machine":"xz","key":"groove_id","tool":"T1","moves":16,"lines":23,"removed":3648}
+METHOD {"host":"offline","machine":"xz","key":"groove_face","tool":"T1","moves":16,"lines":23,"removed":2676}
+METHOD {"host":"offline","machine":"xz","key":"part","tool":"T1","moves":25,"lines":28,"removed":3608}
+METHOD {"host":"offline","machine":"xz","key":"turn_thread","tool":"T1","moves":20,"lines":29,"removed":1360}
+XZ verified NC replay and stock removal (8): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread
+METHOD {"host":"offline","machine":"xzc","key":"turn_face","tool":"T1","moves":14,"lines":23,"removed":5412}
+METHOD {"host":"offline","machine":"xzc","key":"turn_od","tool":"T1","moves":25,"lines":34,"removed":14908}
+METHOD {"host":"offline","machine":"xzc","key":"turn_id","tool":"T1","moves":25,"lines":34,"removed":13956}
+METHOD {"host":"offline","machine":"xzc","key":"groove_od","tool":"T1","moves":16,"lines":23,"removed":3568}
+METHOD {"host":"offline","machine":"xzc","key":"groove_id","tool":"T1","moves":16,"lines":23,"removed":3648}
+METHOD {"host":"offline","machine":"xzc","key":"groove_face","tool":"T1","moves":16,"lines":23,"removed":2676}
+METHOD {"host":"offline","machine":"xzc","key":"part","tool":"T1","moves":25,"lines":28,"removed":3608}
+METHOD {"host":"offline","machine":"xzc","key":"turn_thread","tool":"T1","moves":20,"lines":29,"removed":1360}
+METHOD {"host":"offline","machine":"xzc","key":"live_axial","tool":"T2","moves":16,"lines":139,"removed":232}
+METHOD {"host":"offline","machine":"xzc","key":"live_radial","tool":"T3","moves":16,"lines":139,"removed":336}
+METHOD {"host":"offline","machine":"xzc","key":"wrap_c","tool":"T3","moves":10,"lines":57,"removed":1397}
+METHOD {"host":"offline","machine":"xzc","key":"polar","tool":"T2","moves":35,"lines":107,"removed":485}
+METHOD {"host":"offline","machine":"xzc","key":"live_face_slot","tool":"T2","moves":12,"lines":71,"removed":492}
+METHOD {"host":"offline","machine":"xzc","key":"live_radial_slot","tool":"T3","moves":12,"lines":71,"removed":488}
+XZC verified NC replay and stock removal (14): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot
+METHOD {"host":"offline","machine":"xyzc","key":"turn_face","tool":"T1","moves":14,"lines":23,"removed":5412}
+METHOD {"host":"offline","machine":"xyzc","key":"turn_od","tool":"T1","moves":25,"lines":34,"removed":14908}
+METHOD {"host":"offline","machine":"xyzc","key":"turn_id","tool":"T1","moves":25,"lines":34,"removed":13956}
+METHOD {"host":"offline","machine":"xyzc","key":"groove_od","tool":"T1","moves":16,"lines":23,"removed":3568}
+METHOD {"host":"offline","machine":"xyzc","key":"groove_id","tool":"T1","moves":16,"lines":23,"removed":3648}
+METHOD {"host":"offline","machine":"xyzc","key":"groove_face","tool":"T1","moves":16,"lines":23,"removed":2676}
+METHOD {"host":"offline","machine":"xyzc","key":"part","tool":"T1","moves":25,"lines":28,"removed":3608}
+METHOD {"host":"offline","machine":"xyzc","key":"turn_thread","tool":"T1","moves":20,"lines":29,"removed":1360}
+METHOD {"host":"offline","machine":"xyzc","key":"live_axial","tool":"T2","moves":16,"lines":139,"removed":232}
+METHOD {"host":"offline","machine":"xyzc","key":"live_radial","tool":"T3","moves":16,"lines":139,"removed":336}
+METHOD {"host":"offline","machine":"xyzc","key":"wrap_c","tool":"T3","moves":10,"lines":57,"removed":1397}
+METHOD {"host":"offline","machine":"xyzc","key":"polar","tool":"T2","moves":35,"lines":107,"removed":485}
+METHOD {"host":"offline","machine":"xyzc","key":"live_face_pocket","tool":"T2","moves":60,"lines":167,"removed":1988}
+METHOD {"host":"offline","machine":"xyzc","key":"live_face_slot","tool":"T2","moves":176,"lines":399,"removed":2224}
+METHOD {"host":"offline","machine":"xyzc","key":"live_radial_slot","tool":"T3","moves":176,"lines":399,"removed":2108}
+METHOD {"host":"offline","machine":"xyzc","key":"live_radial_flat","tool":"T3","moves":68,"lines":183,"removed":2642}
+XYZC verified NC replay and stock removal (16): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot, live_face_pocket, live_radial_flat
+All 38 machine and method combinations (8 XZ, 14 XZC, 16 XYZC) and sequence checks passed.
+PASS compound-methods
+>> node tests/browser/compound-workspace.test.cjs
+Offline XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace
+>> node tests/browser/compound-workspace.test.cjs --desktop
+Desktop XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace --desktop
+Finished 2026-12-19T22:13:07.6531446+08:00 | elapsed 111s | exit 0

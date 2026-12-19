@@ -1,0 +1,22 @@
+Started 2026-12-19T22:30:57.1915785+08:00
+Workbench SHA-256: 63e349cc1fb1e16e5a83268e770bc73d6b2aff9d71eae535fe889ac5032d3523
+✔ bad workloads are rejected before generating a terrain (855.0728ms)
+✔ Windows cold and warm limits cover both source runs and flag slower or larger results (2.8179ms)
+✔ the Windows profile only applies to comparable hardware, engine, workload and renderer (1.4768ms)
+✔ missing progress cannot be reported as a completed stock pass or a real memory peak (0.8049ms)
+✔ repeat the small terrain through all five stages and record actual process peaks (127802.5627ms)
+✔ the CI digest from the build job is mandatory before browser tests (972.6413ms)
+✔ a checksum for a different archive with a matching suffix fails before extraction (305.4218ms)
+✔ a stale workbench fails even with a freshly regenerated release manifest (13.5807ms)
+✔ the extracted file list, sizes and hashes must match in both directions (12.6963ms)
+✔ both offline guides must resolve local links, including escaped paths and fragments (20.0205ms)
+✔ OCCT reuse requires the active Cargo path, stable installation and fresh second executable (49.7611ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 129127.0972
+Finished 2026-12-19T22:33:07.2711188+08:00 | elapsed 130.1s | exit 0

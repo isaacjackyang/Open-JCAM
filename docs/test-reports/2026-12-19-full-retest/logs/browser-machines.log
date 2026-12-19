@@ -1,0 +1,44 @@
+Started 2026-12-19T22:07:01.4117713+08:00
+All 14 XZC and 16 XYZC methods produced verified motion and stock removal. Sequence checks passed.
+PASS compound-methods.test.cjs (17 s)
+XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (29 s)
+Dual slide pairing, concurrent motion, checked virtual export and sequential reset passed.
+PASS dual-channel.test.cjs (30 s)
+Per-tool mounting and live solid/section seeking verified offline.
+PASS lathe-live.test.cjs (23 s)
+lathe workbench: plan, playback, edit, FANUC read-back, STL and STEP jobs, offline page
+PASS lathe.test.cjs (124 s)
+Offline WASM and native checks agree on turning geometry, CH2 contacts, export and G93/G94 limits.
+PASS machine-checks.test.cjs (22 s)
+All six method families ran offline with rest handover, NC download, editing and reopen.
+PASS methods.test.cjs (19 s)
+Mill-turn dual eligibility, schedule preview, edit cancellation and NC settings passed.
+PASS mill-turn-dual.test.cjs (28 s)
+Mill-turn live axes, removal and rewind, dual channels and collision inspection passed.
+PASS mill-turn-twin.test.cjs (24 s)
+Independent workbench modes, mixed turret planning, stock replay and checked NC passed.
+PASS mill-turn.test.cjs (22 s)
+60 offline milling drafts, four CAD opening sizes and two native strategies passed.
+PASS milling-methods.test.cjs (35 s)
+Milling twin machine frames, material removal, rotary telemetry and overview passed.
+PASS milling-twin.test.cjs (16 s)
+Milling stock, peck drilling, face milling, slotting, profile restrictions and verified TCP output passed.
+PASS milling.test.cjs (21 s)
+PASS profile-cutters.test.cjs (13 s)
+Precision selection, estimates, grid limits and retained playback verified across milling, turning and mill-turn.
+PASS simulation-precision.test.cjs (40 s)
+A/B/C spindle profile editing, contacts and timeline jumps passed.
+PASS spindle.test.cjs (37 s)
+MTConnect alignment, recordings, polling, restarts and spindle phase passed.
+PASS telemetry.test.cjs (19 s)
+Matched turning Vc and fn with stock diameter, preserved clearance and verified the live axial feed through G93.
+PASS turning-presets.test.cjs (19 s)
+Turning rates: material/manual handoff, entry vs cut, fn, Vc, live spindle, capped G93 and native NC verified.
+PASS turning-rates.test.cjs (20 s)
+Turning profiles, draft restore, guided tool choice, batch preview, manual edits and native NC round trips passed.
+PASS turning-review.test.cjs (28 s)
+A/B/C layouts, event pause and resume, spindle import and settings passed.
+PASS twin-workspace.test.cjs (28 s)
+21/21 browser tests passed
+Finished 2026-12-19T22:17:17.0611104+08:00 | elapsed 615.6s | exit 0

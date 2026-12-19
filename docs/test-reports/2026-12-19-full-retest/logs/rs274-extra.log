@@ -1,0 +1,29 @@
+Additional independent RS274 verification, WSL 2 Ubuntu 22.04.5 amd64. Started 2026-12-19T22:29:54+08:00.
+No system package installation. Standalone interpreter only. Temporary package files and isolated runtime.
+Jammy apt-get download debian-archive-keyring 2021.1.1ubuntu2: authenticated archive, but no matching keys for the current Debian bookworm release.
+Fallback: official Ubuntu Noble InRelease checked with gpgv and the installed Ubuntu archive keyring. Valid Ubuntu archive signature F6ECB3762474EDA9D21B7022871920D1991BC93C.
+Noble universe/amd64 Packages.xz SHA256 checked against InRelease. Extracted debian-archive-keyring 2023.4ubuntu1 using dpkg-deb -x, SHA256 569ff79d0f53744f46ef22cc5f88b88180f95a21fd03c065d416b8de4d58efa0.
+Debian bookworm InRelease (2026-07-11) gpgv --status-fd: two valid Debian signatures (archive 4CB50190207B4758A3F73A796ED0E7B82643E131 and release 4D64FEC119C2029067D6E791F8D2585B8783D481). An additional signing key 78DBA3BC47EF2265 was unavailable in the older keyring. No bad signature.
+Bookworm main/amd64 Packages.xz SHA256 9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5 matched the signed release.
+All extracted Debian packages verified by SHA256 against this index.
+linuxcnc-uspace 2.9.0~pre1+git20230208.f1270d6ed7-1+deb12u2 SHA256 6163f483df1c626a186bcf722b2e03115c0ad116a3a8411b311071cc3d52176c
+Private libraries: libpython3.11 and stdlib 3.11.2-6+deb12u8, libboost-python1.74.0 1.74.0+ds1-21, libedit2 3.1-20221030-2.
+Adapter command: wsl.exe --distribution Ubuntu-22.04 --exec bash ../run.sh -g -t tool.tbl -v sim.var part.ngc
+The adapter passes arguments and canonical output through unchanged, preserving the interpreter exit code.
+Test started 2026-12-19T22:33:16.9337900+08:00
+RS274=<private WSL wrapper> rust/target/release/deps/ac_nc-5a8381e1d7cfceb4.exe --exact linuxcnc_canonical_motion --nocapture
+
+running 1 test
+test linuxcnc_canonical_motion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1.33s
+
+Exit 0 2026-12-19T22:33:18.5492574+08:00
+CANON_EXACT_STOP 1
+PROGRAM_END 1
+STRAIGHT_FEED 1020
+STRAIGHT_TRAVERSE 1
+Follow-up key verification at 2026-12-19T22:34:05+08:00: Debian bookworm debian-archive-keyring 2023.3+deb12u2 verified against the authenticated Packages.xz index (SHA256 f699e2f88dca05212f2a452b58475f2993cb6993dfbafb1d0205a3291eb8b4b8).
+gpgv --keyring <extracted bookworm keyring> InRelease returned exit 0. All three signatures verified, including B8E5F13176D2A7A75220028078DBA3BC47EF2265.
+Result: PASS. All 1021 interpreter moves matched motion type, B=0 and XYZAC endpoint values within 0.00005001 (linear mm, angular degrees), with exact-stop mode and program end. This validates the freeform orientation fixture using a standalone interpreter. No physical controller or PLC test.
+Canonical output SHA256 809697F4BDF951C3081CC6126F80588B25AA296D03FB5A39D3FF60D63FD93D7A

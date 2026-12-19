@@ -1,0 +1,15 @@
+Started 2026-12-19T22:23:01.1657361+08:00
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on artifact directory
+    Finished `release` profile [optimized] target(s) in 1m 11s
+     Running tests\acceptance.rs (rust\target\release\deps\acceptance-42c19d87cffa414a.exe)
+
+running 1 test
+test acceptance_files has been running for over 60 seconds
+acceptance: 2227 passed, 0 skipped (no Open CASCADE), 0 failed
+test acceptance_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 766.20s
+
+Finished 2026-12-19T22:37:47.4613282+08:00 | elapsed 886.3s | exit 0

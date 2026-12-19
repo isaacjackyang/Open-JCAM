@@ -1,0 +1,30 @@
+Started 2026-12-19T22:42:16.7449431+08:00
+CAD revision remap, separate operation/region repair and reissued IGES native preparation passed.
+PASS cad-rebind.test.cjs (28 s)
+CLI/WASM/actual download agree. Simulation, output, return, explicit verification and post: [{"command":"replay-nc","ms":27},{"command":"stock-history","ms":187},{"command":"inspect-summary","ms":111},{"command":"inspect-summary","ms":22},{"command":"post","ms":22}]
+PASS inspection-summary.test.cjs (17 s)
+XZ editor at 390 and 1440 px: blocked a 25 mm grip, accepted 8 mm, jaw at Z-32.
+XZ NC replay with slow spindle: {"positions":19,"issues":0,"removed":200100}
+OP1 updated in place: diameter 20 stored as radius 10. CAD profile [[0,9],[5,9],[8,11]]
+xzc / siemens: downloaded and verified 149 lines.
+xzc / fanuc: downloaded and verified 143 lines.
+xzc / mitsubishi: downloaded and verified 143 lines.
+xzc / linuxcnc: downloaded and verified 224 lines.
+xyzc / siemens: downloaded and verified 149 lines.
+xyzc / fanuc: downloaded and verified 143 lines.
+xyzc / mitsubishi: downloaded and verified 143 lines.
+xyzc / linuxcnc: downloaded and verified 224 lines.
+XZ workpiece, stock, profile, playback and eight XZC / XYZC controller downloads passed.
+PASS lathe-workpiece.test.cjs (25 s)
+Desktop and offline preview reuse, machine and NC invalidation, chunked UTF-8 and errors passed.
+PASS preview-reuse.test.cjs (8 s)
+PASS progress.test.cjs (11 s)
+offline A/B/C recovery, unload warning, pending export lock, native restart and concurrent tab conflict
+PASS recovery.test.cjs (17 s)
+Verified native STEP drop, face/edge clicks, drill centres, NC export, failed import and stale revisions.
+PASS step.test.cjs (14 s)
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (5 s)
+8/8 browser tests passed
+Desktop XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+Finished 2026-12-19T22:44:49.9675359+08:00 | elapsed 153.2s | exit 0

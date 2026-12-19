@@ -1,0 +1,69 @@
+Started 2026-12-19T22:23:20.8275122+08:00
+Offline XZC bar, jaw geometry, C phases, typed and clicked edits, checked NC and tamper rejection passed.
+PASS compound-workspace.test.cjs (23 s)
+Compared committed and draft paths, reverted one field, navigated two errors, canceled a preview, checked NC and preserved downstream stock edits across single and batch renames.
+PASS edit-review.test.cjs (28 s)
+pending edits blocked, NC line 894 Z4 → Z9 → Z8, discard preserves Z8, draft blocked
+PASS export-gate.test.cjs (21 s)
+Feature tree, twin, hyperMILL import, stock snapshots and transfer passed.
+PASS feature-tree.test.cjs (35 s)
+Feed calculator: cutter, preset, clamps, manual conversion, peck, turning, synchronization, NC and replay passed.
+PASS feed-calculator.test.cjs (29 s)
+Outside G-code replayed with findings by NC line, before planning and as a read-back fallback.
+PASS gcode-replay.test.cjs (19 s)
+Default zh-TW, live EN/ZH switching, persisted locale, translated search and identical project data passed.
+PASS language.test.cjs (38 s)
+XZ editor at 390 and 1440 px: blocked a 25 mm grip, accepted 8 mm, jaw at Z-32.
+XZ NC replay with slow spindle: {"positions":19,"issues":0,"removed":200100}
+OP1 updated in place: diameter 20 stored as radius 10. CAD profile [[0,9],[5,9],[8,11]]
+xzc / siemens: downloaded and verified 149 lines.
+xzc / fanuc: downloaded and verified 143 lines.
+xzc / mitsubishi: downloaded and verified 143 lines.
+xzc / linuxcnc: downloaded and verified 224 lines.
+xyzc / siemens: downloaded and verified 149 lines.
+xyzc / fanuc: downloaded and verified 143 lines.
+xyzc / mitsubishi: downloaded and verified 143 lines.
+xyzc / linuxcnc: downloaded and verified 224 lines.
+XZ workpiece, stock, profile, playback and eight XZC / XYZC controller downloads passed.
+PASS lathe-workpiece.test.cjs (81 s)
+Created and rotated a 3D cutter, checked edge validation, setup round-trip, search, copy, profile restrictions and dimensions.
+PASS library-assembly.test.cjs (28 s)
+34 assembly profiles and setup transfers checked. 29 milling tools exported. Wider shank alone triggered a collision and blocked NC.
+PASS library-catalog.test.cjs (14 s)
+Recovered invalid helix pitch, rejected an unsafe plane, inspected and verified three custom feeds in NC, reverted and copied link settings.
+PASS link-editor.test.cjs (23 s)
+CAD picks, profile CRUD, post inheritance, part snapshots, file round trip and server restart passed.
+PASS machine-profiles.test.cjs (34 s)
+All 78 methods indexed, machine restrictions, keyboard and bilingual filters, two CAD drafts, dependency protection, edit/discard and complete NC verified.
+PASS method-browser.test.cjs (39 s)
+TEST.stl: import 2380 ms, prepare replay 29199 ms, 12099 samples
+Playback 1/1: 22.0 fps, p95 frame 117 ms, longest 150 ms (limits >= 9 fps, p95 <= 267 ms)
+PASS playback-budget.test.cjs (52 s)
+Desktop and offline preview reuse, machine and NC invalidation, chunked UTF-8 and errors passed.
+PASS preview-reuse.test.cjs (32 s)
+offline A/B/C recovery, unload warning, pending export lock, native restart and concurrent tab conflict
+PASS recovery.test.cjs (47 s)
+Smart cutter selection checked reach, stock, material preset, remaining life, specialized drills, point angle, NC and readback.
+PASS smart-cutters.test.cjs (71 s)
+Refined grids and incremental solid playback agree after seek and rewind.
+PASS stock-precision.test.cjs (23 s)
+29 CSV and 7 Fusion cutter round trips, CSV mapping, slot conflicts, inches, mixed-unit assemblies, rejected rows, cancellation, downloads and unchanged NC passed.
+PASS tool-exchange.test.cjs (18 s)
+Saved two material presets, exported the library, edited and created toolpaths, replayed S2000 / F200 and corner F80, preserved lead feeds and rejected unmatched or invalid recipes.
+PASS tool-presets.test.cjs (17 s)
+50 operations, stable hover, keyboard focus, folded groups, pending and issue filters, 390/480/650/1366px layouts
+PASS tree-navigation.test.cjs (22 s)
+A/B/C layouts, event pause and resume, spindle import and settings passed.
+PASS twin-workspace.test.cjs (28 s)
+Cube faces, 45-degree edges, roll, geometry selection, 14 illustrated pages and tool transfer passed.
+PASS visual-guides.test.cjs (38 s)
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (15 s)
+Offline WASM cancellation, queue isolation, input snapshots, cleanup and worker restart passed.
+PASS worker-cancel.test.cjs (20 s)
+Empty project, chosen tool set, multiple operations, simulation and checked NC passed.
+PASS workpiece.test.cjs (16 s)
+Workspace menus at five widths, stale plan, replacement guards, twin HUD and reversible stock playback passed.
+PASS workspace.test.cjs (18 s)
+27/27 browser tests passed
+Finished 2026-12-19T22:37:36.8935778+08:00 | elapsed 856.1s | exit 0

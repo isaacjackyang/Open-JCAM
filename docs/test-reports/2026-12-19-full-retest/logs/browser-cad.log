@@ -1,0 +1,53 @@
+Started 2026-12-19T22:07:01.3145699+08:00
+Stored exchange asset re-read at a finer chord tolerance.
+PASS asset-ref.test.cjs (13 s)
+Automatic corner feeds matched 218 corners, 1728 slowed cuts, the exported NC and its readback. Mixed CAD holes stayed unchanged.
+PASS auto-corner.test.cjs (86 s)
+Auto cancellation, goals, manual stock, narrow preview, flat-only library, prefix reuse, drafts, duplicates, travel limits and drill reach passed.
+PASS auto-review.test.cjs (39 s)
+PASS auto.test.cjs (60 s)
+browser CAD bindings passed
+PASS cad-bindings.test.cjs (46 s)
+CAD display refinement preserves native selections and measurements, caches meshes and restores full quality after motion.
+PASS cad-detail.test.cjs (27 s)
+CAD planning after 2922 ms. 口袋 Narrow 找不到可放入的平刀。
+CAD planning after 5721 ms. 已依辨識結果建立 7 道工序，請核對刀具與加工參數。 依特徵尺寸、可達深度、材料與壽命選刀 · T1 平刀 Ø3 · S6000 · F216 / T2 平刀 Ø12 · S5570 · F802.08 / T3 平刀 Ø8 · S6000 · F576 / T4 鑽刀 Ø6 · S6000 · F648 / T5 鑽刀 Ø4 · S6000 · F432 / T6 鑽刀 Ø10 · S4344 · F781.92
+browser CAD features passed
+PASS cad-features.test.cjs (53 s)
+browser CAD measure passed
+PASS cad-measure.test.cjs (24 s)
+CAD revision remap, separate operation/region repair and reissued IGES native preparation passed.
+PASS cad-rebind.test.cjs (39 s)
+Recovered invalid inputs, compared six 90° turns, verified a four-step 240 to 96 mm/min cut and independent lead feeds, copied and disabled slowdown.
+PASS corner-feed.test.cjs (19 s)
+Corner replay checked against capped feed, NC line map, estimates, entry and slowdown navigation.
+PASS corner-replay.test.cjs (14 s)
+Offline material selection, feed readout, region editing, leads and reversible pass colours passed.
+PASS cutting.test.cjs (24 s)
+Inspected OP5 and OP6, invalidated stale selections, canceled and applied once, restored history and preserved OP7 and OP8.
+PASS draft-batch.test.cjs (20 s)
+IGES selection, CAD re-tessellation and exact stock playback with measured cutter profiles passed.
+PASS exact-iges.test.cjs (205 s)
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (15 s)
+STL, A/C projection, save/reopen, AC NC readback, stock audit, DXF, five posts, A/C solve, ball stock, XYZC and narrow viewport passed.
+PASS flow.test.cjs (15 s)
+Offline equidistant surface, picked seed edges, step change, STL, save/reopen and native NC readback passed.
+PASS geodesic.test.cjs (7 s)
+21 X travel violations, first jumps to sample 1, export blocked
+PASS inspection-events.test.cjs (5 s)
+CLI/WASM/actual download agree. Simulation, output, return, explicit verification and post: [{"command":"replay-nc","ms":22},{"command":"stock-history","ms":126},{"command":"inspect-summary","ms":60},{"command":"inspect-summary","ms":16},{"command":"post","ms":17}]
+PASS inspection-summary.test.cjs (12 s)
+Large STL workbench passed.
+PASS large-stl.test.cjs (42 s)
+Offline part tree, complete milling and XYZC programs, NC source map, save and reopen passed.
+PASS parts.test.cjs (12 s)
+PASS progress.test.cjs (10 s)
+Workbench and CLI share local revisions; a stale base is refused.
+PASS project-revision.test.cjs (6 s)
+Point-to-point screen snaps, pivot rotation, preview/cancel, primary geometry and file round trip passed.
+PASS scene-placement.test.cjs (7 s)
+Verified native STEP drop, face/edge clicks, drill centres, NC export, failed import and stale revisions.
+PASS step.test.cjs (15 s)
+25/25 browser tests passed
+Finished 2026-12-19T22:20:36.1130007+08:00 | elapsed 814.8s | exit 0

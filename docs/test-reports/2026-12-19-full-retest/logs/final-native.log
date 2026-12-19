@@ -1,0 +1,5 @@
+Started 2026-12-19T22:23:20.7757721+08:00
+Native cylinder, trimmed spline, cavity, axis search, side exits, swivel, scene fixtures and rest trimming passed.
+PASS native-face.test.cjs (799 s)
+1/1 browser tests passed
+Finished 2026-12-19T22:37:08.2175913+08:00 | elapsed 827.4s | exit 0

@@ -1,0 +1,144 @@
+Started 2026-12-19T22:41:02.6177664+08:00
+Run 1
+34 ->
+362 OK
+646 -> recovery
+647 -> machine-library
+825 OK recovery
+826 OK machine-library
+1846 -> step
+2192 FAILURE step  net::ERR_ABORTED
+2753 -> recovery
+2769 OK recovery
+2787 -> step
+3124 FAILURE step  net::ERR_ABORTED
+3599 -> recovery
+3614 OK recovery
+4998 -> native plan
+5242 -> recovery
+5255 OK recovery
+6560 FAILURE native plan net::ERR_ABORTED
+7066 -> native replay-nc
+7151 -> native stock-history
+11675 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 4566 ms.
+11805 -> native inspect-summary
+12040 FAILURE native replay-nc net::ERR_CONNECTION_RESET
+12041 error Failed to load resource: net::ERR_CONNECTION_RESET
+12047 -> native inspect-summary
+12289 FAILURE native inspect-summary net::ERR_CONNECTION_RESET
+12289 error Failed to load resource: net::ERR_CONNECTION_RESET
+12345 FAILURE native inspect-summary net::ERR_ABORTED
+12348 -> native stock-history
+12599 FAILURE native stock-history net::ERR_ABORTED
+Error: network error
+    at Object.assert (<repo>\tests\browser\harness.cjs:118:25)
+    at <repo>\tests\browser\fixture-scene.test.cjs:96:5
+Run 2
+13 ->
+338 OK
+612 -> recovery
+613 -> machine-library
+712 OK recovery
+712 OK machine-library
+4139 -> step
+4459 FAILURE step  net::ERR_ABORTED
+4970 -> step
+5019 -> recovery
+5051 OK recovery
+5418 OK step
+5843 -> recovery
+5857 OK recovery
+7206 -> native plan
+7415 -> recovery
+7444 OK recovery
+7483 FAILURE native plan net::ERR_ABORTED
+7567 -> native replay-nc
+7668 -> native stock-history
+7848 FAILURE native stock-history net::ERR_ABORTED
+7886 OK native replay-nc
+Fixture stock canvas ready after 249 ms.
+7989 -> native inspect-summary
+8227 FAILURE native inspect-summary net::ERR_ABORTED
+8356 -> native post
+8544 FAILURE native post net::ERR_ABORTED
+9157 -> e4b9ff4b-8485-421f-a70b-b792f18b737e
+9244 OK e4b9ff4b-8485-421f-a70b-b792f18b737e
+9276 -> recovery
+9296 OK recovery
+12823 -> recovery
+12847 OK recovery
+14504 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 3
+11 ->
+176 OK
+378 -> recovery
+379 -> machine-library
+453 OK recovery
+454 OK machine-library
+1599 -> step
+1937 FAILURE step  net::ERR_ABORTED
+2491 -> step
+2522 -> recovery
+2539 OK recovery
+2863 FAILURE step  net::ERR_ABORTED
+3306 -> recovery
+3320 OK recovery
+4560 -> native plan
+4745 FAILURE native plan net::ERR_ABORTED
+4822 -> native replay-nc
+4926 -> native stock-history
+5037 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 139 ms.
+5156 -> native inspect-summary
+5159 OK native replay-nc
+5429 FAILURE native inspect-summary net::ERR_ABORTED
+5486 -> recovery
+5500 OK recovery
+5554 -> native post
+5714 FAILURE native post net::ERR_ABORTED
+6160 -> a16b20db-b410-4a9e-8f02-f6078ce653db
+6225 OK a16b20db-b410-4a9e-8f02-f6078ce653db
+6383 -> recovery
+6397 OK recovery
+9656 -> recovery
+9677 OK recovery
+10991 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 4
+13 ->
+187 OK
+429 -> recovery
+429 -> machine-library
+513 OK recovery
+514 OK machine-library
+1400 -> step
+1670 FAILURE step  net::ERR_ABORTED
+2049 -> step
+2186 -> recovery
+2200 OK recovery
+2502 FAILURE step  net::ERR_ABORTED
+2837 -> recovery
+2863 OK recovery
+4277 -> native plan
+4388 FAILURE native plan net::ERR_ABORTED
+4491 -> native replay-nc
+4579 -> native stock-history
+4780 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 252 ms.
+4877 -> native inspect-summary
+5034 FAILURE native replay-nc net::ERR_CONNECTION_RESET
+5035 error Failed to load resource: net::ERR_CONNECTION_RESET
+5039 -> native inspect-summary
+5220 -> recovery
+5232 OK recovery
+5269 FAILURE native inspect-summary net::ERR_CONNECTION_RESET
+5269 error Failed to load resource: net::ERR_CONNECTION_RESET
+5289 FAILURE native inspect-summary net::ERR_ABORTED
+5291 -> native stock-history
+5405 FAILURE native stock-history net::ERR_ABORTED
+Error: network error
+    at Object.assert (<repo>\tests\browser\harness.cjs:118:25)
+    at <repo>\tests\browser\fixture-scene.test.cjs:96:5
+Finished 2026-12-19T22:42:05.7296228+08:00 | elapsed 63.1s | exit 1

@@ -1,0 +1,28 @@
+Started 2026-12-19T22:42:16.7394367+08:00
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `release` profile [optimized] target(s) in 15.98s
+     Running unittests src\bin\axiscam.rs (rust\target\release\deps\axiscam-ab8989012b170f9f.exe)
+
+running 6 tests
+test lathe_cad::tests::write_the_example_step ... ignored, writes examples/lathe-shaft.step
+test occt::reject_non_text_exchange_before_calling_the_reader ... ok
+test recovery::tests::stale_tabs_cannot_replace_or_resurrect_recovery_data ... ok
+test serve::automatic_ports_avoid_browser_restrictions ... ok
+test serve::disconnect_probes_preserve_the_response_stream ... ok
+test lathe_cad::tests::a_solid_shaft_gives_back_its_drawn_profile ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src\main.rs (rust\target\release\deps\open_jcam-a14811d34aef5cb6.exe)
+
+running 6 tests
+test lathe_cad::tests::write_the_example_step ... ignored, writes examples/lathe-shaft.step
+test occt::reject_non_text_exchange_before_calling_the_reader ... ok
+test recovery::tests::stale_tabs_cannot_replace_or_resurrect_recovery_data ... ok
+test serve::automatic_ports_avoid_browser_restrictions ... ok
+test serve::disconnect_probes_preserve_the_response_stream ... ok
+test lathe_cad::tests::a_solid_shaft_gives_back_its_drawn_profile ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+Finished 2026-12-19T22:42:56.4711032+08:00 | elapsed 39.7s | exit 0

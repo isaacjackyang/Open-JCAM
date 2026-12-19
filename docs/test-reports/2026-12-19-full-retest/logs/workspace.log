@@ -1,0 +1,20 @@
+Started 2026-12-19T22:15:18.0874965+08:00 tests/browser/workspace.test.cjs dist/retest-20261219-2205/preview.html
+Error: expect(locator).toHaveAttribute(expected) failed
+
+Locator: getByRole('progressbar')
+Expected: "100"
+Timeout: 60000ms
+Error: element(s) not found
+
+Call log:
+  - Expect "toHaveAttribute" getByRole('progressbar') with timeout 60000ms
+  - waiting for getByRole('progressbar')
+
+    at captureRawStack (<repo>\node_modules\playwright-core\lib\coreBundle.js:8588:17)
+    at callMatcherAsStep (<repo>\node_modules\playwright\lib\matchers\expect.js:13310:57)
+    at Object.toHaveAttribute (<repo>\node_modules\playwright\lib\matchers\expect.js:13302:23)
+    at eval (<anonymous>:94:47)
+Finished 2026-12-19T22:16:38.4509400+08:00 (exit 1)
+Started 2026-12-19T22:16:56.0318933+08:00 tests/browser/workspace.test.cjs dist/retest-20261219-2205/preview.html
+Workspace menus at five widths, stale plan, replacement guards, twin HUD and reversible stock playback passed.
+Finished 2026-12-19T22:17:24.0038056+08:00 (exit 0)

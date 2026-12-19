@@ -1,0 +1,32 @@
+Started 2026-12-19T22:42:16.2280334+08:00
+Run 1
+Fixture stock canvas ready after 298 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (19 s)
+1/1 browser tests passed
+Run 2
+Fixture stock canvas ready after 165 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (17 s)
+1/1 browser tests passed
+Run 3
+Fixture stock canvas ready after 158 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (13 s)
+1/1 browser tests passed
+Run 4
+Fixture stock canvas ready after 206 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (14 s)
+1/1 browser tests passed
+Run 5
+Fixture stock canvas ready after 132 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (12 s)
+1/1 browser tests passed
+Run 6
+Fixture stock canvas ready after 145 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (11 s)
+1/1 browser tests passed
+Finished 2026-12-19T22:44:01.7484931+08:00 | elapsed 105.5s | exit 0

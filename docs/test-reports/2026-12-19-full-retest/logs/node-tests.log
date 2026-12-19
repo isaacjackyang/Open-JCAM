@@ -1,0 +1,21 @@
+Started 2026-12-19T22:07:52.4755630+08:00
+✔ bad workloads are rejected before generating a terrain (976.4459ms)
+✔ Windows cold and warm limits cover both source runs and flag slower or larger results (2.9031ms)
+✔ the Windows profile only applies to comparable hardware, engine, workload and renderer (1.1547ms)
+✔ missing progress cannot be reported as a completed stock pass or a real memory peak (0.9155ms)
+✔ repeat the small terrain through all five stages and record actual process peaks (193464.0187ms)
+✔ the CI digest from the build job is mandatory before browser tests (1714.083ms)
+✔ a checksum for a different archive with a matching suffix fails before extraction (433.1032ms)
+✔ a stale workbench fails even with a freshly regenerated release manifest (21.3328ms)
+✔ the extracted file list, sizes and hashes must match in both directions (14.2514ms)
+✔ both offline guides must resolve local links, including escaped paths and fragments (29.8204ms)
+✔ OCCT reuse requires the active Cargo path, stable installation and fresh second executable (46.0203ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 194733.598
+Finished 2026-12-19T22:11:07.5043050+08:00 | elapsed 195s | exit 0

@@ -1,0 +1,125 @@
+TAP version 13
+# Subtest: Desktop Open CASCADE kernel
+    # Subtest: sloped-plate.step imports from a Unicode directory
+    ok 1 - sloped-plate.step imports from a Unicode directory
+      ---
+      duration_ms: 706.9445
+      type: 'test'
+      ...
+    # Subtest: open-cylinder.igs imports from a Unicode directory
+    ok 2 - open-cylinder.igs imports from a Unicode directory
+      ---
+      duration_ms: 224.2784
+      type: 'test'
+      ...
+    # Subtest: Exact B-rep slot volume
+    ok 3 - Exact B-rep slot volume
+      ---
+      duration_ms: 793.2838
+      type: 'test'
+      ...
+    # Removed 44.56637061435919 mm³
+    # Subtest: Default STEP tessellation preserves the cap and recessed dome
+    ok 4 - Default STEP tessellation preserves the cap and recessed dome
+      ---
+      duration_ms: 23.8717
+      type: 'test'
+      ...
+    # Subtest: Equidistant cap finishing matches the inline mesh
+    not ok 5 - Equidistant cap finishing matches the inline mesh
+      ---
+      duration_ms: 128.6753
+      type: 'test'
+      location: '<repo>\\tests\\platform-kernel.test.cjs:158:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        plan failed: vertical or degenerate machining facet
+
+        2 !== 0
+
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 2
+      operator: 'strictEqual'
+      stack: |-
+        run (<repo>\tests\platform-kernel.test.cjs:105:12)
+        plan (<repo>\tests\platform-kernel.test.cjs:159:26)
+        TestContext.<anonymous> (<repo>\tests\platform-kernel.test.cjs:161:15)
+        Test.runInAsyncScope (node:async_hooks:228:14)
+        Test.run (node:internal/test_runner/test:1118:25)
+        Test.start (node:internal/test_runner/test:1015:17)
+        TestContext.test (node:internal/test_runner/test:368:20)
+        TestContext.<anonymous> (<repo>\tests\platform-kernel.test.cjs:158:11)
+        async Test.run (node:internal/test_runner/test:1125:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+      ...
+    # Subtest: Scallop bound on the cached cap
+    not ok 6 - Scallop bound on the cached cap
+      ---
+      duration_ms: 152.6948
+      type: 'test'
+      location: '<repo>\\tests\\platform-kernel.test.cjs:167:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        plan failed: vertical or degenerate machining facet
+
+        2 !== 0
+
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 2
+      operator: 'strictEqual'
+      stack: |-
+        run (<repo>\tests\platform-kernel.test.cjs:105:12)
+        TestContext.<anonymous> (<repo>\tests\platform-kernel.test.cjs:168:18)
+        Test.runInAsyncScope (node:async_hooks:228:14)
+        Test.run (node:internal/test_runner/test:1118:25)
+        Test.start (node:internal/test_runner/test:1015:17)
+        TestContext.test (node:internal/test_runner/test:368:20)
+        TestContext.<anonymous> (<repo>\tests\platform-kernel.test.cjs:167:11)
+        async Test.run (node:internal/test_runner/test:1125:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+      ...
+    # Subtest: STEP at 0.001 mm stores and reloads the large mesh across processes
+    ok 7 - STEP at 0.001 mm stores and reloads the large mesh across processes
+      ---
+      duration_ms: 61230.6182
+      type: 'test'
+      ...
+    # 213378 triangles, 8 faces
+    # Subtest: Radial finishing on the finely tessellated cap
+    ok 8 - Radial finishing on the finely tessellated cap
+      ---
+      duration_ms: 3360.2818
+      type: 'test'
+      ...
+    # 3733 cuts, 52970 drive triangles, top Z 0.01451151546324958 mm
+    # Subtest: Exact B-rep removal through step 40 of the cached cap
+    ok 9 - Exact B-rep removal through step 40 of the cached cap
+      ---
+      duration_ms: 129774.1065
+      type: 'test'
+      ...
+    # Removed 17.678188325706287 mm³
+    1..9
+not ok 1 - Desktop Open CASCADE kernel
+  ---
+  duration_ms: 273221.6354
+  type: 'test'
+  location: '<repo>\\tests\\platform-kernel.test.cjs:91:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Open CASCADE 7.8.1
+1..1
+# tests 10
+# suites 0
+# pass 7
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 273574.1695

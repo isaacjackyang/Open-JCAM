@@ -1,0 +1,14 @@
+Started 2026-12-19T22:43:46.8891569+08:00
+Run 1
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (6 s)
+1/1 browser tests passed
+Run 2
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (8 s)
+1/1 browser tests passed
+Run 3
+Heavy jobs bounded, revision saves responsive, queued and running cancellation verified.
+PASS workbench-queue.test.cjs (7 s)
+1/1 browser tests passed
+Finished 2026-12-19T22:44:07.8741525+08:00 | elapsed 21s | exit 0

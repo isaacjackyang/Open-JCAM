@@ -1,0 +1,55 @@
+Offline LinuxCNC interpreter preflight
+2026-12-19T22:27:51+08:00
+WSL 2 Ubuntu-22.04
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+amd64
+Requested: rust/target/release/deps/ac_nc-5a8381e1d7cfceb4.exe --exact linuxcnc_canonical_motion --nocapture
+Command: command -v rs274
+No executable on PATH
+Command: dpkg-query -W linuxcnc*
+dpkg-query: no packages found matching linuxcnc*
+Command: apt-cache policy linuxcnc-uspace linuxcnc linuxcnc-uspace-dev
+Command: apt-cache search --names-only linuxcnc
+Configured official Ubuntu package indexes (release and components only):
+     release v=22.04,o=Ubuntu,a=jammy-security,n=jammy,l=Ubuntu,c=multiverse,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-security,n=jammy,l=Ubuntu,c=universe,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-security,n=jammy,l=Ubuntu,c=restricted,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-security,n=jammy,l=Ubuntu,c=main,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-backports,n=jammy,l=Ubuntu,c=universe,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-backports,n=jammy,l=Ubuntu,c=main,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-updates,n=jammy,l=Ubuntu,c=multiverse,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-updates,n=jammy,l=Ubuntu,c=universe,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-updates,n=jammy,l=Ubuntu,c=restricted,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy-updates,n=jammy,l=Ubuntu,c=main,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy,n=jammy,l=Ubuntu,c=multiverse,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy,n=jammy,l=Ubuntu,c=universe,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy,n=jammy,l=Ubuntu,c=restricted,b=amd64
+     release v=22.04,o=Ubuntu,a=jammy,n=jammy,l=Ubuntu,c=main,b=amd64
+Command: gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg <cached Ubuntu InRelease>
+Verified Ubuntu archive signature
+Suite: jammy-backports
+Date: Sun, 29 Nov 2026  3:28:45 UTC
+Verified Ubuntu archive signature
+Suite: jammy-updates
+Date: Sun, 29 Nov 2026  3:25:35 UTC
+Verified Ubuntu archive signature
+Suite: jammy
+Date: Thu, 21 Apr 2022 17:16:08 UTC
+Verified Ubuntu archive signature
+Suite: jammy-security
+Date: Sun, 29 Nov 2026  3:23:07 UTC
+2026-12-19T22:28:14+08:00
+2026-12-19T22:28:41+08:00
+apt 2.4.15 (amd64)
+Command: apt-cache search rs274
+Command: apt-get -o APT::Get::AllowUnauthenticated=false -o Acquire::AllowInsecureRepositories=false download linuxcnc-uspace
+E: Unable to locate package linuxcnc-uspace
+Download exit: 100
+2026-12-19T22:28:58+08:00
+Additional preflight: find /usr /opt /usr/local -name rs274 -type f -executable (no matches).
+apt-cache search linuxcnc matched only mesaflash in descriptions, no standalone interpreter.
+Release test binary present: ac_nc-5a8381e1d7cfceb4.exe. RS274 interpreter version unavailable.
+Result: NOT RUN (missing dependency). No rs274 executable or linuxcnc-uspace package was available from the configured, cached and signed Ubuntu 22.04 indexes. No alternate source was used.
+The conditional Rust test returns immediately if RS274 is unset. No independent comparison of G0/G1 motion, exact-stop mode or endpoints was performed.
+No packages were installed and no system settings were changed. No controllers or machine tools were contacted.
+Finished 2026-12-19T22:29:28.8214656+08:00

@@ -1,0 +1,11 @@
+Started 2026-12-19T22:06:08.0661768+08:00
+>> git rev-parse HEAD
+b197785b9089098a6b46c438625a9635f698872f
+>> cargo --version
+error: no such command: `-`
+
+help: a command with a similar name exists: `b`
+
+help: view all installed commands with `cargo --list`
+help: find a package to install `-` with `cargo search cargo--`
+Finished 2026-12-19T22:06:08.5198671+08:00 | elapsed 0.5s | exit 101

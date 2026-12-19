@@ -1,0 +1,23 @@
+Started 2026-12-19T22:37:29.4722629+08:00
+Run 1
+Fixture stock canvas ready after 145 ms.
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+PASS fixture-scene.test.cjs (19 s)
+1/1 browser tests passed
+Run 2
+Fixture stock canvas ready after 257 ms.
+Error: network error
+    at Object.assert (<repo>\tests\browser\harness.cjs:118:25)
+    at <repo>\tests\browser\fixture-scene.test.cjs:85:5
+FAIL fixture-scene.test.cjs (12 s)
+0/1 browser tests passed
+failed: fixture-scene.test.cjs
+Run 3
+Fixture stock canvas ready after 172 ms.
+Error: network error
+    at Object.assert (<repo>\tests\browser\harness.cjs:118:25)
+    at <repo>\tests\browser\fixture-scene.test.cjs:85:5
+FAIL fixture-scene.test.cjs (10 s)
+0/1 browser tests passed
+failed: fixture-scene.test.cjs
+Finished 2026-12-19T22:38:13.1639691+08:00 | elapsed 43.7s | exit 1

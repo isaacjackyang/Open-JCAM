@@ -1,0 +1,8 @@
+Started 2026-12-19T22:08:35.9166464+08:00
+XZ verified NC replay and stock removal (8): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread
+XZC verified NC replay and stock removal (14): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot
+XYZC verified NC replay and stock removal (16): turn_face, turn_od, turn_id, groove_od, groove_id, groove_face, part, turn_thread, live_axial, live_radial, wrap_c, polar, live_face_slot, live_radial_slot, live_face_pocket, live_radial_flat
+All 38 machine and method combinations (8 XZ, 14 XZC, 16 XYZC) and sequence checks passed.
+PASS compound-methods.test.cjs (55 s)
+1/1 browser tests passed
+Finished 2026-12-19T22:09:31.7503990+08:00 (exit 0)

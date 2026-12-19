@@ -1,0 +1,145 @@
+Started 2026-12-19T22:38:45.0095551+08:00
+Run 1
+13 ->
+139 OK
+350 -> recovery
+350 -> machine-library
+421 OK recovery
+421 OK machine-library
+1360 -> step
+1686 FAILURE step  net::ERR_ABORTED
+2124 -> step
+2231 -> recovery
+2243 OK recovery
+2439 OK step
+2934 -> recovery
+2948 OK recovery
+4041 -> native plan
+4205 FAILURE native plan net::ERR_ABORTED
+4242 -> recovery
+4257 OK recovery
+4335 -> native replay-nc
+4453 -> native stock-history
+4603 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 194 ms.
+4690 FAILURE native replay-nc net::ERR_ABORTED
+4729 -> native inspect-summary
+4972 FAILURE native inspect-summary net::ERR_ABORTED
+5094 -> native post
+5356 FAILURE native post net::ERR_ABORTED
+5825 -> 55192c4e-bd17-4017-bd91-1e8d34104068
+5933 OK 55192c4e-bd17-4017-bd91-1e8d34104068
+6015 -> recovery
+6030 OK recovery
+8894 -> recovery
+9248 OK recovery
+10248 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+Run 2
+11 ->
+366 OK
+606 -> recovery
+606 -> machine-library
+628 OK machine-library
+1014 OK recovery
+2776 -> step
+3102 FAILURE step  net::ERR_ABORTED
+3623 -> step
+3685 -> recovery
+3699 OK recovery
+4039 FAILURE step  net::ERR_ABORTED
+4472 -> recovery
+4490 OK recovery
+5756 -> native plan
+5976 -> recovery
+5991 OK recovery
+6055 FAILURE native plan net::ERR_ABORTED
+6170 -> native replay-nc
+6325 -> native stock-history
+6486 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 217 ms.
+6629 -> native inspect-summary
+6838 FAILURE native replay-nc net::ERR_CONNECTION_RESET
+6839 error Failed to load resource: net::ERR_CONNECTION_RESET
+6843 -> native inspect-summary
+7133 FAILURE native inspect-summary net::ERR_CONNECTION_RESET
+7133 error Failed to load resource: net::ERR_CONNECTION_RESET
+7166 FAILURE native inspect-summary net::ERR_ABORTED
+7169 -> native stock-history
+7350 FAILURE native stock-history net::ERR_ABORTED
+Error: network error
+    at Object.assert (<repo>\tests\browser\harness.cjs:118:25)
+    at <repo>\tests\browser\fixture-scene.test.cjs:96:5
+Run 3
+25 ->
+295 OK
+606 -> recovery
+607 -> machine-library
+633 OK recovery
+637 OK machine-library
+2056 -> step
+2414 FAILURE step  net::ERR_ABORTED
+2797 -> step
+2946 -> recovery
+2959 OK recovery
+3087 FAILURE step  net::ERR_ABORTED
+3584 -> recovery
+3603 OK recovery
+4683 -> native plan
+4810 FAILURE native plan net::ERR_ABORTED
+4898 -> native replay-nc
+4982 -> native stock-history
+5098 FAILURE native stock-history net::ERR_ABORTED
+Fixture stock canvas ready after 150 ms.
+5160 FAILURE native replay-nc net::ERR_ABORTED
+5206 -> native inspect-summary
+5404 FAILURE native inspect-summary net::ERR_ABORTED
+5496 -> native post
+5547 -> recovery
+5560 OK recovery
+5644 FAILURE native post net::ERR_ABORTED
+5946 -> e2fcb1d0-634d-4abe-ab23-d86979ab8ed2
+5995 OK e2fcb1d0-634d-4abe-ab23-d86979ab8ed2
+6194 -> recovery
+6207 OK recovery
+8751 -> recovery
+8770 OK recovery
+9963 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+9976 OK recovery
+Run 4
+7 ->
+129 OK
+315 -> recovery
+316 -> machine-library
+392 OK recovery
+392 OK machine-library
+1279 -> step
+1482 OK step
+1895 -> step
+2028 -> recovery
+2040 OK recovery
+2193 OK step
+3356 -> native plan
+3449 FAILURE native plan net::ERR_ABORTED
+3538 -> native replay-nc
+3622 -> native stock-history
+3714 OK native stock-history
+Fixture stock canvas ready after 124 ms.
+3751 OK native replay-nc
+3810 -> native inspect-summary
+4002 FAILURE native inspect-summary net::ERR_ABORTED
+4092 -> native post
+4152 -> recovery
+4165 OK recovery
+4240 FAILURE native post net::ERR_ABORTED
+4555 -> 2ed677f1-3717-411b-86dd-afc448a30673
+4621 OK 2ed677f1-3717-411b-86dd-afc448a30673
+4802 -> recovery
+4813 OK recovery
+8086 -> recovery
+8114 OK recovery
+9740 -> recovery
+STEP assembly split, fixture roles, fixed-axis export and table and chuck fixture replay passed.
+9755 OK recovery
+Finished 2026-12-19T22:39:42.9727999+08:00 | elapsed 58s | exit 1

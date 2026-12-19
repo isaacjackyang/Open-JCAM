@@ -1,0 +1,473 @@
+Started 2026-12-19T22:23:01.1556661+08:00
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `release` profile [optimized] target(s) in 1m 11s
+     Running unittests src\lib.rs (rust\target\release\deps\axiscam-20cbbfe5947f6c3e.exe)
+
+running 56 tests
+test adaptive::tests::rejects_invalid_pockets ... ok
+test hypermill::tests::job_names_carry_the_tool_number ... ok
+test inspection::tests::content_normalizes_only_exact_safe_integer_values ... ok
+test lathe::post::tests::numbers_keep_their_decimal_point ... ok
+test lathe::geom::tests::concave_fillet_offsets_inward_and_tight_grooves_are_trimmed ... ok
+test hypermill::tests::numbers_follow_the_strict_grammar ... ok
+test hypermill::tests::big5_text_decodes ... ok
+test lathe::extract::tests::bores_and_undercuts ... ok
+test lathe::geom::tests::follow_stops_at_the_ceiling ... ok
+test inspection::tests::mixed_and_truncated_events_are_not_double_counted ... ok
+test adaptive::sweep_tests::spans_match_brute_force ... ok
+test lathe::geom::tests::offset_of_a_step_has_a_vertical_wall_and_a_rolled_corner ... ok
+test lathe::extract::tests::a_blind_drill_tip_stays_in_the_bore ... ok
+test gcode::tests::the_tcp_transform_round_trips ... ok
+test lathe::geom::tests::shadow_fills_a_groove_the_insert_cannot_reach ... ok
+test lathe::tools::tests::boring_bars_are_mirrored_toward_the_axis ... ok
+test gcode::tests::words_comments_and_siemens_forms_are_read ... ok
+test lathe::extract::tests::fitting_keeps_corners_and_recovers_arcs ... ok
+test lathe::geom::tests::bulge_makes_the_right_arc ... ok
+test lathe::nc::tests::radius_words_pick_the_centre_side ... ok
+test lathe::extract::tests::a_shaft_meridian_splits_into_its_outside_chain ... ok
+test lathe::nc::tests::comments_and_words ... ok
+test lathe::sim::tests::subtract_splits_trims_and_removes_in_order ... ok
+test lathe::sim::tests::past_the_axis_the_tool_cuts_the_mirrored_radius ... ok
+test lathe::tools::tests::cnmg_in_a_95_degree_holder_trails_by_five_degrees ... ok
+test lathe::sim::tests::a_nose_turning_a_diameter_removes_the_annulus ... ok
+test mesh_adaptive::tests::the_helix_matches_the_recipe_circle ... ok
+test mesh_adaptive::tests::walls_follow_the_blocked_cells_and_merge_along_grid_lines ... ok
+test meshcam::tests::index_queries_match_a_full_scan ... ok
+test meshcam::tests::drop_and_chord_match_the_brute_force_recipe ... ok
+test meshcam::tests::spiral_sampling_stabilizes_ulp_noise_and_preserves_gaps ... ok
+test bigmesh::tests::cad_tessellation_attaches_by_face_number ... ok
+test spindle::tests::a_rotary_sweep_checks_the_mid_angle ... ok
+test migrate::tests::renames_legacy_sections_and_keeps_input ... ok
+test migrate::tests::refuses_newer_and_conflicting_documents ... ok
+test methods::corner::tests::three_dimensional_angles_threshold_and_reversal ... ok
+test stl::tests::ascii_errors ... ok
+test stl::tests::box_has_six_faces_and_twelve_creases ... ok
+test stl::tests::digest_and_base64 ... ok
+test zmap::tests::profiles_follow_the_tool_shape ... ok
+test spindle::tests::finite_sections_detect_between_samples_and_clear_box_corners ... ok
+test rest_corner::tests::v_valley_pencil_runs_along_the_bottom ... ok
+test methods::corner::tests::right_angle_symmetric_bands_and_move_budget ... ok
+test methods::corner::tests::adjacent_turns_share_the_lower_feed ... ok
+test methods::corner::tests::separate_strokes_and_special_segments_do_not_form_corners ... ok
+test ac_nc::tests::intermediate_motion_bound ... ok
+test meshcam::tests::dense_selected_faces_keep_their_cells_when_others_bound_the_roughing ... ok
+test meshcam::tests::pruned_contacts_equal_the_full_scan_on_a_dome ... ok
+test meshcam::tests::wide_triangles_stay_out_of_the_bins_and_in_every_query ... ok
+test bigmesh::tests::box_matches_small_importer_and_round_trips_the_cache ... ok
+test meshcam::tests::roughing_clears_around_the_boss_and_stops_at_the_floor ... ok
+test bigmesh::tests::ascii_streams_like_binary_and_rejects_bad_input ... ok
+test progress_tests::plan_reports_operations_then_trace ... ok
+test bigmesh::tests::large_faces_get_a_bounded_preview ... ok
+test bigmesh::tests::many_regions_merge_to_the_face_limit ... ok
+test adaptive::tests::clears_the_example_pocket_within_the_step ... ok
+
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+     Running unittests src\bin\axiscam.rs (rust\target\release\deps\axiscam-ab8989012b170f9f.exe)
+
+running 5 tests
+test lathe_cad::tests::write_the_example_step ... ignored, writes examples/lathe-shaft.step
+test occt::reject_non_text_exchange_before_calling_the_reader ... ok
+test recovery::tests::stale_tabs_cannot_replace_or_resurrect_recovery_data ... ok
+test serve::automatic_ports_avoid_browser_restrictions ... ok
+test lathe_cad::tests::a_solid_shaft_gives_back_its_drawn_profile ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.87s
+
+     Running unittests src\main.rs (rust\target\release\deps\open_jcam-a14811d34aef5cb6.exe)
+
+running 5 tests
+test lathe_cad::tests::write_the_example_step ... ignored, writes examples/lathe-shaft.step
+test occt::reject_non_text_exchange_before_calling_the_reader ... ok
+test recovery::tests::stale_tabs_cannot_replace_or_resurrect_recovery_data ... ok
+test serve::automatic_ports_avoid_browser_restrictions ... ok
+test lathe_cad::tests::a_solid_shaft_gives_back_its_drawn_profile ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+     Running tests\ac_nc.rs (rust\target\release\deps\ac_nc-5a8381e1d7cfceb4.exe)
+
+running 7 tests
+test linuxcnc_canonical_motion ... ok
+test speed_and_entry ... ok
+test axis_velocity_and_acceleration_limits ... ok
+test readback_and_stock ... ok
+test uniform_axis_velocity_matches_default_limits ... ok
+test readback_rejects_tampered_program ... ok
+test singularity_report_and_reject ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.15s
+
+     Running tests\acceptance.rs (rust\target\release\deps\acceptance-42c19d87cffa414a.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests\cad_rebind.rs (rust\target\release\deps\cad_rebind-6d9dd729cd27b6e3.exe)
+
+running 5 tests
+test native_face_from_a_stored_or_inline_exchange_file ... ok
+test invalid_rebind_requests_are_refused ... ok
+test pending_geometry_and_region_block_planning_even_at_same_hash ... ok
+test native_geometry_remaps_by_coverage_and_rejects_changed_or_duplicate_shapes ... ok
+test identical_revisions_match_in_place_and_moved_ones_change ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.68s
+
+     Running tests\commission.rs (rust\target\release\deps\commission-330772af67a2bdfb.exe)
+
+running 4 tests
+test mcp_commissions_like_the_cli ... ok
+test rotary_centres_are_fitted_from_probe_points ... ok
+test measurements_that_contradict_the_profile_fail ... ok
+test a_record_is_commissioned_once_its_dry_run_and_test_cut_pass ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.54s
+
+     Running tests\corner_feed.rs (rust\target\release\deps\corner_feed-d95c697690a3f868.exe)
+
+running 2 tests
+test reject_out_of_bounds_incomplete_and_incompatible_settings ... ok
+test cap_before_slowdown_and_restore_after_corner ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests\dialects.rs (rust\target\release\deps\dialects-e5e0449d97dedb5e.exe)
+
+running 7 tests
+test interpreter_follows_modal_state ... ok
+test fanuc_reads_back ... ok
+test grbl_reads_back ... ok
+test linuxcnc_reads_back ... ok
+test siemens_reads_back ... ok
+test mitsubishi_reads_back ... ok
+test tampered_programs_are_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests\efficiency.rs (rust\target\release\deps\efficiency-03fd14f49ef35800.exe)
+
+running 3 tests
+test changing_lathe_pitch_reuses_exact_moves_and_invalidates_on_edit ... ok
+test same_boxes_at_zero_rotation_match_the_general_swept_solver ... ok
+test combined_inspection_preserves_both_independent_outputs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.42s
+
+     Running tests\engine.rs (rust\target\release\deps\engine-b43fad7fcf0af650.exe)
+
+running 19 tests
+test overlap_and_allowance ... ok
+test straight_slot ... ok
+test kinematics_roundtrip ... ok
+test internal_ball_sweep ... ok
+test mcp_job_assets_reassemble_in_another_service ... ok
+test index_interlock_and_limits ... ok
+test command_json_is_utf8_without_locale_defaults ... ok
+test project_revisions_have_one_winner ... ok
+test mcp_imports_hypermill_jobs_and_migrates_projects_like_the_cli ... ok
+test reject_invalid_projects ... ok
+test mcp_inspection_keeps_full_checks_and_dual_schedule ... ok
+test mcp_preview_settings_are_checked_for_each_machine ... ok
+test asset_references_are_shared_by_cli_and_mcp ... ok
+test millturn_interlocks ... ok
+test stdio_server_with_a_real_client ... ok
+test mcp_traces_revisions_reports_toolpaths_and_imports_stl ... ok
+test running_retained_jobs_survive_restart_and_recover_a_lost_worker ... ok
+test dialect_roundtrip_and_tamper ... ok
+test retained_jobs_reopen_in_a_new_mcp_service ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.22s
+
+     Running tests\exact_bull_nose.rs (rust\target\release\deps\exact_bull_nose-324d1d8098b65af8.exe)
+
+running 10 tests
+test arcs_whose_radius_nearly_equals_the_cutter_radius_are_refused ... ok
+test a_level_move_out_of_a_plunge_cuts_from_the_torus_the_plunge_left ... ok
+test arcs_remove_the_revolved_volume ... ok
+test a_part_with_a_corner_radius_cutter_gets_exact_stock ... ok
+test a_ball_end_trim_keeps_the_stock_no_sweep_reaches has been running for over 60 seconds
+test a_tilting_turn_bounds_the_cut_of_each_cutter has been running for over 60 seconds
+test lines_plunges_and_ramps_remove_the_swept_volume has been running for over 60 seconds
+test ramps_after_plunges_cut_within_a_reported_offset has been running for over 60 seconds
+test rotary_exact_stock_sweeps_corner_radius_cutters has been running for over 60 seconds
+test rotary_moves_bound_the_bull_nose_sweep has been running for over 60 seconds
+test rotary_moves_bound_the_bull_nose_sweep ... ok
+test a_tilting_turn_bounds_the_cut_of_each_cutter ... ok
+test a_ball_end_trim_keeps_the_stock_no_sweep_reaches ... ok
+test rotary_exact_stock_sweeps_corner_radius_cutters ... ok
+test lines_plunges_and_ramps_remove_the_swept_volume ... ok
+     Running tests\gcode.rs (rust\target\release\deps\gcode-c6f7afdf7b450545.exe)
+test ramps_after_plunges_cut_within_a_reported_offset ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 283.85s
+
+
+running 8 tests
+test a_hand_edited_program_follows_its_modal_state ... ok
+test machine_limits_and_collisions_are_listed_not_fatal ... ok
+test units_offsets_and_siemens_forms_are_read ... ok
+test the_mcp_tool_returns_the_checks_without_the_motion_unless_asked ... ok
+test inverse_time_and_normal_feed_use_the_same_linear_limit ... ok
+test problems_are_named_by_line ... ok
+test posted_programs_replay_to_the_readback_positions ... ok
+test controller_tcp_programs_replay_through_the_tcp_transform ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.86s
+
+     Running tests\inspection.rs (rust\target\release\deps\inspection-6fa85151f46b843c.exe)
+
+running 3 tests
+test completed_does_not_mean_passed ... ok
+test radial_holder_and_rotating_jaws ... ok
+test turning_first_difference_and_full_count ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.44s
+
+     Running tests\lathe.rs (rust\target\release\deps\lathe-17b70ad4213e7c29.exe)
+
+running 17 tests
+test facing_removes_the_front_stock_exactly ... ok
+test turret_stations_are_assigned_and_kept_apart ... ok
+test boring_before_drilling_drives_the_bar_into_the_stock ... ok
+test a_groove_the_insert_cannot_reach_is_reported_and_grooved ... ok
+test a_thread_removes_one_ring_of_its_section_per_turn ... ok
+test profiles_and_tools_are_checked ... ok
+test a_bore_is_drilled_and_bored_to_the_drawing ... ok
+test a_stepped_shaft_is_turned_to_the_drawing ... ok
+test a_bar_too_thick_for_the_drilled_hole_hits_the_bore ... ok
+test manual_preview_keeps_the_requested_pitch_and_the_same_motion ... ok
+test a_thread_run_into_the_jaws_is_a_chuck_collision ... ok
+test a_hand_edited_line_is_found_and_its_overcut_replayed ... ok
+test mounts_are_per_tool_and_the_stock_changes_inside_an_operation ... ok
+test threads_and_bores_read_back_in_both_dialects ... ok
+test both_posts_read_back_onto_the_plan ... ok
+test arc_direction_centre_shape_and_progress_survive_nc_readback ... ok
+test what_the_replay_cannot_model_is_refused_with_its_line ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.85s
+
+     Running tests\lathe_import.rs (rust\target\release\deps\lathe_import-d81e117f2b2abfac.exe)
+
+running 6 tests
+test what_is_not_a_turned_part_is_refused_or_flagged ... ok
+test a_blind_drilled_hole_takes_its_drill_and_the_bar_stops_at_it ... ok
+test a_through_bore_gets_a_drill_and_a_boring_bar ... ok
+test an_stl_shaft_gives_back_its_drawn_profile_and_job ... ok
+test the_step_example_gives_its_exact_profile ... ok
+test an_agent_turns_a_model_through_mcp ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.83s
+
+     Running tests\mcp_contract.rs (rust\target\release\deps\mcp_contract-ed451c567fe2d514.exe)
+
+running 2 tests
+test tool_list_matches_the_recorded_contract ... ok
+test called_as_open_jcam_mcp_it_is_the_mcp_server ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.28s
+
+     Running tests\mesh_adaptive.rs (rust\target\release\deps\mesh_adaptive-91a61a2a5fea14f0.exe)
+
+running 5 tests
+test a_stepover_up_to_the_diameter_is_refused ... ok
+test levels_planned_on_any_number_of_threads_give_the_same_paths ... ok
+test a_closed_cavity_is_entered_by_helices_from_the_level_above ... ok
+test a_part_roughs_its_cad_faces_adaptively_and_hands_the_stock_on ... ok
+test open_stock_is_entered_in_the_air_and_cleared_closer_than_raster_roughing ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.07s
+
+     Running tests\migrate.rs (rust\target\release\deps\migrate-b6c05874b36ee285.exe)
+
+running 3 tests
+test keeps_the_original_and_refuses_newer_formats ... ok
+test current_examples_pass_through_unchanged ... ok
+test legacy_documents_recompute_identically_after_migration ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.39s
+
+     Running tests\mill_turn.rs (rust\target\release\deps\mill_turn-c594472233df09d3.exe)
+
+running 11 tests
+test left_hand_turns_towards_the_face_from_the_operator_station ... ok
+test fine_arc_preview_improves_resolution_without_changing_rest_grid ... ok
+test paired_holder_checks_follow_the_same_spin_as_the_live_head ... ok
+test turning_holder_and_shank_extend_from_the_tip_along_x ... ok
+test front_station_reverses_fixed_obstacles_and_keeps_both_holder_steps ... ok
+test dual_clearance_and_synchronization_block_invalid_programs ... ok
+test chuck_replay_attributes_removed_cells_to_the_nc_pass ... ok
+test preview_grid_refines_standard_stock_but_preserves_custom_sampling ... ok
+test turning_chuck_sweeps_the_second_live_head_at_any_start_angle ... ok
+test simultaneous_slides_share_time_and_remove_each_voxel_only_once ... ok
+test mill_turn_replay_separates_tools_but_interpolates_z_and_c ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.84s
+
+     Running tests\mill_turn_posts.rs (rust\target\release\deps\mill_turn_posts-68658f00c4f0a73b.exe)
+
+running 5 tests
+test invalid_machine_post_and_pair_settings_cannot_export ... ok
+test rounded_nc_must_stay_out_of_reserved_grip_in_each_setup ... ok
+test signed_c_start_is_optional_and_preserves_full_turns ... ok
+test turning_indexed_drilling_and_continuous_c_round_trip ... ok
+test opposed_slide_programs_preserve_both_sources_and_reject_an_edited_peer ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 47.07s
+
+     Running tests\milling_posts.rs (rust\target\release\deps\milling_posts-dc94eee3fd4b9728.exe)
+
+running 5 tests
+test grbl_cannot_export_a_rotary_machine_even_if_only_xyz_is_used ... ok
+test read_back_rounding_cannot_cross_machine_travel ... ok
+test fractional_tool_and_offset_numbers_are_rejected ... ok
+test milling_controller_matrix ... ok
+test simultaneous_tcp_controller_matrix ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.38s
+
+     Running tests\native_analytic.rs (rust\target\release\deps\native_analytic-ae5d224611b41e41.exe)
+
+running 4 tests
+test the_kernel_keeps_the_analytic_surfaces ... ok
+test the_pose_budget_bounds_a_fine_scan_of_a_wide_face ... ok
+test planes_cones_and_convex_tori_are_finished_on_the_true_surface ... ok
+test a_concave_torus_needs_the_tool_assembly_and_a_ball_that_fits has been running for over 60 seconds
+test a_concave_torus_needs_the_tool_assembly_and_a_ball_that_fits ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 179.32s
+
+     Running tests\oem_actions.rs (rust\target\release\deps\oem_actions-e276955402830d24.exe)
+
+running 3 tests
+test the_work_spindle_and_c_positioning_exclude_each_other ... ok
+test one_action_maps_to_each_pairings_code ... ok
+test action_deviations_name_the_action_and_line ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+     Running tests\planning.rs (rust\target\release\deps\planning-429794775499bae8.exe)
+
+running 9 tests
+test ascii_stl_fixture ... ok
+test stl_units_and_truncated_files ... ok
+test links_travel_on_the_safe_plane ... ok
+test z_range_trim_keeps_feed_inside_without_idle_plunges ... ok
+test z_range_clamp_raises_moves_to_the_bottom ... ok
+test invalid_z_settings_are_rejected ... ok
+test planning_reports_operations_then_trace ... ok
+test machining_commands_report_their_real_stages ... ok
+test links_keep_their_feeds_after_clipping_and_posting ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.21s
+
+     Running tests\profile_cutters.rs (rust\target\release\deps\profile_cutters-d1b30a18a53277f6.exe)
+
+running 3 tests
+test zigzag_retract_is_explicit_and_keeps_legacy_paths ... ok
+test replay_profiled_grooves ... ok
+test exact_groove_volumes_and_pre_slot ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.44s
+
+     Running tests\recipe_compiler.rs (rust\target\release\deps\recipe_compiler-1107f848be38e359.exe)
+
+running 3 tests
+test later_definitions_replace_earlier_ones_and_require_is_built_in ... ok
+test refuses_constructs_the_interpreter_does_not_run ... ok
+test lowers_statements_and_expressions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\robustness.rs (rust\target\release\deps\robustness-c62a3dda88e1979d.exe)
+
+running 8 tests
+test mutated_dwg_never_panics ... ok
+test malformed_iges_sections_are_refused_before_the_reader ... ok
+test mutated_projects_never_panic ... ok
+test mutated_stl_never_panics ... ok
+test mutated_nc_never_panics ... ok
+test mutated_step_and_iges_never_crash_the_reader ... ok
+test refused_commands_print_no_partial_result ... ok
+test same_input_gives_the_same_bytes ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.33s
+
+     Running tests\spindle.rs (rust\target\release\deps\spindle-7298dffed04fdaf0.exe)
+
+running 4 tests
+test clearance_and_disable_keep_the_measured_dimensions ... ok
+test tool_side_assembly_uses_the_active_axis_and_blocks_posting ... ok
+test mill_heads_have_separate_mounts_and_follow_station_changes ... ok
+test stock_and_headstock_checks_are_independent_of_rendering ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.14s
+
+     Running tests\strategies.rs (rust\target\release\deps\strategies-73539c236037c90a.exe)
+
+running 11 tests
+test dome_waterlines_climb_clockwise ... ok
+test multi_covers_the_rest_band_both_ways ... ok
+test unknown_direction_is_rejected ... ok
+test v_valley_pencil_follows_the_bottom ... ok
+test pocket_corners_are_cleaned_at_the_wall_foot ... ok
+test rest_corner_reports_progress ... ok
+test rest_corner_rejections ... ok
+test face_rows_follow_the_mode ... ok
+test profiles_follow_the_material_side ... ok
+test climb_and_conventional_are_complementary ... ok
+test planned_and_exempt_jobs_stay_unchanged ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.64s
+
+     Running tests\surface_import.rs (rust\target\release\deps\surface_import-6828cb5b445c476f.exe)
+
+running 4 tests
+test a_template_sets_the_finishing_and_is_checked ... ok
+test an_stl_becomes_the_crown_surface_project ... ok
+test the_mcp_tool_converts_inline_and_stored_models ... ok
+test step_and_iges_are_tessellated_by_open_cascade ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.03s
+
+     Running tests\tool_library.rs (rust\target\release\deps\tool_library-d5f3515103611348.exe)
+
+running 5 tests
+test tap_needs_the_physical_pitch ... ok
+test wider_shank_enters_a_fixture_while_cutter_and_holder_clear ... ok
+test invalid_assembly_and_recipes_are_rejected_before_nc ... ok
+test named_tool_preserves_program_but_prohibits_an_incompatible_method ... ok
+test rotary_fixture_checks_the_exposed_shank_only_above_the_flutes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+     Running tests\trace_store.rs (rust\target\release\deps\trace_store-2149a997c6f7d5ba.exe)
+
+running 4 tests
+test concurrent_posts_share_one_numbering ... ok
+test standalone_changes_invalidate_nc_even_without_operation_ids ... ok
+test concurrent_runs_charge_each_run_once ... ok
+test identical_nc_requires_a_matching_revision_before_verification_or_charge ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.58s
+
+     Running tests\xz_workpiece.rs (rust\target\release\deps\xz_workpiece-306cdcdfeec1a86a.exe)
+
+running 4 tests
+test reject_missing_axes_and_grip ... ok
+test tool_change_count ... ok
+test synchronized_feed ... ok
+test turning_models_and_posts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.63s
+
+   Doc-tests axiscam
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Finished 2026-12-19T22:38:47.5957661+08:00 | elapsed 946.4s | exit 0

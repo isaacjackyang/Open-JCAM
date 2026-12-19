@@ -1,0 +1,16 @@
+Started 2026-12-19T22:24:13.5979643+08:00
+XZ editor at 390 and 1440 px: blocked a 25 mm grip, accepted 8 mm, jaw at Z-32.
+XZ NC replay with slow spindle: {"positions":19,"issues":0,"removed":200100}
+OP1 updated in place: diameter 20 stored as radius 10. CAD profile [[0,9],[5,9],[8,11]]
+xzc / siemens: downloaded and verified 149 lines.
+xzc / fanuc: downloaded and verified 143 lines.
+xzc / mitsubishi: downloaded and verified 143 lines.
+xzc / linuxcnc: downloaded and verified 224 lines.
+xyzc / siemens: downloaded and verified 149 lines.
+xyzc / fanuc: downloaded and verified 143 lines.
+xyzc / mitsubishi: downloaded and verified 143 lines.
+xyzc / linuxcnc: downloaded and verified 224 lines.
+XZ workpiece, stock, profile, playback and eight XZC / XYZC controller downloads passed.
+PASS lathe-workpiece.test.cjs (45 s)
+1/1 browser tests passed
+Finished 2026-12-19T22:24:58.6755536+08:00 | elapsed 45.1s | exit 0

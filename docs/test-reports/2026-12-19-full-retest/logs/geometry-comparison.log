@@ -1,0 +1,41 @@
+Started 2026-12-19T22:25:35.5796425+08:00
+open-jcam.exe TEST.step 0.05 mm 8 faces 6536 triangles key 27fe569540872ee29b0b9d026571723baf879c7966d9108df1090b3da12bfd27-mm
+fixed.exe TEST.step 0.05 mm 8 faces 6534 triangles key 20e5b6c31d06a89b34a36c8cd15a8bd2257572d3a81b0b36261fd3bc441879c6-mm
+Face1 Part::GeomPlane 130 -> 130 (valid triangles in original order)
+Face2 Part::GeomPlane 2 -> 2 (valid triangles in original order)
+Face3 Part::GeomPlane 2 -> 2 (valid triangles in original order)
+Face4 Part::GeomPlane 2 -> 2 (valid triangles in original order)
+Face5 Part::GeomPlane 2 -> 2 (valid triangles in original order)
+Face6 Part::GeomPlane 147 -> 147 (valid triangles in original order)
+Collapsed edge: Face7 triangle index 668 [[-0.052472430057260155,-1.5026137974896798,35.9479699147104],[0,-3.995410182218241e-15,36],[0,-3.995410182218241e-15,36]]
+Face7 Part::GeomSphere 1947 -> 1946 (valid triangles in original order)
+Collapsed edge: Face8 triangle index 4270 [[-2.6645352591003757e-15,0,8],[-0.07694531019330288,0.04228830793298352,8.001009065057726],[-2.6645352591003757e-15,0,8]]
+Face8 Part::GeomBSplineSurface 4304 -> 4303 (valid triangles in original order)
+node:assert:152
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+2 !== 1
+
+    at [stdin]:38:8
+    at runScriptInThisContext (node:internal/vm:219:10)
+    at node:internal/process/execution:451:12
+    at [stdin]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:449:60)
+    at evalFunction (node:internal/process/execution:283:30)
+    at evalTypeScript (node:internal/process/execution:295:3)
+    at node:internal/main/eval_stdin:51:5
+    at Socket.<anonymous> (node:internal/process/execution:205:5)
+    at Socket.emit (node:events:520:35) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 2,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.14.0
+Finished 2026-12-19T22:25:39.4949443+08:00 | elapsed 3.9s | exit 1

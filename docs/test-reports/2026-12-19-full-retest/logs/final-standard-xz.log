@@ -1,0 +1,14 @@
+Started 2026-12-19T22:30:57.4571127+08:00
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `release` profile [optimized] target(s) in 2m 03s
+     Running tests\xz_workpiece.rs (dist\retest-20261219-2205\standard-target\release\deps\xz_workpiece-22b4437cce19d574.exe)
+
+running 4 tests
+test reject_missing_axes_and_grip ... ok
+test tool_change_count ... ok
+test synchronized_feed ... ok
+test turning_models_and_posts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.52s
+
+Finished 2026-12-19T22:33:35.8099009+08:00 | elapsed 158.4s | exit 0

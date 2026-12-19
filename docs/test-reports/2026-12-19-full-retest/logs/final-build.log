@@ -1,0 +1,27 @@
+Started 2026-12-19T22:21:43.6566316+08:00
+>> git rev-parse HEAD
+b197785b9089098a6b46c438625a9635f698872f
+>> cargo --version
+cargo 1.94.1 (29ea6fb6a 2026-03-24)
+>> rustc --version
+rustc 1.94.1 (e408947bf 2026-03-25)
+>> node --version
+v24.14.0
+>> npm --version
+11.9.0
+>> cargo rustc --crate-type=cdylib --release --locked --lib --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `release` profile [optimized] target(s) in 18.00s
+>> cargo build --release --locked --features occt --manifest-path rust/Cargo.toml
+   Compiling open-jcam v0.10.0 (<repo>\rust)
+    Finished `release` profile [optimized] target(s) in 54.35s
+>> rust/target/release/open-jcam.exe occt-version
+{"occt":"7.8.1"}
+>> npm run build
+
+> open-jcam-setup-editor@0.10.0 build
+> node scripts/build-editor.cjs
+
+63E349CC1FB1E16E5A83268E770BC73D6B2AFF9D71EAE535FE889AC5032D3523 Open-JCAM-Setup.html
+26508372B8308BAAB11D4FA25E4B85F8FF3786CA5B7DB355DCEA6D543AE4E3B0 open-jcam.exe
+Finished 2026-12-19T22:23:47.8659338+08:00 | elapsed 124.2s | exit 0
