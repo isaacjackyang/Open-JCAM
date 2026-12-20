@@ -303,6 +303,18 @@ fn overlaps(body: &Section, points: &[P], a: P, b: P, pad: f64) -> bool {
     true
 }
 
+/// Sweep a translating machine-axis box against a stationary convex obstacle.
+pub(crate) fn box_contact(lo: P, hi: P, points: &[P], a: P, b: P, pad: f64) -> bool {
+    let section = Section {
+        origin: [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., lo[2]],
+        basis: aligned(2),
+        length: hi[2] - lo[2],
+        size: [(hi[0] - lo[0]) / 2., (hi[1] - lo[1]) / 2.],
+        round: false,
+    };
+    overlaps(&section, points, a, b, pad + 1e-7)
+}
+
 fn swept(body: &Section, target: &Target, a: Q, b: Q, pivot: P, tolerance: f64, depth: u8) -> bool {
     let rel = |q: Q| from_fn(|j| q[j] * target.linear[j]);
     let margin = target.margin + tolerance + 1e-6;

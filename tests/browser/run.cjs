@@ -12,9 +12,15 @@ for (const test of tests) {
   const start = Date.now();
   // This suite runs several independent, CPU-bound OCCT axis searches in sequence.
   const minutes = process.platform === 'win32' && test === 'native-face.test.cjs' ? 45 : 15;
-  const out = spawnSync(process.execPath, [path.join(__dirname, test)], { stdio: 'inherit', timeout: minutes * 60 * 1000 });
+  // Keep test logs live and reserve fd 3 for the harness completion signal.
+  const out = spawnSync(process.execPath, [path.join(__dirname, test)], {
+    stdio: ['inherit', 'inherit', 'inherit', 'pipe'], encoding: 'utf8', timeout: minutes * 60 * 1000,
+    env: { ...process.env, OPEN_JCAM_TEST_COMPLETION: '1' },
+  });
   if (out.error) console.error(out.error.message);
-  const ok = out.status === 0;
+  const complete = out.output?.[3] === 'complete';
+  if (out.status === 0 && !complete) console.error(`${test} exited without reporting completion`);
+  const ok = !out.error && out.status === 0 && complete;
   console.log(`${ok ? 'PASS' : 'FAIL'} ${test} (${((Date.now() - start) / 1000).toFixed(0)} s)`);
   if (!ok) failed.push(test);
 }

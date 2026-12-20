@@ -6475,7 +6475,7 @@
       ]
     }
   },
-  "bull_methods": ["face", "rect_profile", "pocket", "open_pocket", "poly_profile", "poly_pocket", "slot", "mesh_rough", "zrough", "semi", "rest_rough", "rest_flat"],
+  "bull_methods": ["face", "rect_profile", "pocket", "open_pocket", "poly_profile", "poly_pocket", "slot", "mesh_rough", "zrough", "semi", "rest_rough", "rest_flat", "trim5"],
   "v_methods": ["engrave", "chamfer", "deburr", "countersink"],
   "tool_selection_schema": {
     "type": "object",

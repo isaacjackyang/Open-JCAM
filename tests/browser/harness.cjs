@@ -118,18 +118,31 @@ function assert(condition, message) {
   if (!condition) throw new Error(message || 'assertion failed');
 }
 
-/** Runs a test body, prints its result line and sets the exit code. */
-function run(main) {
+/** Report completion only after the body and all registered cleanups have returned. */
+async function run(main) {
   const cleanups = [];
   const context = { cleanup: (f) => cleanups.push(f) };
-  main(context).then(
-    (message) => { if (message) console.log(message); },
-    (error) => { console.error(error && error.stack || error); process.exitCode = 1; },
-  ).finally(async () => {
-    for (const f of cleanups.reverse()) {
-      try { await f(); } catch (e) { console.error(e); }
-    }
-  });
+  // A pending Promise alone cannot keep Node alive if the browser disappears.
+  // This guard also covers tests launched directly without run.cjs.
+  const incomplete = () => {
+    console.error('Browser test exited before its body and cleanup completed');
+    process.exitCode = 1;
+  };
+  process.once('exit', incomplete);
+  let message;
+  try {
+    message = await main(context);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+  for (const f of cleanups.reverse()) {
+    try { await f(); } catch (error) { console.error(error); process.exitCode = 1; }
+  }
+  process.removeListener('exit', incomplete);
+  if (process.exitCode) return;
+  if (message) console.log(message);
+  if (process.env.OPEN_JCAM_TEST_COMPLETION === '1') fs.writeSync(3, 'complete');
 }
 
 module.exports = {

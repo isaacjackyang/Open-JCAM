@@ -223,13 +223,13 @@ function featureProposals(found, drillAngle = 118) {
 }
 
 // Operations for the chosen proposals, appended to `part` in setup `s`.
-async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlowdown, presetOps=new Set()) {
+async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlowdown, presetOps=new Set(), options={}) {
   const post = fresh ? (preferredMachine()?.post ?? "linuxcnc") : projectPost(part);
   const created = [], virtual = new Set();
   const existing=new Set(part.operations.map(operationSignature));
   const pockets=new Set(part.operations.filter(op=>op.job.method==="poly_pocket")
     .map(op=>operationSignature({...op,corner_slowdown:undefined})));
-  const reserved=fresh?[]:partToolpathDrafts(partDraft).map(item=>item.id);
+  const reserved=options.reserved ?? (fresh?[]:partToolpathDrafts(partDraft).map(item=>item.id));
   function add(job, binding, hole) {
     job.post = post;
     const depthFor=t=>hole ? throughDepth(hole,t.point_angle_deg) : job.parameters.depth;
@@ -239,6 +239,8 @@ async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlo
     // reaches one radius below its centre. Include the drill point and
     // breakthrough, rounding strictly up past Z0 for new virtual tools only.
     const depth=job.parameters.depth=depthFor(tool);
+    if(options.strictReach && !virtual.has(tool) && tool.flute_mm < depth)
+      throw Error(uiText("T{slot} 刃長不足，需至少 {depth} mm。",{slot:tool.slot,depth}));
     if(virtual.has(tool)){
       tool.flute_mm=Math.max(tool.flute_mm,Math.floor(depth+tool.diameter_mm/2)+1);
       tool.stickout_mm=Math.max(tool.stickout_mm,tool.flute_mm+1,Math.floor(depth+tool.holder_diameter_mm/2)+1);
@@ -259,6 +261,7 @@ async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlo
     created.push(op);
   }
   for (const pr of chosen) {
+    options.signal?.throwIfAborted();
     if (pr.kind === "pocket") {
       const pocket = pr.pockets[0], job = newMethod("poly_pocket"), p = job.parameters;
       Object.assign(p, {boundary: pocket.boundary, poly_islands: pocket.islands, depth: pocket.depth, side: 0, floor: 0});
@@ -269,7 +272,8 @@ async function featureOperations(cad, part, s, chosen, managed, fresh, cornerSlo
       let fit = null;
       for (const dia of sizes) {
         Object.assign(p, {dia, step: +(dia * 0.4).toFixed(3), down: +Math.min(p.down, dia / 2, pocket.depth).toFixed(3)});
-        try { await nativeCall("plan", {...job, post}); fit = dia; break; }
+        if(dia >= Math.min(...pocket.size))continue;
+        try { await nativeCall("plan", {...job, post},undefined,options.signal); fit = dia; break; }
         catch (error) { if(error.name==="AbortError")throw error; /* try a smaller cutter */ }
       }
       if (fit === null) throw Error(uiText("口袋 {face} 找不到可放入的平刀。", {face: pocket.face}));

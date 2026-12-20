@@ -36,6 +36,9 @@ fn event_kind(hit: &Value, turning: bool) -> &'static str {
         return "turning_contact";
     }
     match hit["state"].as_str() {
+        Some("plc_interlock") => "plc_interlock",
+        Some("incomplete_pairs") => "incomplete_pairs",
+        Some("unsupported_machine_actions") => "unsupported_machine_actions",
         Some("undecided") => "undecided",
         Some("overtravel") if hit["axis"].is_string() => "overtravel",
         Some("channel_contact") if rows(&hit["pair"]).len() == 2 => "channel_contact",
@@ -131,9 +134,21 @@ fn scope(project: &Value, sim: &Value, turning: bool) -> Value {
     {
         gaps.push("headstock");
     }
-    json!({"not_checked":gaps,"pairs":coverage["pairs"],"unpaired_components":coverage["unpaired_components"],
+    let audit = &coverage["machine_audit"];
+    if !rows(&audit["missing_pairs"]).is_empty() { gaps.push("incomplete_pairs"); }
+    if !rows(&audit["excluded_pairs"]).is_empty() { gaps.push("excluded_pairs"); }
+    if audit["not_checked"].is_string() { gaps.push("unsupported_machine_actions"); }
+    let mut scope = json!({"not_checked":gaps,"pairs":coverage["pairs"],"unpaired_components":coverage["unpaired_components"],
            "operations":coverage["operations"],"fixture_clearance_bodies":coverage["fixture_clearance_bodies"],
-           "spindle":coverage["spindle"],"excluded":coverage["excluded"],"virtual_only":true})
+           "spindle":coverage["spindle"],"excluded":coverage["excluded"],"virtual_only":true});
+    if audit.is_object() {
+        scope["machine_audit"] = json!({"missing_count":rows(&audit["missing_pairs"]).len(),
+            "excluded_count":rows(&audit["excluded_pairs"]).len(),
+            "tool_changes":rows(&audit["tool_changer"]["changes"]).len(),
+            "changer_s":audit["tool_changer"]["total_s"],"plc_waits":audit["virtual_plc"]["count"],
+            "plc_wait_s":audit["virtual_plc"]["total_wait_s"],"not_checked":audit["not_checked"]});
+    }
+    scope
 }
 
 fn part_readback(project: &Value, nc: &str) -> Value {

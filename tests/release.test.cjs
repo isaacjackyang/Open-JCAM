@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { workbench, checkWorkbench, listFiles, localLinks, sha256, verifyManifest } = require('../scripts/release-files.cjs');
-const { snapshot, verifyBuild, version } = require('../scripts/check-occt-cache.cjs');
+const { snapshot, verifyBuild, version, activeSnapshot, stageCache } = require('../scripts/check-occt-cache.cjs');
 
 function temp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'open-jcam checks '));
@@ -117,6 +117,17 @@ test('OCCT reuse requires the active Cargo path, stable installation and fresh s
   assert.equal(verifyBuild(cargo(lib, true), before, snapshot(root), true).reusedOCCT, true);
   assert.throws(() => verifyBuild(cargo(root, true), before, before, true), /active Cargo search paths/);
   assert.throws(() => verifyBuild(cargo(lib, false), before, before, true), /Second Cargo build/);
+  const messages = cargo(lib, true);
+  messages[0].out_dir = path.join(root, 'different-layout/hash/out');
+  messages[0].package_id = messages[1].package_id = 'path+file:///rust#open-jcam@0.10.0';
+  messages.unshift({reason:'build-script-executed',package_id:'unrelated',linked_paths:['native=/stale/lib']});
+  const active = activeSnapshot(messages);
+  assert.equal(active.lib, before.lib);
+  const cache = path.join(temp(t), 'OCCT');
+  stageCache(active, cache);
+  assert.equal(snapshot(cache).libraries, before.libraries);
+  assert.throws(() => stageCache(active, cache), /overwrite/);
+  assert.throws(() => activeSnapshot(cargo(root, true)), /one linked OCCT/);
   fs.appendFileSync(kernel, ' rebuilt');
   assert.throws(() => verifyBuild(cargo(lib, true), before, snapshot(root), true), /installation changed/);
 });

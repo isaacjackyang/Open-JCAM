@@ -537,7 +537,8 @@ function machineManager(host) {
     spindleData.dispatchEvent(new Event("input",{bubbles:true}));
   });
   editor.append(headButton);
-  const editable = ["bodies", "collision_pairs", "fixture_clearance_bodies", "macros"];
+  const editable = ["bodies", "collision_pairs", "fixture_clearance_bodies", "macros",
+    "tool_changer", "excluded_pairs", "require_complete_pairs", "virtual_plc", "near_mm"];
   extras.value = JSON.stringify(
     Object.fromEntries(
       editable.filter((k) => k in p.machine).map((k) => [k, p.machine[k]]),
@@ -545,12 +546,32 @@ function machineManager(host) {
     null,
     2,
   );
-  field(hardware, "機件、干涉檢查配對與 NC 巨集 JSON", extras);
-  hardware.append(el("p", "在 fixture_clearance_bodies 填入要與場景治具檢查間隙的機件 ID。治具固定座等原本會接觸的機件可省略。"));
+  const advanced=el("details");
+  advanced.append(el("summary","進階 JSON"));
+  hardware.append(advanced);
+  field(advanced, "機件、干涉檢查配對與 NC 巨集 JSON", extras);
+  advanced.append(el("p", "在 fixture_clearance_bodies 填入要與場景治具檢查間隙的機件 ID。治具固定座等原本會接觸的機件可省略。"));
   const codes = el("textarea");
   codes.rows = 3;
   codes.value = JSON.stringify(p.m_codes, null, 2);
-  field(hardware, "裝夾 M 碼動作 JSON", codes);
+  field(advanced, "裝夾 M 碼動作 JSON", codes);
+  const components=el("button","機件、碰撞與控制訊號");
+  components.type="button";
+  components.onclick=()=>{
+    try{
+      const draft=JSON.parse(extras.value), actions=JSON.parse(codes.value);
+      if(!draft||!Array.isArray(actions)||!["bodies","collision_pairs","macros"].every(k=>Array.isArray(draft[k])))
+        throw Error(uiText("機台組件欄位無效。"));
+      machineComponentsEditor(draft,actions,dialect.value,(m,c)=>{
+        const saved=[extras.value,codes.value];
+        extras.value=JSON.stringify(m,null,2);
+        codes.value=JSON.stringify(c,null,2);
+        try{collect();}catch(e){[extras.value,codes.value]=saved;throw e;}
+        extras.dispatchEvent(new Event("input",{bubbles:true}));
+      });
+    }catch(e){status.textContent=e.message;}
+  };
+  editor.append(components);
   const opts = el("details");
   opts.append(el("summary", "後處理輸出與機台行為"),settingGuide("post"));
   editor.append(opts);

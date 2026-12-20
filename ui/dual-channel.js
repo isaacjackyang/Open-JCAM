@@ -150,3 +150,48 @@ function dualSummary(host,schedule,stock,preview=false){
   }
   host.append(box);
 }
+
+// Called only after the existing whole-part checks and combined NC readback.
+function dualChannelFiles(host,part,channels,ticket){
+  host.querySelector(".dual-files")?.remove();
+  const panel=el("section",undefined,"dual-files dual-summary"),row=el("div",undefined,"row actions");
+  const {barriers,wait_s}=channels.interlocks;
+  panel.append(el("strong","雙通道同步檔（虛擬）"),
+    uiVerbatim(el("p",uiText("同步點 {n} 個，CH1 等待 {a} s，CH2 等待 {b} s。",
+      {n:barriers,a:wait_s[0].toFixed(3),b:wait_s[1].toFixed(3)}))),
+    el("p","每組先就緒，兩側退回停靠點後才換組。兩份檔案須配對回讀，僅供模擬。","editor-hint"),row);
+  const controls=[],status=el("p");
+  status.setAttribute("role","status");
+  const valid=()=>panel.isConnected && part===partDraft && ticket===partTicket && !hasPendingToolpaths(part);
+  const inputs=[];
+  for(const key of ["ch1","ch2"]){
+    const button=el("button",key==="ch1"?"下載 CH1":"下載 CH2");
+    button.type="button";
+    button.onclick=()=>{
+      if(!valid()){status.textContent=uiText("專案已變更，請重新計算刀路。");return;}
+      downloadText(part.name+"."+key+".virtual.jsonl",channels[key],"application/x-ndjson");
+    };
+    const label=el("label",key.toUpperCase()), field=el("input");
+    field.type="file";field.accept=".jsonl";
+    field.onchange=()=>{status.textContent="";verify.disabled=inputs.some(f=>!f.files.length);};
+    label.append(field);panel.append(label);row.append(button);inputs.push(field);controls.push(button,field);
+  }
+  const verify=el("button","回讀兩通道同步檔");
+  verify.type="button";verify.disabled=true;controls.push(verify);
+  verify.onclick=async()=>{
+    if(!valid()){status.textContent=uiText("專案已變更，請重新計算刀路。");return;}
+    controls.forEach(c=>c.disabled=true);
+    status.className="editor-hint";status.textContent=uiText("計算中…");
+    try{
+      const [ch1,ch2]=await Promise.all(inputs.map(f=>f.files[0].text()));
+      const nc=JSON.stringify({format:channels.format,ch1,ch2});
+      const read=await nativeCall("verify",{project:part,nc});
+      if(!valid())throw Error(uiText("專案已變更，請重新計算刀路。"));
+      if(read.verification!=="virtual_channel_pair_readback")throw Error(uiText("未取得雙通道回讀結果。"));
+      status.textContent=uiText("兩通道握手、共用 C 軸與 {n} 段運動均相符。",{n:read.interlocks.ticks});
+    }catch(error){status.className="error";status.textContent=error.message;}
+    finally{controls.forEach(c=>c.disabled=!valid());}
+  };
+  panel.append(verify,status);
+  host.querySelector(".inspection-card")?.after(panel);
+}

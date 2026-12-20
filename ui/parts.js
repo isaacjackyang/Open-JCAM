@@ -291,6 +291,7 @@ function partPanel(host){
     const updated=await withCheckedNc(summary,result.nc,read.lines);
     if(rev!==partTicket||!post.isConnected||hasPendingToolpaths(part))return;
     plot.querySelector(".inspection-card")?.replaceWith(partInspectionCard(updated));
+    if(part.dual_channels && result.channel_programs) dualChannelFiles(plot,part,result.channel_programs,rev);
     downloadText(part.name+'.'+result.extension,result.nc,'text/plain');
     msg.textContent=read.lines+' 行已回讀。';mapButton.disabled=false;lineMap=read.source_map;
   });
@@ -531,7 +532,9 @@ function partPanel(host){
     scope.append(el('p','已建模構件：'+(cov.components.join('、')||'無')+'；已檢查配對：'+(cov.pairs.map(p=>p.join(' / ')).join('、')||'未配置')));
     if(cov.unpaired_components.length)scope.append(el('p','未列入配對：'+cov.unpaired_components.join('、')));
     for(const op of cov.operations)scope.append(el('div',op.op+' · 已檢查行程 · 工件幾何：'+(op.workpiece_envelopes.map(k=>({ball:'刀球',shank:'刀桿',holder:'刀柄'})[k]).join('、')||'未檢查刀具組件與工件干涉')));
-    scope.append(el('p','未涵蓋未列出的構件配對、換刀機構內部運動及伺服／PLC 動態。機型尚待實機校驗。'));plot.append(scope);
+    if(cov.machine_audit)machineAuditInfo(scope,cov.machine_audit);
+    else scope.append(el('p','未涵蓋未列出的構件配對、換刀機構內部運動及伺服／PLC 動態。機型尚待實機校驗。'));
+    plot.append(scope);
     const slider=el('input');slider.type='range';slider.min=0;slider.max=report.trace.length-1;slider.value=0;slider.setAttribute('aria-label','整件軌跡位置');
     const read=el('output');const canvas=el('canvas',undefined,'axis-canvas');canvas.width=840;canvas.height=250;
     const views=el('select');views.setAttribute('aria-label','整件模擬視圖');choices(views,{path:'刀路 XZ',machine:'機台構件等角圖'},'path');

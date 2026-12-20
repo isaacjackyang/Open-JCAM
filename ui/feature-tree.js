@@ -852,7 +852,7 @@ function toolpathEditor(stage, inspector, current) {
     propertyRow(strategy, "搜尋替代刀軸", search, "法線方向受阻時，可改用固定傾角或在同一道內連續換姿。切削和進退刀均檢查刀具組件與原始模型的間隙。");
     propertyRow(strategy, "搜尋避開治具的切削刀軸", fixtureAxes, undefined, "fixture_bounds_mm", "搜尋避開治具的切削刀軸");
     propertyRow(strategy, "搜尋側移進退刀", side, "軸向路徑受阻時，可先側移再抬升。須匯入三維剩料或承接本專案前序刀路。");
-    propertyRow(strategy, "允許進退刀途中換姿", swivel, undefined, "link_axis_search", "允許進退刀途中換姿");
+    propertyRow(strategy, "允許進退刀途中換姿", swivel, "可在多段側移中換姿一次，朝裝夾 +Z 最多調整 30°。", "link_axis_search", "允許進退刀途中換姿");
     propertyRow(strategy, "側移上限 (mm)", distance, undefined, "link_side_mm", "側移上限 (mm)");
     propertyRow(strategy, "側移轉折上限", turns, undefined, "link_max_turns", "側移轉折上限");
   }
@@ -1003,7 +1003,7 @@ function toolpathTrace(result,id) {
   return samples;
 }
 function displayMoves(part, result, report, trace) {
-  if (report?.plan?.coordinates !== "XYZC" && report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
+  if (!report?.plan?.indexed_ac && report?.plan?.coordinates !== "XYZC" && report?.plan?.voxel_rest?.mode !== "native_ball" && !["rotary_z", "chuck"].includes(report?.plan?.fixture_routing?.mode)) return report?.plan?.moves;
   const setup = part.setups.find(s => s.id === report.setup);
   return (trace ?? toolpathTrace(result,report.id)).map(move => ({
     kind: move.kind, xyz: rotaryToolTipInSetup(part, setup, move.q),
@@ -1086,8 +1086,8 @@ function toolpathPreview(host, part, plan, id) {
   if (sides.length) {
     section.append(el("p", uiText("已驗證 {count} 段側移進退刀", {count:sides.filter(link => link.length).length})));
     const radius = report.job.parameters.dia / 2;
-    const turns = Math.max(...sides.map((link, side) => {
-      if (!axes[side]?.length) return link.length - 1;
+    const legs = sides.map((link, side) => {
+      if (!axes[side]?.length) return Math.max(0,link.length - 1);
       // The first low point is sideways from contact. A later point can
       // share its predecessor's ball center and rotate in place.
       return 1 + link.slice(1, -1).filter((point, i) => {
@@ -1096,10 +1096,13 @@ function toolpathPreview(host, part, plan, id) {
         const dy = point[1] - link[i][1] + radius*(after[1]-before[1]);
         return Math.hypot(dx,dy) > 1e-6;
       }).length;
-    }));
+    });
+    const turns = Math.max(...legs);
     if (turns > 1) section.append(el("p", uiText("單條進退刀最多 {count} 個轉折", {count:turns})));
     const swivels = axes.filter(link => link.length).length;
     if (swivels) section.append(el("p", uiText("已驗證 {count} 段進退刀途中換姿", {count:swivels})));
+    const combined = legs.filter((n, i) => n > 1 && axes[i]?.length).length;
+    if (combined) section.append(el("p", uiText("其中 {count} 段結合多次側移與換姿", {count:combined})));
   }
   if (trimming) {
     const label = trimming.mode === "native_ball" ? "依三維剩料保留 {kept}／{total} 道候選刀路" : "依三維剩料保留 {kept}／{total} 段候選切削";

@@ -2,7 +2,7 @@
 function twinEvents(issues) {
   const last=new Map(), events=[];
   for(const hit of [...issues].sort((a,b)=>a.sample-b.sample)){
-    const key=JSON.stringify([hit.op,hit.peer_op,hit.channel,hit.pair,hit.axis,hit.state,hit.section]);
+    const key=JSON.stringify([hit.op,hit.peer_op,hit.channel,hit.pair,hit.axis,hit.state,hit.section,hit.action,hit.action && hit.line]);
     const prev=last.get(key);
     if(prev && hit.sample<=prev.end+1)prev.end=hit.sample;
     else {

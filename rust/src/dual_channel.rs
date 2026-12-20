@@ -585,8 +585,74 @@ fn stock(
     Ok(stock)
 }
 
-// JSON Lines describes atomic two-slide blocks, not two unrelated G-code
-// files. A machine-specific channel post must implement its own handshakes.
+// Split the checked schedule without letting an idle slide vanish. Both files
+// use the combined program's line numbers and a single physical C command.
+// Match both acknowledgments at park before granting the next spindle lease.
+fn channel_programs(part: &Value, trace: &[Value], groups: &[Group], nc: &str, supplied: Option<&Value>) -> Result<Value> {
+    let digest = crate::stl::sha256_hex(nc.as_bytes());
+    let park = &part["machine"]["park"];
+    let mut result = json!({"format":"open-jcam-channel-pair-v1"});
+    let mut waits = [0.; 2];
+    for (lane, key) in ["ch1", "ch2"].into_iter().enumerate() {
+        let ch = lane + 1;
+        let mut input = supplied.map(|pair| pair[key].as_str()
+            .ok_or_else(|| format!("missing CH{ch} program"))).transpose()?.map(str::lines);
+        let mut output = String::new();
+        let mut emit = |row: Value, line: usize| -> Result<()> {
+            let text = row.to_string();
+            if let Some(rows) = &mut input {
+                if rows.next() != Some(text.as_str()) {
+                    return Err(format!("CH{ch} handshake or motion mismatch at line {line}"));
+                }
+            } else {
+                output.push_str(&text);
+                output.push('\n');
+            }
+            Ok(())
+        };
+        emit(json!({"format":"open-jcam-channel-v1","virtual":true,"channel":ch,"dual_sha256":digest}), 1)?;
+        let mut elapsed = 0.;
+        for (index, group) in groups.iter().enumerate() {
+            let id = index + 1;
+            let mode = if group.rotating { "spin" } else if group.second.is_some() { "index" } else { "single" };
+            for (step, tick) in trace.iter().enumerate().take(group.end).skip(group.start) {
+                let dt = n(&tick["motion_s"]);
+                elapsed += dt;
+                let active = lane == 0 || group.second.is_some();
+                let motion = if lane == 0 { tick } else { &tick["peer"] };
+                let pose = if active { &motion["q"] } else { park };
+                let kind = if active { motion["kind"].as_str().unwrap_or("") } else { "idle" };
+                let start = step == group.start;
+                let end = step + 1 == group.end;
+                if active && (dt < 0. || (elapsed - n(&motion["elapsed_motion_s"])).abs() > EPS
+                    || (dt - n(&motion["motion_s"])).abs() > EPS || (q(motion)[4] - q(tick)[4]).abs() > EPS
+                    || (group.rotating && q(motion)[4].abs() > EPS)
+                    || ((start || end) && q(motion).iter().enumerate().any(|(i,x)| (x - n(&park[i])).abs() > 1e-6))) {
+                    return Err(format!("CH{ch} interlock failure at group {id}, line {}", step + 2));
+                }
+                if matches!(kind, "wait" | "idle") { waits[lane] += dt; }
+                let mut row = json!({"group":id,"step":step,"mode":mode,"elapsed_s":elapsed,"duration_s":dt,
+                    "op":motion["op"],"tool":motion["tool"],"kind":kind,"q":pose,"rpm":motion["rpm"],
+                    "source":motion["source"],"front":motion["front"],"shared_c_deg":tick["q"][4],"work_rpm":tick["work_rpm"]});
+                if start || end {
+                    let state = if start { "ready" } else { "parked" };
+                    row["signal"] = json!(format!("{id}.CH{ch}.{state}"));
+                    row["await"] = json!(format!("{id}.CH{}.{state}", 3-ch));
+                }
+                emit(row, step + 2)?;
+            }
+        }
+        if input.as_mut().is_some_and(|rows| rows.next().is_some()) {
+            return Err(format!("extra CH{ch} command after final barrier"));
+        }
+        if supplied.is_none() { result[key] = Value::String(output); }
+    }
+    result["interlocks"] = json!({"virtual":true,"barriers":2*groups.len(),"wait_s":waits,"ticks":trace.len()});
+    Ok(result)
+}
+
+// JSON Lines describes atomic two-slide blocks. A machine-specific channel
+// post must implement its own controller and PLC protocol.
 fn program(
     part: &Value,
     trace: &[Value],
@@ -658,11 +724,21 @@ pub(super) fn run(part: &Value, nc: Option<&str>, request: Request) -> Result<Va
             request,
             Request::Post | Request::Verify | Request::Replay | Request::Preview
         ) {
-            let (text, read) = program(part, &trace, &plan["schedule"], nc)?;
+            let pair = nc.filter(|s| s.trim_start().starts_with('{') && s.contains("\"open-jcam-channel-pair-v1\""))
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .filter(|v| v["format"] == "open-jcam-channel-pair-v1");
+            let (text, mut read) = program(part, &trace, &plan["schedule"], nc.filter(|_| pair.is_none()))?;
             if request == Request::Post {
-                return Ok(
-                    json!({"post":"virtual_dual","extension":"dual.jsonl","verification":"virtual_dual_program","nc":text,"readback":read}),
-                );
+                let channels = channel_programs(part, &trace, &groups, &text, None)?;
+                let mut posted = json!({"post":"virtual_dual","extension":"dual.jsonl","verification":"virtual_dual_program"});
+                posted["nc"] = Value::String(text);
+                posted["readback"] = read;
+                posted["channel_programs"] = channels;
+                return Ok(posted);
+            } else if let Some(pair) = pair {
+                let check = channel_programs(part, &trace, &groups, &text, Some(&pair))?;
+                read["interlocks"] = check["interlocks"].clone();
+                read["verification"] = json!("virtual_channel_pair_readback");
             }
             result["readback"] = read;
             if request == Request::Preview {

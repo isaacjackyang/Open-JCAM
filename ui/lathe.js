@@ -1136,8 +1136,11 @@ function latheExtent(job) {
   const s = job.stock, c = job.chuck ?? {}, front = s.front_mm ?? 1, back = front - s.length_mm;
   const jawL = c.jaw_length_mm ?? 30, chuckZ = c.z_mm ?? back + jawL;
   const head=spindleSections(job.machine?.headstock);
-  const r = Math.max(s.od_mm / 2, (c.jaw_od_mm ?? s.od_mm + 20) / 2,...head.map(s=>Math.abs(s.x)+(s.round?Math.max(s.a,s.b):s.a)));
-  return {z0: Math.min(back-(head.at(-1)?.hi??0), chuckZ - jawL) - 3, z1: front + 8, x0: -r - 3, x1: r + 3, back, front, chuckZ, jawL, jawR: (c.jaw_od_mm ?? s.od_mm + 20) / 2};
+  const body=job.machine?.tailstock??job.machine?.sub_spindle;
+  const support=body?.od_mm>0 && body.length_mm>0 && Number.isFinite(body.z_mm) ?
+    {z:body.z_mm,r:body.od_mm/2,end:body.z_mm+body.length_mm,point:body.point_mm??0}:null;
+  const r = Math.max(s.od_mm / 2, support?.r??0, (c.jaw_od_mm ?? s.od_mm + 20) / 2,...head.map(s=>Math.abs(s.x)+(s.round?Math.max(s.a,s.b):s.a)));
+  return {z0: Math.min(back-(head.at(-1)?.hi??0), chuckZ - jawL) - 3, z1: Math.max(front + 8,(support?.end??front)+3), x0: -r - 3, x1: r + 3, back, front, chuckZ, jawL, jawR: (c.jaw_od_mm ?? s.od_mm + 20) / 2, support};
 }
 
 // ---- The section view ----
@@ -1185,12 +1188,14 @@ function drawLathe() {
     const t = latheDraft.tools.find(t => t.id === op.tool);
     return toolOrientation(t, latheDraft.machine?.turret).mount_side === "front" ? -1 : 1;
   });
+  const supportHit=current>=0 && latheResult.simulation.collisions.some(hit=>
+    ["tailstock","sub_spindle"].includes(hit.kind) && hit.operation===latheResult.operations[current].id && hit.move===moves[step-1].index);
   if (section && lathe3D && liveView?.update) {
     const move = moves[step-1];
     const tool = move && latheResult.tools.find(t => t.id === latheResult.operations[move.op].tool);
     const headHit=move && latheResult.simulation.collisions.some(hit=>
       hit.kind==="headstock" && hit.operation===latheResult.operations[current].id && hit.move===move.index);
-    liveView.update(section,playback.pitch_mm,tool,move,sideOf[current],headHit);
+    liveView.update(section,playback.pitch_mm,tool,move,sideOf[current],headHit,supportHit);
     return;
   }
   const canvas = view.querySelector("canvas:not(.lathe-solid)");
@@ -1219,6 +1224,12 @@ function drawLathe() {
     g.fill();
   }
   // Jaws, above and below.
+  if(e.support){
+    const {z,r,end,point}=e.support;
+    g.fillStyle=supportHit?"#eb5446":"#87a7af";
+    poly([[z,0],[z+point,-r],[end,-r],[end,r],[z+point,r]]);
+    g.fill();
+  }
   g.fillStyle = "#56656b";
   for (const m of [1, -1]) {
     const y0 = sy(m * job.stock.od_mm / 2), y1 = sy(m * e.jawR);
@@ -1449,7 +1460,7 @@ function latheStats(host) {
     for (const w of op.warnings) notes.push(op.id + "：" + w);
     for (const u of op.unreachable) notes.push(uiText("{op}：z {a} 至 {b} 刀具不可達（深 {d} mm）", {op: op.id, a: u.z_from_mm.toFixed(3), b: u.z_to_mm.toFixed(3), d: u.depth_mm.toFixed(3)}));
   }
-  for (const hit of sim.collisions.slice(0, 8)) notes.push(uiText("{op} 第 {move} 步：{kind}碰撞於 z {z}、直徑 {d}", {op: hit.operation, move: hit.move + 1, kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}));
+  for (const hit of sim.collisions.slice(0, 8)) notes.push(uiText("{op} 第 {move} 步：{kind}碰撞於 z {z}、直徑 {d}", {op: hit.operation, move: hit.move + 1, kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", tailstock:"尾座", sub_spindle:"副主軸", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}));
   if (sim.collision_count > 8) notes.push(uiText("另有 {n} 處碰撞。", {n: sim.collision_count - 8}));
   if (notes.length) {
     const list = el("ul", undefined, "lathe-notes");
@@ -1542,7 +1553,12 @@ function latheOpsTab(side) {
   form.append(latheField(op, ["id", "工序代號", "text"], () => latheChanged()));
   const mWrap = el("label", "方法"), mSel = el("select");
   for (const [k, t] of Object.entries(LATHE_METHODS)) { const o = el("option", t); o.value = k; mSel.append(o); }
-  mSel.value = op.method; mSel.onchange = () => { op.method = mSel.value; latheChanged(); };
+  mSel.value = op.method; mSel.onchange = () => {
+    op.method = mSel.value;
+    if(op.method!=="thread")delete op.use_g76;
+    if(op.method!=="rough"){delete op.use_g70;delete op.use_g71;}
+    latheChanged();
+  };
   mWrap.append(mSel); form.append(mWrap);
   const tWrap = el("label", "刀具"), tSel = el("select");
   for (const t of tools) { const o = uiVerbatim(el("option", t.id + " · " + (t.label ?? ""))); o.value = t.id; tSel.append(o); }
@@ -1550,6 +1566,33 @@ function latheOpsTab(side) {
   tWrap.append(tSel); form.append(tWrap);
   for (const f of [...(LATHE_OP_FIELDS[op.method] ?? []), ...LATHE_OP_COMMON]) form.append(latheField(op, f, () => latheChanged()));
   side.append(form);
+  if(op.method==="rough" && (latheDraft.machine?.controller==="fanuc" || op.use_g71)){
+    for(const [key,title] of [["use_g71","FANUC G71"],["use_g70","G70"]]){
+      if(key==="use_g70"&&!op.use_g71)continue;
+      const row=el("label"),check=el("input");
+      check.type="checkbox";check.checked=!!op[key];check.dataset.field=key;
+      check.onchange=()=>{
+        if(check.checked)op[key]=true;
+        else {delete op[key];if(key==="use_g71")delete op.use_g70;}
+        latheChanged();
+      };
+      row.append(check,el("span",title));
+      side.append(row);
+    }
+    if(op.use_g70)form.append(latheField(op,["finish_feed_mm_rev","末刀進給 mm/rev"],()=>latheChanged()));
+    side.append(el("p","G71 限右手刀與單調直線外輪廓，勾選 G70 後會用同一把刀精車。","lathe-caption"));
+  }
+  if(op.method==="thread" && (latheDraft.machine?.controller==="fanuc" || op.use_g76)){
+    const row=el("label"),check=el("input");
+    check.type="checkbox";check.checked=!!op.use_g76;check.dataset.field="use_g76";
+    check.onchange=()=>{
+      if(check.checked)op.use_g76=true;
+      else delete op.use_g76;
+      latheChanged();
+    };
+    row.append(check,el("span","FANUC G76"));
+    side.append(row,el("p","限 FANUC 外螺紋、單線、徑向進刀，退刀距離為零。","lathe-caption"));
+  }
   const result = latheResult && !latheStale ? latheResult.operations.find(o => o.id === op.id) : null;
   if (result) side.append(el("p", uiText("{n} 步、{m} 分鐘", {n: result.moves.length, m: result.minutes.toFixed(2)}), "lathe-caption"));
 }
@@ -1608,6 +1651,26 @@ function latheStockTab(side) {
   section("毛坯", job.stock, [["od_mm", "外徑 mm"], ["length_mm", "長度 mm"], ["front_mm", "端面預留 mm"], ["id_mm", "內孔徑 mm"], ["material", "材料", "text"]]);
   section("夾頭", job.chuck, [["z_mm", "卡爪前端 z mm"], ["jaw_od_mm", "卡爪外徑 mm"], ["jaw_length_mm", "卡爪長度 mm"]]);
   section("機台", job.machine, [["max_rpm", "最高轉速 rpm"], ["rapid_mm_min", "快速移動 mm/min"], ["program_number", "程式號", "int"]]);
+  const station=el("label","對向機件"), select=el("select");
+  for(const [key,title] of [["","無"],["tailstock","尾座"],["sub_spindle","副主軸"]]){
+    const option=el("option",title);option.value=key;select.append(option);
+  }
+  select.value=job.machine.tailstock?"tailstock":job.machine.sub_spindle?"sub_spindle":"";
+  select.onchange=()=>{
+    const key=select.value;
+    delete job.machine.tailstock;
+    delete job.machine.sub_spindle;
+    if(key)job.machine[key]={z_mm:job.stock.front_mm??1, length_mm:45, od_mm:30,
+      ...(key==="tailstock"?{point_mm:20}:{}), clearance_mm:0};
+    latheChanged();
+  };
+  station.append(select);side.append(station);
+  if(select.value){
+    side.append(el("p","固定同軸外形，沿 +Z 延伸。僅檢查刀具和刀桿干涉，不模擬工件交接。","lathe-caption"));
+    section(select.value==="tailstock"?"尾座":"副主軸",job.machine[select.value],
+      [["z_mm","前端 Z mm"],["od_mm","機件外徑 mm"],["length_mm","總長度 mm"],
+      ...(select.value==="tailstock"?[["point_mm","頂尖長度 mm"]]:[]),["clearance_mm","預留間隙 mm"]]);
+  }
   side.append(el("h3", "零件輪廓（[z, 直徑, bulge]）", "lathe-subhead"));
   const area = el("textarea", undefined, "lathe-profile");
   area.rows = 8; area.spellcheck = false; area.value = JSON.stringify(job.profile, null, 1);
@@ -1662,6 +1725,7 @@ function latheNcTab(side) {
   tWrap.append(tSel); form.append(tWrap);
   side.append(form);
   const bar = el("div", undefined, "row lathe-add"), post = el("button", "產生 NC", "primary"), download = el("button", "下載 NC"), load = el("button", "載入外部 NC"), check = el("button", "讀回並重跑模擬");
+  if(cSel.value==="fanuc")side.append(el("p","可回讀直線輪廓 G71／G70 及直螺紋 G76 的雙行格式。僅供虛擬對照。","lathe-caption"));
   const file = el("input"); file.type = "file"; file.hidden = true; file.accept = ".ngc,.nc,.tap,.txt,.cnc,.gcode";
   check.disabled = !latheNc;
   download.disabled = !latheNc || latheNc !== latheApprovedNc;
@@ -1742,10 +1806,11 @@ function latheNcTab(side) {
     uiText("重跑模擬：過切 {over} mm、殘料 {left} mm、碰撞 {hits} 處", {over: c.overcut_mm, left: c.left_mm, hits: sim.collision_count}),
   ];
   if (latheCheck.plan_collision_count) facts.push(uiText("原始刀路有 {n} 處碰撞。", {n: latheCheck.plan_collision_count}));
+  for(const cycle of rb.cycles??[])facts.push(uiText("第 {line} 行 {cycle} 已展開為 {n} 段運動。",{line:cycle.line,cycle:cycle.code,n:cycle.moves}));
   for (const f of facts) box.append(uiVerbatim(el("p", f)));
   const list = el("ul", undefined, "lathe-notes");
   for (const d of rb.differences) list.append(uiVerbatim(el("li", (d.line ? uiText("第 {line} 行", {line: d.line}) + " " : "") + (d.operation ? d.operation + "：" : "") + d.reason)));
-  for (const hit of sim.collisions.slice(0, 8)) list.append(uiVerbatim(el("li", uiText("第 {line} 行：{kind}碰撞於 z {z}、直徑 {d}", {line: hit.line ?? "?", kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}))));
+  for (const hit of sim.collisions.slice(0, 8)) list.append(uiVerbatim(el("li", uiText("第 {line} 行：{kind}碰撞於 z {z}、直徑 {d}", {line: hit.line ?? "?", kind: uiText({chuck: "夾頭", headstock:"夾頭側主軸箱", tailstock:"尾座", sub_spindle:"副主軸", holder: "刀桿", rapid: "快速移動切入"}[hit.kind] ?? hit.kind), z: hit.at[0], d: hit.at[1]}))));
   if (sim.collision_count > 8) list.append(el("li", uiText("另有 {n} 處碰撞。", {n: sim.collision_count - 8})));
   for (const w of rb.warnings ?? []) list.append(uiVerbatim(el("li", w)));
   if (list.children.length) box.append(list);

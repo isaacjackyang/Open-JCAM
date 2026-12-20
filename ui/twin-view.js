@@ -406,17 +406,16 @@ const canReplayNC = part => {
 // Any G-code, from an outside CAM system or edited by hand, runs on a milling machine's twin.
 const canReplayGcode = part => ["xyz", "xyza", "xyzac"].includes(part.machine.model);
 // A twin issue: a contact between two bodies, or an axis past its travel.
-const issueLabel = hit => Array.isArray(hit.pair) && hit.pair.length ? hit.pair.map(id=>{
+const issueLabel = hit => machineIssueLabel(hit) || (Array.isArray(hit.pair) && hit.pair.length ? hit.pair.map(id=>{
   const name=({...spindleTitles,stock:"初始毛坯",workpiece:"工件"})[id];
   return name?uiText(name):id;
-}).join(" / ")+(hit.section && (hit.pair[0]==="spindle_head" || Object.hasOwn(millingHeads,hit.pair[0]))?" · "+uiText("第 {n} 段",{n:hit.section}):"") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("檢查資料不完整");
+}).join(" / ")+(hit.section && (hit.pair[0]==="spindle_head" || Object.hasOwn(millingHeads,hit.pair[0]))?" · "+uiText("第 {n} 段",{n:hit.section}):"") : hit.axis ? hit.axis + " " + uiText("超程") : uiText("檢查資料不完整"));
 
 function inspectionSummary(issues,events) {
   if(events?.count)return inspectionCounts(events);
   const counts = new Map();
   for (const hit of issues) {
-    const key = hit.axis ? "軸超程" : hit.state==="channel_contact" ? "跨通道接觸" :
-      hit.state==="undecided" ? "待確認" : hit.pair?.length ? "包絡干涉" : "檢查資料不完整";
+    const key = inspectionEventLabels[hit.state] ?? (hit.axis ? "軸超程" : hit.pair?.length ? "包絡干涉" : "檢查資料不完整");
     counts.set(key,(counts.get(key) ?? 0)+1);
   }
   if (!issues.length) counts.set("包絡干涉",0);
@@ -434,7 +433,7 @@ function inspectionLocation(hit,report,part) {
     details.push(q.toFixed(3)+unit,uiText("行程 {min} 至 {max}",{min:limits[0],max:limits[1]})+unit);
   }
   if(hit.source>=0)details.push(uiText("刀位 {n}",{n:hit.source}));
-  if(row?.nc_line)details.push("NC "+row.nc_line);
+  if(hit.line||row?.nc_line)details.push("NC "+(hit.line||row.nc_line));
   if(sample)details.push(uiText("軌跡位置 {n}",{n:hit.sample}));
   return details.filter(Boolean).join(" · ");
 }
@@ -684,6 +683,9 @@ function twinPanel(stage, inspector) {
 // What the G-code interpreter found and passed over, by NC line; a click goes to the line.
 function gcodeFindings(box, gcode, trace, go) {
   const firstSample = line => {
+    // Called programs can return to a smaller physical source line.
+    const exact = trace.findIndex(m => m.nc_line === line);
+    if (exact >= 0) return exact;
     const i = trace.findIndex(m => m.nc_line >= line);
     return i < 0 ? trace.length - 1 : i;
   };
@@ -809,6 +811,10 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     return illustrative(tool)?[illustratedSpindle(tool,tip,axes)]:toolHeadFaces(part.machine,tool,tip,axes,hits);
   }
   const statics = millTurn ? latheAssembly(part,work,machineAxes) : [];
+  const changer=sim.coverage?.machine_audit?.tool_changer;
+  const arm=changer?.changes.length ? part.machine.tool_changer : null;
+  if(arm)statics.push({...twinBox("tool_changer",arm.min_mm,arm.max_mm,[220,145,59]),
+    frame:"tool_changer",kind:"machine",bodyId:"tool_changer"});
   if(millTurn && !hasFixed && !hasHead)addChip(uiText("主軸與刀塔外觀為示意，干涉檢查以已配置的配對為準。"));
   for (const b of part.machine.bodies ?? []) {
     const pts = b.convex_vertices_mm ?? [b.min_mm, b.max_mm];
@@ -1402,6 +1408,8 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     ...(turnBlank ? [{...turnBlank, kind: "blank"}] : []),
   ];
   const focus = [ [Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity] ];
+  if(arm)for(const p of arm.path_mm)for(const corner of [arm.min_mm,arm.max_mm])
+    growInto(focus,corner.map((v,k)=>v+p[k]));
   {
     if(millTurn)for(const solid of statics){
       if(!solid.frame)continue;
@@ -1515,6 +1523,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   side.append(issuesBox);
   function inspect(hit){
     go(hit.sample);
+    if(hit.state==="changer_contact")setArmTime(hit.offset_s);
     const row=trace[hit.sample], peer=hit.channel===2;
     const tool=tools.get((peer?row.peer:row)?.tool);
     const key=toolHeadKey(part.machine,tool);
@@ -1536,6 +1545,39 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
   if(plan.schedule)for(const pair of part.dual_channels)
     warnings.append(uiVerbatim(el("p",pair.first+" / "+pair.second+" · "+uiText("通道間隙")+" "+(pair.clearance_mm??0)+" mm")));
   const cov = sim.coverage;
+  machineAuditInfo(issuesBox,cov.machine_audit);
+  // Scrub the stationary change cycle separately from the machine motion
+  // timeline. Changer time never alters the trace or NC line mapping.
+  let armTime=0, armSelect, armSlider, armReadout;
+  function setArmTime(value) {
+    armTime=value;
+    armSlider.value=String(value);
+    armReadout.textContent=value.toFixed(3)+" s";
+    paint();
+  }
+  function armOffset(n){
+    if(!arm)return null;
+    if(String(n)!==armSelect.value)return arm.path_mm[0];
+    let seconds=armTime;
+    for(let i=0;i<arm.segment_s.length;i++){
+      const duration=arm.segment_s[i];
+      if(seconds<=duration)return arm.path_mm[i].map((v,k)=>v+(arm.path_mm[i+1][k]-v)*seconds/duration);
+      seconds-=duration;
+    }
+    return arm.path_mm[0];
+  }
+  if(arm){
+    armSelect=el("select");
+    armSelect.setAttribute("aria-label",uiText("換刀位置"));
+    armSelect.append(new Option("—",""));
+    for(const event of changer.changes)armSelect.append(new Option(event.op+" · "+event.tool+" · NC "+event.line,event.sample));
+    armSelect.onchange=()=>{ if(armSelect.value)go(+armSelect.value); else paint(0,true); };
+    armSlider=el("input"); armSlider.type="range"; armSlider.min=0; armSlider.max=changer.cycle_s; armSlider.step="any";
+    armSlider.setAttribute("aria-label",uiText("換刀動作時間"));
+    armSlider.oninput=()=>{stop();setArmTime(+armSlider.value);};
+    armReadout=el("output");
+    issuesBox.append(el("h3","換刀臂掃掠"),armSelect,armSlider,armReadout);
+  }
   if(events.length){
     let count=0;
     const more=el("button","顯示更多");
@@ -1543,7 +1585,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
     more.onclick=()=>{
       more.remove();
       for(const hit of events.slice(count,count+20)){
-        const line=trace[hit.sample]?.nc_line;
+        const line=hit.line||trace[hit.sample]?.nc_line;
         const where=hit.state==="channel_contact"?uiText("通道間干涉")+" · "+hit.op+" / "+hit.peer_op:
           (hit.channel?"CH"+hit.channel+" · ":"")+hit.op;
         const b=uiVerbatim(el("button",where+" · "+issueLabel(hit)+" · "+twinRange(hit)+(line?" · NC "+line:""),"twin-hit"));
@@ -1710,6 +1752,13 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       const opIdx = opSegments.findIndex(seg => n >= seg.first && n <= seg.last);
       if (opIdx >= 0) opSelect.value = String(opIdx);
       const hits = issuesAt.get(n);
+      if(arm){
+        armSelect.value=String(n);
+        armSlider.disabled=!armSelect.value;
+        armTime=hits?.find(h=>h.state==="changer_contact")?.offset_s??0;
+        armSlider.value=String(armTime);
+        armReadout.textContent=armSlider.disabled?"—":armTime.toFixed(3)+" s";
+      }
       const method=reports.get(m?.op)?.job?.method;
       const tool=tools.get(m?.tool);
       readoutPrefix=[m?.op,method && uiText(treeMethodSpec(method)?.label??method),m?.tool,tool?.diameter_mm && "Ø"+tool.diameter_mm,m&&twinMotionName(m.kind)].filter(Boolean).join(" · ");
@@ -1790,6 +1839,7 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
       if (m) {
         workMatrix = mounted(mulMatrix4(frameMatrix4(part.machine, rotaryTableFrame(part), poseQ), modelToMachineMatrix4(s)));
         machineMatrices = new Map();
+        if(arm)machineMatrices.set("tool_changer",basisMatrix4(armOffset(n),machineAxes));
         for (const b of statics) {
           if (b.frame && !machineMatrices.has(b.frame)) machineMatrices.set(b.frame, b.frame==="fixed"?frameMatrix4(part.machine,b.frame,poseQ):mounted(frameMatrix4(part.machine, b.frame, poseQ)));
         }
@@ -1857,7 +1907,8 @@ function twinScene(host, part, cad, twin, events, applyPrecision) {
           const solid=primaryBodies.has(item.bodyId)?{...item,rgb:spindleRed}:item;
           if (solid.id==="headstock") {
             if(twinShow.head)faces.push({...solid,rgb:issuesAt.get(n)?.some(h=>h.pair?.includes("headstock"))?spindleRed:spindleSteel});
-          } else if (solid.frame==="fixed") faces.push(solid);
+          } else if (solid.frame==="tool_changer") faces.push(poseFace(solid,p=>p.map((v,k)=>v+armOffset(n)[k])));
+          else if (solid.frame==="fixed") faces.push(solid);
           else if (solid.frame) faces.push(poseFace(solid.station && solid.station===tools.get(m.tool)?.slot ? {...solid,rgb:[255,185,74]} : solid, mounted(twinFrame(part.machine, solid.frame, poseQ))));
           else faces.push(poseFace(solid, map));
         }

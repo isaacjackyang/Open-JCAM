@@ -3,11 +3,17 @@ use serde_json::{json, Value};
 pub const SCHEMA: &str = include_str!("../../schemas/part.schema.json");
 #[path = "cutters.rs"]
 mod cutters;
+#[path = "machine_audit.rs"]
+mod machine_audit;
+pub(crate) fn external_audit(part: &Value, trace: &Value, report: &mut Value) -> Result<()> {
+    machine_audit::audit(part, None, trace, report)
+}
 fn call<const N: usize>(name: &str, args: [Value; N]) -> Result<Value> {
     methods::workflow_owned(name, args.into())
 }
 fn validate_inputs(part: &Value) -> Result<()> {
     validate(&serde_json::from_str(SCHEMA).unwrap(), part, "$")?;
+    machine_audit::validate(&part["machine"])?;
     cutters::check(part)?;
     for op in part["operations"].as_array().unwrap() {
         let job = &op["job"];
@@ -130,6 +136,7 @@ fn twin(part: &Value, p: &Value) -> Result<Value> {
         .unwrap()
         .extend(crate::access::check(part, &p["operations"], &p["trace"])?);
     crate::spindle::audit(part, &p["operations"], &p["trace"], &mut report)?;
+    machine_audit::audit(part, Some(p), &p["trace"], &mut report)?;
     methods::report_progress("audit", 1., 1.);
     Ok(report)
 }
@@ -668,7 +675,7 @@ fn checked_replay(part: &Value, nc: Option<&str>, preview: bool) -> Result<Value
         return Err("NC replay requires a supported virtual XYZ, XYZA, XYZAC or XYZC post".into());
     }
     let (simulation, verification) = methods::progress_span(0.4, 0.6, || -> Result<(Value, Value)> {
-        Ok(if preview && nc.is_none() && crate::spindle::configured(part) {
+        Ok(if preview && nc.is_none() && (crate::spindle::configured(part) || machine_audit::enabled(&part["machine"])) {
             // Allow inspecting a contact on the actual NC trace in the workbench.
             // Export and verification still require a clear enclosure.
             let (verification, trace) = read_motion(part, &plan, None, true)?;

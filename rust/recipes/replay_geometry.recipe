@@ -219,7 +219,6 @@ def replay_geometry(ctx, part, reports, trace, rotary, exact):
             require(machine["model"] == "xyzac" or q[4] == 0, "indexed exact stock requires zero C on an XYZA machine")
             if cutting:
                 require(roles[n]["shape"] != "drill", "exact drill sweep requires fixed rotary angles during cutting")
-                require(roles[n]["shape"] != "bull", "exact bull nose sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "v", "exact V cutter sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "taper", "exact taper sweep requires fixed rotary angles during cutting")
                 require(roles[n]["shape"] != "cutting_profile", "exact cutting profiles require fixed rotary angles during cutting")

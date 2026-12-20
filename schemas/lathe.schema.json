@@ -12,6 +12,25 @@
     "machine": {
       "type": "object",
       "properties": {
+        "tailstock": {
+          "type": "object", "additionalProperties": false, "required": ["z_mm", "length_mm", "od_mm", "point_mm"],
+          "properties": {
+            "z_mm": {"type":"number", "minimum":-10000, "maximum":10000},
+            "length_mm": {"type":"number", "minimum":0.01, "maximum":10000},
+            "od_mm": {"type":"number", "minimum":0.01, "maximum":10000},
+            "point_mm": {"type":"number", "minimum":0.01, "maximum":10000},
+            "clearance_mm": {"type":"number", "minimum":0, "maximum":1000}
+          }
+        },
+        "sub_spindle": {
+          "type": "object", "additionalProperties": false, "required": ["z_mm", "length_mm", "od_mm"],
+          "properties": {
+            "z_mm": {"type":"number", "minimum":-10000, "maximum":10000},
+            "length_mm": {"type":"number", "minimum":0.01, "maximum":10000},
+            "od_mm": {"type":"number", "minimum":0.01, "maximum":10000},
+            "clearance_mm": {"type":"number", "minimum":0, "maximum":1000}
+          }
+        },
         "headstock": {
           "type": "object", "additionalProperties": false, "required": ["sections"],
           "properties": {
@@ -162,6 +181,9 @@
           "first_depth_mm": {"type": "number", "minimum": 0},
           "min_depth_mm": {"type": "number", "minimum": 0},
           "spring_passes": {"type": "integer", "minimum": 0, "maximum": 10},
+          "use_g76": {"type":"boolean"},
+          "use_g71": {"type":"boolean"},
+          "use_g70": {"type":"boolean"},
           "infeed": {"enum": ["radial", "flank", "alternate"]},
           "infeed_angle_deg": {"type": "number", "minimum": 0, "maximum": 60},
           "pullout_mm": {"type": "number", "minimum": 0},

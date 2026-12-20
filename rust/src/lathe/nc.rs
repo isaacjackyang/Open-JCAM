@@ -2,13 +2,15 @@
 //! subsets they write, plus what hand edits commonly add (U and W incremental words, N numbers,
 //! comments, dwells). Every programmed point is the imaginary tool tip of the tool called last;
 //! the project's tool of that station turns it back into the reference point the simulation
-//! sweeps. Anything the replay cannot model — control-side nose compensation, canned cycles,
+//! sweeps. Anything the replay cannot model — control-side nose compensation, unsupported cycles,
 //! machine-coordinate moves, inch units, feed per minute — is refused with its line.
 
 use super::geom::*;
 use super::paths::{Move, MoveKind, Speed};
 use super::post::Dialect;
 use super::Job;
+#[path = "cycles.rs"]
+mod cycles;
 
 type R<T> = Result<T, String>;
 
@@ -24,6 +26,7 @@ pub struct Section {
 pub struct Readback {
     pub sections: Vec<Section>,
     pub warnings: Vec<String>,
+    pub cycles: Vec<serde_json::Value>,
 }
 
 fn words(line: &str) -> R<Vec<(char, f64, String)>> {
@@ -106,8 +109,13 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
     let mut current: Option<usize> = None;
     let mut at: Option<P> = None; // programmed tip, part coordinates (z, radius)
     let mut ended = false;
-    for (k, raw) in text.lines().enumerate() {
+    let lines: Vec<_> = text.lines().collect();
+    let mut cycle_state = cycles::Cycles::default();
+    let mut cycles = Vec::new();
+    let mut last = 0;
+    for (k, raw) in lines.iter().enumerate() {
         let line = k + 1;
+        if line <= last { continue; }
         let err = |m: String| format!("line {line}: {m}");
         let body = strip(raw).map_err(err)?;
         let body = body.trim();
@@ -124,6 +132,31 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
         let ms: Vec<u32> = w.iter().filter(|x| x.0 == 'M').map(|x| x.1 as u32).collect();
         if w.first().is_some_and(|x| x.0 == 'O') {
             continue;
+        }
+        if d == Dialect::Fanuc {
+            if let Some(g) = gs.iter().find(|&&g| g == 70. || g == 71. || g == 76.) {
+                let invalid = |reason: &str| err(format!("canned cycle G{g}: {reason}"));
+                let start = at.ok_or_else(|| invalid("position both axes after a tool call first"))?;
+                let idx = current.ok_or_else(|| invalid("select a tool before the cycle"))?;
+                let speed = match (css, rpm) {
+                    (Some(v), _) if v > 0. && v.is_finite() => Speed::Css(v),
+                    (None, Some(n)) if n > 0. && n.is_finite() => Speed::Rpm(n.min(max_rpm)),
+                    _ => return Err(invalid("requires positive spindle speed")),
+                };
+                if !spindle || !per_rev || max_rpm <= 0. || start.iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
+                    return Err(invalid("requires a running spindle, G99 and valid start position"));
+                }
+                let section = sections.last_mut().ok_or_else(|| invalid("missing tool section"))?;
+                let count = section.moves.len();
+                last = cycle_state.expand(*g as u32, &w, line, &lines, start, &job.tools[idx], speed, feed, section)
+                    .map_err(|msg| invalid(&msg))?;
+                cycles.push(serde_json::json!({"code": format!("G{g}"), "line": line, "last_line": last, "moves": section.moves.len() - count}));
+                // The slide returns to the cycle start. Do not inherit a
+                // profile motion mode or a threading lead as an ordinary F.
+                motion = None;
+                feed = None;
+                continue;
+            }
         }
         let mut thread_k = None;
         let mut new_motion = None;
@@ -353,7 +386,7 @@ pub fn read(job: &Job, text: &str, d: Dialect) -> R<Readback> {
     if !ended {
         warnings.push("the program has no M30 or M2".into());
     }
-    Ok(Readback { sections, warnings })
+    Ok(Readback { sections, warnings, cycles })
 }
 
 /// Fraction along an element at the point nearest to q, and distance to q.

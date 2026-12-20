@@ -48,9 +48,11 @@ An orange dot marks unsaved changes. The native workbench keeps one recovery dra
 - [Turning and ring cutting](examples/dual-turn-mill.part.json) combines OD turning and an off-center face cut on rotating stock. The simulation estimates a full annulus without resolving individual spindle revolutions. Run indexed holes separately.
 - [Indexed live tools](examples/dual-twin-mill.part.json) feeds axial and radial tools independently. Both use the same C axis. Conflicting indices trigger a wait or a request to change the pairing.
 
-The simulation reports concurrent feed time and removal per channel. It checks swept clearances between tools, holders, configured heads and slide bodies. The `.dual.jsonl` export is for verification and playback in Open-JCAM only. Hardware integration requires a controller-specific post, channel handshakes and PLC interlocks.
+The simulation reports concurrent feed time and removal per channel. It checks swept clearances between tools, holders, configured heads and slide bodies. Export one `.dual.jsonl` replay or two virtual channel files. Paired readback checks the ready and parked signals, shared C axis and timing. Machine use still requires a controller-specific post and PLC integration. [Turning and channel checks](docs/turning-extensions.zh-TW.md)
 
 ## Precision and interference checks
+
+In Machine profiles, open Components, collisions and signals to edit envelopes, collision pairs, tool changer paths, NC macros and simulated PLC responses. Missing pairs can block export. [Machine checks](docs/machine-audit.zh-TW.md)
 
 **Model and selection** controls how finely the CAD surface is drawn. You can refine a curved edge while keeping your face selections and toolpaths. In **Digital twin**, adjust the stock grid separately. Auto, Fast, Standard, High, Ultra and Custom are available in all three modes. For a custom pitch such as `0.01 mm`, check the actual spacing, estimated memory and workload before applying. The workbench flags grids that exceed its limits.
 
@@ -92,7 +94,7 @@ Position the workpiece, select **Automatic machining** and choose the setup and 
 
 ![Automatic machining preview with Z-level passes, three operations and zigzag transition options](docs/demos/automatic-en.png)
 
-Choose one tool for the entire sequence or use multiple tools. Add corner cleanup or small-tool Z-level passes where needed. Finishing can follow equidistant surface passes. Zigzag transitions can retract or stay down. The planner covers upper surfaces reachable along the current tool axis. Check sidewalls, undercuts and holes separately.
+Choose one tool for the entire sequence or use multiple tools. Add corner cleanup or small-tool Z-level passes where needed. Finishing can follow equidistant surface passes. Zigzag transitions can retract or stay down. The default plan covers reachable top surfaces. Add holes, pockets, sidewalls and undercut candidates or choose Selected features only. Review tools, orientations and whole-part checks before applying. [Automatic planning and five-axis access](docs/automatic-features.zh-TW.md)
 
 The design documents linked below are in Traditional Chinese.
 
@@ -215,7 +217,7 @@ Run `open-jcam replay-nc examples/reclamp-thread.part.json` to see turning, live
 
 ### Replay outside G-code and re-run the cutting simulation
 
-Three-, four- and five-axis programs from an outside CAM system or edited by hand can be loaded in the "Digital twin" with "Load outside G-code" (.ngc, .nc, .mpf, .spf, .tap, .gcode, .cnc, .eia and others). A workpiece without planned toolpaths replays the program directly; a workpiece with toolpaths first compares it with a strict read-back, and offers "Replay as outside G-code" when they differ. A general interpreter executes the program block by block on the project's machine, setups (G54–G59) and tools (by pocket number): units, absolute/incremental, G17/G18/G19 arcs, drilling cycles, tool length compensation, inverse-time feed and TCP all follow the program's modal state. The replay then uses the same view to play the motion, check full-machine collisions and overtravel and re-run the voxel stock removal, and compares gouges and rest material when CAD is present. "G-code check" lists, by NC line, rapids into stock, cutting with the spindle stopped, and feeds or speeds over the machine's limits; clicking one jumps there. Skipped commands (for example G41/G42 compensation, which is not applied, or unknown M codes) are in a collapsible list. Content that cannot be replayed safely, such as macro variables, subprograms and tilted planes (G68.2/CYCLE800), is refused with its line number. Times are estimated from the commanded feeds and rapid rates without acceleration.
+Three-, four- and five-axis programs from an outside CAM system or edited by hand can be loaded in the "Digital twin" with "Load outside G-code" (.ngc, .nc, .mpf, .spf, .tap, .gcode, .cnc, .eia and others). A workpiece without planned toolpaths replays the program directly; a workpiece with toolpaths first compares it with a strict read-back, and offers "Replay as outside G-code" when they differ. A general interpreter executes the program block by block on the project's machine, setups (G54–G59) and tools (by pocket number): units, absolute/incremental, G17/G18/G19 arcs, drilling cycles, tool length compensation, inverse-time feed and TCP all follow the program's modal state. The replay then uses the same view to play the motion, check full-machine collisions and overtravel and re-run the voxel stock removal, and compares gouges and rest material when CAD is present. "G-code check" lists, by NC line, rapids into stock, cutting with the spindle stopped, and feeds or speeds over the machine's limits; clicking one jumps there. Replay supports G17 cutter compensation, numeric variables, expressions, WHILE, in-file M98/M99 calls and virtual A/C indexing with G68.2 or the OPEN_JCAM subset of CYCLE800. Unsupported motion stops with a line number. Unknown M codes appear in the warning list. [Supported syntax and examples](docs/external-nc.zh-TW.md) Times are estimated from the commanded feeds and rapid rates without acceleration.
 
 From the command line use `open-jcam replay-gcode examples/arc.part.json --nc path/to/program.nc`; the MCP tool is `replay_gcode` (it accepts `nc_asset_sha256`, `dialect` and a starting `setup` and `tool`; by default it returns only the checks, and `include_trace` adds the per-sample motion). [Specification and acceptance](docs/SDD.zh-TW.md#v010-軟體驗收)
 
@@ -256,7 +258,7 @@ Open **Resources and tools** and choose **Lathe** under **Advanced tools**. Sele
 
 ![Finishing the stepped shaft at step 81 with T2, with cycle time, removed volume, overcut and remaining stock below](docs/demos/turning-panel-en.png)
 
-From the command line, `open-jcam import-lathe examples/lathe-shaft.step --out shaft.lathe.json` builds a job, `open-jcam plan`/`simulate`/`post` compute it and `open-jcam verify` reads a program back (input `{"project": …, "nc": "…"}`). The MCP tools are `import_lathe` and `lathe_schema`, plus the existing `plan_toolpath`, `simulate`, `postprocess` and `verify_nc`. Tailstocks, sub-spindles, live tools and controller cycles such as G71/G70 are not included yet. [Specification and acceptance](docs/SDD.zh-TW.md#車床模式)
+From the command line, `open-jcam import-lathe examples/lathe-shaft.step --out shaft.lathe.json` builds a job, `open-jcam plan`/`simulate`/`post` compute it and `open-jcam verify` reads a program back (input `{"project": …, "nc": "…"}`). The MCP tools are `import_lathe` and `lathe_schema`, plus the existing `plan_toolpath`, `simulate`, `postprocess` and `verify_nc`. You can model stationary tailstock and sub-spindle envelopes. The virtual FANUC post supports a subset of G71/G70 for linear OD profiles and G76 for external threads. Tailstock motion and spindle transfer remain outside the model. Use mill-turn for live tools. [Specification and acceptance](docs/SDD.zh-TW.md#車床模式)
 
 ### Mill-turn mode
 
@@ -271,7 +273,7 @@ From the command line, `open-jcam import-lathe examples/lathe-shaft.step --out s
 | :---: | :---: |
 | [![Face and radial hole layouts with results for three operations](docs/demos/mill-turn-holes-en.png)](docs/demos/mill-turn-holes-en.png) | [![Verified mill-turn program with the OP2 block and line numbers highlighted](docs/demos/mill-turn-nc-en.png)](docs/demos/mill-turn-nc-en.png) |
 
-Single-channel programs use the virtual LinuxCNC, FANUC, Mitsubishi or Siemens post. [Dual channels](#dual-channels) produce only a virtual `.dual.jsonl` file. Neither output has been commissioned on a physical machine.
+Single-channel programs use the virtual LinuxCNC, FANUC, Mitsubishi or Siemens post. [Dual channels](#dual-channels) can export a joint replay or two virtual channel files with synchronization checks. Neither output has been commissioned on a physical machine.
 
 Under **Resources and tools**, choose **Mill-turn handoff** in the **Advanced tools** group to check a separate sequence of spindle, turret, C-axis and live-tool events. Before reopening a `.sequence.json` file, load the complete setup with matching machine, tools and M codes.
 
@@ -407,7 +409,7 @@ The native engine can link Open CASCADE 7.8.1 statically:
 cargo build --release --features occt --manifest-path rust/Cargo.toml
 ```
 
-The first build compiles Open CASCADE from the bundled sources (about 20 minutes on 4 cores; later builds reuse `rust/target/release/OCCT`), and the executable is about 35 MB. With it, STEP/IGES import, exact stock removal, native face sampling and CAD revision comparison run inside the engine for the workbench, CLI and MCP, with no FreeCAD installed:
+The first build compiles Open CASCADE from the bundled sources (about 20 minutes on 4 cores). The executable is about 35 MB. Later builds reuse the libraries installed under Cargo’s build directory. GitHub Actions caches the headers and static libraries in `rust/target/OCCT`. The workbench, CLI and MCP use the engine for STEP/IGES import, exact stock removal, native face sampling and CAD revision comparison without requiring FreeCAD.
 
 - Import keeps FreeCAD's numbering and names: faces, edges and solids are numbered in `TopExp::MapShapes` order, surfaces and curves carry FreeCAD's type names, edges are discretized with the same chord, and faces are tessellated with the same parameters (0.1 rad angular deflection). At 0.05 mm the cylindrical-cap and sloped-plate examples match the FreeCAD reference files face for face, edge for edge and triangle for triangle. The examples import in 10 to 70 ms; TEST.step at 0.001 mm (213,000 facets) takes about 4.5 s.
 - Exact stock is a Rust port of `exact_worker.py`: cutter sweep solids, inner and outer envelopes and volume ranges for simultaneous rotary motion, face colours by machining method, and residual and gouge comparison against the CAD target. All 20 analytic volume checks pass. When a cutter starts tangent to an earlier cut's wall, OCCT occasionally empties the whole stock; a result that removes more than the tools' combined volume is rejected and the blank is cut afresh.

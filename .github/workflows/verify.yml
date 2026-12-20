@@ -81,7 +81,11 @@ jobs:
           OCCT_CACHE_HIT: ${{ steps.occt.outputs.cache-hit }}
         run: |
           rustup default stable
-          node scripts/check-occt-cache.cjs --build
+          if [ "$OCCT_CACHE_HIT" = true ]; then
+            export OPEN_JCAM_OCCT_DIR="$GITHUB_WORKSPACE/rust/target/OCCT"
+            echo "OPEN_JCAM_OCCT_DIR=$OPEN_JCAM_OCCT_DIR" >> "$GITHUB_ENV"
+          fi
+          node scripts/check-occt-cache.cjs --build --stage-cache
       - name: Save the Open CASCADE build
         if: steps.occt.outputs.cache-hit != 'true' && hashFiles('rust/target/OCCT/include/Standard_Version.hxx') != ''
         uses: actions/cache/save@v4

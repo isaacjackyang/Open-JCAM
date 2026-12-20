@@ -33,14 +33,18 @@ jobs:
         id: occt
         uses: actions/cache/restore@v4
         with:
-          path: rust/target/release/OCCT
-          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v3
+          path: |
+            rust/target/OCCT/include
+            rust/target/OCCT/lib
+          key: occt-7.8.1-${{ runner.os }}-${{ runner.arch }}-v5
       - name: Fuzz the importers, the project reader and the CLI
         shell: bash
         run: |
           rustup default stable
           features=()
-          if [ "${{ steps.occt.outputs.cache-hit }}" = true ]; then features=(--features occt)
+          if [ "${{ steps.occt.outputs.cache-hit }}" = true ]; then
+            export OPEN_JCAM_OCCT_DIR="$GITHUB_WORKSPACE/rust/target/OCCT"
+            features=(--features occt)
           else echo "::notice::No cached Open CASCADE build: the STEP and IGES reader is not fuzzed in this run."; fi
           echo "seed $OPEN_JCAM_FUZZ_SEED, $OPEN_JCAM_FUZZ_ITERATIONS mutations per test"
           cargo test --release --locked "${features[@]}" --manifest-path rust/Cargo.toml --test robustness
