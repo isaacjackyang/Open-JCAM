@@ -373,6 +373,96 @@ fn cutter_radius_compensation_moves_the_tool_and_trims_the_inside_corner() {
 }
 
 #[test]
+fn cutter_radius_compensation_g90_exit_overrides_g91_and_stays_absolute() {
+    let p = blank_part();
+    let nc = "T1 M6\nG0 X2 Y3 Z5\nG91 G41 G1 D1 X8 F100\nY7\nG40 G90 G1 X15 Y10\nX17\nM30";
+    let q = ends(&replay(&p, nc));
+    assert_eq!(q[&3][..3], [8., 5., 5.]); // Y3 plus the 2 mm tool radius
+    assert_eq!(q[&4][..3], [8., 10., 5.]);
+    assert_eq!(q[&5][..3], [15., 10., 5.]);
+    assert_eq!(q[&6][..3], [17., 10., 5.]);
+}
+
+#[test]
+fn cutter_radius_compensation_single_axis_exits_restore_the_programmed_axis() {
+    let p = blank_part();
+    // The omitted axis differs from the tool center on both contours.
+    for (entry, exit, offset, target) in [
+        ("G41 G1 X10", "G40 G90 G1 X20", [13., 6.], [20., 4.]),
+        ("G42 G1 Y10", "G90 G40 Y20", [5., 14.], [3., 20.]), // modal G1
+    ] {
+        let nc = format!("T1 M6\nG0 X3 Y4 Z5\nG91 {entry} D1 F100\n{exit}\nM30");
+        let q = ends(&replay(&p, &nc));
+        assert_eq!(q[&3][..2], offset, "{nc}");
+        assert_eq!(q[&4][..2], target, "{nc}");
+    }
+}
+
+#[test]
+fn cutter_radius_compensation_g40_without_motion_holds_the_offset_position() {
+    let p = blank_part();
+    for (exit, x) in [("G40", 13.), ("G40 G90", 3.)] {
+        let nc = format!("T1 M6\nG0 X0 Y0 Z5\nG91 G41 G1 X10 F100\n{exit}\nX3\nM30");
+        let r = replay(&p, &nc);
+        let q = ends(&r);
+        assert!(!q.contains_key(&4));
+        assert_eq!(q[&5][..2], [x, 2.], "{nc}");
+        assert!(r["gcode"]["warnings"].as_array().unwrap().iter().any(|w| {
+            w["line"] == 4 && w["message"] == "G40 without an XY lead-out holds the compensated tool position"
+        }));
+    }
+}
+
+#[test]
+fn cutter_radius_compensation_rejects_invalid_exit_modes() {
+    let p = blank_part();
+    let absolute = "line 4: expected absolute G1 exit";
+    let unsupported = "line 4: use G40 alone or with an absolute G1 XY exit";
+    for (mode, exit, expected) in [
+        ("G91", "G40 G1 X15 Y10", absolute),
+        ("G90", "G40 G91 G1 X15 Y10", unsupported),
+        ("G91", "G40 G91 G90 G1 X15 Y10", unsupported),
+        ("G91", "G40 G90 G1 X=IC(5) Y10", absolute),
+        ("G90", "G40 G90 G1 X15 Y=IC(5)", absolute),
+        ("G91", "G40 G90 G0 X15 Y10", unsupported),
+        ("G91", "G40 G90 G1 X15 Z6", unsupported),
+    ] {
+        let nc = format!("T1 M6\nG0 X0 Y0 Z5\n{mode} G41 G1 X10 F100\n{exit}\nM30");
+        assert_eq!(refused(&p, &nc), expected, "{nc}");
+    }
+}
+
+#[test]
+fn cutter_radius_compensation_g90_exit_after_an_arc_requires_g1() {
+    let p = blank_part();
+    let arc = "T1 M6\nG0 X-5 Y0 Z5\nG91 G41 G1 X5 F100\nG3 X10 Y10 I0 J10";
+    assert_eq!(refused(&p, &format!("{arc}\nG40 G90 X15 Y15\nM30")), "line 5: expected absolute G1 exit");
+    let q = ends(&replay(&p, &format!("{arc}\nG40 G90 G1 X15 Y15\nM30")));
+    assert_near(q[&4][0], 8., 1e-6);
+    assert_near(q[&4][1], 10., 1e-6);
+    assert_eq!(q[&5][..2], [15., 15.]);
+}
+
+#[test]
+fn cutter_radius_compensation_g90_exit_checks_the_swept_holder() {
+    let mut p = blank_part();
+    let nc = "T1 M6\nG0 X0 Y0 Z5\nG91 G41 G1 D1 X10 F100\nG40 G90 G1 X44 Y0\nM30";
+    assert_eq!(replay(&p, nc)["simulation"]["issues"], json!([]));
+
+    // Both ends (10, 2) and (44, 0) clear the vise. The holder crosses it midway.
+    p["machine"]["bodies"][0]["min_mm"] = json!([26, 0, 25]);
+    p["machine"]["bodies"][0]["max_mm"] = json!([28, 2, 30]);
+    let r = replay(&p, nc);
+    let issues = r["simulation"]["issues"].as_array().unwrap();
+    let hit = issues
+        .iter()
+        .find(|i| i["state"] == "collision" && i["pair"] == json!(["holder", "vise"]))
+        .expect("holder must hit the vise on the lead-out");
+    let sample = hit["sample"].as_u64().unwrap() as usize;
+    assert_eq!(r["plan"]["trace"][sample]["nc_line"], 4);
+}
+
+#[test]
 fn virtual_tilted_frames_index_the_table_before_any_cut() {
     let mut p = fixture("indexed-side.part.json");
     p["machine"]["pivot_mm"] = json!([0., 0., 0.]);

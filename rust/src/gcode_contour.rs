@@ -170,18 +170,19 @@ impl Run<'_> {
         }
         let exit = &blocks[stop];
         self.feed = nominal.feed;
+        let modes = exit.codes('G');
         if exit.words.iter().any(|w| !"NGXYF".contains(w.letter))
             || !exit.keywords.is_empty()
             || exit.tool_name.is_some()
-            || exit.codes('G').iter().any(|g| !matches!(g, 10 | 400 | 900))
+            || modes.iter().any(|g| !matches!(g, 10 | 400 | 900))
         {
             return Err(format!("line {}: use G40 alone or with an absolute G1 XY exit", exit.line));
         }
         if exit.has('X') || exit.has('Y') {
-            if !self.absolute
-                || exit.words.iter().any(|w| w.incremental == Some(true))
-                || (!exit.has_code('G', 10) && self.motion != Some(Motion::Linear))
-            {
+            // Validate the modes block() will use for this move, including G90 after a G91 contour.
+            let absolute = self.absolute || modes.contains(&900);
+            let linear = self.motion == Some(Motion::Linear) || modes.contains(&10);
+            if !absolute || !linear || exit.words.iter().any(|w| w.incremental == Some(true)) {
                 return Err(format!("line {}: expected absolute G1 exit", exit.line));
             }
             let mut cancel = exit.clone();
