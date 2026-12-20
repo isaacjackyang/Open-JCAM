@@ -88,6 +88,7 @@ impl Job {
         }
         let back = front - len;
         let machine = project["machine"].clone();
+        front_support(&machine, front)?;
         let chuck = &project["chuck"];
         let chuck_z = num(chuck, "z_mm", back + (len / 3.0).min(20.0))?;
         if chuck_z <= back || chuck_z >= 0.0 {
@@ -171,6 +172,24 @@ impl Job {
         let tool = self.tool(op["tool"].as_str().ok_or_else(|| format!("operation {id} has no tool"))?)?;
         let side = if op["side"] == "id" { Side::Id } else { Side::Od };
         let p = &self.part;
+        if op["use_g76"] == true
+            && (self.machine["controller"] != "fanuc"
+                || op["method"] != "thread"
+                || side == Side::Id
+                || op["infeed"] != "radial"
+                || op["starts"].as_u64().unwrap_or(1) != 1
+                || num(op, "pullout_mm", 0.)? != 0.)
+        {
+            return Err(format!("operation {id}: virtual G76 needs FANUC, radial infeed, a straight single-start OD thread and no pullout"));
+        }
+        if op["use_g71"] == true || op["use_g70"] == true {
+            if op["use_g71"] != true || self.machine["controller"] != "fanuc" {
+                return Err(format!("operation {id}: virtual G71/G70 requires a FANUC G71 profile"));
+            }
+            return paths::profile_cycle::plan(p, tool, op)
+                .map(|plan| (plan, tool))
+                .map_err(|e| format!("operation {id}: {e}"));
+        }
         let plan = match op["method"].as_str().unwrap_or("") {
             "face" => paths::face(p, tool, op),
             "rough" => paths::turn(p, tool, op, side, false),
@@ -487,6 +506,30 @@ pub struct Pass<'a> {
     pub lines: Option<&'a [usize]>,
 }
 
+/// A stationary, coaxial obstacle facing the headstock. The symmetric meridian
+/// covers tool shapes crossing the axis on either turret side.
+fn front_support(machine: &Value, front: f64) -> R<Option<(&'static str, Vec<P>, f64)>> {
+    let key = match (machine.get("tailstock"), machine.get("sub_spindle")) {
+        (None, None) => return Ok(None),
+        (Some(_), None) => "tailstock",
+        (None, Some(_)) => "sub_spindle",
+        _ => return Err("a tailstock and a sub_spindle cannot occupy the same station".into()),
+    };
+    let body = &machine[key];
+    let z = num(body, "z_mm", 0.)?;
+    let len = num(body, "length_mm", 0.)?;
+    let r = num(body, "od_mm", 0.)? / 2.;
+    let nose = num(body, "point_mm", 0.)?;
+    if z < front || nose >= len {
+        return Err(format!("{key} needs z_mm >= stock.front_mm and point_mm < length_mm"));
+    }
+    let mut profile = vec![[z + nose, -r], [z + len, -r], [z + len, r], [z + nose, r]];
+    if nose > 0. {
+        profile.push([z, 0.]);
+    }
+    Ok(Some((key, profile, num(body, "clearance_mm", 0.)?)))
+}
+
 /// Replays the passes on the stock: material removed, collisions of holders and jaws, rapid
 /// moves through material, and how the result compares with the drawing.
 pub fn replay(job: &Job, project: &Value, passes: &[Pass]) -> R<Value> {
@@ -521,6 +564,7 @@ fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) 
     let mut collision_count = 0usize;
     let jaw_lo = [p.chuck_z - job.chuck_len, p.stock_r];
     let jaw_hi = [p.chuck_z, job.chuck_r];
+    let support = front_support(&job.machine, p.front)?;
     for (k, o) in passes.iter().enumerate() {
         crate::methods::report_progress("simulate", k as f64, passes.len() as f64);
         let mut removed = 0.0;
@@ -539,6 +583,25 @@ fn replay_at(job: &Job, project: &Value, passes: &[Pass], preview: Option<f64>) 
                 }
                 e
             };
+            // Thread stock uses one placement per revolution, but a fixed
+            // obstacle can be struck anywhere between those placements.
+            if let Some((kind, profile, gap)) = &support {
+                for shape in &o.tool.shapes {
+                    let contact = if m.kind == MoveKind::Thread {
+                        Region::swept(shape, m.seg.start(), m.seg.end()).touches_profile(profile, *gap)
+                    } else {
+                        steps.iter().any(|&(a, b)| Region::swept(shape, a, b).touches_profile(profile, gap + sag))
+                    };
+                    if contact {
+                        count += 1;
+                        if hits.len() < 50 {
+                            let mut e = event(kind, m.seg.end());
+                            e["component"] = json!(if shape.cutting { "insert" } else { "holder" });
+                            hits.push(e);
+                        }
+                    }
+                }
+            }
             for &(a, b) in &steps {
                 for shape in &o.tool.shapes {
                     let region = Region::swept(shape, a, b);
@@ -857,7 +920,7 @@ fn check_program(job: &Job, project: &Value, ops: &[OpResult], cam_minutes: f64,
         })
         .collect();
     let simulation = replay(job, project, &passes)?;
-    Ok(json!({
+    let mut report = json!({
         "kind": "lathe",
         "post": d.name(),
         "nc_lines": text.lines().count(),
@@ -872,7 +935,11 @@ fn check_program(job: &Job, project: &Value, ops: &[OpResult], cam_minutes: f64,
         },
         "minutes": {"plan": sim::round6(cam_minutes), "nc": sim::round6(nc_minutes)},
         "simulation": simulation,
-    }))
+    });
+    if !back.cycles.is_empty() {
+        report["readback"]["cycles"] = Value::Array(back.cycles);
+    }
+    Ok(report)
 }
 
 pub fn run(command: &str, project: &Value) -> R<Value> {

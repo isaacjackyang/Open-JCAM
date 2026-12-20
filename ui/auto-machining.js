@@ -1,8 +1,9 @@
 // Build on a detached project. The only commit point is the preview's Apply button.
 const autoStages = {R:"等高降層",M:"投影",C:"中刀清角",S:"小刀等高降層",F:"小刀投影",G:"小刀沿面等距",
+  D:"特徵鑽孔",B:"沉座孔",P:"特徵口袋",W:"分度側壁",V:"原生面換姿精修",
   A:"粗後清角",UR:"粗加工",UA:"粗後清角",UM:"中加工",UB:"中後清角",UF:"精加工",UG:"沿面等距精加工"};
 function autoStageName(id) {
-  const match = /^AUTO\d+-(U[RAMBFG]|[RAMCSFG])(\d*)$/.exec(id);
+  const match = /^AUTO\d+-(U[RAMBFG]|[RAMCSFGDBPWV])(\d*)$/.exec(id);
   return match ? uiText(autoStages[match[1]]) + (match[2] ? " "+match[2] : "") : "";
 }
 function autoEnvelope(cad, setup) {
@@ -403,8 +404,10 @@ async function autoPlanBatch(part,{ops,tools,notes,settings,reused},inspect) {
     const result=checked.plan, reports=ops.map(op=>result.operations.find(r=>r.id===op.id));
     const empty=[];
     for(const [i,r] of reports.entries()) {
-      if(r.plan.moves.some(m=>m.kind==="cut"))continue;
       const op=ops[i];
+      // A straight drill cuts on entry. It has no separate feed traverse.
+      const drilling=["drill","counterbore"].includes(op.job.method);
+      if(r.plan.moves.some(m=>m.kind==="cut" || (drilling && m.kind==="entry" && m.xyz?.[2]<0)))continue;
       if(!reused.has(op) && (op.job.method==="mesh_rest_corner" || op.job.parameters.corner_band_mm ||
          (!settings.singleMode && op.stock_from)))empty.push(i);
       else throw Error(uiText("{stage}沒有可切削區域，請檢查毛坯餘量或刀徑。",{stage:autoStageName(op.id)}));
@@ -420,6 +423,160 @@ function autoMachiningButton(host,cad) {
   const button = projectButton(host,"自動加工",()=>autoMachiningDialog(cad));
   button.classList.add("primary");
   button.title=uiText("依目前定位產生粗加工、中加工與精加工刀路");
+}
+
+// A table rotates C around Z first, then A around X. Candidate attitudes
+// only suggest an approach. choose_index in the engine checks the whole
+// workpiece, the tool assembly, machine travel and configured pairs.
+function autoWallAngles(normal,machine) {
+  const [x,y,z]=normal, degrees=180/Math.PI, options=[];
+  const a=Math.atan2(Math.hypot(x,y),z)*degrees,c=Math.atan2(x,y)*degrees;
+  const [al,cl]=machine.limits.slice(3,5);
+  const round=n=>Math.round(n*1e6)/1e6;
+  for(const delta of [0,-12,12])for(const sign of [1,-1]) {
+    const tilt=round((a+delta)*sign);
+    if(tilt<al[0] || tilt>al[1])continue;
+    const spin=round(((c+(sign<0?180:0)+540)%360)-180);
+    for(const turn of [spin,spin+360,spin-360,spin+720,spin-720]) {
+      if(machine.model==="xyza" && turn!==0)continue;
+      if(Math.abs(turn)>720 || (cl && (turn<cl[0] || turn>cl[1])))continue;
+      options.push([tilt,turn]);
+      break;
+    }
+  }
+  return options;
+}
+
+function autoSideTools(part,method) {
+  return rankedCutters(part,[method],0,t=>t.role==="ball" &&
+    (method!=="native_ball_uv" || t.flute_mm>=t.diameter_mm));
+}
+
+function autoFeatureProposals(part,setup) {
+  const cad=part.cad, frame=featureFrame(setup);
+  if(cad.mesh && !cad.mesh.exact_faces)
+    throw Error(uiText("請先調整弦差，讓整件保留完整三角面後再辨識特徵。"));
+  const found=recognizeCadFeatures(cad,setup), proposals=featureProposals(found);
+  const openings=new Set(found.holes.map(h=>h.opening));
+  for(const p of proposals) {
+    if(p.holes?.some(h=>h.top>featureTol))
+      p.blocked=uiText("孔口高於裝夾 Z0，請先調整裝夾原點。");
+  }
+  // Keep lateral faces separate even on a solid with an open step.
+  // A downward-sloping facet is a candidate, not proof of accessibility.
+  for(const face of cad.faces) {
+    if(face.edges?.some(id=>openings.has(id)))continue;
+    let normal, wall=false, undercut=false, planar=true;
+    for(const tri of face.triangles_mm) {
+      const [o,b,c]=tri.map(frame.point);
+      const u=b.map((v,k)=>v-o[k]),v=c.map((n,k)=>n-o[k]);
+      const cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      const length=Math.hypot(...cross);
+      if(length<1e-12)continue;
+      const dir=cross.map(n=>n/length);
+      normal??=dir;
+      if(dir.some((value,k)=>Math.abs(value-normal[k])>1e-5))planar=false;
+      wall ||= Math.abs(dir[2])<=0.02;
+      undercut ||= dir[2]<-0.02 && Math.hypot(dir[0],dir[1])>1e-5;
+    }
+    if(!wall && !undercut)continue;
+    const kind=undercut?"undercut":"wall", machine=part.machine;
+    const p={kind,face:face.id,label:uiText(undercut?"倒扣候選 · {face}":"側壁候選 · {face}",{face:face.id})};
+    if(!["xyza","xyzac"].includes(machine.model) || setup.escape!=="Z")
+      p.blocked=uiText("需要旋轉工作台和 Z 軸退避。");
+    else if(planar) {
+      p.angles=autoWallAngles(normal,machine);
+      if(!p.angles.length)p.blocked=uiText("此面的分度方向超出旋轉軸行程。");
+    } else if(machine.model!=="xyzac" || !canPrepareNativeFace(cad)) {
+      p.blocked=uiText("曲面換姿需桌面版、原始 STEP／IGES 與 A／C 五軸機。");
+    }
+    if(!p.blocked) {
+      const method=p.angles?"surface_equidistant":"native_ball_uv";
+      if(!autoSideTools(part,method).length)
+        p.blocked=uiText("請先加入可用球刀。");
+    }
+    proposals.push(p);
+  }
+  return proposals;
+}
+
+async function autoSideOperation(part,setup,proposal,signal) {
+  const method=proposal.angles?"surface_equidistant":"native_ball_uv";
+  const tools=autoSideTools(part,method);
+  let failure;
+  for(const tool of tools) {
+    signal.throwIfAborted();
+    const job=newMethod(method), op={setup:setup.id,job};
+    job.post=projectPost(part);
+    const ids=[proposal.face];
+    prepareCadJob(part.cad,setup,method,job,ids,false);
+    assignToolChoice(part,op,{mode:"auto",id:tool.id});
+    bindCad(op,"faces",ids,part.cad);
+    const p=job.parameters;
+    p.allow=0;
+    if(proposal.angles) {
+      p.surface_step=Math.max(0.01,tool.diameter_mm/4);
+      op.indexed_ac_options=proposal.angles;
+    } else {
+      p.native_step_mm=Math.min(p.native_step_mm,tool.diameter_mm);
+      p.native_source.axis_search=true;
+      if(part.scene_objects?.some(obj=>obj.role==="fixture"))p.native_source.fixture_bounds_mm=[];
+      try { await prepareNativeFace(part.cad,setup,ids,job,tool,part,false,signal); }
+      catch(error) {
+        signal.throwIfAborted();
+        failure=error;
+        continue;
+      }
+    }
+    const preset=applyToolPreset(part,op,tool);
+    return {op,preset};
+  }
+  throw failure??Error(uiText("請先加入可用球刀。"));
+}
+
+// Keep feature generation on the same detached project as the surface
+// proposal. A failed tool selection or collision never applies a prefix.
+async function appendAutoFeatures(part,setup,chosen,batch,reserved,corner,signal) {
+  let n=1;
+  const taken=new Set([...reserved,...part.operations.map(op=>op.id)]);
+  while([...taken].some(id=>id.startsWith("AUTO"+n+"-")))n++;
+  const codes={drill:"D",counterbore:"B",poly_pocket:"P",surface_equidistant:"W",native_ball_uv:"V"};
+  const counts={}, first=part.operations.length;
+  batch.features=new Map();
+  for(const p of chosen) {
+    signal.throwIfAborted();
+    try {
+      if(p.blocked)throw Error(p.blocked);
+      let created;
+      if(p.face) {
+        const {op,preset}=await autoSideOperation(part,setup,p,signal);
+        if(part.operations.some(old=>operationSignature(old)===operationSignature(op)))created=[];
+        else {
+          part.operations.push(op);
+          created=[op];
+          if(preset)batch.presetOps.add(op);
+        }
+      } else {
+        created=await featureOperations(part.cad,part,setup,[p],!!part.tool_library_name,false,
+          corner,batch.presetOps,{signal,reserved,strictReach:true});
+      }
+      if(!created.length)batch.notes.push(uiText("已略過重複特徵 · {name}",{name:p.label}));
+      for(const op of created) {
+        const code=codes[op.job.method];
+        counts[code]=(counts[code]??0)+1;
+        op.id="AUTO"+n+"-"+code+counts[code];
+        batch.ops.push(op);
+        batch.tools.push(part.tools.find(t=>t.id===op.tool));
+        batch.features.set(op,p.label);
+      }
+    } catch(error) {
+      signal.throwIfAborted();
+      throw Error(p.label+" · "+error.message);
+    }
+  }
+  if(part.operations.length>128)throw Error(uiText("工序超過 128 道，請減少工序或改用小刀投影。"));
+  if(first===part.operations.length && !batch.ops.length)
+    throw Error(uiText("工件已有相同刀路，未重複加入。請調整目標或編輯既有工序。"));
 }
 
 function autoStageReason(op,settings) {
@@ -455,7 +612,7 @@ function autoMachiningDialog(cad) {
   content.append(viewer,panel);
   const intent=el("div",undefined,"row auto-goal"), goal=el("select"), leave=el("input");
   const goalLabel=el("label","加工目標"), leaveLabel=el("label","粗加工留量 mm");
-  choices(goal,{standard:"建議流程",rough:"只做粗加工",fine:"精細曲面"},"standard");
+  choices(goal,{standard:"建議流程",rough:"只做粗加工",fine:"精細曲面",features:"只做指定特徵"},"standard");
   leave.type="number";leave.min="0.003";leave.step="any";
   leave.placeholder=uiText("自動");
   goalLabel.append(goal);leaveLabel.append(leave);
@@ -487,6 +644,46 @@ function autoMachiningDialog(cad) {
   toolRow.append(modeLabel,cutterLabel);
   const stages=el("div",undefined,"auto-options"), finish=el("select"), finishLabel=el("label","精加工");
   const options={}, inputs={};
+  const featureBox=el("details",undefined,"auto-features");
+  const featureList=el("div",undefined,"auto-options"),featureNote=el("p",undefined,"editor-hint");
+  const featureTitle=el("summary","孔、口袋、側壁與倒扣");
+  featureBox.append(featureTitle,featureNote,featureList);
+  let findings=null;
+  function scanFeatures() {
+    if(findings)return;
+    featureList.replaceChildren();
+    try {
+      const s=setups.find(s=>s.id===setup.value);
+      findings=autoFeatureProposals(initial.part,s);
+      featureNote.textContent=uiText(findings.length
+        ?"勾選後依序排入口袋、孔與側面精修，再檢查整件。候選面須通過刀軸與間隙檢查。"
+        :"未辨識到孔、口袋、側壁或倒扣。");
+      if(findings.some(p=>!p.blocked)) {
+        const actions=el("div",undefined,"row");
+        for(const [text,checked] of [["全選候選特徵",true],["清除特徵選取",false]]) {
+          const button=el("button",text);
+          button.type="button";
+          button.onclick=()=>{
+            for(const box of featureList.querySelectorAll("input:enabled"))box.checked=checked;
+            calculate();
+          };
+          actions.append(button);
+        }
+        featureList.append(actions);
+      }
+      for(const [i,p] of findings.entries()) {
+        const label=el("label"), box=el("input");
+        box.type="checkbox";box.value=i;box.dataset.kind=p.kind;
+        box.disabled=!!p.blocked;
+        label.append(box,el("span",p.label+(p.blocked?" · "+p.blocked:"")));
+        featureList.append(label);
+      }
+    } catch(error) {
+      featureNote.textContent=error.message;
+    }
+  }
+  featureBox.ontoggle=()=>{if(featureBox.open)scanFeatures();};
+  featureList.onchange=calculate;
   for(const [key,title] of [["afterRough","粗後清角"],["projection","投影"],["corner","中刀清角"],
     ["afterMiddle","中後清角"],["small","小刀等高降層"]]) {
     const label=el("label"), box=el("input");
@@ -503,7 +700,11 @@ function autoMachiningDialog(cad) {
     options.mode=mode.value;
     options.toolId=cutter.value;
     cutterLabel.hidden=mode.value!=="single";
-    stages.hidden=goal.value==="rough";
+    const only=goal.value==="features";
+    stages.hidden=goal.value==="rough" || only;
+    toolRow.hidden=turnLabel.hidden=leaveLabel.hidden=only;
+    featureBox.hidden=!only && (mode.value==="single" || goal.value==="rough");
+    if(only){featureBox.open=true;scanFeatures();}
     for(const key of ["projection","corner","small"])inputs[key].parentElement.hidden=single;
     inputs.afterMiddle.parentElement.hidden=!single;
     finishLabel.hidden=stages.hidden || (single && library.find(t=>t.id===cutter.value)?.role!=="ball");
@@ -542,6 +743,7 @@ function autoMachiningDialog(cad) {
     if(policy){policy.value="tool";policy.parentElement.hidden=false;}
     cornerError=null;
     leave.value="";mode.value="auto";turn.value="stay";goal.value="standard";
+    featureBox.open=false;findings=null;featureList.replaceChildren();
     updateMode();calculate();
   });
   const fields=[setup,turn,mode,cutter,finish,goal,leave,restore,...Object.values(inputs)];
@@ -552,7 +754,7 @@ function autoMachiningDialog(cad) {
   review.append(repeat,el("span","此裝夾已有其他自動刀路。我已核對加工順序與剩料，仍要接續加工。"));
   stageInfo.setAttribute("aria-live","polite");
   summary.className="auto-stock";
-  panel.append(intent,controls,toolRow,summary,stages,finishLabel,cornerBox,stats,rows);
+  panel.append(intent,controls,toolRow,summary,stages,finishLabel,featureBox,cornerBox,stats,rows);
   const caption=el("span",initial.fresh?"套用後建立新工件專案。":"套用後追加工序，保留原有刀路。");
   actions.append(caption);
   const preview=projectButton(actions,"查看刀路",()=>viewer.scrollIntoView({block:"start"}));
@@ -566,7 +768,7 @@ function autoMachiningDialog(cad) {
   byId("content").append(dialog);
   dialog.showModal();
   const view=cadPicker(viewer,cad,"view",[],()=>{},cadCameras.get(cad)?.(),(initial.part.scene_objects??[]).map(sceneFace));
-  viewer.append(stageInfo,el("p","僅規劃目前刀軸可達的上表面。側壁、倒扣與孔位請另行檢查。","editor-hint"));
+  viewer.append(stageInfo,el("p","預設加工上表面。可另外勾選特徵，或選「只做指定特徵」。","editor-hint"));
   const outcome=el("div",undefined,"auto-outcome");
   outcome.append(progressHost,status,review);
   actions.before(outcome);
@@ -591,27 +793,40 @@ function autoMachiningDialog(cad) {
     const {signal}=request;
     const current=()=>valid() && !signal.aborted;
     for(const field of fields)field.disabled=true;
+    featureList.inert=true;
     progress=progressPanel(progressHost);
     progress.step("準備加工幾何",0,2);
     try {
       if(cornerError)throw Error(cornerError);
-      if(leave.validity.badInput)throw Error(uiText("請輸入有效的粗加工留量。"));
+      const only=goal.value==="features";
+      if(!only && leave.validity.badInput)throw Error(uiText("請輸入有效的粗加工留量。"));
       const {part,fresh}=autoMachiningProject(base,cad);
       const selected=part.setups.find(s=>s.id===setup.value);
       const reserved=fresh ? [] : [...partToolpathDrafts(base),...base.operations.filter(o=>toolpathDirty.has(o)).map(o=>toolpathEdits.get(o))]
         .map(item=>item?.id).filter(Boolean);
-      const batch=await automaticToolpaths(part,selected,turn.value==="retract",
-        {...options,reserved,goal:goal.value,leave:leave.value?leave.valueAsNumber:undefined},signal);
+      const chosen=featureBox.hidden?[]:[...featureList.querySelectorAll("input:checked")].map(box=>findings[+box.value]);
+      if(only && !chosen.length)throw Error(uiText("請至少勾選一項。"));
+      const batch=only
+        ? {ops:[],tools:[],settings:{},notes:[],reused:new Set(),presetOps:new Set()}
+        : await automaticToolpaths(part,selected,turn.value==="retract",
+          {...options,reserved,goal:goal.value,leave:leave.value?leave.valueAsNumber:undefined},signal);
+      if(chosen.length) {
+        const prior=part.tools.length;
+        await appendAutoFeatures(part,selected,chosen,batch,reserved,options.corner_slowdown,signal);
+        if(part.tools.length>prior)batch.notes.push(uiText("新建虛擬刀具會依加工深度估算刃長與伸出量，請核對實際刀具。"));
+      }
       if(!current())return;
       const {ops,tools,inferred,min,max,settings,depth,deep,notes,reused}=batch;
-      effectiveSingle=settings.singleMode;
+      effectiveSingle=!!settings.singleMode;
       if(mode.value==="auto" && effectiveSingle)cutter.value=tools[0].id;
       updateMode(effectiveSingle);
-      leave.placeholder=uiText("自動 {n}",{n:batch.recommendedLeave});
-      for(const [key,box] of Object.entries(inputs))box.checked=settings[key];
-      summary.textContent=uiText(inferred?"推算方料 {size} mm · 頂面加料 1 mm":"指定方料 {size} mm",
-        {size:max.map((v,i)=>mm(v-min[i])).join(" × ")});
-      summary.append(el("span",uiText(deep?"深件，估計切深 {depth} mm":"估計切深 {depth} mm",{depth:mm(depth)}),"auto-depth"));
+      if(!only) {
+        leave.placeholder=uiText("自動 {n}",{n:batch.recommendedLeave});
+        for(const [key,box] of Object.entries(inputs))box.checked=settings[key];
+        summary.textContent=uiText(inferred?"推算方料 {size} mm · 頂面加料 1 mm":"指定方料 {size} mm",
+          {size:max.map((v,i)=>mm(v-min[i])).join(" × ")});
+        summary.append(el("span",uiText(deep?"深件，估計切深 {depth} mm":"估計切深 {depth} mm",{depth:mm(depth)}),"auto-depth"));
+      }
       // Use the same full-precision report for the drawn paths and verdict.
       // Any optional pass removed by autoPlanBatch causes a fresh inspection.
       const {result,reports,checked}=await autoPlanBatch(part,batch,(operations)=>{
@@ -621,7 +836,7 @@ function autoMachiningDialog(cad) {
         return nativeCall("inspect-summary",{project,include_report:true},p=>progress.core(p),signal);
       });
       if(!current())return;
-      const short=[...new Set(tools.filter(t=>t.flute_mm<depth).map(t=>"T"+t.slot))];
+      const short=[...new Set(tools.filter((t,i)=>!batch.features?.has(ops[i]) && t.flute_mm<depth).map(t=>"T"+t.slot))];
       if(short.length)notes.push(uiText("{tools} 刃長小於估計切深，請核對刀桿與刀柄間隙。",{tools:short.join("、")}));
       const added=ops.filter(op=>!reused.has(op));
       const positions=reports.reduce((sum,r,i)=>sum+(reused.has(ops[i])?0:r.plan.moves.length),0);
@@ -635,7 +850,7 @@ function autoMachiningDialog(cad) {
         const button=projectButton(rows,autoStageName(op.id),()=>{
           buttons.forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
           view.setPaths(operationPaths(part,result,op));
-          const why=autoStageReason(op,settings);
+          const why=batch.features?.get(op)??autoStageReason(op,settings);
           const from=op.stock_from ? uiText("剩料來源 {id}",{id:op.stock_from}) : uiText("依裝夾模型計算");
           stageInfo.replaceChildren(uiVerbatim(el("strong",op.id)),el("span",why),
             el("small",[from,uiText("刃長 {n} mm",{n:tool.flute_mm}),
@@ -646,8 +861,13 @@ function autoMachiningDialog(cad) {
         });
         button.dataset.op=op.id;
         button.dataset.reused=String(reused.has(op));
+        const spacing=p.surface_step??p.step??p.native_step_mm;
+        const dimensions=report.plan.indexed_ac
+          ? "A"+mm(report.plan.indexed_ac[0])+"° · C"+mm(report.plan.indexed_ac[1])+"°"
+          : spacing==null ? uiText("深度 {depth} mm",{depth:mm(p.depth)})
+          : uiText("留量 {allow} mm · 道距 {step} mm",{allow:mm(p.allow??p.floor??0),step:mm(spacing)});
         button.replaceChildren(el("strong",(reused.has(op)?uiText("沿用")+" · ":"")+autoStageName(op.id)),el("span","T"+tool.slot+" · "+cutterName(tool)+" Ø"+tool.diameter_mm),
-          el("small",uiText("留量 {allow} mm · 道距 {step} mm",{allow:mm(p.allow??p.floor),step:mm(p.surface_step??p.step)})),
+          el("small",dimensions),
           el("small",p.down?uiText("降深 {down} mm",{down:mm(p.down)}):uiText("{count} 個刀位",{count:report.plan.moves.length})));
         return button;
       });
@@ -692,10 +912,18 @@ function autoMachiningDialog(cad) {
       status.className="error";
       status.textContent=e.message;
     } finally {
-      if(current())for(const field of fields)field.disabled=false;
+      if(current()) {
+        for(const field of fields)field.disabled=false;
+        featureList.inert=false;
+      }
     }
   }
-  setup.onchange=turn.onchange=calculate;
+  turn.onchange=calculate;
+  setup.onchange=()=>{
+    findings=null;featureList.replaceChildren();
+    if(featureBox.open)scanFeatures();
+    calculate();
+  };
   goal.onchange=()=>{updateMode(effectiveSingle);calculate();};
   leave.oninput=()=>{invalidate();status.textContent=uiText("按 Enter 或移出欄位以重新計算。");};
   leave.onchange=calculate;

@@ -12,13 +12,20 @@
 //! output assumes). Without TCP, X/Y/Z are machine axes relative to the active work offset and
 //! A/C are machine angles; with TCP (G43.4, TRAORI, M428 on the LinuxCNC profile) X/Y/Z are the
 //! tip in the work frame that turns with the table. Words that would move the tool along a path
-//! this reader cannot reproduce (tilted work planes, scaling, macros, subprograms) stop the
+//! outside the supported motion, frame and macro subsets stop the
 //! replay with the line; words without effect on the motion are reported as warnings.
 
 use crate::{methods, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
+
+#[path = "gcode_program.rs"]
+mod program;
+#[path = "gcode_contour.rs"]
+mod contour;
+#[path = "gcode_frame.rs"]
+mod frame;
 
 type Q = [f64; 5];
 
@@ -44,12 +51,13 @@ struct Word {
     incremental: Option<bool>,
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 struct Block {
     line: usize,
     words: Vec<Word>,
     tool_name: Option<String>,
     keywords: Vec<String>,
+    swivel: Option<String>,
 }
 
 impl Block {
@@ -131,8 +139,7 @@ fn lex(line: usize, raw: &str) -> Result<Lexed> {
                 None => break,
             },
             ';' => break,
-            '#' => return Err(err("macro variables (#) are not interpreted; expand the program in the CAM system")),
-            '[' => return Err(err("bracketed expressions are not interpreted; expand the program in the CAM system")),
+            '#' | '[' => return Err(err("unexpected macro or expression in this block")),
             ':' if block.words.is_empty() => {
                 // A FANUC program number.
                 i += 1;
@@ -171,9 +178,10 @@ fn lex(line: usize, raw: &str) -> Result<Lexed> {
                     if letter == 'O' && i < chars.len() && chars[i] == '<' {
                         return Err(err("O-word subroutines and control flow are not interpreted"));
                     }
-                    let (value, point) = number(&chars, &mut i).ok_or_else(|| {
-                        err(&format!("{letter} has no plain number; expressions and parameters are not interpreted"))
-                    })?;
+                    let (value, point) = number(&chars, &mut i).ok_or_else(|| err(&format!("{letter} has no numeric value")))?;
+                    if !value.is_finite() {
+                        return Err(err("non-finite numeric word"));
+                    }
                     if incremental.is_some() {
                         while i < chars.len() && chars[i] == ' ' {
                             i += 1;
@@ -209,6 +217,7 @@ fn lex(line: usize, raw: &str) -> Result<Lexed> {
                     }
                     if i < chars.len() && chars[i] == '(' {
                         // A call with arguments, such as CYCLE800(..) or MSG(..).
+                        let arguments = i;
                         let mut depth = 0;
                         while i < chars.len() {
                             depth += match chars[i] {
@@ -220,6 +229,12 @@ fn lex(line: usize, raw: &str) -> Result<Lexed> {
                             if depth == 0 {
                                 break;
                             }
+                        }
+                        if ident == "CYCLE800" {
+                            if depth != 0 {
+                                return Err(err("unterminated CYCLE800"));
+                            }
+                            block.swivel = Some(chars[arguments + 1..i - 1].iter().collect());
                         }
                     } else if i < chars.len() && chars[i] == '=' {
                         // Siemens settings such as SOFT, or TURN=: keep the name only.
@@ -346,6 +361,10 @@ struct Run<'a> {
     setup: usize,
     local: [f64; 3],
     tcp: bool,
+    frame: Option<frame::Frame>,
+    // Only the nominal pass of a compensated G17 contour uses these.
+    contour_radius: f64,
+    arc_center: Option<[f64; 2]>,
     length_comp: bool,
     tool: Option<usize>,
     pending: Option<usize>,
@@ -466,6 +485,9 @@ impl<'a> Run<'a> {
             setup,
             local: [0.; 3],
             tcp: false,
+            frame: None,
+            contour_radius: 0.,
+            arc_center: None,
             length_comp: false,
             tool: None,
             pending: None,
@@ -485,11 +507,15 @@ impl<'a> Run<'a> {
     }
 
     fn warn(&mut self, line: usize, message: String) {
+        self.warn_count(line, message, 1);
+    }
+
+    fn warn_count(&mut self, line: usize, message: String, count: usize) {
         if let Some(&i) = self.warning_index.get(&message) {
-            self.warnings[i].2 += 1;
+            self.warnings[i].2 += count;
         } else if self.warnings.len() < WARNING_LIMIT {
             self.warning_index.insert(message.clone(), self.warnings.len());
-            self.warnings.push((message, line, 1));
+            self.warnings.push((message, line, count));
         }
     }
 
@@ -507,7 +533,9 @@ impl<'a> Run<'a> {
     /// Program coordinates of a machine pose under the active offset and TCP mode.
     fn program_of(&self, q: Q) -> Q {
         let o = self.origin();
-        if self.tcp {
+        if let Some(f) = &self.frame {
+            f.inverse(work_pose(q, self.pivot, o))
+        } else if self.tcp {
             work_pose(q, self.pivot, o)
         } else {
             [q[0] - o[0], q[1] - o[1], q[2] - o[2], q[3], q[4]]
@@ -516,7 +544,9 @@ impl<'a> Run<'a> {
 
     fn machine_of(&self, p: Q) -> Q {
         let o = self.origin();
-        if self.tcp {
+        if let Some(f) = &self.frame {
+            machine_pose(f.apply(p), self.pivot, o)
+        } else if self.tcp {
             machine_pose(p, self.pivot, o)
         } else {
             [p[0] + o[0], p[1] + o[1], p[2] + o[2], p[3], p[4]]
@@ -649,6 +679,7 @@ impl<'a> Run<'a> {
         }
         let index = self.op_for(line)?;
         let from = self.q;
+        let p = self.frame.as_ref().map_or(p, |f| f.apply(p));
         let tcp = self.tcp;
         let rpm = self.rpm * self.spindle;
         let op = &mut self.ops[index];
@@ -745,6 +776,10 @@ impl<'a> Run<'a> {
 
     /// A straight move to the programmed point `p`, sampled along the machine path in TCP.
     fn linear(&mut self, b: &Block, p: Q, rapid: bool) -> Result<()> {
+        self.linear_segment(b, p, rapid, None)
+    }
+
+    fn linear_segment(&mut self, b: &Block, p: Q, rapid: bool, sagitta: Option<f64>) -> Result<()> {
         let start = self.program_of(self.q);
         let end_q = self.machine_of(p);
         let length = dist3(&start, &p);
@@ -771,7 +806,7 @@ impl<'a> Run<'a> {
             }
             return Ok(());
         }
-        self.sample(b.line, end_q, p, false, feed, t, None)
+        self.sample(b.line, end_q, p, false, feed, t, sagitta.map(|pad| ("arc_tolerance_mm", pad)))
     }
 
     fn arc(&mut self, b: &Block, p: Q, cw: bool) -> Result<()> {
@@ -833,7 +868,9 @@ impl<'a> Run<'a> {
             }
         }
         let sweep = if cw { -sweep } else { sweep };
-        let r = r0.max(r1);
+        // Also bound the chord error for a larger, outside offset arc.
+        let r = r0.max(r1) + self.contour_radius;
+        self.arc_center = Some([cu, cv]);
         let step = if r > ARC_TOLERANCE_MM { 2. * (1. - ARC_TOLERANCE_MM / r).acos() } else { PI / 2. };
         let count = ((sweep.abs() / step).ceil() as usize).clamp(1, 4096);
         let sagitta = r * (1. - (sweep.abs() / count as f64 / 2.).cos());
@@ -1004,6 +1041,9 @@ impl<'a> Run<'a> {
             return Ok(());
         }
         self.blocks += 1;
+        if self.frame_block(b)? {
+            return Ok(());
+        }
         const FATAL: &[&str] = &[
             "CYCLE800", "TRANS", "ATRANS", "ROT", "AROT", "SCALE", "ASCALE", "MIRROR", "AMIRROR", "MCALL", "CALL", "PCALL",
             "GOTO", "GOTOF", "GOTOB", "GOTOC", "IF", "WHILE", "FOR", "REPEAT", "LOOP", "DEF", "PROC", "TRACYL", "TRANSMIT",
@@ -1074,10 +1114,10 @@ impl<'a> Run<'a> {
                 1290 => self.set_tcp(line, false, "M129")?,
                 20 | 300 => end = true,
                 990 => {
-                    self.warn(line, "M99 ends the replay; subprogram returns and loops are not followed".into());
+                    self.warn(line, "M99 in the main program ends this replay".into());
                     end = true;
                 }
-                980 => return Err(format!("line {line}: subprogram calls (M98) are not interpreted; expand the program in the CAM system")),
+                980 => return Err(format!("line {line}: unexpected unexpanded M98 call")),
                 m if m % 10 == 0 && self.macros.contains(&(m / 10)) => (),
                 m => self.warn(line, format!("M{} is not interpreted", fmt_code(m))),
             }
@@ -1113,7 +1153,7 @@ impl<'a> Run<'a> {
                 180 => self.plane = Plane::ZX,
                 190 => self.plane = Plane::YZ,
                 400 => (),
-                410 | 420 => self.warn(line, "cutter radius compensation (G41/G42) is not applied; the replay follows the programmed path".into()),
+                410 | 420 => return Err(format!("line {line}: incomplete compensation contour")),
                 430 | 440 => self.length_comp = true,
                 434 => {
                     self.set_tcp(line, true, "G43.4")?;
@@ -1305,22 +1345,9 @@ struct Interpreted {
 
 fn interpret(part: &Value, nc: &str, input: &Value) -> Result<Interpreted> {
     let mut run = Run::new(part, input)?;
-    let mut blocks = Vec::new();
-    let mut deleted = 0;
     let lines: Vec<&str> = nc.lines().collect();
     let total = lines.len();
-    for (i, raw) in lines.iter().enumerate() {
-        match lex(i + 1, raw)? {
-            Lexed::Empty => (),
-            Lexed::Deleted => {
-                deleted += 1;
-                if deleted == 1 {
-                    run.warn(i + 1, "block-delete lines (/) are skipped, as with the block-delete switch on".into());
-                }
-            }
-            Lexed::Block(b) => blocks.push(b),
-        }
-    }
+    let (blocks, deleted) = program::read(&lines, &mut run)?;
     // A program with M6 changes tools there; one without changes them at the T word.
     run.tool_on_m6 = blocks.iter().any(|b| b.has_code('M', 60));
     if run.default_tool.is_none() {
@@ -1336,13 +1363,24 @@ fn interpret(part: &Value, nc: &str, input: &Value) -> Result<Interpreted> {
         }
     }
     let count = blocks.len().max(1);
+    let mut skip = 0;
     for (i, b) in blocks.iter().enumerate() {
+        if i < skip {
+            continue;
+        }
         if i % 512 == 0 {
             methods::report_progress("readback", i as f64, count as f64);
         }
-        run.block(b)?;
+        if run.ended.is_none() && (b.has_code('G', 410) || b.has_code('G', 420)) {
+            skip = i + run.contour(&blocks[i..])?;
+        } else {
+            run.block(b)?;
+        }
     }
     methods::report_progress("readback", 1., 1.);
+    if run.frame.is_some() {
+        return Err(format!("line {total}: missing indexed frame cancellation"));
+    }
     if run.ops.is_empty() {
         return Err("the G-code program has no motion".into());
     }
@@ -1422,6 +1460,7 @@ fn prepare_replay(input: &Value) -> Result<Value> {
         simulation["issues"].as_array_mut().unwrap().extend(hits);
     }
     crate::spindle::audit(part, &operations, &trace, &mut simulation)?;
+    crate::parts::external_audit(part, &trace, &mut simulation)?;
     #[allow(unused_mut)]
     let mut findings = std::mem::take(&mut run.findings);
     #[cfg(not(target_arch = "wasm32"))]
@@ -1495,12 +1534,15 @@ mod tests {
         assert_eq!(b.get('Z').unwrap().incremental, Some(true));
         assert_eq!(b.value('R'), Some(4.));
         assert!(matches!(lex(1, "/G0 X1").unwrap(), Lexed::Deleted));
-        assert!(lex(2, "#100=5").unwrap_err().starts_with("line 2: macro"));
+        // The program reader resolves assignments before lexing a motion block.
+        assert_eq!(lex(2, "#100=5").unwrap_err(), "line 2: unexpected macro or expression in this block");
+        assert_eq!(lex(3, "G1 X#100").unwrap_err(), "line 3: X has no numeric value");
         assert!(lex(2, "R1=5").unwrap_err().contains("parameter assignments"));
         let Lexed::Block(b) = lex(4, "T=\"Mill 6\" G43.4 H1 TRAORI CYCLE800(1,2)").unwrap() else { panic!() };
         assert_eq!(b.tool_name.as_deref(), Some("Mill 6"));
         assert_eq!(b.codes('G'), vec![434]);
         assert_eq!(b.keywords, vec!["TRAORI", "CYCLE800"]);
+        assert_eq!(b.swivel.as_deref(), Some("1,2"));
     }
 
     #[test]

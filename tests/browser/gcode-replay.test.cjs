@@ -29,7 +29,7 @@ N160 G80
 N170 M5
 N180 G1 X0 Y0 Z-2. F100.
 N190 G0 Z20.
-N200 G41 D1
+N200 M77
 N210 G17 G0 X0 Y0 Z-3.
 N220 G28 G91 Z0.
 N230 M30
@@ -75,6 +75,15 @@ h.run(async ({ cleanup }) => {
   });
   h.assert(replay.foreign && replay.voxels, JSON.stringify(replay));
   h.assert(replay.ops.join() === 'T1,T4', JSON.stringify(replay));
+
+  // Replay a compensated corner inside an in-file subprogram. Check the
+  // actual sample used for inspection, not only the success message.
+  const corner = 'T1 M6\nG0 X0 Y0 Z4\n#1=5\nM98 P12\nM30\nO12\nG41 G1 D1 X[#1*2] F100\nY10\nG40 G1 X15 Y10\nM99';
+  await page.getByLabel('外部 G-code 檔案').setInputFiles(h.file('corner.nc', corner, 'text/plain'));
+  await expect.poll(() => page.evaluate(() => {
+    const twin = twinCache.get(partDraft);
+    return twin?.plan.trace.find(r => r.nc_line === 7 && r.kind !== 'begin')?.q.slice(0,3);
+  }), {timeout: REPLAY}).toEqual([8,2,4]);
 
   // The part's own program is read back strictly; a program that differs falls back on request.
   await page.evaluate((p) => { cadTwinMode = false; openPart(p, 0, 'cad'); }, base);

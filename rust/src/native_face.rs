@@ -1233,8 +1233,9 @@ impl Cavity<'_> {
                 }
             }
         }
+        let mut alternatives = Vec::new();
         if self.o.link_axis_search {
-            let mut alternatives: Vec<V> = self
+            alternatives = self
                 .candidates
                 .iter()
                 .copied()
@@ -1247,7 +1248,7 @@ impl Cavity<'_> {
                 .collect();
             alternatives.sort_by(|a, b| cmp_f(-a[2], -b[2]));
             alternatives.truncate(9);
-            for other in alternatives {
+            for &other in &alternatives {
                 let start_tip = sub(center, mul(axis, r));
                 for &sideways in &waypoints {
                     let rotated = (sideways.0, other);
@@ -1269,7 +1270,7 @@ impl Cavity<'_> {
             let spacing = r.max(maximum / 10.0).max(0.1);
             for lift in [0.0, r.min(self.o.safe) / 2.0] {
                 let pose_at = |cell: (i64, i64)| -> Pose { (add(center, [cell.0 as f64 * spacing, cell.1 as f64 * spacing, lift]), axis) };
-                if let Some(found) = self.side_link_routes(pose, maximum, spacing, turns, &pose_at, &states, entry)? {
+                if let Some(found) = self.side_link_routes(pose, maximum, spacing, turns, &pose_at, &states, entry, &alternatives)? {
                     return Ok(found);
                 }
             }
@@ -1277,7 +1278,8 @@ impl Cavity<'_> {
         blocked("native side exit search found no certified route")
     }
 
-    /// Search a bounded set of fixed-axis lateral waypoints below clearance.
+    /// Search lateral waypoints below clearance. Prefer a constant axis,
+    /// retaining the reachable paths for a single optional swivel.
     #[allow(clippy::too_many_arguments)]
     fn side_link_routes(
         &mut self,
@@ -1288,6 +1290,7 @@ impl Cavity<'_> {
         pose_at: &dyn Fn((i64, i64)) -> Pose,
         states: &Option<States>,
         entry: bool,
+        alternatives: &[V],
     ) -> R<Option<(Option<States>, Vec<Pose>)>> {
         const HEADINGS: [(i64, i64); 8] = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)];
         // A neighbour may be several grid steps away, so a long straight passage uses one leg
@@ -1319,6 +1322,7 @@ impl Cavity<'_> {
             }
         };
         extend(&vec![(0, 0)], 0.0, &reached, &mut frontier);
+        let mut detours = Vec::new();
         let mut attempts = 0;
         while attempts < 1800 {
             let Some(Route { depth, length, path }) = frontier.pop() else { break };
@@ -1349,6 +1353,48 @@ impl Cavity<'_> {
             }
             if depth < turns {
                 extend(&path, length, &reached, &mut frontier);
+            }
+            if depth > 1 && !alternatives.is_empty() {
+                detours.push(path);
+            }
+        }
+        // The fixed-axis certificate does not transfer to any rotated
+        // segment. Check the new lift once per endpoint and re-validate the
+        // complete route, in the actual entry or exit direction, for each
+        // trial. All poses here describe ball centres, not programmed tips.
+        let start_tip = sub(origin.0, mul(origin.1, self.r));
+        for path in detours {
+            let mut lateral = vec![origin];
+            lateral.extend(path[1..].iter().map(|&cell| pose_at(cell)));
+            for &other in alternatives {
+                let end = (lateral.last().unwrap().0, other);
+                let high = self.axial_link(end);
+                if high.0[2] <= end.0[2] {
+                    continue;
+                }
+                match self.check_span(end, high) {
+                    Err(Fail::Blocked(_)) => continue,
+                    result => result?,
+                }
+                // Try the last turn first. A change may be made either on
+                // the way to the turn or at rest about the same ball centre.
+                let mut route = lateral.clone();
+                route.push(high);
+                for at in (1..lateral.len()).rev() {
+                    let delta = sub(sub(lateral[at].0, mul(other, self.r)), start_tip);
+                    if delta[0].hypot(delta[1]) > bounds + 1e-7 {
+                        break;
+                    }
+                    route[at].1 = other;
+                    if let Some(arrived) = self.try_validate(&route, origin, states, entry, false)? {
+                        return Ok(Some((Some(arrived), route)));
+                    }
+                    route.insert(at, lateral[at]);
+                    if let Some(arrived) = self.try_validate(&route, origin, states, entry, false)? {
+                        return Ok(Some((Some(arrived), route)));
+                    }
+                    route.remove(at);
+                }
             }
         }
         Ok(None)
@@ -1760,6 +1806,15 @@ fn sample_face(shape: &Shape, o: &Options) -> R<Map<String, Value>> {
     let rows_share = if concave_possible(o) { 0.35 } else { 0.9 };
     let mut contacts = progress_span(0.0, rows_share, || -> R<Vec<Vec<Contact>>> { Ok(match kind.as_str() {
         "Part::GeomBSplineSurface" | "Part::GeomBezierSurface" => trimmed_spline_rows(shape, index, &frame, o, clearance, false)?,
+        "Part::GeomSurfaceOfExtrusion" => {
+            // A swept profile can change curvature sign along a single row.
+            // Require full assembly clearance even on apparently convex sweeps.
+            if o.tool.is_none() {
+                return value("native extrusion finishing requires the selected tool assembly");
+            }
+            concave = true;
+            trimmed_spline_rows(shape, index, &frame, o, clearance, false)?
+        }
         "Part::GeomPlane" | "Part::GeomCone" | "Part::GeomToroid" => {
             // Planes, cones and tori keep their true trims: scan them like spline faces and
             // classify concavity from the analytic principal curvatures.
@@ -1902,4 +1957,56 @@ pub fn sample(data: &[u8], request: &Value) -> Result<Value, String> {
     parameters.insert("native_source".into(), Value::Object(source.clone()));
     parameters.insert("native_step_mm".into(), settings["step"].clone());
     Ok(json!({"source": source, "parameters": parameters}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_turn_access_through_an_offset_vertical_slot_requires_a_swivel() {
+        // A 0.4 mm square opening centred at (2, 1) is not on a single
+        // available heading. No 30-degree shaft fits through its 2 mm depth.
+        let boxes = [
+            ([-10., -10., 1.], [11.8, 20., 2.]),
+            ([2.2, -10., 1.], [7.8, 20., 2.]),
+            ([1.8, -10., 1.], [0.4, 10.8, 2.]),
+            ([1.8, 1.2, 1.], [0.4, 8.8, 2.]),
+        ];
+        let pieces = boxes.map(|(p, size)| Shape::make_box(p, size).unwrap());
+        let model = Shape::compound(&pieces.iter().collect::<Vec<_>>()).unwrap();
+        let travel = json!({"origin_mm":[0,0,0], "pivot_mm":[0,0,0], "park":[0,0,10,0,0],
+            "limits":[[-20,20],[-20,20],[-20,20],[-60,60],[-180,180]]});
+        let (o, _) = parse_options(&json!({
+            "face":"Face1", "dia":0.2, "step":0.1, "safe":1,
+            "axis_search":true, "machine_travel":travel, "link_search":true, "link_axis_search":true,
+            "link_side_mm":2.5, "link_max_turns":2,
+            "tool_assembly":{"stickout_mm":0.3,"holder_diameter_mm":0.25,"holder_length_mm":0.2}
+        })).unwrap();
+        let vertical = [0., 0., 1.];
+        let tool = o.tool.unwrap();
+        let mut cavity = Cavity {
+            o: &o, solids: pieces.iter().map(|s| s.classifier().unwrap()).collect(),
+            to_model: model.distance_to().unwrap(), r: 0.1, end: tool.stickout, tool,
+            allowance: o.chord + o.nc_margin, margin: o.nc_margin + 1e-7, offset: 0.1,
+            travel: Some(Travel::new(&travel, 0.1)), budget: 60000,
+            link_boxes: boxes.map(|(p, size)| [p, add(p, size)]).to_vec(),
+            clearance: 4., previous_clearance: None, previous_states: None, last_row: true, candidates: vec![vertical],
+        };
+        let contact = ([0.; 3], [0.5, 0., 30f64.to_radians().cos()]);
+        let (arrival, entry) = cavity.check_side_link(contact, None, true).unwrap();
+        let (end, exit) = cavity.check_side_link(contact, arrival, false).unwrap();
+        assert!(nonempty(&end));
+        for path in [entry, exit] {
+            assert_eq!(path[0], contact);
+            assert_eq!(path.last().unwrap().1, vertical);
+            assert_eq!(path.windows(2).filter(|p| !same(p[0].1, p[1].1)).count(), 1);
+            let low = &path[..path.len() - 1];
+            assert_eq!(low.windows(2).filter(|p| dist(p[0].0,p[1].0) > 1e-6).count(), 2);
+            let opening = low.last().unwrap().0;
+            assert!((opening[0] - 2.).abs() < 1e-6 && (opening[1] - 1.).abs() < 1e-6);
+            let tilted = (opening, contact.1);
+            assert!(matches!(cavity.check_span(tilted, cavity.axial_link(tilted)), Err(Fail::Blocked(_))));
+        }
+    }
 }

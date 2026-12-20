@@ -179,6 +179,36 @@ fn a_concave_torus_needs_the_tool_assembly_and_a_ball_that_fits() {
 }
 
 #[test]
+fn trimmed_extrusion_uses_exact_contacts_and_requires_clearance() {
+    if !linked_occt() {
+        return;
+    }
+    // A quadratic profile z = 1 - x²/16 swept from Y0 to Y4.
+    let data = Temp::new();
+    let path = root().join("acceptance/inputs/cad/extrusion.step");
+    let stored = cli_in(&["asset-put", path.to_str().unwrap()], None, Some(data.path()), &[]).unwrap();
+    let prepare = |r: &Value| cli_in(&["prepare-native-face"], Some(&r.to_string()), Some(data.path()), &[]);
+    let mut request = json!({"asset_sha256":stored["sha256"],"source_name":"extrusion.step",
+        "face":"Face1", "dia":3, "step":2.5, "safe":2, "chord":0.1, "allow":0.1});
+    assert!(prepare(&request).unwrap_err().contains("tool assembly"));
+    request["tool_assembly"] = json!({"stickout_mm":4,"holder_diameter_mm":5,"holder_length_mm":3});
+    let result = prepare(&request).unwrap();
+    assert_eq!(result["source"]["surface_type"], "Part::GeomSurfaceOfExtrusion");
+    assert_eq!(result["source"]["cavity_tool"], request["tool_assembly"]);
+    let points = contacts(&result);
+    assert!(points.len() > 4);
+    for ([x, y, z], [nx, ny, nz]) in points {
+        assert!(x.abs() <= 4.00001 && (0.0..=4.0).contains(&y));
+        assert!((z - (1.0 - x * x / 16.0)).abs() < 1e-6);
+        assert!(nz > 0.0 && ny.abs() < 1e-6 && (nx / nz - x / 8.0).abs() < 1e-6);
+    }
+    let posted = ok("post", &result["job"]);
+    verify(&result["job"], posted["nc"].as_str().unwrap(), data.path());
+    request["model_axes"] = json!([[1,0,0],[0,-1,0],[0,0,-1]]);
+    assert!(prepare(&request).unwrap_err().contains("setup +Z"));
+}
+
+#[test]
 fn the_pose_budget_bounds_a_fine_scan_of_a_wide_face() {
     if !linked_occt() {
         return;

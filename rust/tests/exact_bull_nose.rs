@@ -251,8 +251,34 @@ fn rotary_exact_stock_sweeps_corner_radius_cutters() {
     let [_, flat_high] = range(&ok("exact-stock", &input));
     let mut bull = input.clone();
     bull["project"]["tools"][0]["corner_radius_mm"] = json!(0.5);
-    let [low, high] = range(&ok("exact-stock", &bull));
+    let legacy = ok("exact-stock", &bull);
+    let [low, high] = range(&legacy);
     assert!(0.0 < low && low <= high && low < flat_high, "{low} {high} {flat_high}");
+    // The rotary envelopes are identical. The fixed-axis lead and retract
+    // solids use a fillet for the explicit bull and an analytic sweep for
+    // flat + R. Compare their accumulated volumes to one part per million.
+    bull["project"]["tools"][0]["role"] = json!("bull");
+    let explicit = ok("exact-stock", &bull);
+    for key in ["error_mm", "subdivisions"] {
+        assert_eq!(explicit["rotary_sweep"][key], legacy["rotary_sweep"][key]);
+    }
+    let [lo, hi] = range(&explicit);
+    assert!(0.0 < lo && lo <= hi && lo < flat_high, "{lo} {hi} {flat_high}");
+    assert_near(lo, low, 1e-6 * low);
+    assert_near(hi, high, 1e-6 * high);
+}
+
+#[test]
+fn trim5_allows_library_bull_and_carries_its_corner_through_rotary_replay() {
+    let mut input = fixture("../acceptance/inputs/recorded/317b6a0f64466916.json");
+    input["project"]["tools"][0]["role"] = json!("bull");
+    input["project"]["tools"][0]["corner_radius_mm"] = json!(0.5);
+    let d = ok("exact-stock-descriptor", &input);
+    assert_eq!(d["tools"][0]["shape"], "bull");
+    assert_eq!(d["tools"][0]["corner_radius_mm"], 0.5);
+    assert!(d["segments"].as_array().unwrap().iter().any(|s| s[3].as_array().unwrap().len() == 5 && s[5] == true));
+    input["project"]["tools"][0]["corner_radius_mm"] = json!(2.0);
+    fails("plan", &input["project"]);
 }
 
 #[test]

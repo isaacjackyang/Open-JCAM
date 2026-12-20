@@ -9,10 +9,11 @@ export function latheSolid(host, stock, extent, palette, head) {
   const scene = new T.Scene();
   scene.background = new T.Color(0x1e2b2c);
   const length = stock.length_mm, radius = stock.od_mm/2;
-  const size = Math.max(length+(head.at(-1)?.hi??0), extent.x1 - extent.x0);
+  const forward=extent.support?extent.support.end-extent.front:0;
+  const size = Math.max(length+(head.at(-1)?.hi??0)+forward, extent.x1 - extent.x0);
   const camera = new T.PerspectiveCamera(34,1,size/1000,size*30);
   const orbit = new OrbitControls(camera,renderer.domElement);
-  orbit.target.set(extent.front-(length+(head.at(-1)?.hi??0))/2,0,0);
+  orbit.target.set(extent.front-(length+(head.at(-1)?.hi??0)-forward)/2,0,0);
   camera.position.copy(orbit.target).addScaledVector(new T.Vector3(.7,.45,1.8),size);
   orbit.update();
   const sun = new T.DirectionalLight(0xfff5e4,2.2);
@@ -38,6 +39,18 @@ export function latheSolid(host, stock, extent, palette, head) {
     const mesh=new T.Mesh(g,housing);
     mesh.position.set(extent.back-(s.lo+s.hi)/2,s.x,s.y);
     scene.add(mesh);
+  }
+  const supportMetal=extent.support && material(0x87a7af);
+  if(extent.support){
+    const {z,r,end,point}=extent.support;
+    const shell=(lo,hi,a,b)=>{
+      const shape=new T.CylinderGeometry(a,b,hi-lo,64).rotateZ(Math.PI/2);
+      const mesh=new T.Mesh(shape,supportMetal);
+      mesh.position.x=(lo+hi)/2;
+      scene.add(mesh);
+    };
+    if(point>0)shell(z,z+point,0,r);
+    shell(z+point,end,r,r);
   }
   const tools = new Map();
   function toolMesh(tool){
@@ -181,7 +194,8 @@ export function latheSolid(host, stock, extent, palette, head) {
   host.append(renderer.domElement);
   let lastFrame=-1, lastWidth=0, lastHeight=0;
   return {
-    update(section,pitch,tool,move,side,headHit){
+    update(section,pitch,tool,move,side,headHit,supportHit){
+      supportMetal?.color.setHex(supportHit?0xeb5446:0x87a7af);
       housing.color.setHex(headHit?0xeb5446:0x6f95ac);
       if(lastFrame!==section.frame){
         rebuild(section.rows,pitch,section.owners);

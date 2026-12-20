@@ -120,6 +120,63 @@ impl Writer {
         self.lines.push(line);
         self.at = Some(p);
     }
+
+    /// Emit only the virtual two-block radial OD cycle. Independent NC
+    /// expansion must agree with every planned move before export is allowed.
+    fn thread_cycle(&mut self, o: &OpResult) -> R<()> {
+        let op = o.op;
+        let moves = &o.plan.moves;
+        let first = moves.iter().position(|m| m.kind == MoveKind::Thread).ok_or("G76 requires a threading pass")?;
+        let final_cut = moves.iter().rposition(|m| m.kind == MoveKind::Thread).unwrap();
+        if first == 0 || final_cut + 2 >= moves.len() {
+            return Err("G76 needs an approach and a full return to clearance".into());
+        }
+        let lead = moves[first].feed;
+        let depth = op["depth_mm"].as_f64().unwrap_or(0.61343 * lead);
+        let step = op["first_depth_mm"].as_f64().unwrap_or(depth / 4.);
+        let min = op["min_depth_mm"].as_f64().unwrap_or(0.02);
+        let passes = op["spring_passes"].as_u64().unwrap_or(1);
+        let um = |mm: f64| -> R<u32> {
+            let v = (mm * 1000.).round();
+            if !(1.0..=999999.).contains(&v) { return Err("G76 depth must be representable in micrometres".into()); }
+            Ok(v as u32)
+        };
+        for m in &moves[..first - 1] { self.mv(m, o.tool.tip); }
+        let target = add(moves[final_cut].seg.end(), o.tool.tip);
+        self.lines.push(format!("G76 P{passes:02}0000 Q{} R0.", um(min)?));
+        self.lines.push(format!("G76 {} P{} Q{} F{}", self.xz(target), um(depth)?, um(step)?, fmt(lead, 4)));
+        self.motion = None;
+        self.feed = None;
+        for m in &moves[final_cut + 3..] { self.mv(m, o.tool.tip); }
+        Ok(())
+    }
+
+    fn profile_cycle(&mut self, job: &Job, o: &OpResult, label: usize) -> R<()> {
+        let c = super::paths::profile_cycle::profile(&job.part, o.tool, o.op)?;
+        let tip = o.tool.tip;
+        let start = add(c.start, tip);
+        let first = label * 2 + 1;
+        let last = first + 1;
+        if last > 9999 { return Err("G71 profile sequence numbers exhausted".into()); }
+        let home = add(job.part.home, tip);
+        self.rapid([start[0], home[1]]);
+        self.rapid(start);
+        self.lines.push(format!("G71 U{} R{}", self.n(c.doc), self.n(c.retract)));
+        self.lines.push(format!("G71 P{first} Q{last} U{} W{} F{}",
+            self.n(2. * c.allowances[1]), self.n(c.allowances[0]), fmt(c.feed, 4)));
+        self.lines.push(format!("N{first} G0 X{}", self.n(2. * (c.points[0][1] + tip[1]))));
+        for (i, &p) in c.points.iter().enumerate().skip(1) {
+            let label = if i + 1 == c.points.len() { format!("N{last} ") } else { String::new() };
+            let f = c.finish.filter(|_| i == 1).map(|v| format!(" F{}", fmt(v, 4))).unwrap_or_default();
+            self.lines.push(format!("{label}G1 {}{f}", self.xz(add(p, tip))));
+        }
+        if c.finish.is_some() { self.lines.push(format!("G70 P{first} Q{last}")); }
+        self.motion = None;
+        self.feed = None;
+        self.rapid([start[0], home[1]]);
+        self.rapid(home);
+        Ok(())
+    }
     fn mv(&mut self, m: &Move, tip: P) {
         let a = add(m.seg.start(), tip);
         let b = add(m.seg.end(), tip);
@@ -254,8 +311,14 @@ pub fn post(job: &Job, ops: &[OpResult], d: Dialect) -> R<Value> {
         }
         let home = add(job.part.home, o.tool.tip);
         w.rapid(home);
-        for m in &o.plan.moves {
-            w.mv(m, o.tool.tip);
+        if o.op["use_g71"] == true {
+            w.profile_cycle(job, o, ops.len() + k)?;
+        } else if o.op["use_g76"] == true {
+            w.thread_cycle(o)?;
+        } else {
+            for m in &o.plan.moves {
+                w.mv(m, o.tool.tip);
+            }
         }
         w.rapid(home);
         if coolant {

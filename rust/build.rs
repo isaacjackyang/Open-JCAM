@@ -36,8 +36,13 @@ fn main() {
 #[cfg(feature = "occt")]
 mod occt {
     pub fn build() {
-        let root = occt_sys::occt_path();
+        // Cargo's internal build directory layout can change. A restored CI
+        // installation has a stable path independent of occt-sys's OUT_DIR.
+        println!("cargo:rerun-if-env-changed=OPEN_JCAM_OCCT_DIR");
+        let restored = std::env::var_os("OPEN_JCAM_OCCT_DIR").filter(|v| !v.is_empty());
+        let root = restored.as_ref().map(std::path::PathBuf::from).unwrap_or_else(occt_sys::occt_path);
         if !root.join("include").join("Standard_Version.hxx").is_file() {
+            assert!(restored.is_none(), "missing Open CASCADE headers under {}", root.display());
             // OCCT 7.8.1 declares a CMake minimum below 3.5, which CMake 4 refuses unless told
             // which policy level to assume; older CMake ignores this variable.
             if std::env::var_os("CMAKE_POLICY_VERSION_MINIMUM").is_none() {

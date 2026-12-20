@@ -6,12 +6,50 @@ const inspectionVerdicts = {
 const inspectionEventLabels = {
   overtravel:"軸超程", channel_contact:"跨通道接觸", component_contact:"包絡干涉",
   turning_contact:"車削碰撞", undecided:"待確認", missing_data:"檢查資料不完整",
+  plc_interlock:"虛擬 PLC 互鎖", incomplete_pairs:"未指定的配對", unsupported_machine_actions:"未驗證機台動作",
 };
 const inspectionGaps = {
   machine_pairs:"機件配對", unpaired_components:"未配對構件", spindle_head:"主軸頭",
   spindle_target:"主軸檢查目標", travel:"軸行程", headstock:"夾頭側主軸箱", chuck:"夾頭",
   workpiece_envelopes:"刀具組件與工件干涉",
+  incomplete_pairs:"未指定的配對", excluded_pairs:"已排除的配對", unsupported_machine_actions:"未驗證機台動作",
 };
+function machineIssueLabel(hit) {
+  if(hit.state==="plc_interlock") {
+    const reasons={missing_response:"未設定回應",wrong_input:"輸入腳位不符",wrong_level:"輸入電位不符",timeout:"等待逾時"};
+    const observed=hit.response?" → P"+hit.response.input+" = "+hit.response.level:"";
+    return [uiText("虛擬 PLC 互鎖"),hit.action,uiText(reasons[hit.reason]),"P"+hit.input+" = "+hit.level+observed,
+      (hit.response?.delay_s??"—")+" / "+hit.timeout_s+" s"].join(" · ");
+  }
+  if(hit.state==="incomplete_pairs") return uiText("未指定的配對")+" ("+hit.missing_count+") · "+hit.first_missing.join(" / ");
+  if(hit.state==="unsupported_machine_actions") return uiText("未檢查換刀與 PLC 時序。");
+  if(hit.state==="changer_contact") return [uiText("換刀臂")+" / "+hit.pair[1],
+    uiText("第 {n} 段",{n:hit.segment}),hit.offset_s.toFixed(3)+" s"].join(" · ");
+  return "";
+}
+function machineAuditInfo(host,audit) {
+  if(!audit)return;
+  for(const [key,title] of [["missing_pairs","未指定的配對"],["excluded_pairs","已排除的配對"]]){
+    const pairs=audit[key];
+    if(!pairs?.length)continue;
+    const info=el("details");
+    info.append(el("summary",uiText(title)+" ("+pairs.length+")"),uiVerbatim(el("p",pairs.map(p=>p.join(" / ")).join("、"))));
+    host.append(info);
+  }
+  if(audit.not_checked)host.append(el("p","未檢查換刀與 PLC 時序。","sim-unchecked"));
+  const arm=audit.tool_changer,plc=audit.virtual_plc;
+  if(arm){
+    host.append(el("p",uiText("換刀 {n} 次，單次 {seconds} 秒",{n:arm.changes.length,seconds:arm.cycle_s.toFixed(3)})));
+    if(arm.near.length)host.append(el("p",uiText("換刀臂近接")+" · "+arm.near.map(h=>h.op+" / "+h.pair[1]+" ≤ "+h.threshold_mm+" mm").join("、"),"sim-unchecked"));
+  }
+  if(plc){
+    const list=el("details");
+    list.append(el("summary",uiText("虛擬 PLC 等待 {n} 次，合計 {seconds} 秒",{n:plc.count,seconds:plc.total_wait_s.toFixed(3)})));
+    for(const w of plc.waits)list.append(uiVerbatim(el("p",w.op+" · NC "+w.line+" · "+(machineIssueLabel(w)||w.action+" · P"+w.input+" = "+w.level+" · "+w.wait_s+" s"))));
+    host.append(list);
+  }
+  host.append(el("p","換刀臂與 PLC 僅檢查設定的包絡與訊號。實機伺服與 PLC 動態尚待校驗。","editor-hint"));
+}
 function inspectionCounts(events) {
   const entries = Object.entries(events.counts);
   return entries.length ? entries.map(([key,n])=>uiText("{n} 個{type}",{n,type:uiText(inspectionEventLabels[key] ?? key)})).join(" · ") : uiText("未發現事件");
@@ -49,7 +87,7 @@ function inspectionCard(data, {revision, jumpSample, jumpLine} = {}) {
   const details=[data.plan_collisions && !events.count ? uiText("NC 重播未發現碰撞") : inspectionCounts(events),
     events.count>events.listed && uiText("共 {n} 筆，保留 {m} 筆明細",{n:events.count,m:events.listed}),
     data.plan_collisions && uiText("原始刀路有 {n} 處碰撞。",{n:data.plan_collisions}),first?.op ?? first?.operation,
-    first?.channel && "CH"+first.channel,first?.axis,first?.pair?.join(" / "),first?.kind].filter(Boolean);
+    first?.channel && "CH"+first.channel,first?.axis,first && (machineIssueLabel(first)||first.pair?.join(" / ")),first?.kind].filter(Boolean);
   const hits=row("檢查結果",details.join(" · "));
   function jump(host,label,action){
     const button=el("button",label);

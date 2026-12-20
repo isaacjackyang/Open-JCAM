@@ -9,6 +9,8 @@
 use super::geom::*;
 use super::tools::{Kind, Side, Tool};
 use serde_json::{json, Value};
+#[path = "profile_cycle.rs"]
+pub(super) mod profile_cycle;
 
 type R<T> = Result<T, String>;
 
@@ -610,10 +612,18 @@ pub fn part_off(part: &Part, tool: &Tool, op: &Value) -> R<Plan> {
 /// Pass depths for a thread: constant chip area (depth growing with the square root of the pass
 /// number), never less than `min` per pass, ending at `depth`, then spring passes.
 pub fn thread_depths(depth: f64, first: f64, min: f64, spring: usize) -> Vec<f64> {
+    thread_depths_limited(depth, first, min, spring, usize::MAX)
+        .expect("an unbounded pass list cannot exceed usize::MAX")
+}
+
+fn thread_depths_limited(depth: f64, first: f64, min: f64, spring: usize, limit: usize) -> R<Vec<f64>> {
     let mut out = Vec::new();
     let mut d = 0.0;
     let mut k = 1.0;
     while d < depth - 1e-9 {
+        if out.len() >= limit {
+            return Err(format!("thread exceeds {limit} passes"));
+        }
         let next = (first * f64::sqrt(k)).max(d + min).min(depth);
         out.push(next);
         d = next;
@@ -622,7 +632,7 @@ pub fn thread_depths(depth: f64, first: f64, min: f64, spring: usize) -> Vec<f64
     for _ in 0..spring {
         out.push(depth);
     }
-    out
+    Ok(out)
 }
 
 /// Single-point threading: passes from z_start to z_end synchronised to the spindle.
@@ -655,7 +665,15 @@ pub fn thread(part: &Part, tool: &Tool, op: &Value, side: Side) -> R<Plan> {
     let apex = tool.radius / (tool.thread_angle / 2.0).to_radians().sin();
     let (crest, s) = if side == Side::Od { (d / 2.0, -1.0) } else { (d / 2.0, 1.0) };
     let x_clear = if side == Side::Od { crest + clr } else { (crest - clr).max(0.0) };
-    let depths = thread_depths(depth, first, min, spring);
+    let cycle = op["use_g76"] == true;
+    let depths = if cycle {
+        thread_depths_limited(depth, first, min, spring, 4096)?
+    } else {
+        thread_depths(depth, first, min, spring)
+    };
+    if cycle && ((z_start - z_end) / lead + 2.) * depths.len() as f64 > 500_000. {
+        return Err("G76 exceeds section budget".into());
+    }
     let mut path = Path::new(Frame(Side::Od), part.home, Speed::Rpm(n));
     path.approach(part.home, z_start, x_clear);
     for i in 0..starts {

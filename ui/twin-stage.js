@@ -909,7 +909,10 @@ export function twinStage(host, opts) {
     const bounds=new T.Box3();
     // A swept contact may occur between two samples. Frame both reported
     // components rather than claiming an exact point on either surface.
-    if(hit?.state==="channel_contact"){
+    if(hit?.state==="changer_contact"){
+      scene.updateMatrixWorld(true);
+      for(const item of machineBodyMeshes)if(hit.pair.includes(item.bodyId))bounds.expandByObject(item.mesh);
+    }else if(hit?.state==="channel_contact"){
       scene.updateMatrixWorld(true);
       for(const id of hit.pair){
         const [lane,component]=id.split("/");

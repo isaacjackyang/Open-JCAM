@@ -1,0 +1,66 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Parabolic extrusion'),'2;1');
+FILE_NAME('extrusion.step','2026-12-20T00:00:00',('Open-JCAM'),('Open-JCAM'),'Open-JCAM','Open-JCAM','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_PROTOCOL_DEFINITION('international standard',
+  'automotive_design',2000,#2);
+#2 = APPLICATION_CONTEXT(
+  'core data for automotive mechanical design processes');
+#3 = SHAPE_DEFINITION_REPRESENTATION(#4,#10);
+#4 = PRODUCT_DEFINITION_SHAPE('','',#5);
+#5 = PRODUCT_DEFINITION('design','',#6,#9);
+#6 = PRODUCT_DEFINITION_FORMATION('','',#7);
+#7 = PRODUCT('Parabolic extrusion',
+  'Parabolic extrusion','',(#8));
+#8 = PRODUCT_CONTEXT('',#2,'mechanical');
+#9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
+#10 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#11,#15),#229);
+#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);
+#12 = CARTESIAN_POINT('',(0.,0.,0.));
+#13 = DIRECTION('',(0.,0.,1.));
+#14 = DIRECTION('',(1.,0.,-0.));
+#15 = SHELL_BASED_SURFACE_MODEL('',(#16));
+#16 = OPEN_SHELL('',(#17));
+#17 = ADVANCED_FACE('',(#18),#70,.T.);
+#18 = FACE_OUTER_BOUND('',#19,.T.);
+#19 = EDGE_LOOP('',(#20,#30,#40,#50));
+#20 = ORIENTED_EDGE('',*,*,#21,.T.);
+#21 = EDGE_CURVE('',#22,#24,#26,.T.);
+#22 = VERTEX_POINT('',#23);
+#23 = CARTESIAN_POINT('',(-4.,0.,0.));
+#24 = VERTEX_POINT('',#25);
+#25 = CARTESIAN_POINT('',(4.,0.,0.));
+#26 = B_SPLINE_CURVE_WITH_KNOTS('',2,(#23,#27,#25),.UNSPECIFIED.,.F.,.F.,(3,3),(0.,1.),.UNSPECIFIED.);
+#27 = CARTESIAN_POINT('',(0.,0.,2.));
+#30 = ORIENTED_EDGE('',*,*,#31,.T.);
+#31 = EDGE_CURVE('',#24,#32,#36,.T.);
+#32 = VERTEX_POINT('',#33);
+#33 = CARTESIAN_POINT('',(4.,4.,0.));
+#34 = VECTOR('',#35,1.);
+#35 = DIRECTION('',(0.,1.,0.));
+#36 = LINE('',#25,#34);
+#40 = ORIENTED_EDGE('',*,*,#41,.F.);
+#41 = EDGE_CURVE('',#42,#32,#46,.T.);
+#42 = VERTEX_POINT('',#43);
+#43 = CARTESIAN_POINT('',(-4.,4.,0.));
+#46 = B_SPLINE_CURVE_WITH_KNOTS('',2,(#43,#47,#33),.UNSPECIFIED.,.F.,.F.,(3,3),(0.,1.),.UNSPECIFIED.);
+#47 = CARTESIAN_POINT('',(0.,4.,2.));
+#50 = ORIENTED_EDGE('',*,*,#51,.F.);
+#51 = EDGE_CURVE('',#22,#42,#56,.T.);
+#56 = LINE('',#23,#34);
+#70 = SURFACE_OF_LINEAR_EXTRUSION('',#26,#34);
+#229 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3)
+GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#233)) GLOBAL_UNIT_ASSIGNED_CONTEXT
+((#230,#231,#232)) REPRESENTATION_CONTEXT('Context #1',
+  '3D Context with UNIT and UNCERTAINTY') );
+#230 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#231 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#232 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#233 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(2.E-06),#230,
+  'distance_accuracy_value','confusion accuracy');
+#234 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));
+ENDSEC;
+END-ISO-10303-21;

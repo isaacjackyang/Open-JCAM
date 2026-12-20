@@ -1,0 +1,34 @@
+'use strict';
+const h = require('./harness.cjs');
+const {expect} = h;
+h.run(async ({cleanup})=>{
+  const server=await h.staticServer();
+  cleanup(server.close);
+  const browser=await h.launch();
+  cleanup(()=>browser.close());
+  const page=await h.newPage(browser);
+  await page.goto(server.url+'/Open-JCAM-Setup.html');
+  const p=h.fixture('arc.part.json');
+  p.machine.tool_changer={min_mm:[-1,-1,-1], max_mm:[1,1,1],
+    path_mm:[[0,12,-5],[100,12,-5],[0,12,-5]],segment_s:[5,2],bodies:['vise']};
+  p.machine.macros=[{id:'door',code:130,input:3,level:0,timeout_s:2}];
+  p.machine.virtual_plc=[{id:'door',input:3,level:1,delay_s:0.5}];
+  p.operations[0].before=['door'];
+  await page.evaluate(part=>{cadTwinMode=true;openPart(part,0,'cad');},p);
+  const contacts=page.locator('.sim-events .twin-hit');
+  await expect(contacts).toHaveCount(2,{timeout:30000});
+  await expect(contacts.first()).toContainText('換刀臂 / vise');
+  await expect(contacts.first()).toContainText('2.200 s');
+  await expect(contacts.nth(1)).toContainText('輸入電位不符');
+  await contacts.first().click();
+  const time=page.getByLabel('換刀動作時間',{exact:true});
+  expect(Math.abs(Number(await time.inputValue())-2.2)).toBeLessThan(0.0001);
+  await time.fill('3');
+  await expect(page.locator('.twin-issues output')).toContainText('3.000 s');
+  await contacts.nth(1).click();
+  await h.stage(page,'輸出');
+  await expect(page.locator('.inspection-card')).toContainText('虛擬 PLC 互鎖',{timeout:30000});
+  await expect(page.getByRole('button',{name:'回讀並匯出整件 NC'})).toBeDisabled();
+  expect(page.errors).toEqual([]);
+  return 'Inspected the tool changer at the first contact and the PLC response, moved the arm and verified the export gate.';
+});

@@ -214,10 +214,10 @@ fn problems_are_named_by_line() {
         ("T1 M6\nG0 X0 Y0\nG1 X10 F100 A30\n", "line 3: the program moves the A axis, but the machine (model xyz) has none"),
         ("T1 M6\nG68 X0 Y0 R30\n", "line 2: G68 changes the path in a way this replay does not interpret; post the program without it"),
         ("T1 M6\nG0 X0 Y0 Z1\nG2 X10 Y0 I3 J0 F100\n", "line 3: the arc end point is not on the circle (start radius 3.0000 mm, end radius 7.0000 mm)"),
-        ("#1=5\n", "line 1: macro variables (#) are not interpreted; expand the program in the CAM system"),
-        ("T1 M6\nM98 P100\n", "line 2: subprogram calls (M98) are not interpreted; expand the program in the CAM system"),
+        ("G0 X#1\n", "line 1: undefined macro variable #1"),
+        ("T1 M6\nM98 P100\n", "line 2: M98 cannot find O100 in this file"),
         ("T1 M6\nG59 G0 X0\n", "line 2: G59 is not the work offset of any setup (G54, G55)"),
-        ("T1 M6\nCYCLE800(1,\"TABLE\",0,57,0,0,0,0,0,0,0,0,0,1)\n", "line 2: CYCLE800 is not interpreted; post the program as plain G0/G1/G2/G3 motion"),
+        ("T1 M6\nCYCLE800(1,\"TABLE\",0,57,0,0,0,0,0,0,0,0,0,1)\n", "line 2: indexing requires an absolute XYZAC setup with TCP, cycles and previous frames cancelled"),
         ("G0 X0 Y0 Z5\n", "line 1: the program moves before it selects a tool and the part has several tools; select one with T or pass the tool option"),
         ("T1 M6\nG43.4 H1\n", "line 2: G43.4 enables TCP on a machine without rotary axes"),
         ("T1 M6\nG0 X0 Y0 Z5\nG83 X0 Y0 Z-5 R1 F50\n", "line 3: G83 needs a positive peck depth Q"),
@@ -227,10 +227,10 @@ fn problems_are_named_by_line() {
         assert_eq!(refused(&part, nc), expected, "{nc}");
     }
     // What the replay passes over is reported, once per kind, with its first line.
-    let result = replay(&part, "T1 M6\nG41 D1\nM8\nM77\nG0 X0 Y0 Z5\n/G0 Z-50\nG1 X1 F100\n");
+    let result = replay(&part, "T1 M6\nG40\nM8\nM77\nG0 X0 Y0 Z5\n/G0 Z-50\nG1 X1 F100\n");
     let warnings: Vec<(u64, &str)> = result["gcode"]["warnings"].as_array().unwrap().iter()
         .map(|w| (w["line"].as_u64().unwrap(), w["message"].as_str().unwrap())).collect();
-    assert!(warnings.contains(&(2, "cutter radius compensation (G41/G42) is not applied; the replay follows the programmed path")), "{warnings:?}");
+    assert!(refused(&part, "T1 M6\nG41 D1\nG1 X5 F200").contains("explicit G40"));
     assert!(warnings.contains(&(4, "M77 is not interpreted")), "{warnings:?}");
     assert!(warnings.contains(&(6, "block-delete lines (/) are skipped, as with the block-delete switch on")), "{warnings:?}");
     assert!(warnings.contains(&(7, "the program has no end (M2 or M30)")), "{warnings:?}");
@@ -303,4 +303,92 @@ fn the_mcp_tool_returns_the_checks_without_the_motion_unless_asked() {
     assert_eq!(full["plan"]["trace"], cli["plan"]["trace"]);
     let e = s.call("replay_gcode", json!({"project": part, "nc": "T9 M6\n"})).unwrap_err();
     assert!(e.contains("line 1: T9 is not in the part's tool table"), "{e}");
+}
+
+#[test]
+fn macro_arithmetic_and_subprograms_preserve_source_lines() {
+    let part = blank_part();
+    let r = replay(
+        &part,
+        "O1\n#1=2\nT1 M6\nG0 X0 Y0 Z4\nM98 P12 L3\nM30\nO12\n#1=[#1+2]\nG1 X[#1*2-1] Y[SIN[30]*2] F100\nM99",
+    );
+    assert_eq!(ends(&r)[&9][..3], [15., 1., 4.]);
+    assert_eq!(
+        r["plan"]["trace"].as_array().unwrap().iter().filter(|v| v["nc_line"] == 9).count(),
+        3
+    );
+    let r = replay(
+        &part,
+        "T1 M6\nG0 X0 Y0 Z4\n#1=0\nWHILE [#1 LT 3] DO1\n#1=#1+1\nG1 X-#1 Y[#1*2] F100\nEND1\nM30",
+    );
+    assert_eq!(ends(&r)[&6][..3], [-3., 6., 4.]);
+    assert!(refused(&part, "WHILE [1 EQ 1] DO1\nEND1").contains("10000 iterations"));
+    assert!(refused(&part, "WHILE [1 EQ 0] DO1\nEND2").contains("matched WHILE"));
+    for (nc, why) in [
+        ("M98 P2\nM30\nO2\nM98 P2\nM99", "recursive"),
+        ("#1=[1/0]", "non-finite"),
+        ("M98 P3\nM30\nO3\nG0 X1", "missing M99"),
+        ("M98 P3 L9999999", "repeat count"),
+    ] {
+        assert!(refused(&part, nc).contains(why), "{nc}");
+    }
+}
+
+#[test]
+fn cutter_radius_compensation_moves_the_tool_and_trims_the_inside_corner() {
+    let p = blank_part();
+    for (code, sign) in [(41, 1.), (42, -1.)] {
+        let r = replay(
+            &p,
+            &format!(
+                "T1 M6\nG0 X0 Y0 Z5\nG1 G{code} D1 X10 F100\nY{}\nG40 G1 X15 Y{}\nM30",
+                sign * 10.,
+                sign * 10.
+            ),
+        );
+        let q = ends(&r);
+        assert_eq!(q[&3][..2], [8., 2. * sign]);
+        assert_eq!(q[&4][..2], [8., 10. * sign]);
+        assert_eq!(q[&5][..2], [15., 10. * sign]);
+    }
+    let arc = replay(&p, "T1 M6\nG0 X-5 Y0 Z5\nG1 G41 D1 X0 F100\nG3 X10 Y10 I0 J10\nG40 G1 X15 Y15\nM30");
+    assert_near(ends(&arc)[&4][0], 8., 1e-6);
+    assert_near(ends(&arc)[&4][1], 10., 1e-6);
+    let outside = replay(&p, "T1 M6\nG0 X0 Y0 Z5\nG41 G1 D1 X10 F100\nY-10\nG40 G1 X15 Y-10\nM30");
+    assert_eq!(ends(&outside)[&3][..2], [12., 0.]);
+    for (result, line) in [(&arc, 4), (&outside, 3)] {
+        let rows = result["plan"]["trace"].as_array().unwrap();
+        let pads: Vec<f64> = rows
+            .iter()
+            .filter(|r| r["nc_line"] == line)
+            .filter_map(|r| r["arc_tolerance_mm"].as_f64())
+            .collect();
+        assert!(pads.len() > 2 && pads.iter().all(|&s| s > 0. && s <= 0.005001), "{pads:?}");
+    }
+    assert!(refused(&p, "T1 M6\nG0 X0 Y0 Z5\nG41 G1 D1 D2 X10 F100\nG40").contains("unsupported word"));
+    assert!(refused(&p, "T1 M6\nG0 X0 Y0 Z5\nG41 G1 D1 X10 F100\nG40 M6").contains("use G40 alone"));
+    assert!(refused(&p, "T1 M6\nG0 X-5 Y0 Z5\nG41 G1 X0 F100\nG3 X1 Y1 I0 J1\nG40").contains("collapses"));
+    assert!(refused(&p, "T1 M6\nG0 X0 Y0 Z5\nG41 G1 X1 F100\nG40").contains("entry"));
+    assert!(refused(&p, "T1 M6\nG0 X0 Y0 Z5\nG41 G1 X10 F100\nY1\nX0\nG40").contains("inside corner"));
+}
+
+#[test]
+fn virtual_tilted_frames_index_the_table_before_any_cut() {
+    let mut p = fixture("indexed-side.part.json");
+    p["machine"]["pivot_mm"] = json!([0., 0., 0.]);
+    p["setups"][0]["origin_mm"] = json!([0., 0., 0.]);
+    let t = p["tools"][0]["slot"].as_i64().unwrap();
+    for (frame, cancel, n) in [
+        ("G68.2 P0 I0 J-30 K0\nG53.1", "G69", 5),
+        ("CYCLE800(0,\"OPEN_JCAM\",0,57,0,0,0,-30,0,0,0,0,0,1)", "CYCLE800()", 4),
+    ] {
+        let r = replay(&p, &format!("T{t} M6\nG0 X0 Y0 Z10\n{frame}\nG1 X1 Y2 Z3 F100\n{cancel}\nM30"));
+        let q = ends(&r);
+        for (a, b) in q[&n].iter().zip([1., 2., 3., 30., 0.]) {
+            assert_near(*a, b, 1e-6);
+        }
+    }
+    assert!(refused(&p, "G68.2 I0 J30 K0\nG1 X1").contains("G53.1"));
+    assert!(refused(&p, "G68.2 I0 J30 K0\nG69").contains("G53.1"));
+    assert!(refused(&p, &format!("T{t} M6\nG68.2 I0 J30 K0\nG53.1\nG53.1")).contains("already indexed"));
 }

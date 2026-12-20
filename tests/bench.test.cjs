@@ -17,6 +17,36 @@ function bench(...args) {
   return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true });
 }
 
+test('the browser runner requires completed tests even when a child exits with status zero', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'open-jcam runner '));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const runner = path.join(dir, 'run.cjs');
+  fs.copyFileSync(path.join(__dirname, 'browser/run.cjs'), runner);
+  const harness = JSON.stringify(require.resolve('./browser/harness.cjs'));
+  const script = (name, body) => fs.writeFileSync(path.join(dir, name + '.test.cjs'), body);
+  const run = (...args) => spawnSync(process.execPath, args, { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+  script('silent', `require(${harness}).run(async ({ cleanup }) => {
+    cleanup(() => new Promise(resolve => setImmediate(() => { console.log('cleaned'); resolve(); })));
+  });`);
+  script('early', "console.log('complete'); process.exit(0);");
+  script('pending', `require(${harness}).run(async () => new Promise(() => {}));`);
+  script('broken', `require(${harness}).run(async ({ cleanup }) => {
+    cleanup(() => { throw Error('cleanup failed'); });
+  });`);
+
+  const pass = run(runner, 'silent');
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.match(pass.stdout, /cleaned[\s\S]*PASS silent\.test\.cjs/);
+  const fail = run(runner, 'early', 'pending', 'broken');
+  assert.equal(fail.status, 1, fail.stderr);
+  assert.match(fail.stdout, /0\/3 browser tests passed/);
+  assert.match(fail.stderr, /early\.test\.cjs exited without reporting completion/);
+  assert.match(fail.stderr, /cleanup failed/);
+  const direct = run(path.join(dir, 'pending.test.cjs'));
+  assert.equal(direct.status, 1, direct.stderr);
+  assert.match(direct.stderr, /exited before its body and cleanup completed/);
+});
+
 test('bad workloads are rejected before generating a terrain', () => {
   for (const [option, value] of [['--runs', '0'], ['--grid', '64'], ['--step', '10']]) {
     const result = bench(option, value);
