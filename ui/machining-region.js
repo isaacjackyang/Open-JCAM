@@ -324,6 +324,7 @@ function machiningRegionPanel(host, part, op, button, pending) {
         draft = structuredClone(part),
         idx = part.operations.indexOf(op);
       draft.operations[idx].machining_region = spec();
+      syncSketchMetadata(draft.operations[idx],op.drawing);
       feedback.textContent = "正在裁切刀路…";
       try {
         if (apply && cadRebindPending(part) && cadRebindPending(draft)) {
@@ -359,6 +360,7 @@ function machiningRegionPanel(host, part, op, button, pending) {
         const draft = structuredClone(part),
           idx = part.operations.indexOf(op);
         delete draft.operations[idx].machining_region;
+        syncSketchMetadata(draft.operations[idx],op.drawing);
         openPart(draft, idx);
       });
     settings(true);

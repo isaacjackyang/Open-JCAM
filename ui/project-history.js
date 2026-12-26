@@ -85,7 +85,7 @@ document.addEventListener("keydown", e => {
   if (key !== "z" && key !== "y") return;
   // Text fields keep the browser's own undo.
   if (e.target.closest?.('textarea,[contenteditable="true"],input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=file])')) return;
-  if (document.querySelector("dialog[open]")) return;
+  if (document.querySelector("dialog[open], .sketch-active")) return;
   const done = key === "y" || e.shiftKey ? redoProject() : undoProject();
   if (done) e.preventDefault();
 });

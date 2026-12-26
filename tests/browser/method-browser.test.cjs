@@ -24,7 +24,9 @@ h.run(async({cleanup})=>{
   const initial=await page.evaluate(()=>partDraft);
   const keys=Object.keys(h.readJson('data/methods.json').methods);
   await open();
-  await expect(list.getByRole('option')).toHaveCount(50);
+  await expect(list.getByRole('option')).toHaveCount(52);
+  for (const key of ['centerline','mesh_trace'])
+    await expect(list.locator('[data-method="'+key+'"]')).toHaveCount(1);
   await filter.selectOption('all');
   expect((await list.getByRole('option').evaluateAll(ns=>ns.map(n=>n.dataset.method))).sort()).toEqual(keys.sort());
   await search.fill('live face pocket');
@@ -125,5 +127,5 @@ h.run(async({cleanup})=>{
     await cancel();
   }
   expect(page.errors).toEqual([]);
-  return 'All 78 methods indexed, machine restrictions, keyboard and bilingual filters, two CAD drafts, dependency protection, edit/discard and complete NC verified.';
+  return 'All '+keys.length+' methods indexed, machine restrictions, keyboard and bilingual filters, two CAD drafts, dependency protection, edit/discard and complete NC verified.';
 });

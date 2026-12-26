@@ -75,6 +75,16 @@ function toolpathEditReview({part,current,head,inspector,fields,run,mode,dirty,s
       },byPath(path));
     }
     if(limits) {
+      diff("限制加工範圍", JSON.stringify(op.machining_region ?? null), JSON.stringify(item.regionLimit ?? null),
+        ()=>{
+          item.regionLimit=structuredClone(op.machining_region ?? null);
+          item.drawing=[...(item.drawing??[]).filter(d=>d.kind!=="region"),
+            ...structuredClone((op.drawing??[]).filter(d=>d.kind==="region"))];
+        },
+        document.querySelector('[data-sketch="region"]'), value=>{
+          const region=JSON.parse(value);
+          return region ? [region.source, region.side, region.tool_reference, region.clearance_mm ?? 0, JSON.stringify(region.points_mm??region.ids)].join(" · ") : "—";
+        });
       field("safePlane","安全平面 Z",op.safe_plane_mm??"");
       field("zTop","Z 上限",op.z_range?.top_mm??"");
       field("zBottom","Z 下限",op.z_range?.bottom_mm??"");

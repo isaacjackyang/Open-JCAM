@@ -46,6 +46,7 @@ def cutting_values(ctx, part, op, tool):
         or role == "t_slot"
         or role == "v"
         or method == "slot"
+        or method == "centerline"
         or method == "live_face_slot"
         or method == "live_radial_slot"
     ):
@@ -91,7 +92,8 @@ def cutting_values(ctx, part, op, tool):
         width = max(0.01, radial * (0.5 if role == "ball" else 1))
         if ctx.getv(p, "step", 0) > 0:
             changes = ctx.overlay(changes, {"step": width})
-        if ctx.getv(p, "surface_step", 0) > 0:
+        # A traced curve has no adjacent passes. Its step specifies sampling precision.
+        if ctx.getv(p, "surface_step", 0) > 0 and method != "mesh_trace":
             changes = ctx.overlay(changes, {"surface_step": width})
         if ctx.getv(p, "peck", 0) > 0:
             changes = ctx.overlay(

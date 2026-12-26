@@ -1,0 +1,51 @@
+.sketch-commands,.sketch-bar,.sketch-tools,.sketch-controls,.sketch-actions,.sketch-info,.sketch-node-head,.sketch-key{
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px
+}
+.sketch-commands{gap:0}
+.cad-actions .sketch-commands button{font-weight:650;color:#14614f;background:#f0f9f5;border-color:#a1cabb}
+.sketch-commands button:first-child{border-radius:5px 0 0 5px}
+.sketch-commands button+button{margin-left:-1px;border-radius:0 5px 5px 0}
+.sketch-commands button:hover,.sketch-tools button:hover{background:#dcefe7}
+.sketch-bar,.sketch-tools,.sketch-info,.sketch-key{font-size:12px;color:var(--muted)}
+.sketch-bar{gap:6px;margin-bottom:5px;outline:0}
+.sketch-bar strong{font-size:14px;color:var(--accent-dark)}
+.sketch-bar>span{margin-right:auto;font-variant-numeric:tabular-nums}
+.sketch-tools{gap:4px;padding:6px 0;border-block:1px solid var(--line);margin-bottom:5px}
+.sketch-tools button,.sketch-bar button,.sketch-inspector button{min-height:29px;font-size:12.5px;padding:4px 8px}
+.sketch-tools button{display:inline-flex;gap:4px;align-items:center;border:1px solid transparent;background:#f1f5f4;color:#23443d}
+.sketch-tools button[aria-pressed=true]{color:#fff;background:#17624f}
+.sketch-tools svg{width:19px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sketch-stage label.sketch-check{display:flex;align-items:center;gap:5px;margin:0 4px;white-space:nowrap}
+.sketch-stage label.sketch-check input{margin:0;width:15px;height:15px;accent-color:#17624f}
+.sketch-stage [hidden],.sketch-inspector [hidden]{display:none!important}
+.sketch-active .cam-tree[inert],.sketch-tools[inert]{opacity:.58}
+.sketch-stage .sketch-info{justify-content:space-between;min-height:23px;margin-top:4px;gap:3px}
+.sketch-info output{font:600 12px ui-monospace,Consolas,monospace;color:var(--accent-dark)}
+.sketch-stage .sketch-hint,.sketch-inspector p,.sketch-inspector .sketch-config section>span{font-size:12.5px;line-height:1.55;margin:2px 0 5px;color:var(--muted)}
+.sketch-inspector p.error{color:#a23725}
+.sketch-inspector>section{padding:6px 0 12px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.sketch-inspector h2,.sketch-inspector .sketch-node-head h2{font-size:14px;margin:0 0 8px;color:var(--accent-dark)}
+.sketch-inspector label{display:grid;grid-template-columns:minmax(90px,1fr) minmax(110px,1.25fr);align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.sketch-inspector :is(select,input){font:inherit;font-variant-numeric:tabular-nums;margin:0;min-width:0;width:100%;height:31px;padding:4px 7px}
+.sketch-inspector .sketch-node-head{justify-content:space-between}
+.sketch-node-head select{width:88px;font-size:13px}
+.sketch-coords{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sketch-coords label{display:flex;flex-direction:column;gap:4px;align-items:start;color:var(--muted)}
+.sketch-controls,.sketch-actions{padding-top:6px}
+.sketch-controls button,.sketch-actions button{flex:1 0 auto}
+.sketch-key{gap:6px 12px;margin:12px 0}
+.sketch-inspector .sketch-key label{display:flex;gap:4px;margin:0;font-size:12px;cursor:pointer}
+.sketch-key .sketch-check input{margin:0;width:14px;height:14px;accent-color:#b76c00}
+.sketch-key .sketch-check:nth-child(2) input{accent-color:#167db9}
+.sketch-key span:before{content:"";display:inline-block;width:14px;height:4px;margin-right:5px;vertical-align:middle;background:#1ba878}
+.sketch-inspector .sketch-actions{position:sticky;bottom:-8px;padding:8px 0;background:white;border-top:1px solid var(--line)}
+.sketch-stage .path-legend{max-height:90px;overflow:auto}
+@media(max-height:740px) and (min-width:1001px){
+  .cad-layout .sketch-stage .cad-viewport{min-height:160px}
+  .cad-layout .sketch-stage{overflow:auto}
+}
+@media(max-width:1000px){
+  .cad-layout.sketch-active .cad-drawers [data-drawer=tree]{display:none}
+  .cad-layout.sketch-active .sketch-stage{overflow:auto}
+  .sketch-tools button{padding:4px 6px}
+}

@@ -103,6 +103,7 @@ function newToolpathDraft(part, cad, from, method, settings = {}) {
     stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
     voxelSource: from?.voxelSource ?? "",
     links: structuredClone(from?.links ?? null), regionLimit: structuredClone(from?.regionLimit ?? null),
+    drawing: structuredClone(from?.drawing ?? []),
     cornerSlowdown: structuredClone(from?.cornerSlowdown ?? null),
     safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
@@ -115,7 +116,7 @@ function newToolpathDraft(part, cad, from, method, settings = {}) {
     }
     draft.toolChoice=initialToolChoice(part,job,draft.tool,!draft.tool);
   }
-  list.push(draft);
+  if (!settings.detached) list.push(draft);
   return draft;
 }
 // The inspector edits a working copy of a planned operation until it is recomputed.
@@ -135,6 +136,7 @@ function operationWorkingCopy(part, index) {
       stockFrom: op.stock_from ?? "", stockTransfer: structuredClone(op.stock_transfer ?? null),
       voxelSource: op.voxel_rest ? op.voxel_rest_source ?? "imported" : "",
       links: structuredClone(op.links ?? null), regionLimit: structuredClone(op.machining_region ?? null),
+      drawing: structuredClone(op.drawing ?? []),
       cornerSlowdown: structuredClone(op.corner_slowdown ?? null),
       safePlane: op.safe_plane_mm ?? "", zTop: op.z_range?.top_mm ?? "", zBottom: op.z_range?.bottom_mm ?? "", zMode: op.z_range?.bottom_mode ?? "trim",
     };
@@ -768,7 +770,7 @@ function toolpathEditor(stage, inspector, current) {
   }
   function field(sectionHost, owner, k, def) {
     if (["array","object"].includes(def.type)) { advanced.push([owner,k,def]); return; }
-    const locked = auto && (methodRates.includes(k) ||
+    const locked = auto && !(key==="mesh_trace" && k==="surface_step") && (methodRates.includes(k) ||
       (spec.tool_role !== "turn" && methodCutKeys.has(k) && owner[k] > 0));
     const input = bindField(sectionHost,owner,k,def,locked);
     controls.set(k,input);
@@ -864,7 +866,7 @@ function toolpathEditor(stage, inspector, current) {
       field(strategy,p,"previous_allow",{...CAM_METHODS.fields.allow,title:"前道留量 (mm)"});
       continue;
     }
-    if (mode && (treeDerivedFields.has(k) || cadDerivedField(key,k))) continue;
+    if (mode && (treeDerivedFields.has(k) || cadDerivedField(key,k)) && !(key==="mesh_trace" && k==="path")) continue;
     field(methodCutKeys.has(k) ? cutting : strategy, p, k, CAM_METHODS.fields[k]);
   }
   if(key==="mesh_steep_shallow" && p.down!==undefined) {
@@ -969,7 +971,7 @@ function toolpathEditor(stage, inspector, current) {
   }
   if (cadTwinMode) twinPanel(stage);
   else {
-    if(!cad && !isLathe(part.machine.model))redrawMill=millDraftPlan(stage,part,item);
+    if(!cad && !isLathe(part.machine.model) && !sketchGuides(item,current.op).length)redrawMill=millDraftPlan(stage,part,item);
     if(redrawMill)redrawMill();
     else toolpathStage(stage,cad,item,mode,geometryChanged,isOp ? current.op : null);
   }
@@ -1020,6 +1022,8 @@ function stagePlanes(item) {
 }
 function toolpathStage(stage, cad, item, mode, changed, op) {
   stagePicker = null;
+  const guides=sketchGuides(item,op);
+  if(!cad && guides.length)cad=sketchStock(partDraft);
   if (!cad && isLathe(partDraft.machine.model)) cad=chuckModel(partDraft);
   if (!cad) {
     stage.append(el("h2", "參數式刀路"), el("p", "此刀路以工法參數定義加工範圍，不需選取模型幾何。可開啟 STEP / IGES 模型改用模型面或邊建立刀路。"));
@@ -1044,12 +1048,14 @@ function toolpathStage(stage, cad, item, mode, changed, op) {
     }
     const camera = cadCameras.get(cad)?.();
     const overlays = (partDraft.scene_objects ?? []).map(sceneFace);
+    const frame=cad.kind==="blank" && partDraft.setups.find(s=>s.id===item.setup);
     const read = cadPicker(pick, cad, mode ?? "view", mode ? (item.region ? item.rings[item.region - 1] : item.ids) : [], v => {
       if (item.region) item.rings[item.region - 1] = v; else item.ids = v;
       changed();
-    }, camera, overlays);
+    }, camera, overlays,null,frame?{label:"G"+frame.wcs,origin:frame.model_origin_mm,axes:frame.model_axes}:null);
     cadCameras.set(cad, read);
     stagePicker = read;
+    if(guides.length)read.setGuides(guides);
     stagePlanes(item);
     if (op && treeAutoPath) showPaths(read);
   }
@@ -1176,7 +1182,7 @@ async function applyToolpathEdit(part, current, signal) {
   if (mode || (isOp && (item.method !== key || item.geometry === false))) for (const k of treeGeometryKeys) delete op[k];
   if (mode) {
     bindCad(op, mode, item.ids, cad);
-    if ((key === "mesh_rough" || key === "mesh_adaptive" || (cad.mesh && key.startsWith("mesh_"))) && (!job.parameters.grid_origin_mm || item.ids.length !== cad.faces.length)) op.limit_to_faces = true;
+    if (key==="mesh_trace" || ((key === "mesh_rough" || key === "mesh_adaptive" || (cad.mesh && key.startsWith("mesh_"))) && (!job.parameters.grid_origin_mm || item.ids.length !== cad.faces.length))) op.limit_to_faces = true;
     if (item.rings.length) op.island_edges = structuredClone(item.rings);
   }
   delete op.safe_plane_mm; delete op.z_range;
@@ -1187,6 +1193,8 @@ async function applyToolpathEdit(part, current, signal) {
     if (item.zBottom !== "") { range.bottom_mm = item.zBottom; if (item.zMode === "clamp") range.bottom_mode = "clamp"; }
     if (Object.keys(range).length) op.z_range = range;
   }
+  // Typed JSON edits, removed limits or a changed method can invalidate the control points.
+  syncSketchMetadata(op,item.drawing);
   if (isOp) part.operations[current.index] = op;
   else {
     useInitialMillStock(part);

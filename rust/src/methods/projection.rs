@@ -21,6 +21,7 @@ struct Projection {
     threshold: f64,
     retract: bool,
     last: Option<Point>,
+    traced: bool,
 }
 
 fn intervals(
@@ -146,7 +147,11 @@ impl Projection {
         reverse: bool,
     ) -> Result<usize> {
         let [a, b] = line;
-        let mut ranges = intervals(self.threshold, ctx, mesh, a, b, band)?;
+        let mut ranges = if self.traced {
+            vec![[0., 1.]] // Already clipped at gaps and jumps by trace::lines.
+        } else {
+            intervals(self.threshold, ctx, mesh, a, b, band)?
+        };
         if reverse {
             ranges.reverse()
         }
@@ -299,6 +304,7 @@ pub(super) fn plan(
         threshold: p["split_angle"].as_f64().unwrap_or(45.).to_radians().tan(),
         retract: zigzag && !connect,
         last: None,
+        traced: method == "mesh_trace",
     };
     let mut flips = 0;
     let mut join = false;
@@ -319,6 +325,18 @@ pub(super) fn plan(
             if reverse {
                 flips += count
             }
+        }
+    } else if method == "mesh_trace" {
+        let count = p["cad_drive_count"].as_f64().map_or(mesh.len(), |n| n as usize);
+        let drive = mesh.get(..count).ok_or("invalid number of selected mesh facets")?;
+        let lines = super::trace::lines(&p["path"], |a, b| {
+            ctx.spend(drive.len() * 4)?;
+            super::trace::spans(a, b, drive.iter().copied())
+        }, super::MAX_MOVES)?;
+        for line in lines {
+            path.retract = line.retract;
+            let ends = [[line.a[0], line.a[1], 0.], [line.b[0], line.b[1], 0.]];
+            path.line(ctx, &mesh, ends, 0, false, false)?;
         }
     } else if method == "mesh_spiral" {
         let turns = (reach / step).ceil() + 1.;

@@ -159,6 +159,17 @@ def slot(ctx, p, method, zigzag, connect):
     return ceil(p["depth"] / p["down"]) // 2 if zigzag else 0
 
 
+def centerline(ctx, p, method):
+    # Explicit tool-centre coordinates, with neither contour offset nor row reversal.
+    path = p["path"]
+    for k in ctx.steps(ceil(p["depth"] / p["down"])):
+        z = -min(p["depth"], (k + 1) * p["down"])
+        pts = []
+        for i in ctx.steps(len(path)):
+            pts.append([path[i][0], path[i][1], z])
+        stroke(ctx, pts, p["safe"])
+
+
 def v_depth(ctx, p, radial):
     # Distance above the physical tip. The spherical nose joins the flank
     # tangentially at R*cos(half_angle), with the virtual apex below Z=0.
@@ -2060,7 +2071,7 @@ def mesh_intervals(ctx, p, a, b, band):
     mesh = p["surface_mesh"]
     spans = []
     threshold = tan(radians(ctx.getv(p, "split_angle", 45)))
-    for i in ctx.steps(len(mesh)):
+    for i in ctx.steps(ctx.getv(p, "cad_drive_count", len(mesh))):
         v = facet_interval(ctx, mesh[i], a, b, band, threshold)
         if v[1] > v[0] + 1e-10:
             spans.append(v)
@@ -2255,6 +2266,10 @@ def mesh_patterns(ctx, p, method, zigzag, connect):
             join = connect and row[1] > 0
             if reverse:
                 flips = flips + row[1]
+    elif method == "mesh_trace":
+        path = p["path"]
+        for i in ctx.steps(len(path) - 1):
+            last = mesh_project_line(ctx, p, path[i], path[i + 1], 0, safe, last, False, False, False)[0]
     elif method == "mesh_spiral":
         turns = ceil(radius / step) + 1
         angle = 2 * pi * turns

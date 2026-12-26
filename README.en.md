@@ -88,6 +88,12 @@ In **Manual** mode, choose the tool type and diameter, then enter the tool numbe
 | :---: | :---: | :---: |
 | ![Bull nose with a 0.5 mm corner radius](docs/demos/bull-tool-en.png) | ![T-slot cutter with a 1.8 mm neck and 1.6 mm head thickness](docs/demos/t-slot-tool-en.png) | ![60° V cutter with a 0.25 mm tip radius](docs/demos/v-tool-en.png) |
 
+## Draw machining regions and paths in the 3D view
+
+In the mill workspace, open **Operation**, select a supported operation or draft and choose **Draw machining region** to mark an area to cut or avoid. Choose **Draw machining path** to guide a flat end mill along an XY centerline or project the sketch onto selected faces for a ball end mill.
+
+Snap to vertices, edges or circle centers. Drag nodes or enter XY coordinates to refine the sketch. Choose **Preview toolpath**, then **Apply sketch**. Back in the operation editor, choose **Compute toolpath** or **Recompute toolpath** to update the part. [Instructions and examples in Traditional Chinese](docs/sketch-workbench.zh-TW.md)
+
 ## Automatic machining
 
 Position the workpiece, select **Automatic machining** and choose the setup and tool mode. The sloped plate preview shows Z-level roughing, projection and small-tool projection. Select each operation to inspect the cutter, allowance and toolpath before choosing **Apply 3 operations**.
@@ -116,11 +122,11 @@ On Windows, double-click `INSTALL_HERMES_MCP.cmd` to connect Hermes. Other stdio
 
 | Workspace | What you can do | Methods covered by virtual tests |
 | --- | --- | --- |
-| [A Mill](#mill-mode) | Choose 3-axis milling, or 4- and 5-axis milling with indexed or simultaneous motion. Lay out holes on stock or plan surface toolpaths on CAD faces. | 60 offline methods plus native adaptive roughing and ball-end surface finishing. |
+| [A Mill](#mill-mode) | Choose 3-axis milling, or 4- and 5-axis milling with indexed or simultaneous motion. Lay out holes on stock, sketch paths or plan surface toolpaths on CAD faces. | 62 offline methods plus native adaptive roughing and ball-end surface finishing. |
 | [B Lathe](#lathe-mode) | Set up XZ bar stock and grip, edit OD and bore profiles, and replay NC to check removal. | 8 turning methods covering facing, OD and ID turning, grooving, parting and threading. |
 | [C Mill-turn](#mill-turn-mode) | Combine turning, live tools, C-axis indexing and interpolation. Locate NC blocks by operation and simulate paired channels. | 14 on XZC and 16 on XYZC. XYZC adds face pockets and radial flats. |
 
-Some methods appear in multiple rows. See the [six method families](#six-method-families) and [recorded method results](docs/test-reports/2026-12-19-final/methods.csv).
+Some methods appear in multiple rows. See the [six method families](#six-method-families). The [December 19, 2026 test results](docs/test-reports/2026-12-19-final/methods.csv) predate the two new sketch methods.
 
 For product goals, the user's machining intent and each verifiable test piece, see the [requirements traceability table](docs/requirements.zh-TW.md) and the [software design description](docs/SDD.zh-TW.md).
 
@@ -553,7 +559,7 @@ The surfaces are not part of this data. Export them separately as IGES or STEP a
 
 ## Six method families
 
-The method library contains 78 operations that compute toolpaths. Pockets with islands, peck drilling, layered grid roughing, constant-scallop ball finishing, 3+2 positioned pockets and multi-start thread turning are all available from the workbench, CLI and MCP. For each method's geometric conditions and post-processing scope, see the [method table](docs/machining-methods.zh-TW.md).
+The method library contains 80 operations that compute toolpaths. The workbench, CLI and MCP support [custom centerlines and projected sketches](docs/sketch-workbench.zh-TW.md), pockets with islands, peck drilling, layered grid roughing, constant-scallop ball finishing, 3+2 positioned pockets and multi-start thread turning. See the [method table](docs/machining-methods.zh-TW.md) for geometric conditions and post-processing scope.
 
 Choose a category and method, expand "Edit machining parameters and geometry", make changes and click "Calculate method toolpath". When importing an STL into "Layered mesh roughing" or "Adaptive 3D mesh roughing", the workbench sets the stock origin at the model's minimum XY and maximum Z, and stores the original vertices with the origin in the project. Adaptive roughing treats every level as a pocket in open stock and limits each step's new cut area and contact angle; it enters beside the stock in the air, closed regions by a 3° helix, and reports each level's contact angle, plunge area and uncleared area. The native engine plans it. Mesh operations can use "Calculate operation stock" and "Remove rest stock with a smaller tool". The program can be downloaded once NC readback succeeds.
 
