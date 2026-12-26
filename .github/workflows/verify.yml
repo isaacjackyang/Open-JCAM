@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           npm ci
-          node --test tests/bench.test.cjs tests/release.test.cjs
+          node --test tests/bench.test.cjs tests/release.test.cjs tests/sketch-geometry.test.cjs tests/sketch-projection.test.cjs
           npx playwright install --with-deps chromium
           node scripts/release-files.cjs
           node tests/browser/run.cjs

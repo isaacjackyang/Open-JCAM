@@ -7,6 +7,7 @@ use std::f64::consts::PI;
 mod corner;
 mod projection;
 mod terrain;
+pub(crate) mod trace;
 
 use std::sync::LazyLock;
 static RECIPES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(PROGRAM).unwrap());
@@ -211,7 +212,7 @@ pub fn schema(method: &str) -> Result<Value> {
     {
         fields["corner_radius_mm"] = json!({"type":"number","minimum":0.001,"maximum":500});
     }
-    if method == "mesh_rough" || method == "mesh_adaptive" {
+    if matches!(method, "mesh_rough" | "mesh_adaptive" | "mesh_trace") {
         fields["cad_drive_count"] = json!({"type":"integer","minimum":1,"maximum":20000});
     }
     if matches!(method, "mesh_rough" | "rest_rough" | "rest_flat") {
@@ -1009,6 +1010,17 @@ fn planned(job: &Value, left: bool) -> Result<Value> {
     let method = job["method"].as_str().ok_or("missing method")?;
     validate(&schema(method)?, job, "$")?;
     let p = &job["parameters"];
+    if matches!(method, "centerline" | "mesh_trace") {
+        // The last point may repeat the first to close a contour, but adjacent
+        // coincident points have no direction for the entry / exit routines.
+        for pair in p["path"].as_array().ok_or("missing sketch path")?.windows(2) {
+            let dx = number(&pair[1][0])? - number(&pair[0][0])?;
+            let dy = number(&pair[1][1])? - number(&pair[0][1])?;
+            if dx.hypot(dy) < 1e-7 {
+                return Err("consecutive path points must be distinct".into());
+            }
+        }
+    }
     if let Some(corner) = p["corner_radius_mm"].as_f64() {
         if 2. * corner >= number(&p["dia"])? {
             return Err("bull nose radius must be smaller than half the tool diameter".into());

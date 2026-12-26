@@ -2,6 +2,7 @@
 const cadModes = {
   mesh_radial: "faces",
   mesh_spiral: "faces",
+  mesh_trace: "faces",
   mesh_steep_shallow: "faces",
   mesh_rest_corner: "faces",
   mesh_rough: "faces",
@@ -478,6 +479,8 @@ function cadWorkspace(host) {
     show(remembered?.selection===selection ? remembered.key : selection?"settings":"view");
   }
   const treeItem=featureTree(treePanel,cadModel,matchingModel);
+  if(!cadTwinMode && !isLathe(partDraft.machine.model))
+    sketchCommands(toolbarMain,stage,inspector,treeItem,matchingModel);
   if(!cadTwinMode)methodBrowserButton(toolbarMain,cadModel,matchingModel);
   if(cadModel){
     if(!isLathe(partDraft.machine.model))autoMachiningButton(toolbarMain,cadModel);
@@ -612,7 +615,8 @@ function cadWorkspace(host) {
   function updateCadMethods(current) {
     const destination=target.value==="new" ? newMillPart("") : partDraft;
     const allowed=new Set(treeMethodChoices(destination).map(([key])=>key));
-    groupedMethodChoices(method,Object.keys(cadModes).filter(k=>allowed.has(k) &&
+    // A custom trace needs a drawn line as well as faces. The sketch command owns it.
+    groupedMethodChoices(method,Object.keys(cadModes).filter(k=>k!=="mesh_trace" && allowed.has(k) &&
       (k!=="native_ball_uv" || canPrepareNativeFace(cad))),current);
   }
   updateCadMethods(cadSelections.get(cad)?.method ?? "mesh_radial");

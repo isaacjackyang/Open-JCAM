@@ -120,6 +120,28 @@ test('Desktop Open CASCADE kernel', async t => {
     });
   }
 
+  await t.test('A projected sketch retracts at both holes of a cached STEP face', () => {
+    const cad = run('import-step', [fixture('drill-plate.step')]);
+    assert.ok(cad.mesh.exact_faces);
+    const face = cad.faces.find(f => f.triangles_mm.length &&
+      f.triangles_mm.flat().every(p => Math.abs(p[2]) < 1e-6));
+    const part = JSON.parse(fs.readFileSync(fixture('sloped-plate.part.json'), 'utf8'));
+    const trace = JSON.parse(fs.readFileSync(path.join(root, 'acceptance/inputs/methods/mesh_trace.job.json'), 'utf8'));
+    trace.parameters.path = [[1, 8], [23, 8]];
+    part.cad = cad;
+    part.setups[0].model_origin_mm = [10, 20, 0];
+    part.operations = [{ id: 'finish', tool: 'T3', setup: 'top', job: trace, faces: [face.id],
+      source_sha256: cad.sha256, source_deflection_mm: cad.deflection_mm, limit_to_faces: true }];
+    const { moves } = run('plan', [], part).operations[0].plan;
+    const ends = moves.filter(m => m.kind === 'retract');
+    assert.equal(ends.length, 3);
+    for (const [i, x] of [4, 16, 23].entries()) {
+      assert.ok(Math.abs(ends[i].xyz[0] - x) < 0.05 && ends[i].xyz[2] > 0);
+    }
+    const { nc } = run('post', [], part);
+    run('verify', [], { project: part, nc });
+  });
+
   await t.test('Exact B-rep slot volume', context => {
     const part = JSON.parse(fs.readFileSync(fixture('arc.part.json'), 'utf8'));
     const slot = JSON.parse(fs.readFileSync(path.join(root, 'acceptance/inputs/methods/slot.job.json'), 'utf8'));

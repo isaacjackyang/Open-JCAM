@@ -17,11 +17,12 @@ pub const MAX_MOVES: usize = 3_000_000;
 /// Cells along X or Y of a native roughing heightfield.
 pub const MAX_GRID: usize = 2000;
 /// Methods that accept a cached-mesh handle.
-pub const METHODS: [&str; 8] = [
+pub const METHODS: [&str; 9] = [
     "mesh_rough",
     "mesh_adaptive",
     "mesh_radial",
     "mesh_spiral",
+    "mesh_trace",
     "mesh_steep_shallow",
     "surface_equidistant",
     "mesh_scallop",
@@ -705,19 +706,23 @@ type Cut = ([f64; 2], [f64; 2], [f64; 2]);
 
 impl Projection<'_> {
     /// The cuts of one projected line (recipe mesh_project_line without the move output).
-    fn line(&self, a: [f64; 2], b: [f64; 2], band: u8) -> Result<Vec<Cut>> {
-        let mut near = Vec::new();
-        self.ix.along(a, b, &mut near);
+    fn line(&self, a: [f64; 2], b: [f64; 2], band: u8, traced: bool) -> Result<Vec<Cut>> {
         // Only the selected faces are cut; the others, loaded with limit_to_faces, are check
         // surfaces that the ball contact below keeps the cutter clear of.
-        let spans: Vec<[f64; 2]> = near
-            .iter()
-            .filter(|&&t| (t as usize) < self.s.drive)
-            .map(|&t| facet_interval(&self.s.tri(t as usize), a, b, band, self.threshold))
-            .filter(|v| v[1] > v[0] + 1e-10)
-            .collect();
+        let spans = if traced {
+            vec![[0., 1.]] // Already clipped at gaps and jumps by trace::lines.
+        } else {
+            let mut near = Vec::new();
+            self.ix.along(a, b, &mut near);
+            let spans = near.iter()
+                .filter(|&&t| (t as usize) < self.s.drive)
+                .map(|&t| facet_interval(&self.s.tri(t as usize), a, b, band, self.threshold))
+                .filter(|v| v[1] > v[0] + 1e-10)
+                .collect();
+            merge(0.0, 1.0, spans)
+        };
         let mut cuts = Vec::new();
-        for [v0, v1] in merge(0.0, 1.0, spans) {
+        for [v0, v1] in spans {
             let (x0, y0) = (a[0] + v0 * (b[0] - a[0]), a[1] + v0 * (b[1] - a[1]));
             let (x1, y1) = (a[0] + v1 * (b[0] - a[0]), a[1] + v1 * (b[1] - a[1]));
             let n = ((x1 - x0).hypot(y1 - y0) / self.step.min(self.r)).ceil().max(1.0) as usize;
@@ -745,7 +750,7 @@ fn surface_bounds(tris: &[[[f32; 3]; 3]]) -> (P, P) {
     (lo, hi)
 }
 
-/// Radial, spiral and steep/shallow finishing (recipe mesh_patterns).
+/// Drawn, radial, spiral and steep/shallow finishing (recipe mesh_patterns).
 fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
     let ix = Index::new(s);
     // Patterns span the selected faces; the safe height clears every loaded face.
@@ -773,7 +778,21 @@ fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
     let split = p.get("split_angle").map(|v| number(v, "split angle")).transpose()?.unwrap_or(45.0);
     let proj = Projection { s, ix: &ix, r: dia / 2.0, allow, step, threshold: split.to_radians().tan() };
     let mut lines: Vec<([f64; 2], [f64; 2], u8)> = Vec::new();
+    let mut lifts = Vec::new();
     match method {
+        "mesh_trace" => {
+            use crate::methods::trace;
+            let mut near = Vec::new();
+            let traced = trace::lines(&p["path"], |a, b| {
+                ix.along(a, b, &mut near);
+                let facets = near.iter().map(|&t| t as usize).filter(|&t| t < s.drive).map(|t| s.tri(t));
+                trace::spans(a, b, facets)
+            }, MAX_MOVES)?;
+            for line in traced {
+                lines.push((line.a, line.b, 0));
+                lifts.push(line.retract);
+            }
+        }
         "mesh_radial" => {
             let n = ((2.0 * PI * radius / step).ceil() as usize).max(3);
             for i in 0..n {
@@ -815,9 +834,11 @@ fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
     let batch = 512;
     for first in (0..lines.len()).step_by(batch) {
         let chunk = &lines[first..(first + batch).min(lines.len())];
-        let cuts = par_map(chunk.len(), |i| proj.line(chunk[i].0, chunk[i].1, chunk[i].2))?;
-        for (start, end, h) in cuts.into_iter().flatten() {
-            if last.is_none_or(|l| (start[0] - l[0]).hypot(start[1] - l[1]) > 1e-7) {
+        let cuts = par_map(chunk.len(), |i| proj.line(chunk[i].0, chunk[i].1, chunk[i].2, method == "mesh_trace"))?;
+        for (i, row) in cuts.into_iter().enumerate() {
+          let mut lift = lifts.get(first + i).copied().unwrap_or(false);
+          for (start, end, h) in row {
+            if lift || last.is_none_or(|l| (start[0] - l[0]).hypot(start[1] - l[1]) > 1e-7) {
                 if let Some(l) = last {
                     moves.put("retract", [l[0], l[1], safe])?;
                 }
@@ -828,6 +849,8 @@ fn patterns(p: &Value, method: &str, s: &Surface) -> Result<Vec<Value>> {
             }
             moves.put("cut", [end[0], end[1], h[1]])?;
             last = Some(end);
+            lift = false;
+          }
         }
         report_progress("mesh", (first + chunk.len()) as f64, lines.len() as f64);
     }

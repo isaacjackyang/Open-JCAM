@@ -314,6 +314,24 @@
             "minLength": 1
           },
           "job": {},
+          "drawing": {
+            "description": "Editable setup XY control points. CAM uses the sampled path and machining_region, never this editing metadata.",
+            "type": "array", "maxItems": 2,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["kind", "shape", "nodes", "closed"],
+              "properties": {
+                "kind": {"enum": ["path", "region"]},
+                "shape": {"enum": ["line", "polyline", "rectangle", "circle", "arc", "spline", "freehand"]},
+                "closed": {"type": "boolean"},
+                "nodes": {
+                  "type": "array", "minItems": 2, "maxItems": 512,
+                  "items": {"type": "array", "minItems": 2, "maxItems": 2,
+                    "items": {"type": "number", "minimum": -10000, "maximum": 10000}}
+                }
+              }
+            }
+          },
           "faces": {
             "type": "array",
             "items": {

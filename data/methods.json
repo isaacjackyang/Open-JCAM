@@ -4751,6 +4751,24 @@
       "tool_role": "flat",
       "machining_region": true
     },
+    "centerline": {
+      "family": 1,
+      "label": "自訂刀心路徑",
+      "fields": [
+        "dia",
+        "path",
+        "depth",
+        "down",
+        "safe"
+      ],
+      "routine": "centerline",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "平刀沿裝夾 XY 點列依序分層銑削。封閉路徑的末點須與起點相同。",
+      "tool_role": "flat",
+      "machining_region": true
+    },
     "engrave": {
       "family": 1,
       "label": "V 刀變深刻字",
@@ -6269,6 +6287,28 @@
       "tool_role": "ball",
       "machining_region": true
     },
+    "mesh_trace": {
+      "family": 4,
+      "label": "手繪曲面投影",
+      "fields": [
+        "surface_mesh",
+        "path",
+        "dia",
+        "allow",
+        "surface_step",
+        "safe"
+      ],
+      "defaults": {
+        "path": [[1, 1], [6, 3], [8, 11]]
+      },
+      "routine": "mesh_patterns",
+      "machine": "xyz",
+      "axes": "XYZ",
+      "linear_nc": true,
+      "scope": "球刀沿裝夾 XY 點列投影至所選曲面，跨過無投影區域時提刀。",
+      "tool_role": "ball",
+      "machining_region": true
+    },
     "mesh_steep_shallow": {
       "family": 4,
       "label": "自由曲面淺陡分區精加工",
@@ -6475,7 +6515,7 @@
       ]
     }
   },
-  "bull_methods": ["face", "rect_profile", "pocket", "open_pocket", "poly_profile", "poly_pocket", "slot", "mesh_rough", "zrough", "semi", "rest_rough", "rest_flat", "trim5"],
+  "bull_methods": ["face", "rect_profile", "pocket", "open_pocket", "poly_profile", "poly_pocket", "slot", "centerline", "mesh_rough", "zrough", "semi", "rest_rough", "rest_flat", "trim5"],
   "v_methods": ["engrave", "chamfer", "deburr", "countersink"],
   "tool_selection_schema": {
     "type": "object",
@@ -6644,7 +6684,9 @@
       "plunge_mill",
       "adaptive_pocket",
       "mesh_adaptive",
-      "xy_arc"
+      "xy_arc",
+      "centerline",
+      "mesh_trace"
     ]
   }
 }

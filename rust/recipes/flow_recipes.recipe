@@ -187,6 +187,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 or method == "mesh_scallop"
                 or method == "mesh_radial"
                 or method == "mesh_spiral"
+                or method == "mesh_trace"
                 or method == "mesh_steep_shallow"
                 or method == "mesh_rest_corner"
                 or method == "surface_equidistant",
@@ -221,7 +222,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                                 local_point(tri[2], setup),
                             ]
                         )
-                if method == "mesh_rough" or method == "mesh_adaptive":
+                if method == "mesh_rough" or method == "mesh_adaptive" or method == "mesh_trace":
                     count = len(mesh)
                     if ctx.getv(op, "limit_to_faces", False):
                         records = cad["faces"]
@@ -243,6 +244,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                                         ]
                                     )
                         p = ctx.overlay(p, {"cad_drive_count": count})
+                if method == "mesh_rough" or method == "mesh_adaptive":
                     p = ctx.overlay(p, {"mesh": mesh, "mesh_origin": [0, 0, 0]})
                 else:
                     p = ctx.overlay(p, {"surface_mesh": mesh})

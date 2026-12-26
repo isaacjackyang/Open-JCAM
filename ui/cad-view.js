@@ -68,7 +68,141 @@ function toolpathLegend(host, redrawView) {
 // Projection is a display preference for this workbench session.
 let cadProjectionMode = "orthographic", cadShowFrame = true;
 const cadIsometricAngles = [-Math.PI / 4, Math.atan(1 / Math.sqrt(2))];
-function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null) {
+
+// Keep the sketch in setup coordinates and pointer / handle distances in CSS
+// pixels. Only this transparent layer changes while the cursor moves.
+function cadSketchLayer(canvas, spec) {
+  const overlay = el("canvas", undefined, "cad-sketch-overlay");
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+  canvas.after(overlay);
+  const ctx = overlay.getContext("2d");
+  const setup = spec.setup, read = value => typeof value === "function" ? value() : value;
+  const plane = () => read(spec.z) ?? 0;
+  const local = p => setup.model_axes.map(axis =>
+    axis.reduce((v, a, i) => v + a * (p[i] - setup.model_origin_mm[i]), 0));
+  let view, sx, sy, repaint = 0, circles;
+  function project([x, y, z = plane()]) {
+    const p = view.project(setupToModel(setup, [x, y, z]));
+    return [p[0] / sx, p[1] / sy];
+  }
+  function paint() {
+    cancelAnimationFrame(repaint);
+    repaint = 0;
+    if (!view) return;
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    ctx.save();
+    ctx.scale(sx, sy);
+    spec.paint(ctx, project);
+    ctx.restore();
+  }
+  function update(next) {
+    view = next;
+    circles = null;
+    const box = canvas.getBoundingClientRect();
+    if (overlay.width !== canvas.width) overlay.width = canvas.width;
+    if (overlay.height !== canvas.height) overlay.height = canvas.height;
+    sx = overlay.width / (box.width || canvas.width);
+    sy = overlay.height / (box.height || canvas.height);
+    paint();
+  }
+  function onPlane(x, y) {
+    // Two samples on the same ray also work for perspective, where depth
+    // stored in the raster is not a linear distance along the view axis.
+    const a = local(view.unproject(x, y, 0)), b = local(view.unproject(x, y, view.span));
+    const dz = b[2] - a[2];
+    if (Math.abs(dz) < view.span * 1e-6) return null;
+    const t = (plane() - a[2]) / dz;
+    if (view.perspective && t >= 1 + view.distance / view.span) return null;
+    return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  }
+  function nearest(x, y) {
+    // Restrict segment tests to the visible edge IDs near the pointer. A
+    // centre can be far from its rim, so index those separately once per view.
+    const {edges, edgeAt, depth, project, scale, tolerance, perspective, distance} = view;
+    const {width: w, height: h} = overlay;
+    const ids = new Set(), r = 10;
+    for (let j = Math.max(0, Math.floor(y - r * sy)); j <= Math.min(h-1, y + r * sy); j++)
+      for (let i = Math.max(0, Math.floor(x - r * sx)); i <= Math.min(w-1, x + r * sx); i++) {
+        const id = edgeAt[j*w+i];
+        if (id >= 0) ids.add(id);
+      }
+    let best = null;
+    function test(kind, [u,v,z], model) {
+      const d = ((u-x)/sx)**2 + ((v-y)/sy)**2;
+      if (d > (kind === "edge" ? 36 : 81) || u < 0 || v < 0 || u >= w || v >= h) return;
+      if (best && (d > best.d || (d === best.d && z <= best.z))) return;
+      const factor = perspective ? 1 + z / distance : 1;
+      if (depth[Math.floor(v)*w+Math.floor(u)] - z > (tolerance*2*factor + 2/scale)*factor) return;
+      best = {d, z, snap: kind, snapScreen: [u / sx, v / sy],
+        xy: local(model ?? view.unproject(u, v, z)).slice(0, 2)};
+    }
+    const cellX = u => Math.floor(u / (r*sx)), cellY = v => Math.floor(v / (r*sy));
+    if (!circles) {
+      circles = new Map();
+      for (const e of edges) if (e.circle) {
+        const center = e.circle.center_mm, p = project(center);
+        const key = cellX(p[0]) + "," + cellY(p[1]);
+        if (!circles.has(key)) circles.set(key, []);
+        circles.get(key).push({center, p});
+      }
+    }
+    for (let i = cellX(x)-1; i <= cellX(x)+1; i++)
+      for (let j = cellY(y)-1; j <= cellY(y)+1; j++)
+        for (const c of circles.get(i + "," + j) ?? []) test("center", c.p, c.center);
+    for (const id of ids) {
+      const edge = edges[id], pts = edge.points_mm;
+      if (edge.curve === "STL") {
+        for (const p of pts) test("vertex", project(p), p);
+      } else if (!edge.circle || Math.hypot(...pts[0].map((a,k) => a - pts.at(-1)[k])) > 1e-8) {
+        for (const p of [pts[0], pts.at(-1)]) test("vertex", project(p), p);
+      }
+    }
+    if (best) return best;
+    for (const id of ids) {
+      const {points_mm: points, circle} = edges[id];
+      let a = project(points[0]);
+      for (let j = 1; j < points.length; j++) {
+        const b = project(points[j]), dx = (b[0]-a[0])/sx, dy = (b[1]-a[1])/sy;
+        const t = Math.min(1, Math.max(0, ((x-a[0])*dx/sx + (y-a[1])*dy/sy) / (dx*dx + dy*dy || 1)));
+        // Interpolate projected depth and invert it with the same camera as
+        // the raster. A world-space lerp would shift the snap in perspective.
+        const p = [a[0]+t*dx*sx, a[1]+t*dy*sy, a[2]+t*(b[2]-a[2])];
+        if (circle?.radius_mm) {
+          // Keep the snapped point on the actual rim, not on a chord.
+          const c = circle.center_mm, delta = view.unproject(...p).map((v,k) => v-c[k]);
+          const k = circle.radius_mm / Math.hypot(...delta);
+          if (Number.isFinite(k)) {
+            const q = c.map((v,i) => v+k*delta[i]);
+            test("edge", project(q), q);
+          }
+        } else test("edge", p);
+        a = b;
+      }
+    }
+    return best;
+  }
+  function dispatch(type, event) {
+    let hit;
+    if (event) {
+      const box = canvas.getBoundingClientRect();
+      const screen = [event.clientX - box.left, event.clientY - box.top];
+      const x = screen[0]*sx, y = screen[1]*sy, rawXY = onPlane(x, y);
+      const target = rawXY && !event.altKey && (read(spec.snap) ?? true) ? nearest(x, y) : null;
+      hit = {event, project, screen, rawXY, xy: target?.xy ?? rawXY,
+        snap: target?.snap ?? null, snapScreen: target?.snapScreen ?? null};
+    }
+    if (!repaint) repaint = requestAnimationFrame(paint);
+    spec[type]?.(hit);
+  }
+  function remove() {
+    cancelAnimationFrame(repaint);
+    overlay.remove();
+  }
+  return {setup, update, project, paint, dispatch, remove};
+}
+
+function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null, setupFrame=null) {
   if(cad.chuck)camera??={preset:"lathe",yaw:1.96,alt:.34,roll:Math.PI/2};
   const format =
     cad.kind === "iges_topology"
@@ -314,14 +448,15 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     roll = camera?.roll ?? 0,
     zoom = camera?.zoom ?? 1,
     drag,
-    paths = [],
+    sketch,
+    paths = [], guides = [],
     planes = [];
   const updateAxes = mountCoordinateAxes(viewport);
   const cursorRead = el("output", undefined, "cad-cursor");
   cursorRead.setAttribute("aria-label", "游標座標");
   viewport.append(cursorRead);
   // Work frame: rows of `axes` are the frame axes in model coordinates.
-  const frame = (typeof cadWorkFrame === "function" && cadWorkFrame(cad)) || {label: uiText("模型原點"), origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]};
+  const frame = setupFrame || (typeof cadWorkFrame === "function" && cadWorkFrame(cad)) || {label: uiText("模型原點"), origin: [0, 0, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]};
   const toLocal = p => frame.axes.map(a => a[0] * (p[0] - frame.origin[0]) + a[1] * (p[1] - frame.origin[1]) + a[2] * (p[2] - frame.origin[2]));
   const toLocalVector = v => frame.axes.map(a => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]);
   const toModel = q => [0, 1, 2].map(i => frame.origin[i] + frame.axes[0][i] * q[0] + frame.axes[1][i] * q[1] + frame.axes[2][i] * q[2]);
@@ -466,7 +601,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       }
       edgeDepth.fill(-Infinity,0,w*h);
       for (const [i, e] of display.edges.entries()) {
-        const eligible = mode !== "hole_edges" || !!e.circle;
+        const eligible = !!sketch || mode !== "hole_edges" || !!e.circle;
         const active = !faces && selected.has(e.id),
           stroke = active
             ? color(255, 191, 103)
@@ -558,6 +693,13 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       const [x,y]=project(p);
       return [x/rasterScale,y/rasterScale];
     }
+    for(const guide of guides){
+      ctx.beginPath();
+      for(const [x,y] of guide.points)ctx.lineTo(...screen(toModel([x,y,0])));
+      if(guide.closed)ctx.closePath();
+      ctx.setLineDash([6,4]);ctx.lineWidth=3;ctx.strokeStyle="rgba(10,30,35,.65)";ctx.stroke();
+      ctx.lineWidth=1.8;ctx.strokeStyle=guide.color;ctx.stroke();ctx.setLineDash([]);
+    }
     for (const path of paths) { ctx.globalAlpha = path.alpha ?? 1; drawToolpathSegments(ctx, path.points.map(screen), path.categories); ctx.globalAlpha = 1; }
     // Horizontal planes of the work frame (safe plane, Z limits) over the part footprint.
     if (planes.length && Number.isFinite(localLo[0])) {
@@ -589,6 +731,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       }
     }
     ctx.restore();
+    sketch?.update({project, unproject, scale, span, distance, perspective,
+      depth, edgeAt, edges: cad.edges, tolerance: Math.max(cad.deflection_mm ?? 0.05, display.deflection_mm ?? 0.05)});
     if(snap){
       marker.hidden=true;snapBins.clear();
       snapRadius=12*w/(canvas.getBoundingClientRect().width||w);
@@ -638,6 +782,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
+    if (drag?.sketch) return;
+    sketch?.dispatch("leave");
     zoom = Math.max(
       0.35,
       Math.min(6, zoom * Math.exp(-Math.sign(e.deltaY) * 0.14)),
@@ -645,9 +791,16 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     moving();
   };
   canvas.onpointerdown = (e) => {
-    if (e.button !== 0) return;
+    if (drag || (e.button !== 0 && !(sketch && e.button === 1))) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY, yaw, alt, moved: false };
+    if (sketch && e.button === 0 && !e.shiftKey) {
+      finishInteraction();
+      drag = {pointerId: e.pointerId, sketch: true};
+      sketch.dispatch("down", e);
+      return;
+    }
+    sketch?.dispatch("leave");
+    drag = {pointerId: e.pointerId, x: e.clientX, y: e.clientY, yaw, alt, moved: false};
   };
   function nearestSnap(event){
     const box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*w/box.width,y=(event.clientY-box.top)*h/box.height;
@@ -663,9 +816,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     if(best){marker.style.left=100*best.x/w+"%";marker.style.top=100*best.y/h+"%";}
     return best;
   }
-  canvas.onpointerleave=()=>{marker.hidden=true;cursorRead.textContent="";};
+  canvas.onpointerleave=()=>{
+    marker.hidden=true;cursorRead.textContent="";
+    if (!drag) sketch?.dispatch("leave");
+  };
   canvas.addEventListener("pointermove", e => {
-    if (!unproject || drag?.moved) return;
+    if (!unproject || drag?.moved || sketch) return;
     const b = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - b.left) * w / b.width), y = Math.floor((e.clientY - b.top) * h / b.height);
     const k = y * w + x;
     if (x < 0 || y < 0 || x >= w || y >= h || faceAt[k] < 0) { cursorRead.textContent = ""; return; }
@@ -673,6 +829,11 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     cursorRead.textContent = frame.label + "  X " + fmt(q[0]) + "  Y " + fmt(q[1]) + "  Z " + fmt(q[2]);
   });
   canvas.onpointermove = (e) => {
+    if (drag && drag.pointerId !== e.pointerId) return;
+    if (sketch && (!drag || drag.sketch)) {
+      sketch.dispatch("move", e);
+      return;
+    }
     if (!drag) {if(snap)nearestSnap(e);return;}
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y;
@@ -684,8 +845,11 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       moving();
     }
   };
-  canvas.onpointercancel = () => {
+  canvas.onpointercancel = canvas.onlostpointercapture = e => {
+    if (drag?.pointerId !== e.pointerId) return;
+    const drawing = drag.sketch;
     drag = null;
+    if (drawing) sketch.dispatch("cancel");
     finishInteraction();
   };
   // Nearest visible edge within 7 screen pixels, preferring the front one.
@@ -700,10 +864,14 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     return id;
   }
   canvas.onpointerup = (e) => {
-    if (!drag) return;
-    const click = !drag.moved;
+    if (drag?.pointerId !== e.pointerId) return;
+    const click = !drag.moved, drawing = drag.sketch;
     drag = null;
     finishInteraction();
+    if (sketch) {
+      if (drawing) sketch.dispatch("up", e);
+      return;
+    }
     if (!click) return;
     const b = canvas.getBoundingClientRect(),
       x = Math.floor(((e.clientX - b.left) * w) / b.width),
@@ -735,6 +903,38 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   syncSelection();
   draw();
   const readCamera = () => ({yaw, alt, roll, zoom, preset: preset.value});
+  // Sketching owns the primary pointer. Shift+drag or the middle button
+  // keep the camera available without committing points or selecting faces.
+  readCamera.setSketch = spec => {
+    if (!measurable) return;
+    if (drag?.sketch) sketch.dispatch("cancel");
+    drag = null;
+    sketch?.remove();
+    sketch = spec ? cadSketchLayer(canvas, spec) : null;
+    if (sketch) {
+      measureToggle.checked = false;
+      measurePanel.hidden = true;
+      cursorRead.textContent = "";
+    }
+    measureToggle.disabled = hint.hidden = !!sketch;
+    list.hidden = read.hidden = !!sketch || inspect;
+    canvas.style.cursor = sketch || !inspect ? "crosshair" : "grab";
+    if (mode === "hole_edges") lastRaster = "";
+    draw();
+  };
+  readCamera.redraw = () => sketch?.paint();
+  readCamera.sketchProject = p => sketch?.project(p);
+  readCamera.sketchTop = () => {
+    if (!sketch) return;
+    const [right, , [x, y, z]] = sketch.setup.model_axes;
+    yaw = Math.hypot(x, y) < 1e-10 ? -Math.PI / 2 : Math.atan2(y, x);
+    alt = Math.atan2(z, Math.hypot(x, y));
+    const [u, v] = cameraProjection(yaw, alt, 0)(right);
+    roll = -Math.atan2(v, u);
+    preset.value = Math.abs(alt - Math.PI/2) < 1e-10 && Math.abs(roll) < 1e-10 ? "top" : "";
+    zoom = 1;
+    draw();
+  };
   const legend = el("div", undefined, "path-legend");
   legend.hidden = true;
   let legendCounts = null;
@@ -749,6 +949,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
   };
   // Digital twin playback swaps the overlay solids (stock, tool, holder) without rebuilding the view.
   readCamera.setPlanes = (next) => { planes = next || []; draw(); };
+  readCamera.setGuides = next => { guides=next;draw(); };
   readCamera.setScene = (next) => { overlays=next||[];drawFaces=display.faces.concat(overlays);lastRaster="";draw(); };
   return readCamera;
 }
