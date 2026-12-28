@@ -49,3 +49,22 @@
   .cad-layout.sketch-active .sketch-stage{overflow:auto}
   .sketch-tools button{padding:4px 6px}
 }
+
+.sketch-inspector .sketch-edit{margin:0;border:0;border-bottom:1px solid var(--line);padding:0 0 5px}
+.sketch-inspector .sketch-edit summary{font-weight:650;font-size:13px;color:var(--accent-dark);cursor:pointer;padding:7px 0}
+.sketch-inspector .sketch-edit output,.sketch-select-dialog output,.sketch-batch output{color:#14614f;font:600 12px ui-monospace,monospace}
+.sketch-inspector .sketch-edit select[multiple]{height:90px}
+.sketch-edit .sketch-rule-list{max-height:160px;overflow:auto}
+.sketch-rule-list>div,.sketch-select-dialog>header,.sketch-select-dialog>div,.sketch-select-dialog>label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
+.sketch-rule-list>div{font-size:12px;justify-content:space-between;padding:3px 0;border-top:1px solid var(--line)}
+.sketch-edit .error,.sketch-select-dialog .error{color:#a23725}
+.sketch-batch{padding:6px;background:#edf7f6}
+.sketch-batch button+button{margin-left:4px}
+.sketch-select-dialog{width:min(440px,95vw);border:1px solid #b5c5c2;border-radius:8px;padding:16px;color:#153f37}
+.sketch-select-dialog::backdrop{background:#10273544}
+.sketch-select-dialog h2{margin:0 auto 0 0;font-size:16px}
+.sketch-select-dialog h3{font-size:14px;margin:14px 0 0}
+.sketch-select-dialog button{font-size:13px;flex:auto;padding:5px 9px}
+.sketch-select-dialog header button{flex:0 0 auto}
+.sketch-select-dialog input,.sketch-select-dialog select{width:140px;flex:1 1 auto;padding:6px}
+.sketch-select-dialog label,.sketch-select-dialog p{font-size:13px;line-height:1.5}

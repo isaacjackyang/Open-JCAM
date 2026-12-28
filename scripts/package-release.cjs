@@ -89,7 +89,10 @@ const page = path.join(dir, 'Open-JCAM-Workbench.html');
 fs.copyFileSync(workbench, page);
 checkWorkbench(page, pageHash);
 copy('LICENSE', 'LICENSE');
+copy('PROGRESS.md', 'PROGRESS.md');
 copy('docs/demos/arc-plate.part.json', 'docs/demos/arc-plate.part.json');
+copy('docs/factory-workbench.zh-TW.md', 'docs/factory-workbench.zh-TW.md');
+copyTree('docs/demos/factory');
 // The Windows installer also uses the shell script for Hermes running under WSL.
 const hermes = 'scripts/install-hermes-mcp.sh';
 copy(hermes, hermes);
@@ -122,7 +125,11 @@ fs.writeFileSync(path.join(dir, 'README.md'), `# Open-JCAM ${version} 離線入�
 2. 在工作台開啟[圓弧銑削範例](docs/demos/arc-plate.part.json)或[雙通道車銑範例](examples/xyzc-dual-turn-mill.part.json)，執行模擬並檢視干涉。虛擬輸出仍需按實際機台配置驗證。
 3. 在此目錄執行 \`${cli} simulate examples/slot.project.json\` 可檢查[直槽範例](examples/slot.project.json)的去料體積。
 
+在「整件加工規劃」載入[雙面板](docs/demos/factory/two-side.step)，檢視毛坯、墊塊、分面程式與批量試算。[工廠操作指南](docs/factory-workbench.zh-TW.md)說明演練方式與限制。
+
 已安裝 Hermes 的使用者可選擇執行 [${install}](${install}) 註冊 MCP。
+
+Open-JCAM 免費開源。歡迎公司與員工另行簽署[進步 License 分潤協議](PROGRESS.md)，讓員工分享獲利。使用軟體無須簽署。
 
 [線上完整說明與動畫](${online}/README.md) · [授權條款](LICENSE) · [檔案清單與 SHA-256](manifest.json)
 `);
@@ -134,7 +141,11 @@ fs.writeFileSync(path.join(dir, 'README.en.md'), `# Open-JCAM ${version} offline
 2. Open the [arc milling project](docs/demos/arc-plate.part.json) or the [dual-channel project](examples/xyzc-dual-turn-mill.part.json). Simulate the toolpath and inspect contacts. Validate any virtual output against the actual machine configuration.
 3. Run \`${cli} simulate examples/slot.project.json\` in this folder to check the material removed from the [slot example](examples/slot.project.json).
 
+Open **Part planning** and load the [two-sided plate](docs/demos/factory/two-side.step) to preview the stock, parallels, per-setup NC and batch estimates. The [factory guide](docs/factory-workbench.zh-TW.md) is in Traditional Chinese. Virtual review only.
+
 If you use Hermes, run [${install}](${install}) to register the MCP server.
+
+Open-JCAM is free and open source. We invite employers and employees to sign the separate [Progress License profit-sharing agreement](PROGRESS.md#progress-license). Using the software does not require signing.
 
 [Full documentation and animations online](${online}/README.en.md) · [License](LICENSE) · [Files and SHA-256 digests](manifest.json)
 `);

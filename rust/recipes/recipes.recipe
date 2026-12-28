@@ -62,11 +62,15 @@ def planar(ctx, p, method, zigzag, connect):
     shift = ctx.getv(p, "face_origin", [0, 0])
     ox = shift[0]
     oy = shift[1]
+    # Facing an oversized blank may start above the finished work datum.
+    # Keep safe absolute. All existing zero-stock-top operations are unchanged.
+    top = ctx.getv(p, "stock_top_mm", 0) if method == "face" else 0
+    require(top == 0 or p["safe"] >= top + 0.001, "face clearance must exceed stock top")
     link = entry_link(ctx, p)
     turn = link > 0 or ctx.getv(p, "ramp_deg", 90) < 90
     ztop = 0
     for k in ctx.steps(layers):
-        z = -min(total, (k + 1) * p["down"])
+        z = top - min(total, (k + 1) * p["down"])
         passes = []
         links = []
         if method == "rect_profile":

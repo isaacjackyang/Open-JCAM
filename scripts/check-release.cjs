@@ -48,8 +48,9 @@ verifyManifest(dir, manifest.files);
 ok(manifest.files.length > 0, `all ${manifest.files.length} files match manifest.json`);
 const platformFiles = process.platform === 'win32' ? ['open-jcam.exe', 'START_UI.cmd', 'INSTALL_HERMES_MCP.cmd'] : ['open-jcam', 'start-ui.sh'];
 const declared = new Set(['manifest.json', ...manifest.files.map(f => f.path)]);
-for (const required of ['LICENSE', 'THIRD-PARTY/Open-CASCADE.txt', 'THIRD-PARTY/Rust-crates.txt', 'THIRD-PARTY/Rust-crates-native.txt',
-  'Open-JCAM-Workbench.html', 'README.md', 'README.en.md', 'docs/demos/arc-plate.part.json', 'scripts/install-hermes-mcp.sh', ...platformFiles]) {
+for (const required of ['LICENSE', 'PROGRESS.md', 'THIRD-PARTY/Open-CASCADE.txt', 'THIRD-PARTY/Rust-crates.txt', 'THIRD-PARTY/Rust-crates-native.txt',
+  'Open-JCAM-Workbench.html', 'README.md', 'README.en.md', 'docs/demos/arc-plate.part.json', 'scripts/install-hermes-mcp.sh',
+  'docs/factory-workbench.zh-TW.md', 'docs/demos/factory/two-side.step', 'docs/demos/factory/two-side.cad.json', ...platformFiles]) {
   ok(declared.has(required) && fs.statSync(path.join(dir, required)).isFile(), `ships ${required}`);
 }
 if (process.env.OPEN_JCAM_WORKBENCH_SHA256 !== undefined) {
@@ -60,7 +61,9 @@ for (const doc of ['README.md', 'README.en.md']) {
   const links = localLinks(dir, doc, declared);
   ok(links.has('Open-JCAM-Workbench.html') && links.has('docs/demos/arc-plate.part.json'),
     `${doc}: all ${links.size} local links resolve in the unpacked archive`);
+  ok(links.has('LICENSE') && links.has('PROGRESS.md'), `${doc}: links to the software license and employee agreement`);
 }
+ok(localLinks(dir, 'PROGRESS.md', declared).has('LICENSE'), 'PROGRESS.md links to the software license');
 
 // A shadow Python that records any call: the release must not need one.
 const shadow = path.join(work, 'no-python');
@@ -107,6 +110,8 @@ const readback = run(['verify', slot, '--nc', ncFile]);
 ok(readback.verification === 'linear_nc_readback' && readback.moves_checked === plan.moves.length,
   `verify: all ${readback.moves_checked} moves of the posted program read back`);
 const step = run(['import-step', example('drill-plate.step')]);
+const plate = run(['factory-scan',path.join(dir,'docs/demos/factory/two-side.cad.json')]);
+ok(plate.shared===6 && plate.setups[1].holes.length===2,'factory-scan: six through holes and two rear blind holes');
 ok(step.kind === 'step_topology' && step.faces?.length > 0, `import-step: ${step.faces.length} faces read offline`);
 const migrated = run(['migrate', example('sloped-plate.part.json')]);
 ok(migrated.migrated === false && migrated.to_version === 1, 'migrate: shipped examples are the current format');
@@ -130,7 +135,7 @@ const replies = mcp([
 const byId = id => replies.find(r => r.id === id);
 ok(byId(1)?.result?.serverInfo?.name === 'Open-JCAM', 'mcp: initialize');
 const tools = byId(2)?.result?.tools?.map(t => t.name) || [];
-ok(['plan_toolpath', 'postprocess', 'import_step', 'exact_stock', 'start_job'].every(t => tools.includes(t)), `mcp: ${tools.length} tools listed`);
+ok(['plan_toolpath', 'postprocess', 'import_step', 'exact_stock', 'start_job','factory_scan','factory_program','factory_order'].every(t => tools.includes(t)), `mcp: ${tools.length} tools listed`);
 const toolText = id => JSON.parse(byId(id).result.content[0].text);
 ok(!byId(3).result.isError && toolText(3).moves.length === plan.moves.length, 'mcp: plan_toolpath matches the CLI');
 ok(!byId(4).result.isError && toolText(4).nc === post.nc, 'mcp: postprocess matches the CLI');

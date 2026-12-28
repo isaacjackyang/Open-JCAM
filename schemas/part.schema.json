@@ -314,6 +314,38 @@
             "minLength": 1
           },
           "job": {},
+          "pilot_dia_mm": {
+            "description":"Pilot drill diameter. The bound CAD circle specifies the finished diameter.",
+            "type":"number", "minimum":0.001, "maximum":1000
+          },
+          "path_edits": {
+            "description": "Non-destructive edits to one-based linear XYZ cutting segments after region clipping. An empty actions array requests the source stamp and segment list.",
+            "type": "object", "additionalProperties": false, "required": ["actions"],
+            "properties": {
+              "source": {"type": "string", "minLength": 64, "maxLength": 64},
+              "actions": {
+                "type": "array", "maxItems": 4096,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["kind", "first", "last"],
+                  "properties": {
+                    "kind": {"enum": ["delete", "reverse", "feed", "spindle", "trim", "split", "start", "via"]},
+                    "spindle_rpm": {"type": "integer", "minimum": 1, "maximum": 100000},
+                    "first": {"type": "integer", "minimum": 1, "maximum": 100000},
+                    "last": {"type": "integer", "minimum": 1, "maximum": 100000},
+                    "feed_mm_min": {"type": "number", "minimum": 0.001, "maximum": 1000000},
+                    "from": {"type": "number", "minimum": 0, "maximum": 1},
+                    "to": {"type": "number", "minimum": 0, "maximum": 1},
+                    "at": {"type": "number", "minimum": 0, "maximum": 1},
+                    "via_mm": {
+                      "type": "array", "minItems": 2, "maxItems": 2,
+                      "items": {"type": "number", "minimum": -10000, "maximum": 10000}
+                    }
+                  }
+                }
+              }
+            }
+          },
           "drawing": {
             "description": "Editable setup XY control points. CAM uses the sampled path and machining_region, never this editing metadata.",
             "type": "array", "maxItems": 2,
@@ -324,6 +356,34 @@
                 "kind": {"enum": ["path", "region"]},
                 "shape": {"enum": ["line", "polyline", "rectangle", "circle", "arc", "spline", "freehand"]},
                 "closed": {"type": "boolean"},
+                "rules": {
+                  "type": "array", "maxItems": 1024,
+                  "items": {
+                    "type": "object", "additionalProperties": false, "required": ["i", "type"],
+                    "properties": {
+                      "type": {"enum": ["horizontal", "vertical", "distance", "angle", "dx", "dy", "radius", "diameter", "fixed", "coincident", "midpoint", "parallel", "perpendicular", "equal", "symmetric", "tangent"]},
+                      "i": {"type": "integer", "minimum": 0, "maximum": 511},
+                      "j": {"type": "integer", "minimum": 0, "maximum": 511},
+                      "k": {"type": "integer", "minimum": 0, "maximum": 511},
+                      "l": {"type": "integer", "minimum": 0, "maximum": 511},
+                      "value": {"type": "number", "minimum": -30000, "maximum": 30000},
+                      "point": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -10000, "maximum": 10000}}
+                    }
+                  }
+                },
+                "anchors": {
+                  "type": "array", "maxItems": 512,
+                  "items": {
+                    "type": "object", "additionalProperties": false, "required": ["i", "kind", "edge", "point"],
+                    "properties": {
+                      "i": {"type": "integer", "minimum": 0, "maximum": 511},
+                      "kind": {"enum": ["vertex","center","edge"]},
+                      "edge": {"type": "string", "minLength": 1, "maxLength": 256},
+                      "point": {"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},
+                      "stale": {"type":"boolean"}
+                    }
+                  }
+                },
                 "nodes": {
                   "type": "array", "minItems": 2, "maxItems": 512,
                   "items": {"type": "array", "minItems": 2, "maxItems": 2,
@@ -1150,6 +1210,38 @@
         "macros"
       ],
       "additionalProperties": false
+    },
+    "manufacturing_model": {
+      "description": "Original exchange data and a revision log for the separate manufacturing CAD copy.",
+      "type": "object", "additionalProperties": false, "required": ["history"],
+      "properties": {
+        "original": {
+          "type":"object", "additionalProperties":false,
+          "required":["kind","sha256","source","deflection_mm"],
+          "properties": {
+            "kind":{"enum":["step_topology","iges_topology"]},
+            "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "source":{"type":"string","minLength":1},
+            "deflection_mm":{"type":"number","minimum":0.001,"maximum":1000},
+            "exchange_base64":{"type":"string","minLength":1,"maxLength":44739244},
+            "exchange_asset_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+            "exchange_placement":{"type":"object","properties":{"rotation":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1.000001,"maximum":1.000001}}},"offset_mm":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-100000,"maximum":100000}}},"required":["rotation","offset_mm"],"additionalProperties":false}
+          }
+        },
+        "history": {
+          "type":"array", "maxItems":1024,
+          "items": {
+            "type":"object", "additionalProperties":false, "required":["op","mode","result"],
+            "properties": {
+              "op":{"type":"string","minLength":1,"maxLength":32},
+              "mode":{"enum":["new","add","subtract","intersect","edit","restore"]},
+              "source":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+              "result":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+              "volume_mm3":{"type":"number","minimum":0}
+            }
+          }
+        }
+      }
     },
     "cad": {
       "type": "object",

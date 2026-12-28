@@ -481,6 +481,9 @@ function cadWorkspace(host) {
   const treeItem=featureTree(treePanel,cadModel,matchingModel);
   if(!cadTwinMode && !isLathe(partDraft.machine.model))
     sketchCommands(toolbarMain,stage,inspector,treeItem,matchingModel);
+  if(!cadTwinMode && matchingModel && treeItem?.op)
+    pathEditCommand(toolbarMain,stage,inspector,treeItem);
+  if(!cadTwinMode && !isLathe(partDraft.machine.model))manufacturingModelButton(toolbarMain,partDraft);
   if(!cadTwinMode)methodBrowserButton(toolbarMain,cadModel,matchingModel);
   if(cadModel){
     if(!isLathe(partDraft.machine.model))autoMachiningButton(toolbarMain,cadModel);
@@ -553,6 +556,13 @@ function cadWorkspace(host) {
     el("p", "預設 0.05 mm。較小的弦差會增加曲面刀路使用的三角面數。"),
   );
   const localReader = document.querySelector('meta[name="axiscam-step"]');
+  if(cadModel?.kind==="step_topology"&&cadModel.components?.length===1&&!isLathe(partDraft.machine.model)){
+    const pick=el("div",undefined,"fac-import");
+    pick.append(el("strong","素材與裝夾建議"));
+    for(const [kind,label] of [["box","方形素材"],["casting","鑄件素材"],["other","其他素材"]])
+      projectButton(pick,label,()=>factoryPlanner(partDraft,kind)).dataset.factoryStock=kind;
+    host.prepend(pick);
+  }
   if (cadModel?.exchange_base64 || (localReader && cadModel?.exchange_asset_sha256)) {
     const remesh = el("button", "依弦差重新讀取曲面");
     host.append(remesh);

@@ -176,6 +176,8 @@ function activeToolpathLinks(item,op) {
   return supportsToolpathLimits(item,op) && !item.voxelSource ? item.links : null;
 }
 function toolpathPlanMessage(message) {
+  if (message.includes("stale path edits"))
+    return uiText("原刀路已變更，請移除失效編修並重新選取刀段。");
   const linkErrors={
     "entry or exit exceeds machining region":"進退刀超出加工範圍，請調整方向、長度或半徑。",
     "helix exceeds entry point budget":"螺旋下刀的刀位過多，請增大每圈降深或弦差。",

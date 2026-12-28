@@ -103,7 +103,7 @@ function newToolpathDraft(part, cad, from, method, settings = {}) {
     stockFrom: from?.stockFrom ?? "", stockTransfer: structuredClone(from?.stockTransfer ?? null),
     voxelSource: from?.voxelSource ?? "",
     links: structuredClone(from?.links ?? null), regionLimit: structuredClone(from?.regionLimit ?? null),
-    drawing: structuredClone(from?.drawing ?? []),
+    drawing: structuredClone(from?.drawing ?? []),pilotDia:from?.pilotDia,
     cornerSlowdown: structuredClone(from?.cornerSlowdown ?? null),
     safePlane: from?.safePlane ?? "", zTop: from?.zTop ?? "", zBottom: from?.zBottom ?? "", zMode: from?.zMode ?? "trim",
   };
@@ -129,7 +129,7 @@ function operationWorkingCopy(part, index) {
     item = {
       toolChoice: initialToolChoice(part,op.job,op.tool,op.manual_tool),
       manualCutting: !!op.manual_cutting,
-      id: op.id, setup: op.setup, tool: op.tool, job: structuredClone(op.job),
+      id: op.id, setup: op.setup, tool: op.tool, job: structuredClone(op.job),pilotDia:op.pilot_dia_mm,
       ids: mode && !stale ? cadIds(op, mode) : [],
       rings: mode && !stale ? structuredClone(op.island_edges ?? []) : [],
       region: 0, origin: "setup", errors: new Map(), method: op.job.method, geometry: bound, title: operationTitles.get(part.name + "\u0000" + op.id),
@@ -473,6 +473,8 @@ function toolpathEditor(stage, inspector, current) {
   const status = isOp ? treeStatus(part, current.op) : ["draft", "草稿"];
   head.append(uiBind(el("h2"), "刀路 {id}", () => ({id: item.id})), el("span", status[1], "tree-badge " + status[0]));
   inspector.append(head, el("p", spec.scope ?? "", "editor-scope"));
+  if (isOp && current.op.path_edits?.actions.length && !cadTwinMode)
+    pathEditReset(inspector,current,dirty);
   const raw = rawInputsFor(item);
   item.errors.clear();
   const auto = !!part.material_id && !item.manualCutting;
@@ -962,7 +964,7 @@ function toolpathEditor(stage, inspector, current) {
   cadActiveSetup = item.setup;
   function geometryChanged(){
     if(!isOp && mode==="hole_edges"){
-      suggestHoleTool(part,item.job,item.toolChoice,cad,item.ids);
+      if(!item.pilotDia)suggestHoleTool(part,item.job,item.toolChoice,cad,item.ids);
       picker.refresh();
       item.tool=item.toolChoice.mode==="auto" ? item.toolChoice.id : "";
       if(auto && !item.manual)updateRates();
@@ -1154,6 +1156,10 @@ async function applyToolpathEdit(part, current, signal) {
     if(!keepPatch)prepareCadJob(cad, s, key, job, item.ids, first && item.origin === "geometry");
   }
   const op = isOp ? structuredClone(part.operations[current.index]) : {};
+  if (item.dropPathEdits) delete op.path_edits;
+  if(mode==="hole_edges" && cadDrillSized.has(key) && item.pilotDia) {
+    op.pilot_dia_mm=job.parameters.dia=item.pilotDia;
+  } else delete op.pilot_dia_mm;
   if(!keepPatch)delete job.parameters.drive_facets;
   Object.assign(op, {id: item.id, setup: s.id, job});
   const holeDia = mode === "hole_edges" && cadDrillSized.has(key) ? job.parameters.dia : undefined;

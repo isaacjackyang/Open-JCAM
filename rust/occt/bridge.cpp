@@ -35,6 +35,7 @@
 #include <gp_Circ.hxx>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -59,21 +60,25 @@ const Phase READ{"cad-read", 0.0, 0.25}, TRANSFER{"cad-transfer", 0.25, 0.45}, E
 void report(const Phase& p, double f) {
     if (progress_sink) progress_sink(p.stage, p.lo + (p.hi - p.lo) * std::min(1.0, std::max(0.0, f)), 1.0);
 }
-// Forwards an Open CASCADE progress scope as one phase, at most once per percent.
+// Forwards an Open CASCADE progress scope as one phase, once per percent, and every 5 s while it
+// advances more slowly: the engine gives up an import that reports nothing for a long time.
 class PhaseIndicator : public Message_ProgressIndicator {
 public:
     explicit PhaseIndicator(const Phase& p) : phase(p) {}
 protected:
     void Show(const Message_ProgressScope&, const Standard_Boolean force) override {
         double at = GetPosition();
-        if (force || at - shown >= 0.01) {
+        auto now = std::chrono::steady_clock::now();
+        if (force || at - shown >= 0.01 || (at > shown && now - last >= std::chrono::seconds(5))) {
             shown = at;
+            last = now;
             report(phase, at);
         }
     }
 private:
     const Phase& phase;
     double shown = -1.0;
+    std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
 };
 
 // Facets a project carries inline; a larger tessellation goes to the native mesh cache only.
@@ -398,6 +403,8 @@ std::string error(const std::string& message) { return "{\"error\":" + quote(mes
 }  // namespace
 
 extern "C" char* ojc_occt_version() { return give(OCC_VERSION_COMPLETE); }
+
+#include "manufacturing.hxx"
 
 extern "C" void ojc_free(char* p) { std::free(p); }
 

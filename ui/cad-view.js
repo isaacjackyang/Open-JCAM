@@ -128,14 +128,15 @@ function cadSketchLayer(canvas, spec) {
         if (id >= 0) ids.add(id);
       }
     let best = null;
-    function test(kind, [u,v,z], model) {
+    function test(kind, [u,v,z], model, edge) {
       const d = ((u-x)/sx)**2 + ((v-y)/sy)**2;
       if (d > (kind === "edge" ? 36 : 81) || u < 0 || v < 0 || u >= w || v >= h) return;
       if (best && (d > best.d || (d === best.d && z <= best.z))) return;
       const factor = perspective ? 1 + z / distance : 1;
       if (depth[Math.floor(v)*w+Math.floor(u)] - z > (tolerance*2*factor + 2/scale)*factor) return;
+      const point=model ?? view.unproject(u,v,z);
       best = {d, z, snap: kind, snapScreen: [u / sx, v / sy],
-        xy: local(model ?? view.unproject(u, v, z)).slice(0, 2)};
+        xy: local(point).slice(0, 2),link:{kind,edge,point:[...point]}};
     }
     const cellX = u => Math.floor(u / (r*sx)), cellY = v => Math.floor(v / (r*sy));
     if (!circles) {
@@ -144,18 +145,18 @@ function cadSketchLayer(canvas, spec) {
         const center = e.circle.center_mm, p = project(center);
         const key = cellX(p[0]) + "," + cellY(p[1]);
         if (!circles.has(key)) circles.set(key, []);
-        circles.get(key).push({center, p});
+        circles.get(key).push({center,p,id:e.id});
       }
     }
     for (let i = cellX(x)-1; i <= cellX(x)+1; i++)
       for (let j = cellY(y)-1; j <= cellY(y)+1; j++)
-        for (const c of circles.get(i + "," + j) ?? []) test("center", c.p, c.center);
+        for (const c of circles.get(i + "," + j) ?? []) test("center", c.p, c.center, c.id);
     for (const id of ids) {
       const edge = edges[id], pts = edge.points_mm;
       if (edge.curve === "STL") {
-        for (const p of pts) test("vertex", project(p), p);
+        for (const p of pts) test("vertex", project(p), p,edge.id);
       } else if (!edge.circle || Math.hypot(...pts[0].map((a,k) => a - pts.at(-1)[k])) > 1e-8) {
-        for (const p of [pts[0], pts.at(-1)]) test("vertex", project(p), p);
+        for (const p of [pts[0], pts.at(-1)]) test("vertex", project(p), p,edge.id);
       }
     }
     if (best) return best;
@@ -174,9 +175,9 @@ function cadSketchLayer(canvas, spec) {
           const k = circle.radius_mm / Math.hypot(...delta);
           if (Number.isFinite(k)) {
             const q = c.map((v,i) => v+k*delta[i]);
-            test("edge", project(q), q);
+            test("edge", project(q), q,edges[id].id);
           }
-        } else test("edge", p);
+        } else test("edge", p,null,edges[id].id);
         a = b;
       }
     }
@@ -190,7 +191,7 @@ function cadSketchLayer(canvas, spec) {
       const x = screen[0]*sx, y = screen[1]*sy, rawXY = onPlane(x, y);
       const target = rawXY && !event.altKey && (read(spec.snap) ?? true) ? nearest(x, y) : null;
       hit = {event, project, screen, rawXY, xy: target?.xy ?? rawXY,
-        snap: target?.snap ?? null, snapScreen: target?.snapScreen ?? null};
+        snap: target?.snap ?? null, snapScreen: target?.snapScreen ?? null, link:target?.link};
     }
     if (!repaint) repaint = requestAnimationFrame(paint);
     spec[type]?.(hit);
@@ -252,6 +253,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     objectPick ? "場景零件選取" : faces ? format + " 原生面" : format + " 原生邊",
   );
   let selected = new Set(initial);
+  let hiddenFaces=new Set(), hiddenEdges=new Set(), selectionMenu;
   for (const r of records) {
     const o = el(
       "option",
@@ -554,6 +556,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     function rasterize(){
       const a=[0,0,0],b=[0,0,0],c=[0,0,0];
       for (const [i, f] of drawFaces.entries()){
+        if(i<cad.faces.length && hiddenFaces.has(f.id))continue;
         const tone=i<cad.faces.length && faces && selected.has(f.id)
           ? (objectPick ? f.rgb.map(n=>Math.min(255,n+42)) : [130,223,156])
           : f.rgb || [140,166,161];
@@ -601,6 +604,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
       }
       edgeDepth.fill(-Infinity,0,w*h);
       for (const [i, e] of display.edges.entries()) {
+        if(hiddenEdges.has(e.id))continue;
         const eligible = !!sketch || mode !== "hole_edges" || !!e.circle;
         const active = !faces && selected.has(e.id),
           stroke = active
@@ -764,6 +768,18 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     onChange([...selected]);
   }
   list.onchange = () => update([...list.selectedOptions].map((o) => o.value));
+  if(fills && !inspect && !objectPick && !snap && multi && cad.sha256 && records.length){
+    const axis=setupFrame?.axes?.[2]??partDraft?.setups?.find(s=>s.id===cadActiveSetup)?.model_axes?.[2]??[0,0,1];
+    selectionMenu=sketchSelectMenu(toolbar,cad,records,faces,()=>[...selected],update,axis,cmd=>{
+      if(!selected.size && cmd!=="all")throw Error("請先選取一個基準面或邊。");
+      hiddenFaces=new Set(cad.faces.filter(f=>cmd==="hide"?selected.has(f.id):cmd==="isolate"&&!selected.has(f.id)).map(f=>f.id));
+      hiddenEdges=new Set();
+      if(hiddenFaces.size)for(const [id,set] of neighbors)
+        if([...set].every(i=>hiddenFaces.has(cad.faces[i]?.id)))hiddenEdges.add(id);
+      lastRaster="";
+      draw();
+    });
+  }
   projection.onchange = () => {
     cadProjectionMode = projection.value;
     draw();
@@ -911,6 +927,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     drag = null;
     sketch?.remove();
     sketch = spec ? cadSketchLayer(canvas, spec) : null;
+    if(selectionMenu)selectionMenu.hidden=!!sketch;
     if (sketch) {
       measureToggle.checked = false;
       measurePanel.hidden = true;

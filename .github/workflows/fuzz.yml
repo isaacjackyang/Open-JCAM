@@ -25,6 +25,8 @@ jobs:
     env:
       OPEN_JCAM_FUZZ_ITERATIONS: ${{ inputs.iterations || '20000' }}
       OPEN_JCAM_FUZZ_SEED: ${{ inputs.seed || github.run_number }}
+      # A mutated CAD file can keep Open CASCADE's mesher busy forever; give each one up sooner.
+      OPEN_JCAM_CAD_STALL_S: "60"
     steps:
       - uses: actions/checkout@v4
       # The STEP and IGES reader is fuzzed when the verify workflow's Open CASCADE build is cached;

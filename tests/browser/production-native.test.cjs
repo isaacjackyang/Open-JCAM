@@ -1,0 +1,42 @@
+'use strict';
+const h=require('./harness.cjs');
+const {expect}=h;
+h.run(async ({cleanup})=>{
+ const dir=h.tempDir();cleanup(()=>h.fs.rmSync(dir,{recursive:true,force:true}));
+ const file=h.fs.readFileSync(h.path.join(h.ROOT,'examples/drill-plate.step'),'utf8');
+ const server=await h.serve(dir);cleanup(()=>server.close());
+ const browser=await h.launch();cleanup(()=>browser.close());
+ const page=await h.newPage(browser,{viewport:{width:1540,height:1024}});
+ page.setDefaultTimeout(25000);
+ await page.goto(server.url);
+ await page.evaluate(text=>{
+   const transfer=new DataTransfer();transfer.items.add(new File([text],"drill-plate.step"));
+   document.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+ },file);
+ await expect(page.getByRole('heading',{name:'drill-plate.step'})).toBeVisible({timeout:45000});
+ const btn=name=>page.getByRole("button",{name,exact:true});
+ const center=page.locator('.shop-center');
+ await btn('製造中心').click();
+ await btn('以畫面模型建立工件（頂面 Z0）').click();
+ await btn('工藝與範本').click();await btn('辨識直孔').click();
+ await center.getByLabel('加工要求',{exact:true}).selectOption('ream');
+ await center.getByLabel('底孔直徑',{exact:true}).fill('3.5');
+ await btn('試算工序').click();
+ await btn('加入工序').click();
+ await expect(center).toHaveCount(0);
+ const r=await page.evaluate(async()=>{
+    const part=structuredClone(partDraft),index=part.operations.findIndex(o=>o.pilot_dia_mm);
+    if(index<0)throw Error('Missing pilot diameter');
+    const item=operationWorkingCopy(part,index);
+    const op=await applyToolpathEdit(part,{kind:"op",index,item});
+    const {nc}=await nativeCall('post',part);
+    await nativeCall('verify',{project:part,nc});
+    return [op.pilot_dia_mm,op.job.parameters.dia,part.operations.at(-1).job.method];
+ });
+ expect(r).toEqual([3.5,3.5,'ream']);
+ await btn('製造中心').click();await btn('調機驗收').click();
+ await center.getByLabel('檢查調機紀錄',{exact:true}).setInputFiles(h.path.join(h.ROOT,'examples/commissioning.record.json'));
+ await expect(center).toContainText('調機紀錄尚未完成');
+ expect(page.errors).toEqual([]);
+ console.log('Native STEP hole recipe, pilot recalculation, NC read-back and commissioning record passed.');
+});

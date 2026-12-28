@@ -88,7 +88,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|plan|simulate|inspect-part|inspect-summary|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|post-traced|trace-nc|verify-traced|record-run|tool-library|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|factory-scan|factory-program|factory-order|plan|simulate|inspect-part|inspect-summary|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|post-traced|trace-nc|verify-traced|record-run|tool-library|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;
@@ -315,6 +315,12 @@ fn main() {
         }
         if command == "exact-stock" {
             return step::exact_stock(&project);
+        }
+        if command == "manufacturing-model" {
+            #[cfg(feature = "occt")]
+            return occt::manufacturing::generate(&project);
+            #[cfg(not(feature = "occt"))]
+            return Err(step::NO_OCCT.into());
         }
         if command == "compare-cad" {
             return step::compare_cad(&project);

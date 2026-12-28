@@ -51,6 +51,8 @@ function toolpathEditReview({part,current,head,inspector,fields,run,mode,dirty,s
     }
     field("id","刀路名稱",op.id);
     field("setup","刀路裝夾",op.setup);
+    if (op.path_edits?.actions.length && item.dropPathEdits)
+      diff("刀段編修",op.path_edits.actions.length,0,()=>{item.dropPathEdits=false;},inspector.querySelector("[data-reset-path]"));
     diff("加工工法",base.method,job.method,()=>switchMethod(base.method),target("刀路加工工法"),k=>uiText(treeMethodSpec(k).label));
     const limits=supportsToolpathLimits(item,op);
     const restoreMethod=()=>switchMethod(base.method);

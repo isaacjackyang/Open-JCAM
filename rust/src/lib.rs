@@ -14,6 +14,9 @@ mod linear_clearance;
 mod preview_cache;
 mod spindle;
 pub mod adaptive;
+pub mod factory_scan;
+pub mod factory_program;
+pub mod factory_order;
 mod feature_nc;
 mod direction;
 mod feature_stock;
@@ -28,6 +31,7 @@ pub mod methods;
 pub mod migrate;
 pub mod orient;
 mod parts;
+mod profile_pass;
 mod inspection;
 mod readback;
 mod rest_corner;
@@ -386,6 +390,15 @@ impl LinearOutput<'_> {
     }
 }
 pub fn run(command: &str, input: &Value) -> Result<Value> {
+    match command {
+        "factory-scan" => return factory_scan::scan(input.get("cad").unwrap_or(input)),
+        "factory-program" => return factory_program::run(input),
+        "factory-order" => return factory_order::run(input),
+        _ => {}
+    }
+    if command == "profile-pass" {
+        return profile_pass::solve(input);
+    }
     if command == "inspect-summary" {
         return inspection::inspect(input);
     }

@@ -1,0 +1,42 @@
+/* Production reports */
+.shop-center {
+  width:min(1130px,96vw);height:min(810px,92dvh);max-height:96dvh;max-width:98vw; padding:0;
+  background:#f2f6f7;color:#173b48;border:1px solid #aec8cb;border-radius:12px;
+  box-shadow:0 16px 70px #11293755;font-size:14px;overflow:hidden;
+}
+.shop-center[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:164px minmax(0,1fr)}
+.shop-center::backdrop{background:#0e293a80}
+.shop-center>header{grid-column:1/-1;background:#173344;color:white;display:flex;align-items:center;justify-content:space-between;padding:14px 22px;gap:12px}
+.shop-center>header div{min-width:0}
+.shop-center>header span{display:block;color:#cfe4e7;font-size:13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.shop-center>header h2{font-size:19px;color:white;margin:0 0 3px}
+.shop-center>header button{flex:none}
+.shop-center>nav{display:flex;flex-direction:column;gap:5px;overflow:auto;padding:14px 10px;background:white;border-right:1px solid #d8e4e7}
+.shop-center>nav button{padding:9px 13px;text-align:left;border-color:transparent;color:#264c5c;background:#fff;font-weight:600}
+.shop-center>nav button:hover{background:#edf4f6}
+.shop-center>nav button[aria-pressed=true]{color:#075f5a;background:#ddf4ee;box-shadow:inset 3px 0 #068a7b}
+.shop-center .shop-body{min-width:0;overflow:auto;overscroll-behavior:contain;padding:20px}
+.shop-center>output{display:block;grid-column:1/-1;border-top:1px solid #cedde0;min-height:35px;padding:8px 20px;background:#fff;overflow-wrap:anywhere}
+.shop-center .error{color:#a72924}
+.shop-pane section,.shop-report:not(:empty){min-width:0;margin:0 0 15px;border:1px solid #cfdee2;border-radius:8px;padding:16px 18px;background:white}
+.shop-pane h3{margin:0 0 10px;font-size:16px}
+.shop-pane p{color:#476372;margin:6px 0 14px;line-height:1.65;overflow-wrap:anywhere}
+.shop-pane .shop-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr));gap:12px;margin:14px 0;align-items:end}
+.shop-pane .shop-fields label{display:flex;flex-direction:column;align-items:stretch;font-size:13px;gap:4px;font-weight:500;min-width:0}
+.shop-pane .shop-fields input:not([type=checkbox]),.shop-pane .shop-fields select,.shop-pane textarea{width:100%;min-width:0;max-width:100%;padding:7px}
+.shop-pane textarea{min-height:100px;font:13px/1.5 Consolas,monospace;resize:vertical}
+.shop-pane .shop-fields input[type=checkbox]{align-self:flex-start;margin:8px 0}
+.shop-pane button{margin:3px 6px 3px 0}
+.shop-pane .shop-table{overflow:auto;max-height:300px;margin:10px 0 16px;border:1px solid #dae4e8;border-radius:5px}
+.shop-pane table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+.shop-pane th,.shop-pane td{padding:8px;text-align:left;border:0;border-bottom:1px solid #e5edef;white-space:nowrap}
+.shop-pane th{position:sticky;top:0;background:#edf4f5;color:#315c65}
+.shop-pane svg{max-height:250px;display:block;width:100%;background:#f6fafa;border-radius:4px;font:12px system-ui}
+.shop-pane [hidden]{display:none!important}
+.shop-pane .shop-report{overflow-wrap:anywhere}
+@media(max-width:760px){
+  .shop-center[open]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+  .shop-center>nav{flex-direction:row;padding:5px}
+  .shop-center>nav button{white-space:nowrap;padding:8px}
+  .shop-center .shop-body,.shop-pane section,.shop-report:not(:empty){padding:10px}
+}

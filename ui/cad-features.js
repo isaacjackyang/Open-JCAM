@@ -107,6 +107,19 @@ function recognizeCadFeatures(cad, setup) {
   const frame = featureFrame(setup), heights = featureCoverage(cad, frame);
   const at = (x, y, z, skip) => heights(x, y, skip).some(h => Math.abs(h - z) <= featureTol);
   const above = (x, y, z, skip) => heights(x, y, skip).some(h => h > z + featureTol);
+  // All three single-setup actions share this check. Never infer a through
+  // hole from the two outermost circles when there is material between them.
+  const native = !!(cad.components || cad.mesh || cad.faces.some(f=>f.surface==="Part::GeomCylinder"));
+  const owners = new Map(cad.edges.map(e=>[e.id,[]])), edge = new Map(cad.edges.map(e=>[e.id,e]));
+  for (const face of cad.faces) for (const id of face.edges??[]) owners.get(id)?.push(face);
+  const match = (a,b)=>Math.abs(a-b)<=1e-5;
+  const planar = (f,z)=>f.surface==="Part::GeomPlane" && f.triangles_mm.length &&
+    f.triangles_mm.every(t=>t.every(p=>match(frame.point(p)[2],z)));
+  const disk = c=>owners.get(c.id).some(f=>f.edges.length===1 && planar(f,c.z));
+  const mouth = c=>owners.get(c.id).some(f=>f.edges.length>1 && planar(f,c.z));
+  const wall = (a,b)=>match(a.r,b.r) && !match(a.z,b.z) && owners.get(a.id).some(f=>
+    f.surface==="Part::GeomCylinder" && f.edges.includes(b.id) && f.triangles_mm.length &&
+    f.edges.length<=3 && f.edges.every(id=>id===a.id || id===b.id || edge.get(id)?.curve==="Part::GeomLine"));
   // Holes: full circles about setup Z, stacked by centre.
   const circles = [];
   for (const e of cad.edges) {
@@ -114,7 +127,7 @@ function recognizeCadFeatures(cad, setup) {
     const axis = frame.vector(e.circle.axis), pts = e.points_mm;
     const r = e.circle.radius_mm;
     const closed = Math.hypot(...pts[0].map((v, k) => v - pts[pts.length - 1][k])) <= Math.max(1e-6, 1e-3 * r);
-    if (!closed || Math.abs(Math.abs(axis[2]) - Math.hypot(...axis)) > 1e-6) continue;
+    if (!closed || Math.hypot(axis[0],axis[1])>1e-6 || !match(Math.abs(axis[2]),1)) continue;
     const c = frame.point(e.circle.center_mm);
     circles.push({id: e.id, x: c[0], y: c[1], z: c[2], r});
   }
@@ -123,7 +136,7 @@ function recognizeCadFeatures(cad, setup) {
     const s = stacks.find(s => Math.hypot(s.x - c.x, s.y - c.y) <= featureTol);
     if (s) s.circles.push(c); else stacks.push({x: c.x, y: c.y, circles: [c]});
   }
-  const holes = [];
+  const holes = [], unresolved = [];
   for (const s of stacks) {
     s.circles.sort((a, b) => b.z - a.z || b.r - a.r);
     const top = s.circles[0], bottom = s.circles[s.circles.length - 1];
@@ -132,8 +145,37 @@ function recognizeCadFeatures(cad, setup) {
     // An opening is empty at its centre, has material just outside, and nothing above.
     if (at(s.x, s.y, top.z) || above(s.x, s.y, top.z)) continue;
     if (![[1, 0], [0, 1], [-1, 0], [0, -1]].some(([u, v]) => at(s.x + u * (top.r + d), s.y + v * (top.r + d), top.z))) continue;
+    const levels = heights(s.x,s.y);
+    const skip = ()=>unresolved.push({x:s.x,y:s.y,edges:s.circles.map(c=>c.id)});
+    const [a,u,v,b] = s.circles;
+    if (s.circles.some(c=>!match(c.x,s.x)||!match(c.y,s.y)||(native&&owners.get(c.id).length!==2))) {
+      skip(); continue;
+    }
+    if (s.circles.length===4 && u.z-v.z>1e-5) {
+      // Distinct flat bottoms, attached to their own cylinder walls. If one
+      // cap is missing do not use the opposite opening as a depth fallback.
+      if (match(a.r,u.r) && match(b.r,v.r) && disk(u) && disk(v) &&
+          levels.some(h=>match(h,u.z)) && levels.some(h=>match(h,v.z)) &&
+          levels.every(h=>match(h,u.z)||match(h,v.z)) &&
+          (!native || (mouth(a)&&mouth(b)&&wall(a,u)&&wall(b,v)))) {
+        holes.push({x:+s.x.toFixed(6),y:+s.y.toFixed(6),top:a.z,bottom:u.z,through:false,
+          opening:a.id,kind:"hole",dia:2*a.r,web:+(u.z-v.z).toFixed(6)});
+      } else skip();
+      continue;
+    }
     const radii = [...new Set(s.circles.map(c => +c.r.toFixed(4)))];
     const through = !at(s.x, s.y, bottom.z);
+    if (levels.some(h=>h>bottom.z+1e-5) || (through && levels.length) ||
+        (radii.length===1 && s.circles.length!==2)) { skip(); continue; }
+    if (native) {
+      const straight = s.circles.length===2 && wall(a,u);
+      const counterbore = s.circles.length===4 && a.r>b.r && match(u.z,v.z) &&
+        wall(a,u) && wall(v,b) && owners.get(u.id).some(f=>f.edges.length===2 && f.edges.includes(v.id) && planar(f,u.z));
+      if ((!straight && !counterbore) || !mouth(top) ||
+          !(through ? mouth(bottom) : disk(bottom)&&levels.some(h=>match(h,bottom.z)))) {
+        skip(); continue;
+      }
+    }
     const hole = {x: +s.x.toFixed(6), y: +s.y.toFixed(6), top: top.z, bottom: bottom.z, through, opening: top.id};
     const r = Math.min(...radii), R = Math.max(...radii);
     const steps = s.circles.filter(c => Math.abs(c.r - R) > 1e-4 && Math.abs(c.r - r) > 1e-4);
@@ -186,7 +228,7 @@ function recognizeCadFeatures(cad, setup) {
       size: [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]});
   }
   pockets.sort((a, b) => a.depth - b.depth);
-  return {holes, pockets};
+  return {holes, pockets, unresolved};
 }
 
 function throughDepth(h, angle=118) {
@@ -202,7 +244,7 @@ function featureProposals(found, drillAngle = 118) {
     }) + (p.islands.length ? uiText("（{count} 個島）", {count: p.islands.length}) : "")});
   const groups = new Map();
   for (const h of found.holes) {
-    const key = [h.kind, h.dia.toFixed(4), h.bottom.toFixed(4), h.through, (h.bore ?? 0).toFixed(4), (h.step ?? 0).toFixed(4), Math.abs(h.top) <= featureTol].join("|");
+    const key = [h.kind, h.dia.toFixed(4), h.bottom.toFixed(4), h.through, (h.bore ?? 0).toFixed(4), (h.step ?? 0).toFixed(4), h.top.toFixed(4)].join("|");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(h);
   }
@@ -364,6 +406,7 @@ function cadFeaturePanel(host, cad, options) {
       status.textContent = prepared.proposals.length
         ? uiText("找到 {holes} 個孔、{pockets} 個口袋或台階。", {holes: found.holes.length, pockets: found.pockets.length})
         : uiText("沒有找到可從裝夾 +Z 加工的孔或口袋。");
+      if (found.unresolved.length) status.textContent += " " + uiText("有 {count} 組圓邊無法判定孔底或連通性，已略過，請核對剖面。", {count:found.unresolved.length});
     } catch (e) { status.textContent = e.message; }
   };
   make.onclick = async () => {

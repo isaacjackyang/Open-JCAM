@@ -4,10 +4,11 @@ function sketchPolyline(d) {
   const {points,closed}=sketchGeometry(d.shape,d.nodes,d.closed);
   return d.kind==="path" && closed ? [...points,points[0]] : points;
 }
-function isSketchMethod(key) { return key==="centerline" || key==="mesh_trace"; }
+function isSketchMethod(key) { return key==="centerline" || key==="mesh_trace" || key==="wrap_a"; }
+function sketchCoordinates(job){return job?.method==="wrap_a"?job.parameters.wrap:job?.parameters.path;}
 function sketchMatches(d,job,region) {
   const sampled=d.kind==="region" ? region?.source==="sketch" && region.points_mm :
-    isSketchMethod(job.method) && job.parameters.path;
+    isSketchMethod(job.method) && sketchCoordinates(job);
   if (!sampled) return false;
   try {
     // Trigonometric results can differ by a few ulps across browsers.
@@ -18,7 +19,10 @@ function sketchMatches(d,job,region) {
   catch { return false; }
 }
 function syncSketchMetadata(op,drawings) {
+  const wasStale=op.drawing?.some(d=>d.anchors?.some(a=>a.stale));
   const valid=(drawings??[]).filter(d=>sketchMatches(d,op.job,op.machining_region));
+  if(valid.some(d=>d.anchors?.some(a=>a.stale)))op.geometry_rebind_required=true;
+  else if(wasStale && !op.source_sha256)delete op.geometry_rebind_required;
   if(valid.length)op.drawing=structuredClone(valid);
   else delete op.drawing;
 }
@@ -27,7 +31,7 @@ function sketchInitial(item,kind) {
   const saved=item?.drawing?.find(d=>d.kind===kind && sketchMatches(d,item.job,region));
   if(saved)return structuredClone(saved);
   const points=kind==="region" ? region?.source==="sketch" && region.points_mm :
-    item?.job.parameters.path;
+    sketchCoordinates(item?.job);
   const nodes=points ? structuredClone(points) : [];
   if(kind==="region") {
     const line=region && ["left","right"].includes(region.side);
@@ -42,7 +46,7 @@ function sketchInitial(item,kind) {
 // the model still work, and the guide is separate from the computed NC path.
 function sketchGuides(item,op) {
   const guides=[];
-  if(isSketchMethod(item.job.method))guides.push({points:item.job.parameters.path,color:"#ffba50"});
+  if(isSketchMethod(item.job.method) && item.job.method!=="wrap_a")guides.push({points:sketchCoordinates(item.job),color:"#ffba50"});
   const limit=item.regionLimit;
   if(limit?.source==="sketch" && supportsToolpathLimits(item,op))
     guides.push({points:limit.points_mm,closed:["inside","outside"].includes(limit.side),color:"#ffa177"});
@@ -53,7 +57,7 @@ function sketchGuides(item,op) {
 function sketchStock(part) {
   const setup=millStockSetup(part), {min_mm:lo,max_mm:hi}=millStockBox(part);
   const model=q=>setupToModel(setup,q);
-  const solid=twinBox("stock",lo,hi,[.49,.65,.69],model), edges=[];
+  const solid=twinBox("stock",lo,hi,[125,166,176],model), edges=[];
   for(let k=0;k<3;k++) for(let i=0;i<4;i++){
     const a=lo.slice(), b=lo.slice();
     for(let j=1;j<=2;j++)if(i & j)a[(k+j)%3]=b[(k+j)%3]=hi[(k+j)%3];
@@ -103,7 +107,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
   const original=edit?.item, existing=original?.regionLimit;
   const originVersion=toolpathEditVersions.get(original);
   const sessions=new Map();
-  let drawing=sketchInitial(original,kind), selected=drawing.nodes.length-1;
+  let drawing=sketchInitial(original,kind), selected=drawing.nodes.length-1, extra=[];
   let undo=[],redo=[],hover=null,gesture=null,projected=[],version=0,shown=false;
   let read, picking=false, controller, pathWarning="", previewTimer;
   const stash=cadCameras.get(cad)?.();
@@ -193,7 +197,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     const b=button(tools,name,()=>{
       if(shape===drawing.shape)return;
       checkpoint();
-      drawing={kind,shape,nodes:[],closed:region && shape!=="line"};
+      drawing={kind,shape,nodes:[],closed:region && shape!=="line"};extra=[];
       selected=-1;
       refresh();
     });
@@ -219,7 +223,8 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     if(existing)button(settings,"移除加工限制",()=>apply(true));
   }else{
     label(settings,"路徑模式",mode);
-    choices(mode,{centerline:"平面刀心路徑",mesh_trace:"曲面投影"},item.job.method);
+    const canWrap=treeMethodChoices(part).some(([k])=>k==="wrap_a");
+    choices(mode,{centerline:"平面刀心路徑",mesh_trace:"曲面投影",...(canWrap?{wrap_a:"四軸圓柱包覆"}:{})},item.job.method);
     mode.querySelector('[value="mesh_trace"]').disabled=!part.cad;
     if(!part.cad)settings.append(el("p","匯入模型後可將手繪線投影到曲面。"));
     mode.onchange=()=>{
@@ -244,8 +249,17 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
   const history=el("div",undefined,"sketch-controls");
   const back=button(history,"復原繪製",()=>restore(undo,redo));
   const forward=button(history,"重做繪製",()=>restore(redo,undo));
-  const clear=button(history,"清除畫線",()=>{checkpoint();drawing.nodes=[];selected=-1;refresh();});
+  const clear=button(history,"清除畫線",()=>{checkpoint();drawing={kind,shape:drawing.shape,closed:drawing.closed,nodes:[]};extra=[];selected=-1;refresh();});
   controls.append(coords,nodeActions,history);
+  const syncEdits=sketchEditPanels({host:inspector,region,button,field,label,report,
+    cad:part.cad,frame:()=>setup,faces:()=>surface()?item.ids:[],surface,
+    trim5:treeMethodChoices(part).some(([k])=>k==="trim5")?fiveAxis:null,
+    read:()=>({drawing,selected,extra}),
+    change(next,id,others=extra){
+      if(others.length>=128)throw Error("一次最多可建立 128 道草稿。");
+      checkpoint();drawing=next;selected=id;extra=others;hover=null;
+      refresh();
+    }});
   const legend=el("div",undefined,"sketch-key");
   const showSketch=toggle(legend,"草圖",true),showProjection=toggle(legend,"曲面投影線",true);
   showSketch.onchange=showProjection.onchange=()=>{hover=null;read.redraw();};
@@ -264,13 +278,28 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     if(surface()){
       fields.append(faceInfo,el("p","沿裝夾 −Z 投影至選面。藍線為顯示網格上的投影，實際刀路依球刀外形及留量計算。"));
     }
-    for(const [key,name] of surface()?[["allow","曲面留量 (mm)"],["surface_step","沿線取樣間距 (mm)"]]:[["depth","切深 (mm)"],["down","每層降深 (mm)"]]){
+    if(item.job.method==="wrap_a")fields.append(el("p","展開座標 X 為軸向，Y 為圓周距離，A 軸角度由半徑換算。"));
+    const params=surface()?[["allow","曲面留量 (mm)"],["surface_step","沿線取樣間距 (mm)"]]:
+      item.job.method==="wrap_a"?[["radius","圓柱半徑 (mm)"],["depth","切深 (mm)"]]:[["depth","切深 (mm)"],["down","每層降深 (mm)"]];
+    for(const [key,name] of params){
       const def=CAM_METHODS.fields[key];
       const f=field(fields,name,p[key],def.minimum??0,def.maximum);
       f.dataset.param=key;
       if(part.material_id && !item.manualCutting && key==="down"){
         f.disabled=true;f.value="";f.placeholder=uiText("依材料與實際刀具推算");
       }
+    }
+    if(item.job.method==="wrap_a"&&treeMethodChoices(part).some(([k])=>k==="rotary_a")){
+      const cone=el("details",undefined,"sketch-edit");
+      cone.append(el("summary","圓錐包覆"),el("p","上方半徑為 X0 截面半徑。沿 X 正向，正半角擴徑，負半角縮徑。Y 為各截面上的弧長。"));
+      const angle=field(cone,"圓錐半角 (°)",5,-88,88);
+      button(cone,"另建圓錐包覆草稿",()=>{
+        if(extra.length)throw Error("請先切換至單一路徑。");
+        const p=draft().job.parameters;
+        const result=sketchConePath(p.wrap,p.radius,angle.valueAsNumber,p.depth);
+        independent("rotary_a",result,"使用目前草圖建立獨立圓錐包覆草稿？目前尚未套用的草圖將不會另存。");
+      });
+      fields.append(cone);
     }
   }
   function invalidate(){
@@ -310,7 +339,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     refresh();
   }
   function snapshot(){
-    return {drawing:structuredClone(drawing),selected,side:side.value};
+    return {drawing:structuredClone(drawing),selected,side:side.value,extra};
   }
   function checkpoint(prev=snapshot()){
     layout.dataset.sketchModified="true";
@@ -322,7 +351,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     if(!stack.length)return;
     other.push(snapshot());
     const state=stack.pop();
-    drawing=state.drawing;selected=state.selected;hover=null;
+    drawing=state.drawing;selected=state.selected;extra=state.extra;hover=null;
     refresh(state.side);
   }
   function cap(){return ({line:2,rectangle:2,circle:2,arc:3})[drawing.shape]??512;}
@@ -337,19 +366,21 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     update.disabled=remove.disabled=!node;
     add.disabled=drawing.nodes.length>=cap();
     clear.disabled=!drawing.nodes.length;
+    syncEdits();
   }
   index.onchange=()=>{selected=index.selectedIndex;syncNode();read.redraw();};
   function editXY(append){
     if(!x.reportValidity()||!y.reportValidity())return;
     const q=[x.valueAsNumber,y.valueAsNumber];
-    checkpoint();
-    if(append)selected=drawing.nodes.length;
-    drawing.nodes[selected]=q;
+    const d=structuredClone(drawing),i=append?d.nodes.length:selected;
+    sketchSetAnchor(d,i);
+    d.nodes[i]=q;sketchSolve(d);
+    checkpoint();drawing=d;selected=i;
     refresh();
   }
   function deleteNode(){
     if(selected<0)return;
-    checkpoint();drawing.nodes.splice(selected,1);
+    checkpoint();sketchRemoveNode(drawing,selected);
     selected=Math.min(selected,drawing.nodes.length-1);refresh();
   }
   function refresh(wantSide){
@@ -426,9 +457,10 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
       syncNode();
     }else if(drawing.shape==="freehand"){
       gesture={before,free:true,start:hit.screen,last:hit.screen};
-      drawing.nodes=[hit.xy];selected=0;clearTimeout(previewTimer);invalidate();projected=[];
+      drawing={kind,shape:"freehand",closed:drawing.closed,nodes:[hit.xy]};selected=0;clearTimeout(previewTimer);invalidate();projected=[];
     }else if(drawing.nodes.length<cap()){
-      checkpoint(before);selected=drawing.nodes.push(hit.xy)-1;refresh();
+      checkpoint(before);selected=drawing.nodes.push(hit.xy)-1;
+      sketchSetAnchor(drawing,selected,hit,part.cad);refresh();
     }else report("圖形已完成，可拖曳節點或清除重畫。");
   }
   function move(hit){
@@ -447,8 +479,12 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     }else if(gesture.moved || distance(gesture.start)>2){
       if(!gesture.moved){clearTimeout(previewTimer);invalidate();projected=[];}
       gesture.moved=true;
-      drawing.nodes[gesture.node]=hit.xy;
-      x.value=+hit.xy[0].toFixed(6);y.value=+hit.xy[1].toFixed(6);
+      const d=structuredClone(gesture.before.drawing);
+      d.nodes[gesture.node]=hit.xy;sketchSetAnchor(d,gesture.node,hit,part.cad);
+      try{
+        sketchSolve(d);drawing=d;gesture.failed=null;
+        x.value=+d.nodes[gesture.node][0].toFixed(6);y.value=+d.nodes[gesture.node][1].toFixed(6);
+      }catch(e){gesture.failed=e.message;}
     }
   }
   function up(hit){
@@ -456,6 +492,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     move(hit);
     const g=gesture;
     gesture=null;
+    if(g.failed){drawing=g.before.drawing;refresh();report(g.failed,true);return;}
     if(g.free){
       const points=drawing.nodes;
       if(hit.xy && points.length>1)points[points.length-1]=hit.xy;
@@ -500,6 +537,7 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
         stroke([p.slice(0,2),p],blue,false,true);
     }
     if(!showSketch.checked)return;
+    for(const d of extra)stroke(sketchPolyline(d),"#63ecd2",false,true);
     const ghost=!gesture && !shown && hover?.xy && nodes.length>0 && nodes.length<cap() &&
       shape!=="freehand" && nearest(hover)<0;
     let path=nodes,loop=false;
@@ -524,6 +562,14 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
       }catch{stroke([nodes.at(-1),hover.xy],orange,false,true);}
     }
     ctx.font="bold 12px system-ui";
+    for(const rule of drawing.rules??[])if(rule.value!=null && nodes[rule.i] && nodes[rule.j]){
+      const a=project(nodes[rule.i]),b=project(nodes[rule.j]);
+      const label=({diameter:"Ø",radius:"R",dx:"ΔX ",dy:"ΔY "})[rule.type]??"";
+      const text=label+Number(rule.value.toFixed(4))+(rule.type==="angle"?"°":"");
+      const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2-6;
+      ctx.strokeStyle=ink;ctx.lineWidth=3;ctx.strokeText(text,x,y);
+      ctx.fillStyle="#ffddaa";ctx.fillText(text,x,y);
+    }
     for(let i=0;i<nodes.length;i++){
       const [u,v]=project(nodes[i]);
       ctx.beginPath();ctx.arc(u,v,i===selected?6:4,0,2*Math.PI);
@@ -540,13 +586,14 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
       ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(a,b);ctx.stroke();
     }
   }
-  function draft(removeLimit=false){
+  function draft(removeLimit=false,source=drawing){
     if(!alive())throw Error(uiText("專案已變更，請重新計算刀路。"));
     if(gesture)throw Error(uiText("請先放開滑鼠。"));
     const copy=structuredClone(item);
     copy.drawing=(copy.drawing??[]).filter(d=>d.kind!==kind);
     if(removeLimit){copy.regionLimit=null;return copy;}
-    const points=sketchPolyline(drawing);
+    if(source.anchors?.some(a=>a.stale))throw Error("請拖曳失效的吸附點重新定位，或解除參照。");
+    const points=sketchPolyline(source);
     for(const input of settings.querySelectorAll("input:enabled")){
       if(!input.reportValidity())throw Error(uiText("請檢查數值範圍"));
       if(input.dataset.param)copy.job.parameters[input.dataset.param]=input.valueAsNumber;
@@ -559,14 +606,43 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
         throw Error(uiText("請先選取要投影的曲面。"));
       if(surface())copy.geometry=true;
       copy.origin="setup";
-      copy.job.parameters.path=points;
+      if(copy.job.method==="wrap_a")copy.job.parameters.wrap=points;
+      else copy.job.parameters.path=points;
     }
-    copy.drawing.push(structuredClone(drawing));
+    copy.drawing.push(structuredClone(source));
     return copy;
+  }
+  function fiveAxis(length){
+    if(extra.length)throw Error("請先切換至單一路徑。");
+    const curve=draft();
+    const guides=sketchTrimGuides(cad,item.ids,setup,curve.job.parameters.path,length);
+    independent("trim5",guides,"使用目前投影線建立獨立五軸草稿？目前尚未套用的草圖將不會另存。");
+  }
+  function independent(key,params,prompt){
+    const opts=methodDraftSettings(part,key,{setup:item.setup});
+    const next=newToolpathDraft(part,part.cad,null,key,{...opts,detached:true});
+    next.origin="setup";
+    Object.assign(next.job.parameters,params);
+    if(!confirm(uiText(prompt)))return;
+    if(part!==base && !replaceWorkpiece(part,"cad",undefined,false))return;
+    controller?.abort();clearTimeout(previewTimer);
+    partToolpathDrafts(part).push(next);
+    revealToolpathDraft(part,next);
+    note(uiText("已更新 {id} 的草稿，請確認刀具與參數後計算刀路。",{id:next.id}));
+  }
+  function batch(copy){
+    const used=new Set([copy.id,...part.operations.map(o=>o.id),...partToolpathDrafts(part).map(d=>d.id)]);
+    let n=part.operations.length+partToolpathDrafts(part).length+1;
+    return extra.map(d=>{
+      const next=draft(false,d);
+      while(used.has("OP"+n))n++;
+      next.uid=++toolpathSerial;next.id="OP"+n++;delete next.title;
+      return next;
+    });
   }
   async function previewPath(){
     if(picking)setPicking(false);
-    const copy=draft(),rev=++version;
+    const copy=draft(),others=batch(copy),rev=++version;
     const trial=structuredClone(part);
     const pending=new AbortController();
     controller=pending;
@@ -575,6 +651,11 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     report("正在計算刀路…");
     try{
       const op=await applyToolpathEdit(trial,{...edit,kind:edit?.kind??"draft",item:copy},pending.signal);
+      const ops=[op];
+      for(const draft of others){
+        if(!live())return;
+        ops.push(await applyToolpathEdit(trial,{kind:"draft",item:draft},pending.signal));
+      }
       if(!live())return;
       if(edit?.op && op.id!==edit.op.id){
         for(const o of trial.operations)if(o.stock_from===edit.op.id)o.stock_from=op.id;
@@ -585,9 +666,13 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
       if(!live())return;
       const plan=await nativeCall("plan",trial,undefined,pending.signal);
       if(!live())return;
-      const paths=operationPaths(trial,plan,op);
+      const paths=ops.flatMap(o=>{
+        if(o.job.method!=="wrap_a")return operationPaths(trial,plan,o);
+        const moves=toolpathTrace(plan,o.id).map(m=>({kind:m.kind,xyz:rotaryToolTipInSetup(trial,setup,m.q)}));
+        return moves.length?[{points:moves.map(m=>setupToModel(setup,m.xyz)),categories:toolpathCategories(moves)}]:[];
+      });
       if(!paths.length)throw Error(uiText("此刀路的座標無法疊加在模型上。"));
-      const count=paths[0].categories.filter(k=>k==="cut" || k==="corner").length;
+      const count=paths.reduce((n,p)=>n+p.categories.filter(k=>k==="cut" || k==="corner").length,0);
       shown=true;
       read.setPaths(paths);
       report(uiText("預覽完成 · {count} 段切削。套用後請在工序中計算刀路。",{count}));
@@ -598,23 +683,24 @@ function sketchWorkbench({stage,inspector,part,edit,picks,kind}) {
     }
   }
   function apply(removeLimit){
-    const copy=draft(removeLimit);
+    const copy=draft(removeLimit),others=batch(copy);
     if(part!==base && !replaceWorkpiece(part,"cad",undefined,false))return;
     controller?.abort();clearTimeout(previewTimer);
     if(edit){
+      partToolpathDrafts(part).push(...others);
       // Keep the editor identity, including the user's existing uncommitted settings.
       Object.assign(original,copy);
       toolpathEditVersions.set(original,(originVersion??0)+1);
       if(edit.op)toolpathDirty.add(edit.op);
       if(!region){
         methodVariants.delete(original);
-        for(const key of ["path","allow","surface_step","depth","down"])
+        for(const key of ["path","allow","surface_step","depth","down","wrap","radius"])
           rawInputsFor(original).delete("field:"+copy.job.method+":"+key);
       }
       treeSelection=edit.op?{kind:"op",index:edit.index}:{kind:"draft",uid:original.uid};
       render();
     }else{
-      partToolpathDrafts(part).push(copy);
+      partToolpathDrafts(part).push(copy,...others);
       revealToolpathDraft(part,copy);
     }
     note(uiText("已更新 {id} 的草稿，請確認刀具與參數後計算刀路。",{id:copy.id}));

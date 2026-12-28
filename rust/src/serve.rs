@@ -90,12 +90,14 @@ fn busy(stream: &mut TcpStream) -> std::io::Result<()> {
 /// Engine commands the page may hand to the native engine for parts on a cached large mesh,
 /// which the in-page WebAssembly core cannot read.
 const NATIVE_COMMANDS: &[&str] = &[
+    "factory-scan", "factory-program", "factory-order",
     "plan", "post", "simulate", "inspect-part", "inspect-summary", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
     "volume", "cutting-data", "orient", "surface", "solve",
 ];
 const POSTS: &[&str] = &[
+    "/commission-check",
     "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision", "/recovery",
-    "/prepare-native-face", "/compare-cad", "/lathe",
+    "/prepare-native-face", "/compare-cad", "/manufacturing-model", "/lathe",
 ];
 
 struct Host {
@@ -268,7 +270,7 @@ fn finish_child(mut child: std::process::Child, emit: &dyn Fn(&str)) -> Result<(
 }
 
 /// The requests a page may ask to stream: progress lines, then the result or the error.
-const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/prepare-native-face", "/lathe"];
+const STREAMED: &[&str] = &["/step", "/iges", "/stl", "/hypermill", "/exact-stock", "/compare-cad", "/manufacturing-model", "/prepare-native-face", "/lathe"];
 
 // Send an explicit end of message. A close-delimited response can lose its
 // final result when the browser sees a connection reset instead of EOF.
@@ -545,12 +547,14 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         return receive_stl(reader, size, &name, request.header("X-AxisCAM-Unit").unwrap_or("mm"));
     }
     let limit = match request.path.as_str() {
+        "/commission-check" => 4 * 1024 * 1024,
         "/exact-stock" | "/project-revision" | "/prepare-native-face" | "/recovery" => 2 * CAD_BYTES,
-        "/compare-cad" => 8 * ((CAD_BYTES + 2) / 3) + 1024 * 1024,
+        "/compare-cad" | "/manufacturing-model" => 8 * ((CAD_BYTES + 2) / 3) + 1024 * 1024,
         _ => CAD_BYTES,
     };
     let data = read_body(reader, size, limit, "STEP file exceeds size limit or is empty")?;
     match request.path.as_str() {
+        "/commission-check" => Ok(crate::commission::commission(&parse(&data)?, false)?.to_string().into_bytes()),
         "/machine-library" | "/project-revision" | "/recovery" => {
             let update = parse(&data)?;
             if !update.is_object() {
@@ -576,6 +580,7 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         }
         "/exact-stock" => Ok(run_json("exact-stock", &parse(&data)?)?),
         "/compare-cad" => Ok(run_json("compare-cad", &parse(&data)?)?),
+        "/manufacturing-model" => Ok(run_json("manufacturing-model", &parse(&data)?)?),
         "/prepare-native-face" => prepare_native_face(&data),
         "/lathe" => import_lathe(request, data),
         _ => import_cad(request, data),
