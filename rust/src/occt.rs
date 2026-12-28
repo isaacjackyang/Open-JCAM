@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
 use std::path::Path;
 
+pub mod manufacturing;
+
 extern "C" {
     fn ojc_occt_version() -> *mut c_char;
     fn ojc_import(
@@ -23,11 +25,59 @@ extern "C" {
 pub const READ_WORKER: &str = "occt-read-worker";
 /// Marks a progress line on the reader child's standard error.
 const PROGRESS: &str = "\u{1}progress\t";
+/// How long a STEP or IGES import may go without any progress before it is given up. Damaged
+/// geometry can keep Open CASCADE's mesher on one face forever, taking more memory all the time.
+/// `OPEN_JCAM_CAD_STALL_S` sets another limit in seconds.
+const STALL_S: u64 = 300;
+/// Seconds since the reader child started, at its latest progress report.
+static LAST_PROGRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Ends the reader child at once, whatever its main thread is doing in Open CASCADE.
+fn quit(code: i32) -> ! {
+    extern "C" {
+        fn _exit(code: i32) -> !;
+    }
+    unsafe { _exit(code) }
+}
+
+/// The parent holds the other end of the child's standard input and never writes to it: its end
+/// means the parent was cancelled or killed, so the child must not run on alone.
+fn quit_with_parent() {
+    std::thread::spawn(|| {
+        use std::io::Read;
+        let mut byte = [0u8; 1];
+        loop {
+            match std::io::stdin().read(&mut byte) {
+                Ok(1..) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                _ => quit(2),
+            }
+        }
+    });
+}
+
+/// Refuses an import that reports no progress for the stall limit.
+fn quit_when_stalled() {
+    use std::sync::atomic::Ordering;
+    let limit = std::env::var("OPEN_JCAM_CAD_STALL_S").ok().and_then(|v| v.parse().ok()).filter(|&s| s > 0).unwrap_or(STALL_S);
+    let start = STARTED.get_or_init(std::time::Instant::now);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if start.elapsed().as_secs().saturating_sub(LAST_PROGRESS.load(Ordering::Relaxed)) >= limit {
+            eprintln!("Open CASCADE made no progress on this file for {limit} s; check its length unit and geometry, or use a larger chord tolerance");
+            quit(2);
+        }
+    });
+}
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// In the reader child: writes the bridge's import progress to standard error for the parent.
 extern "C" fn worker_progress(stage: *const c_char, done: f64, total: f64) {
     if stage.is_null() {
         return;
+    }
+    if let Some(start) = STARTED.get() {
+        LAST_PROGRESS.store(start.elapsed().as_secs(), std::sync::atomic::Ordering::Relaxed);
     }
     let stage = unsafe { CStr::from_ptr(stage) }.to_string_lossy();
     eprintln!("{PROGRESS}{stage}\t{done}\t{total}");
@@ -38,7 +88,18 @@ extern "C" fn worker_progress(stage: *const c_char, done: f64, total: f64) {
 /// shape. Returns the exit code: 0, or 2 with the message on standard error.
 pub fn worker(args: &[String]) -> i32 {
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+    quit_with_parent();
     match arg(0) {
+        "manufacture" => match manufacturing::worker(Path::new(arg(1))) {
+            Ok(result) => {
+                print!("{result}");
+                0
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                2
+            }
+        },
         "import" => {
             let (Ok(source), Ok(component), Ok(facets)) = (c_path(Path::new(arg(1))), c_path(Path::new(arg(5))), c_path(Path::new(arg(6))))
             else {
@@ -47,6 +108,7 @@ pub fn worker(args: &[String]) -> i32 {
             };
             let (deflection, solid) = (arg(3).parse().unwrap_or(f64::NAN), arg(4).parse().unwrap_or(0));
             unsafe { ojc_set_progress(Some(worker_progress)) };
+            quit_when_stalled();
             let raw = unsafe { ojc_import(source.as_ptr(), (arg(2) == "1") as i32, deflection, solid, component.as_ptr(), facets.as_ptr()) };
             if raw.is_null() {
                 eprintln!("Open CASCADE bridge returned nothing");
@@ -72,7 +134,8 @@ pub fn worker(args: &[String]) -> i32 {
 
 /// Runs an Open CASCADE read in a child process of this executable. Its STEP and IGES readers
 /// can fault on malformed data (a null entity reference, a write past a sized table); then only
-/// the child ends and the file is refused. Progress reports are forwarded as they arrive.
+/// the child ends and the file is refused. Progress reports are forwarded as they arrive. The
+/// child ends with this process, so stopping an import also stops its reader.
 pub fn isolated(args: &[&str], kind: &str) -> Result<String, String> {
     use std::io::{BufRead, BufReader, Read};
     use std::process::{Command, Stdio};
@@ -80,11 +143,13 @@ pub fn isolated(args: &[&str], kind: &str) -> Result<String, String> {
     let mut child = Command::new(exe)
         .arg(READ_WORKER)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot start the Open CASCADE reader: {e}"))?;
+    // Kept open until the child has ended; see quit_with_parent.
+    let alive = child.stdin.take();
     let mut stdout = child.stdout.take().ok_or("no reader output")?;
     let out = std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -106,6 +171,7 @@ pub fn isolated(args: &[&str], kind: &str) -> Result<String, String> {
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
+    drop(alive);
     let text = out.join().unwrap_or_default();
     match status.code() {
         Some(0) => Ok(text),

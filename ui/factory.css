@@ -1,0 +1,85 @@
+/* Whole-part planner */
+.project-head button[data-factory="open"]{background:#0f695e;color:white;border-color:#0f695e}
+.fac-import{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 8px;padding:9px;border-radius:8px;background:#e7f3f0}
+.fac-import strong{width:100%;color:#165d5b}
+.fac-import button{flex:1;padding:6px;white-space:nowrap}
+.factory-dialog{
+  --deep:#123244;--sea:#08665e;--edge:#d2e0e2;
+  width:min(1280px,96vw);height:min(940px,94dvh);max-height:98dvh;max-width:98vw;
+  padding:0;overflow:hidden;border:1px solid #79999e;border-radius:13px;color:var(--deep);
+  background:#eef4f5;box-shadow:0 25px 88px #0a29424d;font-size:14px;line-height:1.55
+}
+.factory-dialog[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+.factory-dialog::backdrop{background:#0c253993}
+.factory-dialog *{box-sizing:border-box;min-width:0}
+.factory-dialog button{font:inherit;font-weight:600;border-radius:7px;cursor:pointer;background:white;
+  color:var(--deep);border:1px solid #c4d6d9;width:auto;min-height:34px;margin:0;padding:5px 12px;line-height:1.4}
+.factory-dialog button:hover{background:#e0f1ef;border-color:var(--sea);color:var(--sea)}
+.factory-dialog button.selected,.factory-dialog button.primary{background:var(--sea);border-color:var(--sea);color:white}
+.factory-dialog button.primary:hover{background:#10483f}
+.factory-dialog button.wide{width:100%;padding:10px}
+.factory-dialog .fac-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.factory-dialog .fac-head{background:var(--deep);color:white;padding:13px 20px}
+.factory-dialog .fac-head strong{font-size:19px}
+.fac-head>span{flex:1;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;color:#c1dedf}
+.factory-dialog .fac-head button{color:white;background:#25485a;border-color:#476375;font-size:13px}
+.factory-dialog .fac-head button:hover{background:#386675}
+.factory-dialog nav{display:flex;gap:6px;overflow:auto;padding:9px 17px;background:#fff;border-bottom:1px solid var(--edge);margin:0}
+.factory-dialog nav button{white-space:nowrap;text-align:center;flex:1;border:0;color:#44626f}
+.fac-body{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);min-height:0;overflow:hidden}
+.factory-dialog aside,.fac-panel{padding:15px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.factory-dialog aside{background:#fff;border-right:1px solid var(--edge)}
+.fac-view{position:relative;width:100%;height:clamp(200px,32dvh,380px);margin-top:12px;border-radius:10px;overflow:hidden;
+  background-color:#edf4f6;background-image:radial-gradient(#cadbe0 .7px,transparent .8px);background-size:16px 16px}
+.fac-view canvas{display:block;width:100%;height:100%;background:transparent}
+.fac-view button.tag{position:absolute;transform:translate(-50%,-50%);font:600 11px monospace;min-height:20px;padding:4px 7px;
+  background:#244666;color:white;border:1px solid white;box-shadow:0 1px 5px #19334c38}
+.fac-view button.tag.warn{background:#9a5a02}
+.fac-view button.tag.active{background:#02655c}
+.fac-info{font-size:12px;color:#52707b;text-align:center;padding:6px 0}
+.fac-list{display:grid;gap:5px;margin-top:9px}
+.factory-dialog .fac-list button{display:flex;align-items:center;gap:10px;padding:11px;font-size:13px}
+.fac-list small{margin-left:auto}
+.factory-dialog .fac-list .picked{color:var(--sea);background:#e3f6f1;border-color:var(--sea)}
+.fac-card{padding:16px;border:1px solid var(--edge);border-radius:10px;background:#fff;margin:0 0 12px;overflow-wrap:anywhere}
+.fac-card h3,.fac-card h4{margin:0 0 8px;font-size:16px;color:var(--deep)}
+.fac-card h4{font-size:14px;margin-top:12px}
+.fac-panel>.fac-row{margin:0 0 12px}
+.fac-card details,.factory-dialog .fac-card+.fac-card{margin-top:8px}
+.fac-card summary{color:var(--sea);cursor:pointer;font-weight:600}
+.factory-dialog p{margin:8px 0;font-size:13px;color:#495f6a;overflow-wrap:anywhere}
+.factory-dialog .bad,.factory-dialog .fac-alert{color:#964218}
+.factory-dialog .fac-alert,.factory-dialog .fac-ok{background:#fff2dd;padding:8px 12px;border-radius:6px}
+.factory-dialog .fac-ok{color:#075e52;background:#dcf3ea}
+.factory-dialog .fac-fields,.factory-dialog .fac-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;margin:8px 0}
+.factory-dialog .fac-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.fac-metrics>div{border-radius:7px;background:#eef5f5;padding:9px 12px;font-variant-numeric:tabular-nums}
+.fac-metrics span,.fac-card label>span{font-size:12px;color:#4d6874}
+.fac-metrics strong{display:block;color:#12665f;font-size:16px}
+.factory-dialog aside .fac-metrics strong{font-size:22px}
+.factory-dialog label{display:flex;flex-direction:column;gap:4px;margin:4px 0}
+.factory-dialog .fac-check{flex-direction:row;align-items:center;gap:8px;margin:8px 0}
+.factory-dialog .fac-check span{font-size:14px}
+.factory-dialog input:not([type=checkbox]),.factory-dialog select{font:inherit;width:100%;max-width:100%;padding:6px 8px;
+  color:var(--deep);background:#fff;border:1px solid #bed0d6;border-radius:6px;margin:0}
+.factory-dialog .fac-position{padding:7px 0;border-bottom:1px solid #e0ebed;justify-content:space-between}
+.fac-position small{color:#627b85}
+.fac-section{margin:9px 0;background:#e6eef3;padding:8px 13px;border-left:4px solid #385f79}
+.fac-section strong{background:#698698;color:white;padding:3px 5px}
+.fac-web{display:flex;border-block:9px solid #557888;margin-bottom:10px}
+.fac-web span{flex-basis:0;text-align:center;padding:5px 0}
+.fac-web span:nth-child(2){background:#557888;color:white}
+.fac-card pre{margin:5px 0;overflow:auto;max-height:310px;font:12px/1.45 Consolas,monospace;color:#ddf2f3;background:#112d40;padding:12px;white-space:pre}
+.fac-footer{border-top:1px solid var(--edge);background:#fff;padding:10px 18px;font-size:13px;color:#71491f}
+.fac-footer output{max-height:17dvh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:820px){
+  .factory-dialog .fac-head{padding:8px 10px;gap:4px}
+  .factory-dialog .fac-head button{padding:4px 7px}
+  .factory-dialog .fac-head strong{font-size:15px}
+  .factory-dialog nav{padding:6px}
+  .fac-body{display:block;overflow:auto}
+  .factory-dialog aside,.fac-panel{overflow:visible;padding:10px}
+  .fac-view{height:220px}
+  .fac-metrics strong{font-size:14px}
+  .factory-dialog .fac-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

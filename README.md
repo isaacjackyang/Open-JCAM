@@ -2,6 +2,8 @@
 
 [English](README.en.md) · 繁體中文
 
+> **[進步 License](PROGRESS.md)**　Open-JCAM 免費開源。工廠賺了錢，在老闆買下一棟房子以前，先讓員工的薪資單上看得見這份進步。
+
 Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模型開始，規劃銑削、車削與車銑複合工序，再回讀 NC 檢查去料與干涉。桌面工作台使用 Rust 和 Open CASCADE，可直接匯入 STEP、IGES 與 STL。離線 HTML 可用於工件編輯和模擬。可先[比較兩種啟動方式](#開啟工作台)支援的檔案。AI Agent 也能透過 MCP 呼叫本機引擎。
 
 [下載發行版](#下載發行版) · [快速試跑](#在-windows-試跑) · [A 銑床](#銑床模式) · [B 車床](#車床模式) · [C 車銑複合](#車銑複合模式) · [雙通道加工](#雙通道加工) · [精度與干涉](#精度與干涉檢查) · [工序與選刀](#工序與選刀) · [自動加工](#自動加工) · [AI 與 MCP](#用-ai-agent-做-cam) · [測試報告](docs/test-reports/README.md)
@@ -96,7 +98,15 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模�
 
 開啟「模型吸附」可對準頂點、邊或圓心。拖曳節點或輸入 XY 微調，按「預覽刀路」檢查，再按「套用草圖」。回到工序頁按「計算刀路」或「重新計算刀路」才會更新工件。[繪製操作與範例](docs/sketch-workbench.zh-TW.md)
 
+## 製造中心與 3D 工序工作台
+
+在「工序」直接修改草圖、投影刻字或[編修已計算的刀段](docs/path-editor.zh-TW.md)。使用 `START_UI.cmd` 開啟桌面工作台，可建立[製造模型與參考工程圖](docs/manufacturing-model.zh-TW.md)。
+
+按專案上方的「製造中心」，可排列 G54 至 G59 工位、進行矩形板材排料、試算孔加工工藝、分析進給及特殊刀具刀位、編修 NC 和整理量測結果。[八階段功能與操作範例](docs/production-center.zh-TW.md)說明各工具的輸入、輸出與驗證範圍。
+
 ## 自動加工
+
+**整件加工規劃**　匯入 STEP 後選方形素材、鑄件或其他素材。方料預設每面留 1.5 mm，自動建議夾持高度與兩支等高墊塊。可比較雙面工序、逐支回讀 NC、估算批量成本、列印作業單及比對舊工法。目前僅供虛擬演練。[操作指南與範例](docs/factory-workbench.zh-TW.md) · [規劃與驗收](docs/factory-planning.zh-TW.md)
 
 擺好工件後按「自動加工」，選擇裝夾及單刀或多刀模式。以斜面板為例，預覽依序列出等高降層、投影和小刀投影。點選每道工序可核對刀具、留量與刀路，再按「套用 3 道工序」加入專案。
 
@@ -106,7 +116,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 50 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 53 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑雙通道**　附上[車銑同切範例](examples/xyzc-dual-turn-mill.part.json)，請 Agent 用 `inspect_part` 比較同時加工與分開加工的運動時間，列出干涉項目和未檢查的機件。範例的模擬運動時間為同時加工 **74.04 秒**、分開加工 **102.16 秒**，兩刀同時進給 **22.90 秒**。
 
@@ -137,7 +147,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 50 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 53 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -794,4 +804,6 @@ npm run build
 
 ## 授權
 
-專案自有原始碼採 Apache-2.0。發行包內的第三方授權列於 THIRD-PARTY 目錄：Open CASCADE、離線頁面的 three.js 與 Ajv、WebAssembly 建置的 Rust crate（`Rust-crates.txt`），以及只有原生執行檔連結的 crate 與 SQLite（`Rust-crates-native.txt`）；Windows 壓縮檔另附 Visual C++ 執行階段的說明。CI 在每次建置檢查清單是否涵蓋所有連結的 crate。
+Open-JCAM 自有原始碼採 [Apache-2.0](LICENSE)，可免費商用。我們邀請企業與員工另行簽署[進步 License 分潤協議](PROGRESS.md)。簽署後，企業在約定年度獲利，就必須按約定比例額外分給員工。簽署與否不影響軟體使用權。
+
+發行包的 `THIRD-PARTY/` 目錄收錄 Open CASCADE、離線頁面的 three.js 與 Ajv、WebAssembly 建置的 Rust crate（`Rust-crates.txt`），以及只有原生執行檔連結的 crate 與 SQLite（`Rust-crates-native.txt`）的授權。Windows 壓縮檔另附 Visual C++ 執行階段的說明。CI 在每次建置檢查清單是否涵蓋所有連結的 crate。

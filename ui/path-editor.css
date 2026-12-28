@@ -1,0 +1,17 @@
+.cad-actions button[data-edit-paths]{color:#16536b;background:#f3faff;border-color:#a0c7d6;font-weight:650}
+.path-edit-stage .path-edit-key,.path-edit-reset{display:flex;gap:6px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:7px 0;font-size:12.5px}
+.path-edit-key strong,.path-edit-key output{color:var(--accent-dark);font-variant-numeric:tabular-nums}
+.path-edit-key strong::before{content:"";display:inline-block;vertical-align:middle;width:17px;margin-right:6px;border-top:4px solid #f49f1c}
+.path-edit-inspector select[size]{height:84px;font-size:12px;line-height:1.4;padding:3px}
+.path-edit-inspector select[size] option{padding:3px 6px}
+.path-edit-inspector button[data-queue-edit]{width:100%;background:#ecf7f3;color:#135d4e;border-color:#80b5aa;font-weight:600}
+.path-edit-inspector button[aria-pressed=true],.path-edit-reset button[aria-pressed=true]{background:#17624f;color:white}
+.path-edit-inspector .path-edit-status{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.path-edit-inspector .sketch-actions{z-index:2}
+.path-edit-reset{color:#16536b;padding:4px 0}
+.path-edit-reset button{font-size:12px;min-height:26px;padding:3px 8px}
+.path-edit-stage .sketch-pick{min-height:0}
+.path-edit-stage .axis-canvas{touch-action:none}
+.path-edit-menu{position:fixed;inset:auto;margin:0;padding:4px;border:1px solid var(--line);border-radius:7px;box-shadow:0 5px 20px #163e5040;background:white}
+.path-edit-menu button{display:block;width:100%;border:0;text-align:start;min-height:28px;padding:4px 11px;background:transparent;font-size:13px}
+.path-edit-menu button:not(:disabled):hover,.path-edit-menu button:focus-visible{background:#dff3ef;color:#164e43}

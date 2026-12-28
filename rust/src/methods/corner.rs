@@ -26,8 +26,8 @@ struct Schedule {
 // lead-out is a "cut", but is not part of the ordinary cutting run.
 fn ordinary(m: &Value) -> bool {
     m["kind"] == "cut"
-        && m.get("segment_role").is_none()
-        && m.get("feed_mm_min").is_none()
+        && (m["segment_role"] == "path_edit"
+            || (m.get("segment_role").is_none() && m.get("feed_mm_min").is_none()))
         && m.get("arc_end").is_none()
         && m.get("arc_tolerance_mm").is_none()
 }
@@ -82,6 +82,7 @@ impl Schedule {
 
     fn emit(&mut self, out: &mut Vec<Value>, mut m: Value, feed: f64) {
         if feed < self.nominal {
+            let feed = m["feed_mm_min"].as_f64().unwrap_or(feed).min(feed);
             m["feed_mm_min"] = json!(feed);
             m["segment_role"] = json!("corner");
             self.minimum = self.minimum.min(feed);

@@ -394,6 +394,61 @@ fn mutated_step_and_iges_never_crash_the_reader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The cap as a 24 m part with one placement lost: Open CASCADE's mesher never finishes its
+/// sphere and takes more memory all the time (found by the nightly fuzz run, seed 15).
+fn endless_step() -> String {
+    let text = std::fs::read_to_string(root().join("acceptance/inputs/cad/cap.step")).unwrap();
+    let out = text.replace("#45 = AXIS2_PLACEMENT_3D", "#45 = AXIS2_PLACEQENT_3D").replace("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT($,.METRE.)");
+    assert!(out.contains("PLACEQENT") && out.contains("SI_UNIT($,.METRE.)"));
+    out
+}
+
+#[test]
+fn an_endless_cad_import_is_given_up_and_never_outlives_its_parent() {
+    if engine(&["occt-version"], &[]).status.code() != Some(0) {
+        eprintln!("skipped: the engine was built without Open CASCADE");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("open-jcam-stall-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("endless.step");
+    std::fs::write(&path, endless_step()).unwrap();
+    let (file, data) = (path.to_str().unwrap(), dir.join("data"));
+    let out = engine(&["import-step", file], &[("OPEN_JCAM_CAD_STALL_S", "2"), ("OPEN_JCAM_DATA_DIR", data.to_str().unwrap())]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let message = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(message.contains("made no progress on this file for 2 s"), "{message}");
+
+    // The reader ends when the process that started it goes away, here by closing its input.
+    let (component, facets) = (dir.join("component.step"), dir.join("facets.bin"));
+    let mut reader = Command::new(env!("CARGO_BIN_EXE_open-jcam"))
+        .args(["occt-read-worker", "import", file, "0", "0.05", "0", component.to_str().unwrap(), facets.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let running = reader.try_wait().unwrap().is_none();
+    drop(reader.stdin.take());
+    let mut ended = None;
+    for _ in 0..100 {
+        ended = reader.try_wait().unwrap();
+        if ended.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if ended.is_none() {
+        let _ = reader.kill();
+        let _ = reader.wait();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(running, "the reader ended before its parent did");
+    assert!(ended.is_some(), "the reader ran on without its parent");
+}
+
 #[test]
 fn malformed_iges_sections_are_refused_before_the_reader() {
     if engine(&["occt-version"], &[]).status.code() != Some(0) {

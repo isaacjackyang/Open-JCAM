@@ -1,3 +1,4 @@
+export { create as factoryView } from "./factory-view.js";
 export { inspectionMesh } from "./inspection-mesh.js";
 export { surfaceView } from "./surface-view.js";
 export { latheSolid } from "./lathe-solid.js";

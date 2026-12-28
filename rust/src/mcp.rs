@@ -7,6 +7,9 @@ use crate::retained_jobs::COMMANDS;
 const CAPS: &str = include_str!("../../data/capabilities.json");
 const JOB_RESULT_MODES: &[&str] = &["inline", "summary", "assets"];
 const TOOLS: &[(&str, &str, Option<&str>)] = &[
+    ("factory_scan", "Identify A/B plate holes from a STEP topology. Inspect unresolved geometry before planning.", Some("cad")),
+    ("factory_program", "Post and verify an ordered XYZ hole project per setup, replaying stock. Pass request.project and optionally request.programs to check supplied NC. Virtual only.", Some("request")),
+    ("factory_order", "Evaluate a factory work order. Pass request.order, motion_s, flips, snapshot and optionally previous, measurements and checks. Does not authorize a machine.", Some("request")),
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
     ("get_asset", "Read a base64-encoded byte range from a previously stored asset.", None),
     (
@@ -346,6 +349,9 @@ fn inspect_part(args: &Value) -> Result<Value, String> {
 
 fn call(name: &str, args: &Value) -> Result<Value, String> {
     match name {
+        "factory_scan" => axiscam::run("factory-scan", &args["cad"]),
+        "factory_program" => axiscam::run("factory-program", &args["request"]),
+        "factory_order" => axiscam::run("factory-order", &args["request"]),
         "store_asset" => asset_store::store_encoded(args["data_base64"].as_str().ok_or("missing asset base64")?),
         "get_asset" => asset_store::get_asset(args),
         "machining_materials" => axiscam::run("materials", &Value::Null),

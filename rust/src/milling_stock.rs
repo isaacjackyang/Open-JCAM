@@ -201,6 +201,13 @@ pub(crate) fn replay_all(part: &Value, operations: &Value, trace: &Value) -> Res
     sweep(part, operations, trace, false, true, 32., false)
 }
 
+/// A fixed-axis factory plan has long, level facing passes. Intersect their
+/// complete capsules instead of stamping hundreds of overlapping samples.
+/// Use the original grid and include every rapid in the material audit.
+pub(crate) fn replay_factory(part: &Value, operations: &Value, trace: &Value) -> Result<Value> {
+    sweep(part, operations, trace, false, true, 32., true)
+}
+
 fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, rapids: bool, divisions: f64, preview: bool) -> Result<Value> {
     let setups: BTreeMap<_, _> = part["setups"]
         .as_array()

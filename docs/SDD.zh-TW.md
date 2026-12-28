@@ -10,6 +10,8 @@ lang: zh-TW
 
 工作台的 CAD 操作流程、機台設定檔與專案資料歸屬，以及各工作區的整合進度，見[工作台 UI 檢討與規格](workbench-ui.zh-TW.md)。
 
+三軸板件的跨面辨識、分裝夾 NC、成本比較及工單驗證見[工廠加工規劃書](factory-planning.zh-TW.md)及[操作指南](factory-workbench.zh-TW.md)。CLI 的 `factory-scan`、`factory-program`、`factory-order` 與 MCP 對應工具共用 Rust 引擎。實機驗收沿用第 12 節的判定條件。
+
 ## 1　產品邊界與單一 Rust 引擎
 
 **交付目標**　Open-JCAM 的目標是可在工廠使用的完整開源 CAM：讓程式設計師以外的加工人員也能從 CAD 模型開始，定義機床、毛坯、刀具與工序，產生 3～5 軸銑削與車銑刀路，驗證實際 NC 程式，在機床數位雙生中檢查運動與切削。AI Agent 能經 MCP 操作同一套專案。「工業可用」指同一份專案在交付的機型與控制器配對上，從匯入到 NC 都有可重跑的驗收、可追溯的修訂與明確的未驗證標記，並通過實機空跑與試切；判定條件見第 12 節。
@@ -99,7 +101,7 @@ Rust 模組位於 `rust/src/`。建置時由 `rust/build.rs` 編譯共用工法�
 
 **角色**　Agent 透過 Model Context Protocol 呼叫原生引擎的 CAM 能力（`open-jcam mcp`）。首版使用本機 stdio。工具名稱、JSON Schema、能力查詢與錯誤語意以 Rust 服務為準，工作台可開啟 Agent 建立的專案修訂。凍結的 Python MCP 在移除前維持相同契約。大型幾何及 NC 以受管理的資產參照傳遞。模型供應商與幾何規劃器可分別更換。
 
-**目前契約**　原生服務公開 [50 個工具](../acceptance/golden/contract/mcp-tools.json)。`list_capabilities` 的 `workbench` 列出三種模式、雙通道與預覽解析度參數。下表包含規劃中的介面，實際可用名稱以 `tools/list` 為準。
+**目前契約**　原生服務公開 [53 個工具](../acceptance/golden/contract/mcp-tools.json)。`list_capabilities` 的 `workbench` 列出三種模式、雙通道與預覽解析度參數。下表包含規劃中的介面，實際可用名稱以 `tools/list` 為準。
 
 - `inspect_part` 接受 `kind=part` 的專案，傳回工序摘要、刀位數、完整模擬和雙通道排程。指定 `include_trace=true` 取得完整規劃。背景工作以 `start_job` 執行 `inspect-part`。摘要與完整結果保留同一份干涉項目及檢查範圍。
 - `stock_history` 的 XYZ 去料與 `simulate` 的獨立車床剖面支援 `preview_pitch_mm`。`replay_rotary_nc` 在驗證 NC 後，依毛坯使用銑削體素格距或圓棒 `preview_grid`。不相容或超出預算的設定會回報錯誤。
@@ -731,7 +733,9 @@ Windows 的 MCP 用戶端可用 Job Object 在關閉連線時結束整個程序�
 
 **A98 STEP／IGES 讀取隔離。** Open CASCADE 的讀檔器遇到畸形檔案會在自身程式碼中當機：截斷的 IGES 目錄項讓 `IGESFile_Read` 寫出它依檔案配置的目錄表（valgrind 指出越界寫入，表現為堆積損壞而中止），STEP 中缺少方向比值的 `DIRECTION` 讓 `StepToGeom::MakeDirection` 解參照空指標。含 Open CASCADE 的 CI 工作自加入此測試起即因此失敗，七項測試並未在連結核心時全數通過。現在引擎以子程序（`open-jcam occt-read-worker`）讀檔：匯入時子程序執行整個 Open CASCADE 讀取與三角化並把結果交回，進度照常轉送；原生面取樣、精確去料、CAD 比對等需要程序內形狀的流程先由子程序讀一次，成功後才在本程序讀取。子程序以訊號或非預期結束碼結束時，命令以「Open CASCADE stopped while reading this STEP／IGES file; the file is malformed or not supported」拒絕，MCP 服務與工作台主機不受影響。IGES 另在讀取前檢查固定格式：每筆記錄 80 欄、第 73 欄為段別、段別依 S、G、D、P、T 排列且序號連續、結束記錄的計數相符、目錄項成對且參數資料位於參數段內、參數記錄回指目錄項，違反時指出行號。
 
-**A98 驗收。** 每次 CI 以預設 150 次變異跑完八項測試（含 Open CASCADE 的工作另跑 STEP 與 IGES，並以截斷的目錄項、缺少結束記錄與越界的參數指標驗證 IGES 格式檢查的訊息與行號）；本機以 `OPEN_JCAM_FUZZ_ITERATIONS=1500` 通過（STEP／IGES 每項取其五分之一，即 300 個變異檔，另以預設與兩組 `OPEN_JCAM_FUZZ_SEED` 各跑一次），無當機、無部分輸出。STL 變異同時有讀入與拒絕的案例，NC 回讀拒絕部分變異程式，確認變異確實觸及錯誤路徑。[fuzz.yml](../.github/workflows/fuzz.yml) 每晚在 Windows 以執行編號為種子、每項兩萬次變異執行，有 Open CASCADE 快取時一併變異 STEP 與 IGES，失敗時上傳觸發輸入，以相同 `OPEN_JCAM_FUZZ_SEED` 可重現。[穩健性測試](../rust/tests/robustness.rs) · [排程工作流程](../.github/workflows/fuzz.yml)
+**A98 STEP／IGES 讀取時限。** 每晚 fuzz 以種子 15 與 22 執行時，STEP 與 IGES 測試不再結束，直到五小時的工作上限。種子 15 重現的檔案把長度單位的 `.MILLI.` 改壞（Open CASCADE 因此按公尺讀取，24 mm 的零件變成 24 m），又遺失一個座標軸定義，網格器停在球面上持續增加記憶體。讀取子程序現在於 300 秒完全沒有進度時結束並以命令拒絕該檔，`OPEN_JCAM_CAD_STALL_S` 可另設秒數（fuzz 工作流程設為 60）；持續回報進度的大型檔案不受限。子程序另以標準輸入管線得知父程序是否仍在，取消匯入或關閉工作台後不會單獨留下繼續佔用處理器與記憶體。
+
+**A98 驗收。** 每次 CI 以預設 150 次變異跑完九項測試（含 Open CASCADE 的工作另跑 STEP 與 IGES，並以截斷的目錄項、缺少結束記錄與越界的參數指標驗證 IGES 格式檢查的訊息與行號，以無法完成的 STEP 驗證讀取時限與父程序結束後的收尾）；本機以 `OPEN_JCAM_FUZZ_ITERATIONS=1500` 通過（STEP／IGES 每項取其五分之一，即 300 個變異檔，另以預設與兩組 `OPEN_JCAM_FUZZ_SEED` 各跑一次），無當機、無部分輸出。STL 變異同時有讀入與拒絕的案例，NC 回讀拒絕部分變異程式，確認變異確實觸及錯誤路徑。[fuzz.yml](../.github/workflows/fuzz.yml) 每晚在 Windows 以執行編號為種子、每項兩萬次變異執行，有 Open CASCADE 快取時一併變異 STEP 與 IGES，失敗時上傳觸發輸入，以相同 `OPEN_JCAM_FUZZ_SEED` 可重現。[穩健性測試](../rust/tests/robustness.rs) · [排程工作流程](../.github/workflows/fuzz.yml)
 
 **A99 方言獨立回讀（A12，SDD §12 G6 軟體部分）。** `rust/tests/dialects.rs` 內建一個與後處理字表分開撰寫的 G-code 解譯器，追蹤單位（G20／G21，Siemens 為 G70／G71／G700／G710）、絕對與增量、平面、每分鐘進給、工件座標、圓弧圓心模式與進給，遇到 XYZ 子集以外的 G、M 或位址字即拒絕。同一個 XYZ 工件（270° 圓弧口袋與直槽，工件座標偏移 20、10、-5 mm）以 Siemens、FANUC、三菱、GRBL 與 LinuxCNC 輸出後逐段回讀，比對規劃機台軌跡：每個規劃點依序落在解譯路徑上、每段終點都是規劃點、長度為公釐、圓弧在 XY 平面、每段的工件座標與進給都符合規劃（切削、下刀與快速各自的進給）。反例把一個座標移動 0.001 mm、把圓弧改為反向、改成英制、改到 G18 平面、改進給、改工件座標或刪掉一段，都必須被指出。`acceptance/verification/a12.json` 另驗原版 GRBL 1.1 拒絕自動換刀、旋轉軸分度與機台專用 M 碼，各方言輸出原生 XY 圓弧並通過字詞回讀。
 

@@ -8,6 +8,54 @@
  },
  "tools": [
   {
+   "description": "Identify A/B plate holes from a STEP topology. Inspect unresolved geometry before planning.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "cad": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "cad"
+    ],
+    "type": "object"
+   },
+   "name": "factory_scan"
+  },
+  {
+   "description": "Post and verify an ordered XYZ hole project per setup, replaying stock. Pass request.project and optionally request.programs to check supplied NC. Virtual only.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "request": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "factory_program"
+  },
+  {
+   "description": "Evaluate a factory work order. Pass request.order, motion_s, flips, snapshot and optionally previous, measurements and checks. Does not authorize a machine.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "request": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "factory_order"
+  },
+  {
    "description": "Store immutable binary data locally and return its SHA-256 and byte size.",
    "inputSchema": {
     "additionalProperties": false,

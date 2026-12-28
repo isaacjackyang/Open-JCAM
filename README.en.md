@@ -2,6 +2,8 @@
 
 English · [繁體中文](README.md)
 
+> **[Progress License](PROGRESS.md#progress-license)**　Open-JCAM is free and open source. Before the owner buys another house, let the people who made the shop profitable see that progress in their paychecks.
+
 Open-JCAM is an open-source CAD/CAM workbench for milling, turning and mill-turn machining. Start with stock or a CAD model, plan operations, then replay the NC program to inspect material removal and interference. The desktop workbench uses Rust and Open CASCADE to import STEP, IGES and STL files. The offline page also supports project editing and simulation. See [how to open the workbench](#open-the-workbench) for file support. AI agents can call the local engine through MCP.
 
 [Downloads](#download-a-release) · [Quick start](#try-it-on-windows) · [A Mill](#mill-mode) · [B Lathe](#lathe-mode) · [C Mill-turn](#mill-turn-mode) · [Dual channels](#dual-channels) · [Precision and interference](#precision-and-interference-checks) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [AI and MCP](#cam-with-an-ai-agent) · [Test reports](docs/test-reports/README.md)
@@ -94,6 +96,14 @@ In the mill workspace, open **Operation**, select a supported operation or draft
 
 Snap to vertices, edges or circle centers. Drag nodes or enter XY coordinates to refine the sketch. Choose **Preview toolpath**, then **Apply sketch**. Back in the operation editor, choose **Compute toolpath** or **Recompute toolpath** to update the part. [Instructions and examples in Traditional Chinese](docs/sketch-workbench.zh-TW.md)
 
+## Manufacturing center and 3D operations
+
+Edit sketches, project lettering or [modify computed toolpath segments](docs/path-editor.zh-TW.md) in Operations. Use `START_UI.cmd` for native solid editing, STEP export and reference drawings.
+
+Open **Manufacturing center** in the project header for G54–G59 layouts, rectangular sheet nesting, hole process rules, feed analysis, profiled cutter locations, NC review and inspection reports. The [workflow guide in Traditional Chinese](docs/production-center.zh-TW.md) includes examples and validation limits.
+
+**Part planning** supports rectangular, cast and custom stock. For rectangular plates, start with 1.5 mm of stock per side, preview the grip and parallel dimensions, compare A/B machining routes, replay per-setup NC, estimate a batch, print setup sheets and compare repeat orders. Virtual review only. [Factory guide in Traditional Chinese](docs/factory-workbench.zh-TW.md)
+
 ## Automatic machining
 
 Position the workpiece, select **Automatic machining** and choose the setup and tool mode. The sloped plate preview shows Z-level roughing, projection and small-tool projection. Select each operation to inspect the cutter, allowance and toolpath before choosing **Apply 3 operations**.
@@ -106,7 +116,7 @@ The design documents linked below are in Traditional Chinese.
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 50 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 53 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try both channels.** Attach the [turning and milling example](examples/xyzc-dual-turn-mill.part.json) and ask the agent to run `inspect_part`, compare simultaneous and serial motion times, then list the issues and unchecked components. The example takes **74.04 s** in parallel and **102.16 s** in sequence, with **22.90 s** of concurrent feed in the simulation.
 
@@ -139,7 +149,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 50 tools. See `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 53 tools. See `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -794,4 +804,6 @@ Software acceptance covers analytic straight slots, overlapping cuts, metric and
 
 ## License
 
-The project's own source code is licensed under Apache-2.0. Third-party licenses in the release package are listed in the THIRD-PARTY directory: Open CASCADE, three.js and Ajv in the offline page, the Rust crates of the WebAssembly build (`Rust-crates.txt`), and the crates and SQLite that only the native executable links (`Rust-crates-native.txt`); the Windows archive adds a note on the Visual C++ runtime. CI checks on every build that the notices cover all linked crates.
+Open-JCAM's own source code is licensed under [Apache-2.0](LICENSE) and free for commercial use. We invite employers and employees to sign the separate [Progress License profit-sharing agreement](PROGRESS.md#progress-license). A company that signs must pay its employees the agreed additional share when it earns a profit in the covered year. Using the software does not require signing.
+
+The `THIRD-PARTY/` directory in each release contains license notices for Open CASCADE, three.js and Ajv in the offline page, the Rust crates of the WebAssembly build (`Rust-crates.txt`), and the crates and SQLite that only the native executable links (`Rust-crates-native.txt`). The Windows archive adds a note on the Visual C++ runtime. CI checks on every build that the notices cover all linked crates.

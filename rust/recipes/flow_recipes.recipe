@@ -95,6 +95,11 @@ def resolve_cad(ctx, part, op, setup, p, method):
     islands = ctx.getv(op, "island_edges", [])
     require(len(islands) == 0 or len(boundary) > 0, "islands need a STEP outer loop")
     holes = ctx.getv(op, "hole_edges", [])
+    pilot_dia = ctx.getv(op, "pilot_dia_mm", 0)
+    if pilot_dia > 0:
+        require(len(holes) > 0 and (method == "drill" or method == "peck")
+                and abs(ctx.lookup(part["tools"],op["tool"])["diameter_mm"]-pilot_dia)<0.000001,
+                "pilot drilling requires the selected pilot diameter and finished CAD openings")
     groups = (
         (1 if len(faces) > 0 else 0)
         + (1 if eid != "" else 0)
@@ -137,6 +142,7 @@ def resolve_cad(ctx, part, op, setup, p, method):
                 rec = ctx.lookup(cad["edges"], holes[i])
                 circle = ctx.getv(rec, "circle", None)
                 require(circle != None, "select a full circular STEP edge")
+                require(pilot_dia == 0 or pilot_dia < 2 * circle["radius_mm"], "pilot must be smaller than the finished hole")
                 q = local_point(circle["center_mm"], setup)
                 require(
                     abs(q[2]) < 0.00001
@@ -897,6 +903,27 @@ def prepare_part(ctx, part):
         if ctx.getv(op,"machining_region",None)!=None and (not voxel_rest or len(plan["moves"]) > 0):
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"machining region requires a supported fixed-axis milling operation")
             plan=clip_region(ctx,part,op,setup,tool,plan)
+        # Edit the programmed cuts, then recalculate leads, routing, stock,
+        # corner feed and the complete NC trace from the edited geometry.
+        edits = ctx.getv(op, "path_edits", None)
+        if edits != None:
+            require(ctx.can_clip(method) and plan["coordinates"] == "XYZ" and len(options) == 0 and
+                    not voxel_rest and setup["escape"] == "Z" and ctx.getv(part, "dual_channels", None) == None,
+                    "path edits require linear fixed-axis milling with Z escape")
+            top = ctx.getv(part, "inspection_stock", None)
+            edit_context = {
+                "setup":setup, "tool":tool, "method":method,
+                "cad":ctx.getv(ctx.getv(part,"cad",{}),"sha256",""),
+                "stock_top":fixture_stock_top(ctx,part,setup,top) if top != None else None,
+                "safe":ctx.getv(final["parameters"],"safe",0),
+                "nominal":min(final["feed_mm_min"],cutting_feed_limit(ctx,machine)),
+                "rpm":final["spindle_rpm"],
+                "links":ctx.getv(op,"links",None) != None,
+                "z_clip":ctx.getv(op,"safe_plane_mm",None) != None or ctx.getv(op,"z_range",None) != None,
+            }
+            edited = ctx.path_edit(plan, edits, edit_context)
+            plan = edited["plan"]
+            edit_report = edited["report"]
         if ctx.getv(op,"links",None)!=None:
             require(ctx.can_clip(method) and plan["coordinates"]=="XYZ" and len(options)==0,"custom links require a supported fixed-axis milling operation")
             plan=apply_links(ctx,part,ctx.overlay(op,{"job":final}),setup,tool,plan)
@@ -972,6 +999,8 @@ def prepare_part(ctx, part):
             require(ctx.can_slow_corners(method) and coordinates == "XYZ" and len(options) == 0, "corner slowdown requires a supported fixed-axis milling operation")
             nominal = min(final["feed_mm_min"], cutting_feed_limit(ctx, machine))
             plan = ctx.corner_slowdown(plan, slowdown, nominal, 1000000 - total)
+        if edits != None:
+            plan = ctx.overlay(plan, {"path_edit":edit_report})
         total = total + len(plan["moves"])
         require(total <= 1000000, "part toolpath budget exceeded")
         report = {
@@ -1940,6 +1969,8 @@ def part_blocks(ctx, part, reports, trace):
             )
             op = ctx.lookup(part["operations"], rec["op"])
             linux_corner = dialect == "linuxcnc" and ctx.getv(op, "corner_slowdown", None) != None
+            edited_cuts = ctx.getv(op,"path_edits",None) != None
+            active_rpm = job["spindle_rpm"]
             split_edge = False
             setup = ctx.lookup(part["setups"], op["setup"])
             tool = ctx.lookup(part["tools"], rep["tool"])
@@ -2115,6 +2146,15 @@ def part_blocks(ctx, part, reports, trace):
             )
             override=ctx.getv(rec,"feed_mm_min",0)
             feed = min(override if override>0 else feed, cut_limit if cutting else machine["linear_rate"])
+            if edited_cuts:
+                # Separate S words survive NC readback with their precise
+                # source mapping. Restore before the next unaffected move.
+                requested_rpm = job["spindle_rpm"]
+                if kind == "cut" and rec["source"] >= 0:
+                    requested_rpm = ctx.getv(rep["plan"]["moves"][rec["source"]],"spindle_rpm",requested_rpm)
+                if requested_rpm != active_rpm:
+                    rows.append([["S",requested_rpm]])
+                    active_rpm = requested_rpm
             travel = hypot(hypot(q[0] - last[0], q[1] - last[1]), q[2] - last[2])
             rotated = mode == "tool_pose" or mode == "XYZAC" or mode == "XYZA" or live
             # G61.1 would force a stop at every inserted feed change. Use

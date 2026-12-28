@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
 mod corner;
+mod path_edit;
 mod projection;
 mod terrain;
 pub(crate) mod trace;
@@ -234,6 +235,7 @@ pub fn schema(method: &str) -> Result<Value> {
         fields["drive_facets"] = json!({"type":"array","items":{"type":"integer","minimum":0,"maximum":14999},"minItems":1,"maxItems":15000});
     }
     if method == "face" {
+        fields["stock_top_mm"] = json!({"type":"number","minimum":0,"maximum":10000});
         fields["face_origin"] = json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2});
     }
     props["parameters"] = json!({"type":"object","additionalProperties":false,"properties":fields,"required":spec["fields"]});
@@ -368,6 +370,13 @@ impl Machine {
     }
     /// Call a recipe function with owned arguments, which move into its frame uncopied.
     fn invoke(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        if name == "path_edit" {
+            let mut args = args.into_iter();
+            let plan = args.next().ok_or("missing toolpath")?;
+            let config = args.next().ok_or("missing path edits")?;
+            let context = args.next().ok_or("missing path edit context")?;
+            return path_edit::apply(self, plan, &config, &context);
+        }
         if name == "corner_slowdown" {
             let mut args = args.into_iter();
             let plan = args.next().ok_or("missing corner slowdown plan")?;
@@ -960,7 +969,7 @@ impl Machine {
 // segment without carrying over geometry (e.g. an arc clipped to a chord).
 fn preserve_feed(out: &mut Value, source: Option<&Value>) {
     if let Some(m) = source {
-        for key in ["segment_role", "feed_mm_min"] {
+        for key in ["segment_role", "feed_mm_min", "spindle_rpm"] {
             if let Some(value) = m.get(key) {
                 out[key] = value.clone();
             }

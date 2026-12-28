@@ -101,6 +101,8 @@ async function rebindCadRevision(project, cad) {
   part.cad = cad;
   const faces = new Set(), edges = new Set();
   for (const op of project.operations) {
+    for(const d of op.drawing??[])for(const link of d.anchors??[])
+      if(!link.stale)edges.add(link.edge);
     if (previousCadBinding(op,previous)) {
       const refs = primaryReferences(op);
       for (const id of refs.faces) faces.add(id);
@@ -148,7 +150,10 @@ async function rebindCadRevision(project, cad) {
             const seeds = remapSurfaceSeeds(previous,cad,original.faces,next.faces,original.job.parameters.seed_edges);
             if (!seeds) throw Error("mesh seed requires reselection");
             next.job.parameters.seed_edges = seeds;
-          } else prepareCadJob(cad,setup,key,next.job,ids,false);
+          } else {
+            prepareCadJob(cad,setup,key,next.job,ids,false);
+            if(next.pilot_dia_mm)next.job.parameters.dia=next.pilot_dia_mm;
+          }
           bindCad(next,mode,ids,cad);
         } catch { complete = false; }
       }
@@ -164,6 +169,14 @@ async function rebindCadRevision(project, cad) {
         delete region.geometry_rebind_required;
         rebound++;
       } else { region.geometry_rebind_required = true; pending++; }
+    }
+    if(original.drawing?.some(d=>d.anchors?.length)){
+      // A project can also have been edited by a script. Never let stale
+      // UI metadata overwrite a newer job or limiting polygon.
+      syncSketchMetadata(part.operations[index],part.operations[index].drawing);
+      const updated=sketchRebind(part.operations[index],cad,part.setups.find(s=>s.id===op.setup),mapEdges);
+      part.operations[index]=updated.op;
+      rebound+=updated.count;pending+=updated.pending;
     }
   }
   checkWorkpieceFile(part);
