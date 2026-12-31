@@ -7,6 +7,7 @@ export { assemblyPreview } from "./assembly-preview.js";
 export { twinStage } from "./twin-stage.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+export { T as THREE, OrbitControls };
 
 // Match the B-rep preview. Index by method in order of first use.
 export function cutColor(index) {
@@ -92,8 +93,29 @@ export function mount(host, result) {
   orbit.update();
   scene.add(new T.HemisphereLight(0xe6f3ff, 0xb6c4ac, 2.15));
   const light = new T.DirectionalLight(0xfff2d8, 2.5);
-  light.position.set(-w, -h, scale);
-  scene.add(light);
+  // Track the cutter over the sampled stock in the fixed work frame.
+  // Orbit, path lines and dimensions never enter the shadow depth map.
+  const extent = Math.max(scale, 8 * radius);
+  light.target.position.set(w / 2, h / 2, -thick / 2);
+  light.position.set(-w, -h, scale).normalize().multiplyScalar(2 * extent).add(light.target.position);
+  scene.add(light, light.target);
+  renderer.shadowMap.enabled = light.castShadow = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  Object.assign(light.shadow.camera, {
+    left: -extent, right: extent, bottom: -extent, top: extent,
+    near: 0.01 * extent, far: 4 * extent,
+  });
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.normalBias = 0.0035 * extent;
+  light.shadow.bias = -0.0002;
+  light.shadow.mapSize.set(1024, 1024);
+  const tableShadow = new T.Mesh(
+    new T.PlaneGeometry(4 * scale, 4 * scale),
+    new T.ShadowMaterial({ opacity: 0.38, depthWrite: false }),
+  );
+  tableShadow.position.set(w / 2, h / 2, -thick - scale * 0.0005);
+  tableShadow.receiveShadow = true;
+  scene.add(tableShadow);
   const gridSize = scale * 4,
     grid = new T.GridHelper(gridSize, 40, 0x586966, 0x354442);
   grid.rotation.x = Math.PI / 2;
@@ -107,6 +129,7 @@ export function mount(host, result) {
   });
   const hidden = new T.MeshBasicMaterial({ visible: false });
   const block = new T.Mesh(box, [side, side, side, side, hidden, side]);
+  block.castShadow = block.receiveShadow = true;
   block.position.set(w / 2, h / 2, -thick / 2);
   scene.add(block);
   const top = new T.Mesh(
@@ -117,6 +140,8 @@ export function mount(host, result) {
       metalness: 0.22,
     }),
   );
+  top.material.shadowSide = T.DoubleSide;
+  top.castShadow = top.receiveShadow = true;
   scene.add(top);
   const outline = new T.LineSegments(
     new T.EdgesGeometry(box),
@@ -150,6 +175,7 @@ export function mount(host, result) {
     );
     mesh.rotation.x = Math.PI / 2;
     mesh.position.z = base + height / 2;
+    mesh.castShadow = mesh.receiveShadow = true;
     tool.add(mesh);
   }
   cylinder(radius, radius, radius * 3.2, 0, 0xc19b57);
@@ -169,6 +195,7 @@ export function mount(host, result) {
       surface.computeVertexNormals();
       renderer.render(scene, camera);
     },
+    true,
   );
   const draw = () => renderer.render(scene, camera);
   orbit.addEventListener("change", draw);
@@ -193,6 +220,7 @@ export function mount(host, result) {
         if (o.material) for (const m of [].concat(o.material)) materials.add(m);
       });
       materials.forEach((m) => m.dispose());
+      light.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
@@ -209,6 +237,7 @@ function flatPlayback(
   pos,
   colors,
   redraw,
+  shadeCavities = false,
 ) {
   // This standalone centreline job has a single machining method.
   const metal = new T.Color(0xb4c3c1),
@@ -258,6 +287,7 @@ function flatPlayback(
   }
   let applied = 0,
     lastPosition = -1;
+  const rise = (i, z, pitch) => Math.max(0, Math.min(1, (pos.getZ(i) - z) / pitch));
   function seek(position) {
     if (lastPosition < 0 || position < lastPosition) {
       for (let k = 0; k < pos.count; k++) pos.setZ(k, 0);
@@ -274,9 +304,20 @@ function flatPlayback(
       p = a.map((v, k) => v + (b[k] - v) * progress);
     if (["cut", "entry"].includes(moves[i + 1].kind))
       sweep(a, p);
+    // Approximate how much ambient light reaches the cut from its four
+    // neighbours. Keep the 2D material map in its original legend colours.
     for (let k = 0; k < pos.count; k++) {
-      const c = pos.getZ(k) < 0 ? machined : metal;
-      colors.setXYZ(k, c.r, c.g, c.b);
+      const z = pos.getZ(k), c = z < 0 ? machined : metal;
+      let occlusion = 0;
+      if (shadeCavities && z < 0) {
+        const x = k % (cols + 1);
+        if (x > 0) occlusion += rise(k - 1, z, w / cols);
+        if (x < cols) occlusion += rise(k + 1, z, w / cols);
+        if (k > cols) occlusion += rise(k - cols - 1, z, h / rows);
+        if (k + cols + 1 < pos.count) occlusion += rise(k + cols + 1, z, h / rows);
+      }
+      const ambient = 1 - 0.16 * occlusion;
+      colors.setXYZ(k, c.r * ambient, c.g * ambient, c.b * ambient);
     }
     colors.needsUpdate = pos.needsUpdate = true;
     lastPosition = position;

@@ -3,6 +3,39 @@ use axiscam::factory_program::run;
 use serde_json::json;
 
 #[test]
+fn fixture_layout_respects_active_wcs_allowance_and_rejects_ambiguous_clamps() {
+    use axiscam::factory_guard::preview;
+    let mut input = json!({"blank":{"kind":"box","width":100,"height":64,"thickness":12,"allowance":1.5,"grip":3,
+        "support":{"grip":3,"jawWidth":125,"jawHeight":40,"opening":150,"length":100,"width":5,"height":37}},
+        "side":"A","guard":{"jaw_depth_mm":12,"base_thickness_mm":20,"clamps":[
+            {"id":"strap","side":"B","min_mm":[-20,30,0],"max_mm":[-10,35,10]}]}});
+    let a = preview(&input).unwrap();
+    let bodies = a["bodies"].as_array().unwrap();
+    assert_eq!(bodies.len(), 5);
+    assert_eq!(bodies[0]["min_mm"], json!([-12.5, -13.5, -70.5]));
+    assert_eq!(bodies[1]["max_mm"], json!([112.5, -1.5, -10.5]));
+    assert_eq!(bodies[3]["max_mm"], json!([100., 3.5, -13.5]));
+    input["side"] = json!("B");
+    let b = preview(&input).unwrap();
+    assert_eq!(b["bodies"].as_array().unwrap().len(), 6);
+    assert_eq!(b["bodies"][3]["max_mm"], json!([100., 5., -12.]));
+    for (path, value) in [
+        ("/side", json!("C")),
+        ("/guard/clamps/0/id", json!("jaw-low")),
+        ("/guard/clamps/0/min_mm", json!([-1, 2, 3])),
+        ("/guard/clamps/0/side", json!("left")),
+        ("/guard/jaw_depth_mm", json!(-1)),
+        ("/blank/support/height", json!(30)),
+    ] {
+        let mut invalid = input.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(preview(&invalid).is_err(), "{path}");
+    }
+    input["guard"]["warning_mm"] = json!(0);
+    assert!(preview(&input).is_err());
+}
+
+#[test]
 fn invalid_or_empty_jobs_cannot_issue_verified_programs() {
     for input in [
         json!({}),
@@ -86,6 +119,46 @@ mod native {
     }
 
     #[test]
+    fn composition_binds_dependencies_and_replays_all_bytes() {
+        use axiscam::factory_program::compose;
+        let mut input = job();
+        let standard = run(&input).unwrap();
+        input["extensions"] = json!([]);
+        assert_ne!(standard["revision"], compose(&input).unwrap()["revision"]);
+        let mut extra = input["project"]["operations"][0].clone();
+        for k in ["hole_edges", "source_sha256"] {
+            extra.as_object_mut().unwrap().remove(k);
+        }
+        extra["id"] = json!("P9-001");
+        extra["job"]["parameters"]["holes"] = json!([[12, 8]]);
+        input["project"]["operations"]
+            .as_array_mut()
+            .unwrap()
+            .insert(1, extra);
+        input["extensions"] = json!([{"id":"P9-001","side":"A","tool":"T4","method":"drill","stage":"pilot","feature":"A-F12","dependsOn":[]}]);
+        assert!(run(&input).is_err());
+        let result = compose(&input).unwrap();
+        assert_eq!(result["allowed"], false);
+        assert_eq!(
+            result["programs"][1]["depends_on"],
+            result["programs"][0]["revision"]
+        );
+        for (key, bad) in [
+            ("dependsOn", json!(["P9-001"])),
+            ("tool", json!("T3")),
+            ("method", json!("tap")),
+            ("side", json!("B")),
+        ] {
+            let mut altered = input.clone();
+            altered["extensions"][0][key] = bad;
+            assert!(compose(&altered).is_err());
+        }
+        input["programs"] = result["programs"].clone();
+        assert_eq!(compose(&input).unwrap()["revision"], result["revision"]);
+        input["programs"][0]["nc"] = json!("M30");
+        assert!(compose(&input).is_err());
+    }
+    #[test]
     fn programs_start_independently_and_transfer_actual_material() {
         let mut input = job();
         let out = run(&input).unwrap();
@@ -95,9 +168,13 @@ mod native {
             let nc = program["nc"].as_str().unwrap();
             assert!(nc.contains(wcs) && nc.contains("T4") && nc.contains("M6"));
             assert_eq!(program["verified"], true);
+            assert_eq!(program["timing"]["changes"], 1);
+            assert_eq!(program["timing"]["missing"]["tool_change_s"], 1);
             assert!(program["stock"]["removed_mm3"].as_f64().unwrap() > 0.);
         }
         assert_eq!(b["stock"]["before_sha256"], a["stock"]["after_sha256"]);
+        assert_eq!(out["strategy"]["timing"]["changes"], 2);
+        assert_eq!(out["strategy"]["setups"], 2);
         assert_eq!(b["depends_on"], a["revision"]);
         let stock = &out["stock"];
         let cells = stock["occupied"].as_array().unwrap();
@@ -130,6 +207,60 @@ mod native {
     }
 
     #[test]
+    fn swept_clamps_stop_mid_move_holder_and_shank_without_leaking_nc() {
+        for (min, max, which) in [
+            // At X6 Y5 the approach passes a 0.1 mm wide clamp. Both
+            // endpoints at X0 Y0 and X12 Y10 are clear.
+            ([5.95, 4.95, 42.], [6.05, 5.05, 43.], "cutter"),
+            ([18., 9., 17.], [19., 11., 20.], "holder"),
+            ([14.5, 9., 9.], [15., 11., 10.], "shank"),
+        ] {
+            let mut p = job();
+            if which == "shank" {
+                p["project"]["tools"][0]["shank_diameter_mm"] = json!(6);
+            }
+            p["guard"] = json!({"clamps":[{"id":"strap","side":"A","min_mm":min,"max_mm":max}]});
+            let reason = run(&p).unwrap_err();
+            assert!(reason.contains("strap"), "{reason}");
+            p["diagnostics"] = json!(true);
+            let diag = run(&p).unwrap();
+            assert_eq!(diag["verified"], false);
+            assert!(diag.get("programs").is_none() && diag.get("nc").is_none());
+            let event = &diag["guard"]["first"];
+            assert_eq!(event["status"], "collision");
+            assert_eq!(event["component"], which);
+            assert_eq!(event["body"], "strap");
+            assert_eq!(event["side"], "A");
+            assert_eq!(event["op"], "hole0");
+            assert_eq!(event["tool"], "T4");
+            assert!(event["nc_line"].as_f64().unwrap() > 0.);
+            assert!(event["clearance_mm"].as_f64().unwrap() < 1e-6);
+            if which == "cutter" {
+                let x = event["tip_mm"][0].as_f64().unwrap();
+                assert!(x > 0. && x < 12.);
+            }
+        }
+    }
+
+    #[test]
+    fn near_miss_is_local_to_b_and_repositioning_revokes_saved_validation() {
+        let mut p = job();
+        p["guard"] = json!({"warning_mm":1,"clamps":[{"id":"strap","side":"B","min_mm":[14.5,14,1],"max_mm":[15.,16,2]}]});
+        let result = run(&p).unwrap();
+        assert_eq!(result["programs"][0]["guard"]["status"], "unknown");
+        let guard = &result["programs"][1]["guard"];
+        assert_eq!(guard["status"], "near", "{guard}");
+        let event = &guard["closest"];
+        assert_eq!(event["side"], "B");
+        assert_eq!(event["component"], "cutter");
+        assert!((event["clearance_mm"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+        assert!(result["blockers"].to_string().contains("近接"));
+        p["programs"] = result["programs"].clone();
+        p["guard"]["clamps"][0]["min_mm"][0] = json!(14.6);
+        assert!(run(&p).unwrap_err().contains("版本"));
+    }
+
+    #[test]
     fn collision_and_wrong_depth_stop_generation() {
         let mut p = job();
         // Exceed the 3 mm blind-hole depth while staying within T4's 8 mm flute.
@@ -144,5 +275,11 @@ mod native {
             err.contains("vise") && err.contains("holder") && err.contains("sample"),
             "{err}"
         );
+        q["diagnostics"] = json!(true);
+        let d = run(&q).unwrap();
+        assert_eq!(d["verified"], false);
+        assert_eq!(d["guard"]["first"]["component"], "holder");
+        assert_eq!(d["guard"]["first"]["body"], "vise");
+        assert!(d["guard"]["first"]["nc_line"].is_null());
     }
 }

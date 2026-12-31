@@ -1,0 +1,7 @@
+.fq-review .fq-twin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:12px}
+.fq-review .fq-map{display:block;width:100%;max-height:320px;object-fit:contain;image-rendering:pixelated;border:1px solid #cbdae0;border-radius:6px;background:#f3f7fa}
+.fq-review .fq-solid{height:350px;min-height:180px;position:relative}
+.fq-review summary{cursor:pointer;margin-block:8px;font-weight:600}
+.fq-review .fp-card[data-status="blocked"]{border-top:3px solid #b94c42}
+.fq-review .fp-card[data-status="unknown"]{border-top:3px solid #bb701f}
+@media(max-width:850px){.fq-review .fq-twin{grid-template-columns:1fr}}

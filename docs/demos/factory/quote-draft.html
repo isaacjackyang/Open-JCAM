@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-TW"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>報價草稿</title>
+<style>
+@page{size:A4 portrait;margin:18mm}
+*{box-sizing:border-box}
+body{margin:0;font:11pt/1.5 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;color:#15313c;background:#eef3f4}
+main{max-width:210mm;margin:5vw auto;background:white;padding:16mm 18mm;box-shadow:0 10px 40px #16383e16}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:6mm;border-top:5px solid #126b60;padding:9mm 0}
+h1{font-size:24pt;line-height:1.25;margin:0;font-weight:720}
+dl,dd{margin:0}dd{font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}
+dt,th{font-size:10pt;font-weight:500;color:#46636c}
+header dl{text-align:right;max-width:52%}
+header dl div+div{margin-top:2mm}
+.item{padding:7mm 0;display:grid;grid-template-columns:2fr 1fr 2fr;gap:5mm;border-block:1px solid #b8cacb}
+.item dd{margin-top:1.5mm;font-size:13pt}
+table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:right;margin:9mm 0}
+th,td{padding:3mm;overflow-wrap:anywhere;vertical-align:baseline}
+th{border-bottom:1px solid #c7d6d6;background:#edf5f4}
+th:first-child,td:first-child{width:23%;text-align:left}
+td{font-weight:600;font-size:13pt;border-bottom:2px solid #126b60;padding-block:6mm}
+td:last-child{font-size:16pt;color:#07584f;font-weight:750}
+footer{font-size:10pt;color:#5c4a29;line-height:1.6}
+header,.item,table,footer{break-inside:avoid}
+@media screen and (max-width:650px){
+  main{margin:0;padding:6vw}header{flex-direction:column}header dl{text-align:left;max-width:100%}
+  .item{grid-template-columns:1fr 1fr}.item div:first-child{grid-column:1/-1}
+  td,td:last-child{font-size:11pt}th,td{padding:2mm 1mm}
+}
+@media print{body{background:white}main{margin:0;padding:0;box-shadow:none;max-width:none}}
+</style></head>
+<body><main>
+<header><h1>報價草稿</h1><dl><div><dt>日期</dt><dd><bdi>2026-12-29</bdi></dd></div></dl></header>
+<dl class="item"><div><dt>圖號</dt><dd><bdi>JC-008</bdi></dd></div><div><dt>版次</dt><dd><bdi>A</bdi></dd></div><div><dt>材料</dt><dd><bdi>6061-T6</bdi></dd></div></dl>
+<table><thead><tr><th scope="col">交貨數量</th><th scope="col">未稅單價</th><th scope="col">未稅總額</th></tr></thead>
+<tbody><tr><td>98</td><td>TWD 152.00</td><td>TWD 14,896.00</td></tr></tbody></table>
+<footer>僅含孔加工，未含外形與修面。 盲孔按鑽尖深度估算，未含全徑深度修整與平底。<br>此為估價草稿，尚未確認訂單。</footer>
+</main></body></html>

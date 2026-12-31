@@ -27,7 +27,7 @@ fn quantity(v: &Value, key: &str, min: f64) -> Result<Option<f64>> {
     Ok(n)
 }
 
-fn amount(v: &Value, key: &str) -> Result<Option<f64>> {
+pub(crate) fn amount(v: &Value, key: &str) -> Result<Option<f64>> {
     let n = number(v, key)?;
     if n.is_some_and(|x| x < 0.) {
         return Err(format!("{key} 不得小於零"));
@@ -51,7 +51,7 @@ fn cycle(v: &Value, flip: Option<f64>) -> Result<Option<f64>> {
 
 // All times are non-overlapping machine occupancy. Setup and extra costs accrue
 // once per batch. Charge raw material and wear to all blanks, including rejects.
-fn costs(input: &Value) -> Result<Value> {
+pub(crate) fn costs(input: &Value, incomplete: bool) -> Result<Value> {
     let order = &input["order"];
     let mut missing = Vec::new();
     let qty = quantity(order, "qty", 1.)?;
@@ -69,6 +69,11 @@ fn costs(input: &Value) -> Result<Value> {
     let material = amount(order, "material")?;
     let wear = amount(order, "wear")?;
     let extra = amount(order, "extra")?;
+    let fixture = if order["quote"].is_object() {
+        amount(order, "fixture_batch")?
+    } else {
+        Some(0.)
+    };
     let price = amount(order, "price")?;
     let actual = amount(order, "actual_min")?.map(|m| m * 60.);
     let flip_total = if flips == Some(0.) {
@@ -80,7 +85,14 @@ fn costs(input: &Value) -> Result<Value> {
         (qty, "投料件數"),
         (setup, "整批架機時間"),
         (motion, "程式運動時間"),
-        (other, "每件換刀與裝卸時間"),
+        (
+            other,
+            if order.get("load_s").is_some() {
+                "每件裝卸時間"
+            } else {
+                "每件換刀與裝卸時間"
+            },
+        ),
         (measure, "每件量測占機時間"),
         (flips, "翻面次數"),
     ] {
@@ -90,6 +102,9 @@ fn costs(input: &Value) -> Result<Value> {
     }
     if flips.is_some_and(|n| n > 0.) && flip.is_none() {
         missing.push("翻面與找正時間")
+    }
+    if incomplete {
+        missing.push("未計時的機台動作");
     }
     let known_s = setup.unwrap_or_default() * 60.
         + qty.unwrap_or_default()
@@ -102,6 +117,7 @@ fn costs(input: &Value) -> Result<Value> {
         (rate, "機台費率"),
         (material, "單件材料"),
         (wear, "單件刀耗"),
+        (fixture, "整批治具分攤"),
         (extra, "整批其他成本"),
     ] {
         if val.is_none() {
@@ -109,6 +125,7 @@ fn costs(input: &Value) -> Result<Value> {
         }
     }
     let fixed = extra.unwrap_or_default()
+        + fixture.unwrap_or_default()
         + qty.unwrap_or_default() * (material.unwrap_or_default() + wear.unwrap_or_default());
     let known_cost = fixed + known_s * rate.unwrap_or_default() / 3600.;
     let total = missing.is_empty().then_some(known_cost);
@@ -116,7 +133,7 @@ fn costs(input: &Value) -> Result<Value> {
     if delivered.is_none() {
         missing.push("合格交貨件數")
     }
-    if price.is_none() {
+    if price.is_none() && !order["quote"].is_object() {
         missing.push("未稅單價")
     }
     let unit = total.zip(delivered).map(|(sum, n)| sum / n);
@@ -135,7 +152,7 @@ fn costs(input: &Value) -> Result<Value> {
     let actual_delta_s = actual
         .zip(total_s)
         .map(|(observed, predicted)| observed - predicted);
-    let actual_cost = if [rate, qty, material, wear, extra]
+    let actual_cost = if [rate, qty, material, wear, extra, fixture]
         .iter()
         .all(Option::is_some)
     {
@@ -347,6 +364,14 @@ fn reuse(input: &Value, digest: &Option<String>) -> Result<Value> {
                 unchanged.push(label.to_owned())
             }
         }
+        for (key, label) in [("guard", "夾持與防撞設定"), ("equipment", "設備組合")] {
+            if p[key] != s[key] {
+                changed.push(label.to_owned());
+                first = 0;
+            } else if present(&s[key]) {
+                unchanged.push(label.to_owned());
+            }
+        }
         let mut previous: BTreeMap<_, _> = rows(&p["holes"])
             .iter()
             .map(|h| (h["id"].as_str().unwrap(), h))
@@ -429,7 +454,7 @@ fn reuse(input: &Value, digest: &Option<String>) -> Result<Value> {
             .keys()
             .chain(s.as_object().unwrap().keys())
             .any(|k| {
-                !["holes", "setups"].contains(&k.as_str())
+                !["holes", "setups", "guard", "equipment"].contains(&k.as_str())
                     && !BASIS.iter().any(|(name, _)| name == k)
                     && p[k] != s[k]
             })
@@ -537,6 +562,27 @@ fn release(
             }
         }
         let scope = &p["scope"];
+        if !s["guard"].is_null() {
+            let report = &p["guard"];
+            let threshold = s["guard"]["warning_mm"].as_f64();
+            let minimum = report["closest"]["clearance_mm"].as_f64();
+            let valid = report["side"] == setup["id"]
+                && report["segments"].as_u64().is_some_and(|n| n > 0)
+                && threshold.is_some_and(|mm| (0.1..=10.).contains(&mm))
+                && report["warning_mm"].as_f64() == threshold;
+            if !valid || minimum.is_none() {
+                blockers.push(format!("{id} 防撞軌跡缺漏或門檻已變更，必須重新回讀"));
+            } else if !report["first"].is_null()
+                || report["status"] == "collision"
+                || minimum.is_some_and(|mm| mm <= 0.)
+            {
+                blockers.push(format!("{id} 刀具組件或機件干涉，禁止使用本版程式"));
+            } else if report["status"] == "near" || minimum <= threshold {
+                blockers.push(format!("{id} 有近接風險，須覆核刀具與夾持"));
+            } else if report["status"] != "clear" || rows(&report["bodies"]).is_empty() {
+                blockers.push(format!("{id} 防撞檢查缺少治具或判定結果"));
+            }
+        }
         if !scope["not_checked"].is_array() || !rows(&scope["not_checked"]).is_empty() {
             blockers.push(format!("{id} 碰撞檢查範圍不完整"));
         }
@@ -587,7 +633,17 @@ pub fn run(input: &Value) -> Result<Value> {
             return Err(format!("{k} 必須是陣列"));
         }
     }
-    let cost = costs(input)?;
+    let strategies = crate::factory_strategy::compare(input)?;
+    let cost = if strategies["rows"].is_array() {
+        let active = input["active"].as_u64().unwrap_or(0) as usize;
+        if strategies["rows"][active]["cost"].is_object() {
+            strategies["rows"][active]["cost"].clone()
+        } else {
+            costs(&json!({"order":input["order"]}), true)?
+        }
+    } else {
+        costs(input, false)?
+    };
     let inspection = inspection(&input["measurements"])?;
     let digest = fingerprint(&input["snapshot"])?;
     let comparison = reuse(input, &digest)?;
@@ -596,8 +652,10 @@ pub fn run(input: &Value) -> Result<Value> {
         .iter()
         .map(|s| json!({"id":s["id"],"nc_sha256":nc_hash(s)}))
         .collect::<Vec<_>>();
-    Ok(
-        json!({"cost":cost,"inspection":inspection,"release":release,"reuse":comparison,
-        "snapshot_sha256":digest,"setup_digests":setup_digests}),
-    )
+    let mut report = json!({"cost":cost,"strategies":strategies,"inspection":inspection,"release":release,"reuse":comparison,
+        "snapshot_sha256":digest,"setup_digests":setup_digests});
+    if !input["floor"].is_null() {
+        report["floor"] = crate::factory_floor::evaluate(input, &report);
+    }
+    Ok(report)
 }

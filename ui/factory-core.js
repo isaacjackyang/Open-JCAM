@@ -40,8 +40,8 @@ function factoryRoutes(scan,groups,blank) {
     }
     const setups=steps.filter(s=>box||s.groups.length);
     if(box){
-      const {kind,allowance,grip,width,height,thickness,support}=blank;
-      steps[0].blank={kind,allowance,grip,width,height,thickness,support};
+      const {kind,allowance,grip,width,height,thickness,support,profile_gap_mm}=blank;
+      steps[0].blank={kind,allowance,grip,width,height,thickness,support,profile_gap_mm};
     }
     if(!box&&forced.length)rejected.push(uiText("無法只做 {face} 面，{groups} 限定另一面進刀。",{face:target,groups:forced.join(", ")}));
     const key=JSON.stringify(setups.map(s=>[s.id,s.groups.map(g=>g.no)]));
@@ -56,6 +56,10 @@ function factorySnapshot(state,plan) {
   const machine=project.machine;
   const fixture=[...machine.bodies.filter(b=>b.frame==="table" || machine.fixture_clearance_bodies?.includes(b.id)),
     ...(project.scene_objects??[]).filter(b=>b.role==="fixture")];
+  if(state.guard)fixture.push(...state.guard.clamps);
+  if(state.blank.kind==="box"&&state.blank.support)
+    fixture.push({kind:"vise",support:state.blank.support,jaw_type:state.guard?.jaw_type,
+      jaw_depth_mm:state.guard?.jaw_depth_mm,base_thickness_mm:state.guard?.base_thickness_mm});
   const holes=groups.flatMap(g=>g.holes.map(h=>({
     id:h.id,x:h.x,y:h.y,top:h.top,bottom:h.bottom,dia:h.dia,through:h.through,
     kind:h.kind,bore:h.bore,step:h.step,side:g.side,web:h.web,rule:g.rule
@@ -64,6 +68,7 @@ function factorySnapshot(state,plan) {
     cad:cad.sha256,placement:cad.exchange_placement,drawing:meta.drawing,revision:meta.revision,
     material:meta.material,datum:meta.datum,stock:factoryStockRecord(state),
     machine,fixture,fixture_avoidance:project.fixture_avoidance,tools:project.tools,post:projectPost(project),holes,
+    guard:state.guard,equipment:state.library?.active||null,
     unresolved:scan.unresolved,setups:frames.map((s,i)=>({
       id:s.id,model_axes:s.model_axes,model_origin_mm:s.model_origin_mm,
       origin_mm:result?.programs[i].origin_mm,wcs:result?.programs[i].wcs,nc:result?.programs[i].nc
@@ -82,14 +87,17 @@ function factoryAssessment(state) {
   ]));
   return {
     snapshot:factorySnapshot(state,plan),previous:previous?.snapshot,order,measurements,
-    ...factoryMotion(plan),alternative:factoryMotion(plans.find(r=>r!==plan)),
-    blockers:[...issues,...(state.stockWarnings??[]),...(result?.blockers??[])],checks:reviewed,programs:result?.programs
+    ...factoryMotion(plan),...factoryStrategyInput(state),
+    blockers:[...issues,...(state.stockWarnings??[]),...(result?.blockers??[]),...(plan?.error?[plan.error]:[])],
+    checks:reviewed,programs:result?.programs,
+    ...(state.floor&&result?{floor:{index:state.floor.index,entries:state.entries}}:{})
   };
 }
 function factoryStockRecord({blank,source,cad}){
+  if(blank.kind==="round")return {kind:"round",diameter:blank.diameter,allowance:blank.allowance,pitch:blank.pitch};
   if(blank.kind==="box"){
-    const {kind,width,height,thickness,allowance,grip,support}=blank;
-    return {kind,width,height,thickness,allowance,grip,support};
+    const {kind,width,height,thickness,allowance,grip,support,profile_gap_mm}=blank;
+    return {kind,width,height,thickness,allowance,grip,support,profile_gap_mm};
   }
   if(blank.kind==="current")return source.milling_stock??source.inspection_stock??{inferred:cad.bounds_mm};
   if(!blank.data)return null;

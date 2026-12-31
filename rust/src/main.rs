@@ -18,6 +18,10 @@ mod commission;
 mod trace_store;
 #[cfg(not(target_arch = "wasm32"))]
 mod serve;
+#[cfg(not(target_arch = "wasm32"))]
+mod fleet;
+#[cfg(not(target_arch = "wasm32"))]
+mod fleet_stream;
 mod retained_jobs;
 mod step;
 mod surface_import;
@@ -62,6 +66,14 @@ fn main() {
         finish(0);
     }
     #[cfg(not(target_arch = "wasm32"))]
+    if args.get(1).map(String::as_str) == Some("fleet") {
+        match fleet::command(&args[2..]) {
+            Ok(value) => println!("{value}"),
+            Err(e) => { eprintln!("{e}"); finish(2); }
+        }
+        finish(0);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     if args.get(1).map(String::as_str) == Some("serve") {
         if let Err(e) = serve::main(&args[2..]) {
             eprintln!("{e}");
@@ -88,7 +100,7 @@ fn main() {
     let args: Vec<_> = args.into_iter().filter(|a| a != "--progress").collect();
     let result = (|| -> Result<Value, String> {
         let command = args.get(1).ok_or(
-            "usage: open-jcam serve|factory-scan|factory-program|factory-order|plan|simulate|inspect-part|inspect-summary|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|post-traced|trace-nc|verify-traced|record-run|tool-library|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
+            "usage: open-jcam serve|factory-scan|factory-fixture|factory-program|factory-order|factory-prove|plan|simulate|inspect-part|inspect-summary|import-step|import-iges|import-stl|import-surface|attach-cad-mesh|import-hypermill|prepare-native-face|post|verify|post-traced|trace-nc|verify-traced|record-run|tool-library|replay-nc|replay-gcode|simulate-nc|project-revision|migrate|commission|asset-put|asset-get|solve|volume|audit|surface|orient|methods|method-schema|prepare-adaptive|toolpath-report|mcp [project.json]",
         )?;
         if command == "asset-put" {
             let path = args.get(2).ok_or("asset-put requires a local file")?;

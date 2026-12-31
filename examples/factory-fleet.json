@@ -1,0 +1,22 @@
+{
+  "interval_ms": 2000,
+  "offline_s": 15,
+  "stopped_s": 300,
+  "retention_days": 30,
+  "notify": false,
+  "mes": "https://mes.example.invalid/dispatch",
+  "machines": [
+    {
+      "id": "MC-01",
+      "name": "一廠 1 號銑床",
+      "current": "https://cnc01.example.invalid/current",
+      "sample": "https://cnc01.example.invalid/sample",
+      "device": "VMC-01",
+      "path": "path1"
+    },
+    {
+      "id": "MC-02",
+      "current": "https://cnc02.example.invalid/current"
+    }
+  ]
+}

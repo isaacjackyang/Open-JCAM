@@ -9,10 +9,13 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+
+#[path = "shop_feed.rs"]
+pub(crate) mod shop_feed;
 
 const CAD_BYTES: usize = 32 * 1024 * 1024;
 const STL_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
@@ -90,12 +93,12 @@ fn busy(stream: &mut TcpStream) -> std::io::Result<()> {
 /// Engine commands the page may hand to the native engine for parts on a cached large mesh,
 /// which the in-page WebAssembly core cannot read.
 const NATIVE_COMMANDS: &[&str] = &[
-    "factory-scan", "factory-program", "factory-order",
+    "factory-scan", "factory-fixture", "factory-program", "factory-compose", "factory-order", "factory-prove", "factory-watch",
     "plan", "post", "simulate", "inspect-part", "inspect-summary", "verify", "audit", "estimate-time", "replay-nc", "replay-gcode", "simulate-nc", "stock-history",
     "volume", "cutting-data", "orient", "surface", "solve",
 ];
 const POSTS: &[&str] = &[
-    "/commission-check",
+    "/commission-check", "/factory-library", "/factory-history", "/factory-monitor", "/factory-fleet", "/factory-schedule", "/factory-proof",
     "/step", "/iges", "/stl", "/native", "/hypermill", "/exact-stock", "/machine-library", "/project-revision", "/recovery",
     "/prepare-native-face", "/compare-cad", "/manufacturing-model", "/lathe",
 ];
@@ -192,7 +195,7 @@ thread_local! {
 fn run(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     let folder = Scratch::new("run")?;
     let result = folder.0.join("result.json");
-    let child = Command::new(engine()?)
+    let child = shop_feed::child_command(engine()?)
         .args(args)
         .arg("--progress")
         .stdin(Stdio::null())
@@ -547,21 +550,33 @@ fn post(request: &Request, reader: &mut BufReader<TcpStream>) -> Result<Vec<u8>,
         return receive_stl(reader, size, &name, request.header("X-AxisCAM-Unit").unwrap_or("mm"));
     }
     let limit = match request.path.as_str() {
-        "/commission-check" => 4 * 1024 * 1024,
+        "/factory-fleet" => 1024,
+        "/commission-check" | "/factory-library" | "/factory-history" | "/factory-monitor" | "/factory-schedule" | "/factory-proof" => 4 * 1024 * 1024,
         "/exact-stock" | "/project-revision" | "/prepare-native-face" | "/recovery" => 2 * CAD_BYTES,
         "/compare-cad" | "/manufacturing-model" => 8 * ((CAD_BYTES + 2) / 3) + 1024 * 1024,
         _ => CAD_BYTES,
     };
     let data = read_body(reader, size, limit, "STEP file exceeds size limit or is empty")?;
     match request.path.as_str() {
+        "/factory-fleet" => Ok(crate::fleet::control(&parse(&data)?)?.to_string().into_bytes()),
         "/commission-check" => Ok(crate::commission::commission(&parse(&data)?, false)?.to_string().into_bytes()),
-        "/machine-library" | "/project-revision" | "/recovery" => {
+        "/machine-library" | "/factory-library" | "/factory-history" | "/factory-monitor" | "/factory-schedule" | "/factory-proof" | "/project-revision" | "/recovery" => {
             let update = parse(&data)?;
             if !update.is_object() {
                 return Err("Invalid local workbench request".into());
             }
             let value = if request.path == "/machine-library" {
                 machine_library::update(&update)?
+            } else if request.path == "/factory-library" {
+                machine_library::update_factory(&update)?
+            } else if request.path == "/factory-history" {
+                machine_library::update_history(&update)?
+            } else if request.path == "/factory-monitor" {
+                machine_library::update_monitor(&update)?
+            } else if request.path == "/factory-proof" {
+                machine_library::update_proof(&update)?
+            } else if request.path == "/factory-schedule" {
+                machine_library::update_schedule(&update)?
             } else if request.path == "/recovery" {
                 crate::recovery::request(&update)?
             } else {
@@ -632,7 +647,7 @@ fn run_native(job: &Value, emit: &dyn Fn(&str)) -> Result<Vec<u8>, String> {
     static LAST_PREVIEW: Mutex<Vec<u8>> = Mutex::new(Vec::new());
     let cache = folder.0.join("preview.bin");
     let preview = matches!(command,"stock-history"|"replay-nc"|"replay-gcode") && project["reuse_preview"]==true;
-    let mut process = Command::new(engine()?);
+    let mut process = shop_feed::child_command(engine()?);
     if preview {
         let bytes = std::mem::take(&mut *LAST_PREVIEW.lock().unwrap());
         if !bytes.is_empty() { let _ = std::fs::write(&cache,bytes); }
@@ -667,8 +682,33 @@ fn handle(host: &Host, stream: TcpStream) -> std::io::Result<()> {
     let keyed = request.header("X-AxisCAM-Key") == Some(host.token.as_str());
     match request.method.as_str() {
         "GET" => {
-            if request.path == "/machine-library" && same_host && keyed {
-                return match machine_library::read() {
+            if request.path == "/factory-fleet" && same_host && keyed {
+                let (status, value) = match crate::fleet::status() {
+                    Ok(v) => (200, v),
+                    Err(e) => (500, json!({"error": e})),
+                };
+                return send(&mut stream, status, "application/json", value.to_string().as_bytes());
+            }
+            if matches!(request.path.as_str(), "/factory-feed/cnc" | "/factory-feed/mes" | "/factory-feed/erp" | "/factory-feed/station") && same_host && keyed {
+                if content_length(&request) != 0 || request.header("Transfer-Encoding").is_some() {
+                    return send_error(&mut stream, 403);
+                }
+                let (status, body) = match shop_feed::read(&request.path, &stream) {
+                    Ok(text) => (200, json!({"text":text})),
+                    Err((code, message)) => (code, json!({"error":message})),
+                };
+                return send(&mut stream, status, "application/json", body.to_string().as_bytes());
+            }
+            if matches!(request.path.as_str(), "/machine-library" | "/factory-library" | "/factory-history" | "/factory-monitor" | "/factory-schedule" | "/factory-proof") && same_host && keyed {
+                let result = match request.path.as_str() {
+                    "/factory-library" => machine_library::read_factory(),
+                    "/factory-history" => machine_library::read_history(),
+                    "/factory-monitor" => machine_library::read_monitor(),
+                    "/factory-schedule" => machine_library::read_schedule(),
+                    "/factory-proof" => machine_library::read_proof(),
+                    _ => machine_library::read(),
+                };
+                return match result {
                     Ok(value) => send(&mut stream, 200, "application/json", value.to_string().as_bytes()),
                     Err(Refusal::Conflict(m) | Refusal::Invalid(m)) => {
                         send(&mut stream, 500, "application/json", json!({"error": m}).to_string().as_bytes())
@@ -749,11 +789,11 @@ fn find_page() -> Option<PathBuf> {
 
 fn open_browser(url: &str) {
     let result = if cfg!(windows) {
-        Command::new("cmd").args(["/C", "start", "", url]).spawn()
+        shop_feed::child_command("cmd").args(["/C", "start", "", url]).spawn()
     } else if cfg!(target_os = "macos") {
-        Command::new("open").arg(url).spawn()
+        shop_feed::child_command("open").arg(url).spawn()
     } else {
-        Command::new("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        shop_feed::child_command("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     };
     if result.is_err() {
         eprintln!("Open {url} in a browser.");

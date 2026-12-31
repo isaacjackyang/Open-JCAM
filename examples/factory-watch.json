@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "lot": "SAMPLE-ONLY-01",
+  "qty": 10,
+  "actual": {
+    "captured_at": 1767225600000,
+    "machine": "SAMPLE-VMC-01",
+    "controller": "SAMPLE",
+    "firmware": "TEST-1",
+    "fixture": "TEST-V150@1",
+    "fixture_origin_mm": [0, 0, 0],
+    "post": "linuxcnc@TEST",
+    "tools": [
+      {"id": "T1", "slot": 1, "length_mm": 85.2, "diameter_mm": 10, "offset_mm": 0}
+    ],
+    "programs": [
+      {"id": "A", "wcs": 54, "origin_mm": [0, 0, 0], "nc": "(TEST DATA ONLY - NO MACHINING)\n"}
+    ]
+  },
+  "observation": {
+    "session": "EXAMPLE-CONTROLLER-BOOT-01",
+    "sequence": 7,
+    "resets": 1,
+    "mode": "interrupted",
+    "alarm": true,
+    "interrupted": true,
+    "side": "A",
+    "program": "TEST-A",
+    "nc_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "op": "OP-01",
+    "tool": "T1",
+    "slot": 1,
+    "h": 1,
+    "d": 0,
+    "wcs": 54,
+    "origin_mm": [0, 0, 0],
+    "transform_active": false,
+    "measured_length_mm": 85.2,
+    "broken": false,
+    "peak_load_pct": 33,
+    "stock_sha256": "",
+    "last_completed": "",
+    "probe": {
+      "captured_at": 1767225599750,
+      "calibrated_until": 1767225600000,
+      "side": "A",
+      "fixture": "TEST-V150@1",
+      "stock_mm": [103, 67, 15],
+      "supports_mm": [[100, 5, 37], [100, 5, 37]],
+      "mark_mm": [11, 23, 0],
+      "gap_mm": 0.01,
+      "angle_deg": 0.02,
+      "seated": true
+    }
+  }
+}

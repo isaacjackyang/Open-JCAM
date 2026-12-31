@@ -1,0 +1,29 @@
+.fd-review{color:#193b47;min-width:0}
+.fd-review h3{margin:0 0 6px}
+.fd-review p,.fd-review output{display:block;margin:6px 0;line-height:1.6;font-size:13px;color:#47616a}
+.fd-review output:empty{display:none}
+.fd-review input[hidden]{display:none}
+.fd-tools,.fd-top,.fd-stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.fd-tools label{display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap;width:auto}
+.fd-tools select{width:auto;min-width:92px}
+.fd-tools [data-drawing=open],.fd-manual button{background:#0e655d;color:#fff;border-color:#0e655d}
+.fd-review button{cursor:pointer}
+.fd-review details{background:#f2f6f7;border:1px solid #d6e2e4;padding:10px 12px;border-radius:8px;margin:12px 0}
+.fd-review summary{cursor:pointer;font-size:13px;color:#134e54}
+.fd-review textarea,.fd-review pre{box-sizing:border-box;display:block;width:100%;margin:9px 0;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;resize:vertical;font:13px/1.55 Consolas,monospace}
+.fd-review textarea{padding:9px;border-radius:5px;border:1px solid #96aeb2;background:white;color:#193b47}
+.fd-top{justify-content:space-between;font-size:14px;overflow-wrap:anywhere}
+.fd-top span{color:#4f6872}
+.fd-review .fd-note{border-left:3px solid #cd8715;background:#fff6e1;padding:7px 10px;color:#794f09}
+.fd-review [data-status]{display:inline-block;font-size:12px;border-radius:4px;padding:4px 8px;font-weight:650}
+.fd-review [data-status=mismatch]{color:#9e3025;background:#fce9e6}
+.fd-review [data-status=unknown]{color:#78531a;background:#fff2cf}
+.fd-review [data-status=candidate]{color:#175f67;background:#e5f3f5}
+.fd-scroll{max-height:clamp(320px,49vh,580px);overflow:auto;border-radius:8px;border:1px solid #d6e2e4;background:white}
+.fd-scroll tr[data-result=mismatch]{background:#fff6f2}
+.fd-scroll table{border-collapse:collapse;width:100%;min-width:460px;font-size:13px;table-layout:fixed}
+.fd-scroll td,.fd-scroll th{text-align:left;padding:9px;vertical-align:top;overflow-wrap:anywhere;white-space:normal;border-bottom:1px solid #dae4e6}
+.fd-scroll th{background:#eaf1f3;color:#355b66;position:sticky;top:0}
+.fd-scroll th:first-child{width:29%}
+.fd-scroll th:last-child{width:28%}
+.fd-scroll small{display:block;font-size:12px;line-height:1.4;color:#526975;margin:3px 0}

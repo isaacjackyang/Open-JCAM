@@ -1,0 +1,19 @@
+{
+  "orders": [
+    {
+      "machine": "VMC-01",
+      "workOrder": "WO-2401",
+      "id": "LOT-2401-01",
+      "job": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "programs": [
+        {
+          "program": "O1001",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "finished": false,
+      "actual": {},
+      "reason": null
+    }
+  ]
+}

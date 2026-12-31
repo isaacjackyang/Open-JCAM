@@ -203,6 +203,82 @@ function cadSketchLayer(canvas, spec) {
   return {setup, update, project, paint, dispatch, remove};
 }
 
+// A directional depth map sheared along the work Z axis. All coordinates
+// are relative to the model centre, so distant origins do not lose precision.
+// Keep the shadow image independent of face/edge IDs and measurement depth.
+function cadShadowMap(frame,center,span) {
+  const size=640, half=size/2, unit=(size-4)/(span*1.25);
+  const [u,v,z]=frame.axes;
+  const U=u.map((n,i)=>(n+.58*z[i])*unit), V=v.map((n,i)=>(n+.25*z[i])*unit);
+  const heights=new Float32Array(size*size);
+  const dot=(axis,x,y,z)=>axis[0]*x+axis[1]*y+axis[2]*z;
+  function project(p,out) {
+    const a=p[0]-center[0],b=p[1]-center[1],c=p[2]-center[2];
+    out[0]=half+dot(U,a,b,c);
+    out[1]=half+dot(V,a,b,c);
+    out[2]=dot(z,a,b,c);
+  }
+  // Bilinearly filter the four depth comparisons, not the heights of
+  // unrelated surfaces. The bias is in model units per light texel.
+  function shadow(x,y,d) {
+    x+=half-.5;y+=half-.5;
+    if(x<0||y<0||x>=size-1||y>=size-1)return 0;
+    const i=Math.floor(x), j=Math.floor(y), k=j*size+i;
+    const a=x-i,b=y-j;
+    d+=.25/unit;
+    return (1-b)*((heights[k]>d?1-a:0)+(heights[k+1]>d?a:0))+
+      b*((heights[k+size]>d?1-a:0)+(heights[k+size+1]>d?a:0));
+  }
+  function shade(w,h,rgba,depth,basis,scale,perspective,distance,table) {
+    // Transform camera coordinates directly to light-space coordinates.
+    const transform=axis=>[0,1,2].map(i=>dot(axis,basis[0][i],basis[1][i],basis[2][i])/(i===2?1:scale));
+    const A=transform(U), B=transform(V), D=transform(z);
+    const inv=perspective?1/distance:0;
+    const below=Math.min(this.floor,table-dot(z,center[0]-frame.origin[0],center[1]-frame.origin[1],center[2]-frame.origin[2]));
+    const denom=D[2]-below*inv;
+    const r=Math.max(3,Math.min(24,Math.round(span*scale*.018)));
+    // Screen-space ambient occlusion. Estimate the receiver tangent with
+    // the shallower one-sided slope, so an inclined plane stays uniform.
+    const dirs=[];
+    for(const radius of [Math.ceil(r/3),r]){
+      const diag=Math.round(radius*.707);
+      for(const [dx,dy] of [[radius,0],[0,radius],[diag,diag],[diag,-diag]])
+        dirs.push([dy*w+dx,dx,dy,radius]);
+    }
+    const slope=(a,b)=>Math.abs(a)<Math.abs(b)?a:b;
+    function ambient(k,d) {
+      const gx=slope(depth[k+1]-d,d-depth[k-1]), gy=slope(depth[k+w]-d,d-depth[k-w]);
+      if(!Number.isFinite(gx)||!Number.isFinite(gy))return 0;
+      let occ=0;
+      for(let j=0;j<dirs.length;j++){
+        const s=dirs[j], drift=gx*s[1]+gy*s[2], delta=s[0];
+        const up=(depth[k+delta]-d-drift)*scale-.35;
+        const down=(depth[k-delta]-d+drift)*scale-.35;
+        if(up>0)occ+=Math.min(1,up/s[3],5*r/up);
+        if(down>0)occ+=Math.min(1,down/s[3],5*r/down);
+      }
+      return Math.min(.3,occ*.048);
+    }
+    for(let y=0,k=0;y<h;y++){
+      const b=y+.5-h/2;
+      for(let x=0;x<w;x++,k++){
+        const model=depth[k]!==-Infinity;
+        if(!model&&!(denom>.02))continue; // background or underside
+        const a=x+.5-w/2, dz=a*D[0]+b*D[1];
+        const d=model?depth[k]:(below-dz)/denom;
+        const f=1/(1+d*inv);
+        const blocked=shadow((a*A[0]+b*A[1]+d*A[2])*f,(a*B[0]+b*B[1]+d*B[2])*f,(dz+d*D[2])*f);
+        const ao=model&&x>=r&&y>=r&&x<w-r&&y<h-r?ambient(k,d):0;
+        if(!blocked&&!ao)continue;
+        const light=model?(1-.24*blocked)*(1-ao):1-.42*blocked;
+        const p=4*k;
+        rgba[p]*=light;rgba[p+1]*=light;rgba[p+2]*=light;
+      }
+    }
+  }
+  return {size,heights,project,shade};
+}
+
 function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap=null, setupFrame=null) {
   if(cad.chuck)camera??={preset:"lathe",yaw:1.96,alt:.34,roll:Math.PI/2};
   const format =
@@ -522,6 +598,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     text(uiText("工件範圍") + " X " + fmt(lo[0]) + "~" + fmt(hi[0]) + "  Y " + fmt(lo[1]) + "~" + fmt(hi[1]) + "  Z " + fmt(lo[2]) + "~" + fmt(hi[2]) + (drawFrameStep ? "  · " + uiText("格線") + " " + fmt(drawFrameStep) + " mm" : ""), [10, 14], "#e7efe9");
   }
   uiRedraw.set(canvas, () => draw());
+  let lightMap=null;
   function draw() {
     const color = (r, g, b) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
     const projectVector=cameraProjection(yaw,alt,roll);
@@ -544,16 +621,33 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
     }
     const project=pt=>projectInto(pt,[]);
     // Path/plane and measurement changes can reuse the opaque model image.
-    const rasterKey=[yaw,alt,roll,scale,perspective,cadShowFrame].join("/");
+    const rasterKey=[yaw,alt,roll,scale,perspective,cadShowFrame,interaction].join("/");
     if(lastRaster!==rasterKey){
       rgb.fill(color(30,43,44));
       depth.fill(-Infinity,0,w*h);
       faceAt.fill(-1,0,w*h);
       edgeAt.fill(-1,0,w*h);
-      rasterize();
+      rasterFaces(w,h,depth,projectInto,false);
+      // Overlay-only scenes include the software digital twin, where alert
+      // colours must stay intact and solids may move on every playback tick.
+      if(!interaction&&cad.faces.length){
+        // Reuse the map across orbit, zoom, selection, and overlay redraws.
+        // A new display mesh, hidden face set or playback scene invalidates it.
+        lightMap??=cadShadowMap(frame,center,span);
+        if(lightMap.faces!==drawFaces||lightMap.hidden!==hiddenFaces){
+          lightMap.heights.fill(-Infinity);
+          lightMap.floor=Infinity;
+          rasterFaces(lightMap.size,lightMap.size,lightMap.heights,lightMap.project,true);
+          lightMap.faces=drawFaces;
+          lightMap.hidden=hiddenFaces;
+        }
+        lightMap.shade(w,h,image.data,depth,basis,scale,perspective,distance,
+          cadShowFrame&&Number.isFinite(localLo[2])?Math.min(0,localLo[2]):NaN);
+      }
+      rasterEdges();
       lastRaster=rasterKey;
     }
-    function rasterize(){
+    function rasterFaces(w,h,depth,projectInto,shadowPass){
       const a=[0,0,0],b=[0,0,0],c=[0,0,0];
       for (const [i, f] of drawFaces.entries()){
         if(i<cad.faces.length && hiddenFaces.has(f.id))continue;
@@ -562,6 +656,7 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
           : f.rgb || [140,166,161];
         for (const tri of f.triangles_mm) {
           projectInto(tri[0],a);projectInto(tri[1],b);projectInto(tri[2],c);
+          if(shadowPass)lightMap.floor=Math.min(lightMap.floor,a[2],b[2],c[2]);
           const bx = b[0] - a[0],
             by = b[1] - a[1],
             cx = c[0] - a[0],
@@ -570,6 +665,9 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
           if (Math.abs(det) < 1e-8) continue;
           const dzdx = ((b[2] - a[2]) * cy2 - (c[2] - a[2]) * by) / det,
             dzdy = (bx * (c[2] - a[2]) - cx * (b[2] - a[2])) / det;
+          // A filtered lookup samples neighbours up to one texel away. Bias
+          // only the light raster by that slope to avoid stripes on steep walls.
+          const bias=shadowPass?Math.abs(dzdx)+Math.abs(dzdy):0;
           const light = 0.52 + 0.48 / Math.sqrt(1+(dzdx*dzdx+dzdy*dzdy)*scale*scale);
           const fill=color(Math.round(tone[0]*light),Math.round(tone[1]*light),Math.round(tone[2]*light));
           // Clip each scanline to the triangle. Long, thin surface facets
@@ -590,11 +688,12 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
               ?top[0]+(cy-top[1])*upper:mid[0]+(cy-mid[1])*lower;
             const start=Math.max(0,Math.ceil(Math.min(left,right)-.50000001));
             const end=Math.min(w-1,Math.floor(Math.max(left,right)-.49999999));
-            const z0=a[2]+(cy-a[1])*dzdy;
+            const z0=a[2]+(cy-a[1])*dzdy-bias;
             for(let x=start;x<=end;x++){
               const z=z0+(x+.5-a[0])*dzdx,k=y*w+x;
               if (z >= depth[k]) {
                 depth[k] = z;
+                if(shadowPass)continue;
                 faceAt[k] = i;
                 rgb[k] = fill;
               }
@@ -602,6 +701,8 @@ function cadPicker(host, cad, mode, initial, onChange, camera, overlays=[], snap
           }
         }
       }
+    }
+    function rasterEdges(){
       edgeDepth.fill(-Infinity,0,w*h);
       for (const [i, e] of display.edges.entries()) {
         if(hiddenEdges.has(e.id))continue;

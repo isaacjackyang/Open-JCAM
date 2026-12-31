@@ -263,8 +263,12 @@ fn sweep(part: &Value, operations: &Value, trace: &Value, conservative: bool, ra
             crate::methods::report_progress("stock", i as f64, moves as f64);
         }
         let move_ = &pair[1];
-        let rapid = rapids && move_["kind"] == "rapid";
-        if num(&move_["nc_line"]) == 0. || !(rapid || matches!(move_["kind"].as_str(), Some("entry" | "cut")))
+        // Factory traces include links to/from park without a source NC line.
+        // Sweep them too, but never connect the end of one setup to "begin".
+        let link = preview && matches!(move_["kind"].as_str(), Some("approach" | "escape" | "park"));
+        let rapid = rapids && (move_["kind"] == "rapid" || link);
+        if (!(preview && rapid) && move_["nc_line"].as_f64().unwrap_or(0.) == 0.)
+            || !(rapid || matches!(move_["kind"].as_str(), Some("entry" | "cut")))
         {
             continue;
         }

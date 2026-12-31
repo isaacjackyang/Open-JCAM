@@ -1,0 +1,25 @@
+/* Operations desk */
+.fb-body{display:flex;flex-direction:column;gap:14px;align-items:stretch}
+.fb-body>*{flex:none;min-width:0}
+.fb-body section{overflow:visible}
+.fb-body input,.fb-body select{min-height:32px;padding:5px 8px}
+.fb-body input[type=number]{width:102px}
+.fb-body table input[type=text]{width:150px}
+.fb-body input[placeholder]{width:min(100%,460px)}
+.fb-dialog .fb-tools,.fb-dialog .fb-line,.fb-dialog .fb-tools label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fb-dialog .fb-tools{padding:9px 18px;background:#fff;border-bottom:1px solid #d1dfe6;font-size:13px}
+.fb-dialog .fb-tools>span{margin-left:auto;color:#597586}
+.fb-dialog .fb-tools input{width:16px;margin:0;min-height:16px}
+.fb-dialog>output:not(:empty){padding:8px 18px;background:#fff4d9}
+.fb-scroll{overflow:auto;max-height:53vh;margin:10px 0;scrollbar-width:thin}
+.fb-scroll th{position:sticky;top:0;z-index:1}
+.fb-body tbody tr:hover{cursor:default}
+.fb-dialog .fb-body .fb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px}
+.fb-dialog .fb-body .fb-cards button{display:grid;gap:5px;background:white;border:1px solid #cbdde6;padding:12px 16px;text-align:left;border-radius:10px}
+.fb-dialog .fb-body .fb-cards button:hover{border-color:#0c796d;background:#f6fffc}
+.fb-cards strong{font-size:23px;color:#066f65}
+.fb-body p{font-size:13px;color:#4c6879}
+.fb-ok,.fb-bad{padding:3px 7px;border-radius:6px;background:#d9f3eb;color:#096858}
+.fb-bad{color:#8e360e;background:#fee8d6}
+.fb-dialog .fb-body [data-business=save],.fb-dialog .fb-tools [data-business=sync]{background:#086e68;color:white;border-color:#086e68}
+.fb-dialog button:disabled{opacity:.55;cursor:default}

@@ -1,0 +1,116 @@
+'use strict';
+// Equipment is not a part template. Check the browser snapshot against a
+// fresh server and ensure stale edits cannot replace a more recent library.
+const h=require('./harness.cjs');
+const {expect}=h;
+h.run(async({cleanup})=>{
+  const dir=h.tempDir();
+  cleanup(()=>h.fs.rmSync(dir,{recursive:true,force:true}));
+  let server=await h.serve(dir);
+  cleanup(()=>server?.close());
+  const browser=await h.launch();cleanup(()=>browser.close());
+  const page=await h.newPage(browser,{viewport:{width:1520,height:1000}});
+  page.setDefaultTimeout(30000);
+  const d=page.locator('.factory-dialog');
+  const option=k=>d.locator('[data-equipment="'+k+'"]');
+  const input=k=>d.locator('[data-field="'+k+'"]');
+  const wait=async()=>{
+    await page.waitForFunction(()=>document.querySelector('.fac-body')?.inert===false);
+    if(await d.locator('output').evaluate(n=>n.classList.contains('bad')))throw Error(await d.locator('output').textContent());
+  };
+  const click=async key=>{await option(key).click();await wait();};
+  const open=async()=>{
+    await page.goto(server.url);
+    await page.locator('[data-factory=open]').click();
+    // The initial workbench sample may not be a single solid.
+    await page.waitForFunction(()=>document.querySelector('.fac-body')?.inert===false);
+    await d.locator('.fac-head input[type=file]').setInputFiles(h.path.join(h.ROOT,'docs/demos/factory/two-side.step'));
+    await wait();
+  };
+  const read=()=>page.evaluate(()=>factoryLibraryIO());
+  const post=body=>page.evaluate(async body=>{
+    const key=document.querySelector('meta[name="axiscam-step"]').content;
+    return (await fetch('/factory-library',{method:'POST',headers:{'X-AxisCAM-Key':key,'Content-Type':'application/json'},
+      body:JSON.stringify(body)})).status;
+  },body);
+  await open();
+  expect(await read()).toEqual({revision:0,defaultId:null,profiles:[]});
+  expect(await page.evaluate(async()=>(await fetch('/factory-library')).status)).toBe(404);
+  const part=await page.evaluate(()=>JSON.stringify(partDraft));
+  await input('allowance').fill('2');
+  await d.locator('.fac-panel select[data-field=material]').last().selectOption('6061-T6');
+  await click('manage');
+  await option('name').fill('Shop A');
+  await click('guard');
+  await input('warning_mm').fill('2.5');
+  await input('jaw_type').selectOption('soft');
+  await click('add-clamp');
+  for(const [key,value] of Object.entries({'min_mm-X':105,'min_mm-Y':20,'min_mm-Z':-10,'max_mm-X':115,'max_mm-Y':30,'max_mm-Z':5}))
+    await d.locator('[data-clamp="'+key+'"]').fill(String(value));
+  await click('save');
+  const data=await read();
+  expect(data.profiles).toHaveLength(1);
+  const saved=data.profiles[0];
+  expect(saved).toMatchObject({name:'Shop A',mode:'virtual',tools:[],allowance:2,guard:{jaw_type:'soft',warning_mm:2.5}});
+  expect(saved.guard.clamps[0].max_mm).toEqual([115,30,5]);
+  expect(data.defaultId).toBe(saved.id);
+  for(const key of ['cad','operations','origin_mm','programs','setups','scene_objects','measurements','approval'])expect(saved).not.toHaveProperty(key);
+  expect(await page.evaluate(()=>JSON.stringify(partDraft))).toBe(part);
+  expect(await post({...data,revision:0})).toBe(409);
+  const bad=structuredClone(data);
+  bad.profiles[0].guard.clamps[0].min_mm[0]=115;
+  expect(await post(bad)).toBe(422);
+  expect(await read()).toEqual(data);
+  await click('manage');
+  await option('name').fill('Shop B');
+  const tools=h.fixture('milling-starter.tools.json');
+  await d.locator('[data-factory=library] input[type=file]').last().setInputFiles(h.file('tooling.tools.json',tools));
+  await wait();
+  await input('stickout_mm').fill('25');
+  await click('save');
+  const next=await read();
+  expect(next.profiles).toHaveLength(2);
+  expect(next.profiles[1]).toMatchObject({name:'Shop B',mode:'library',tool_name:tools.name});
+  expect(next.profiles[1].tools[0].stickout_mm).toBe(25);
+  expect(next.profiles[0]).toEqual(saved);
+  expect((await page.evaluate(()=>libraryIO())).revision).toBe(0);
+  await server.close();server=await h.serve(dir);
+  await open();
+  await expect(option('active')).toHaveValue(next.profiles[1].id);
+  await expect(input('warning_mm')).toHaveValue('2.5');
+  await expect(input('allowance')).toHaveValue('2');
+  await click('manage');
+  const bytes=await h.download(page,()=>option('export').click());
+  expect(JSON.parse(bytes.toString())).toEqual(next.profiles[1]);
+  await option('active').selectOption(saved.id);await wait();
+  expect((await read()).defaultId).toBe(saved.id);
+  await click('manage');
+  await d.locator('[data-factory=library] input[type=file]').first().setInputFiles(h.file('import.equipment.json',bytes));
+  await wait();
+  const imported=await read();
+  expect(imported.profiles.map(v=>v.name)).toEqual(['Shop A','Shop B','Shop B (2)']);
+  expect(imported.profiles[2].tools).toEqual(next.profiles[1].tools);
+  const estimate=async()=>{await d.locator('[data-stage="2"]').click();await wait();};
+  await estimate();
+  await input('qty').fill('20');
+  await expect(input('good_qty')).toHaveValue('20');
+  for(const [k,v] of Object.entries({target_pct:37,step:5,kg_rate:123,tool_price:550,life_min:100,
+    fixture_cost:900,extra:888,price:700,rate:1500}))await input(k).fill(String(v));
+  await click('rates');
+  const store=await read(),profile=store.profiles[2];
+  expect(profile.pricing).toEqual({target_pct:37,step:5,kg_rate:123,tool_price:550,life_min:100});
+  expect(profile.rate).toBe(1500);
+  const corrupt=structuredClone(store);
+  corrupt.profiles[2].pricing.fixture_cost=10;
+  expect(await post(corrupt)).toBe(422);
+  await open();await estimate();
+  await expect(input('target_pct')).toHaveValue('37');
+  await expect(input('kg_rate')).toHaveValue('123');
+  await expect(input('price')).toHaveValue('');
+  await expect(input('fixture_cost')).toHaveValue('0');
+  await d.locator('[data-stage="0"]').click();await wait();
+  await d.locator('.fac-panel select[data-field=material]').last().selectOption('7075-T651');
+  await estimate();
+  await expect(input('kg_rate')).toHaveValue('');
+  expect(page.errors).toEqual([]);
+});

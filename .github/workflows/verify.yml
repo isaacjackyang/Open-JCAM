@@ -141,7 +141,11 @@ jobs:
         shell: bash
         run: |
           npm ci
-          node --test tests/bench.test.cjs tests/release.test.cjs tests/sketch-geometry.test.cjs tests/sketch-projection.test.cjs tests/sketch-edit.test.cjs tests/production.test.cjs tests/sheet-nesting.test.cjs tests/factory-blank.test.cjs
+          node --test tests/bench.test.cjs tests/release.test.cjs tests/sketch-geometry.test.cjs tests/sketch-projection.test.cjs tests/sketch-edit.test.cjs tests/production.test.cjs tests/sheet-nesting.test.cjs tests/factory-blank.test.cjs tests/factory-library.test.cjs tests/factory-quote-sheet.test.cjs tests/factory-densities.test.cjs tests/factory-sheet.test.cjs tests/factory-observations.test.cjs tests/factory-learning.test.cjs tests/factory-feedback.test.cjs tests/factory-monitor.test.cjs tests/factory-mes.test.cjs tests/factory-fleet.test.cjs tests/factory-schedule-engine.test.cjs tests/factory-schedule-model.test.cjs tests/factory-schedule-io.test.cjs tests/factory-capacity.test.cjs tests/factory-resource-plan.test.cjs
+          node --test tests/factory-vises.test.cjs tests/factory-machining.test.cjs tests/factory-engineering.test.cjs tests/factory-twin.test.cjs tests/factory-drawing.test.cjs tests/factory-business.test.cjs tests/factory-alternatives.test.cjs
+          node --test tests/factory-prove.test.cjs tests/factory-prove-fixture.test.cjs tests/factory-prove-collision.test.cjs tests/factory-prove-floor.test.cjs tests/factory-prove-paths.test.cjs
+          node --test tests/factory-watch.test.cjs tests/factory-rapid.test.cjs tests/factory-recognition.test.cjs tests/factory-improve.test.cjs
+          node --test tests/factory-auto.test.cjs tests/factory-complex.test.cjs tests/factory-quality.test.cjs tests/factory-reuse.test.cjs tests/factory-kit.test.cjs
           npx playwright install --with-deps chromium
           node scripts/release-files.cjs
           node tests/browser/run.cjs

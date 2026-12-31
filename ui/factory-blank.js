@@ -8,7 +8,7 @@ function factoryPrepareBlank(source, cad, spec={kind:"current"}) {
   const size=([a,b])=>b.map((v,i)=>v-a[i]);
   const product=q=>q[0]*q[1]*q[2];
   const identity=[[1,0,0],[0,1,0],[0,0,1]];
-  const labels={current:"現有毛坯",box:"方料",casting:"鑄件",other:"其他毛坯"};
+  const labels={current:"現有毛坯",box:"方料",round:"圓料",casting:"鑄件",forging:"鍛件",precut:"預加工料",other:"其他毛坯"};
   if (!source || !valid(cad?.bounds_mm) || !Object.hasOwn(labels,kind)) throw Error("請核對毛坯類型與成品外框。");
   const [lo,hi]=cad.bounds_mm, nominal=size(cad.bounds_mm);
   const part=structuredClone(source);
@@ -101,6 +101,25 @@ function factoryPrepareBlank(source, cad, spec={kind:"current"}) {
     part.inspection_stock={min_mm:[-a,-a,-t-a],max_mm:[w+a,h+a,a],pitch_mm:pitch};
     delete part.milling_stock;
     return report(bounds,shape,product(size(bounds)));
+  }
+  if(kind==="round"){
+    // Circumscribe the entire CAD envelope, even with a sparse/partial mesh.
+    const a=spec.allowance,d=spec.diameter;
+    if(!Number.isFinite(a)||a<=0||!Number.isFinite(d)||d>10000||d+eps<Math.hypot(nominal[0],nominal[1])+2*a||
+       nominal[2]+2*a>10000||moved)throw Error("圓料須同心並包住成品對角線及雙側餘量。");
+    const bounds_mm=[-1,1].map(sign=>[(lo[0]+hi[0]+sign*d)/2,(lo[1]+hi[1]+sign*d)/2,sign<0?lo[2]-a:hi[2]+a]);
+    const {shape}=grid(bounds_mm,spec.pitch),[nx,ny,nz]=shape,occupied=[];
+    // Include all cells touching the cylinder so missed edge cells cannot create false gaps.
+    for(let z=0;z<nz;z++)for(let y=0;y<ny;y++){
+      const dy=Math.max(0,Math.abs(2*y+1-ny)-1)/ny;
+      const edge=Math.max(0,Math.ceil((1-Math.sqrt(1-dy*dy))*nx/2)-1);
+      const from=(z*ny+y)*nx+edge,to=(z*ny+y+1)*nx-edge;
+      if(occupied.at(-1)===from)occupied[occupied.length-1]=to;else occupied.push(from,to);
+    }
+    warnings.push("圓料僅供孔加工預覽，請核對支撐、防轉及徑向餘量。");
+    const result=stockCheck({kind:"milling_voxel_stock",version:1,model_axes:identity,model_origin_mm:[0,0,0],bounds_mm,shape,occupied});
+    result.volume_mm3=Math.PI*d*d/4*(nominal[2]+2*a);
+    return result;
   }
   if(kind==="current") {
     if(part.milling_stock)return stockCheck(part.milling_stock);

@@ -8,6 +8,7 @@ const CAPS: &str = include_str!("../../data/capabilities.json");
 const JOB_RESULT_MODES: &[&str] = &["inline", "summary", "assets"];
 const TOOLS: &[(&str, &str, Option<&str>)] = &[
     ("factory_scan", "Identify A/B plate holes from a STEP topology. Inspect unresolved geometry before planning.", Some("cad")),
+    ("factory_fixture", "Preview local fixture envelopes for a plate setup using request.side, request.blank and request.guard. Geometry only, no clearance verdict.", Some("request")),
     ("factory_program", "Post and verify an ordered XYZ hole project per setup, replaying stock. Pass request.project and optionally request.programs to check supplied NC. Virtual only.", Some("request")),
     ("factory_order", "Evaluate a factory work order. Pass request.order, motion_s, flips, snapshot and optionally previous, measurements and checks. Does not authorize a machine.", Some("request")),
     ("store_asset", "Store immutable binary data locally and return its SHA-256 and byte size.", None),
@@ -350,6 +351,7 @@ fn inspect_part(args: &Value) -> Result<Value, String> {
 fn call(name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "factory_scan" => axiscam::run("factory-scan", &args["cad"]),
+        "factory_fixture" => axiscam::run("factory-fixture", &args["request"]),
         "factory_program" => axiscam::run("factory-program", &args["request"]),
         "factory_order" => axiscam::run("factory-order", &args["request"]),
         "store_asset" => asset_store::store_encoded(args["data_base64"].as_str().ok_or("missing asset base64")?),

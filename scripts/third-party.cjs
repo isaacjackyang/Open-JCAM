@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Third-party notices for the Rust crates linked into the engine.
+// Third-party notices for the engine and the embedded browser runtime.
 //
 // THIRD-PARTY/Rust-crates.txt covers the WebAssembly build that the offline page embeds;
 // THIRD-PARTY/Rust-crates-native.txt adds the crates only the native executable links (SQLite
@@ -85,7 +85,25 @@ The author disclaims copyright to this source code. In place of a legal notice, 
   console.log(`wrote ${path.relative(root, nativeList)}: ${entries.length} entries`);
 }
 
+// The release job runs before npm ci. Use tracked files there, and also
+// compare the actual upstream license whenever npm has installed it.
+function checkBrowserNotices() {
+  const pkg = require('../package.json'), lock = require('../package-lock.json');
+  const id = 'pdfjs-dist', version = pkg.dependencies[id];
+  const pinned = lock.packages['node_modules/' + id];
+  const notice = fs.readFileSync(path.join(root, 'THIRD-PARTY', id + '.txt'), 'utf8').replace(/\r\n/g, '\n').trim();
+  if (version !== pinned?.version || pinned.license !== 'Apache-2.0' ||
+      !notice.startsWith('PDF.js (pdfjs-dist ' + version + ')\n') || !notice.includes('Mozilla Foundation') ||
+      !notice.includes('Apache License') || !notice.endsWith('END OF TERMS AND CONDITIONS'))
+    throw new Error('Check the PDF.js dependency, version and THIRD-PARTY/pdfjs-dist.txt notice');
+  const upstream = path.join(root, 'node_modules', id, 'LICENSE');
+  if (fs.existsSync(upstream) && !notice.endsWith(fs.readFileSync(upstream, 'utf8').replace(/\r\n/g, '\n').trim()))
+    throw new Error('The PDF.js notice omits the installed license text');
+  console.log('PDF.js ' + version + ' notice matches the browser dependency');
+}
+
 function check(crates, wasm, native) {
+  checkBrowserNotices();
   const missing = [...crates.keys()].filter(k => !wasm.has(k) && !native.has(k));
   const stale = [...native].filter(k => !crates.has(k) || wasm.has(k));
   if (missing.length || stale.length) {

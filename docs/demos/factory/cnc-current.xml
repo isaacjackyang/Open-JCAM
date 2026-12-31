@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectStreams xmlns="urn:mtconnect.org:MTConnectStreams:2.4" xmlns:shop="urn:example.org:shop:1.0">
+  <Header creationTime="2026-12-29T08:00:00Z" sender="Open-JCAM demo" instanceId="34"
+          version="2.4.0" bufferSize="8192" firstSequence="1" lastSequence="112" nextSequence="113"/>
+  <Streams>
+    <DeviceStream name="VMC-01" uuid="mill-01">
+      <ComponentStream component="Device" componentId="mill01" name="VMC-01">
+        <Events>
+          <Availability dataItemId="avail" sequence="10" timestamp="2026-12-29T07:30:00Z">AVAILABLE</Availability>
+        </Events>
+      </ComponentStream>
+      <ComponentStream component="Controller" componentId="controller">
+        <Events>
+          <ControllerMode dataItemId="mode" sequence="35" timestamp="2026-12-29T07:48:00Z">AUTOMATIC</ControllerMode>
+        </Events>
+        <Condition>
+          <Normal dataItemId="system" type="SYSTEM" sequence="38" timestamp="2026-12-29T07:49:00Z"/>
+        </Condition>
+      </ComponentStream>
+      <ComponentStream component="Path" componentId="path1" name="Main">
+        <Events>
+          <shop:WorkOrder dataItemId="wo" sequence="44" timestamp="2026-12-29T07:50:00Z">WO-2401</shop:WorkOrder>
+          <Program dataItemId="main" subType="MAIN" sequence="45" timestamp="2026-12-29T07:50:01Z">O1001</Program>
+          <ToolNumber dataItemId="tool" sequence="62" timestamp="2026-12-29T07:52:00Z">T1</ToolNumber>
+          <PartCount dataItemId="total" subType="ALL" sequence="110" timestamp="2026-12-29T07:59:55Z">100</PartCount>
+          <PartCount dataItemId="accepted" subType="GOOD" sequence="111" timestamp="2026-12-29T07:59:56Z">98</PartCount>
+          <Execution dataItemId="exec" sequence="112" timestamp="2026-12-29T07:59:57Z">ACTIVE</Execution>
+        </Events>
+      </ComponentStream>
+    </DeviceStream>
+  </Streams>
+</MTConnectStreams>

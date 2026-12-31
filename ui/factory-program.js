@@ -44,14 +44,14 @@ function factoryProgramBlank(source, project) {
   return false;
 }
 
-// A establishes the reference edge while leaving the bottom grip plus a 1 mm
+// A establishes the reference edge while leaving the bottom grip plus a >=1 mm
 // separation. B overlaps that cut by 0.2 mm. These are virtual trial margins.
 function factoryBoxOps(project, frame, blank, groups, virtual) {
   const {allowance:a,grip,width,height,thickness:t} = blank;
   if (![a,grip,width,height,t].every(x=>Number.isFinite(x)&&x>0) ||
       t+a<=2*grip+2.2 || grip-a+1.2<=0)
     throw Error("方料餘量、夾持與翻面避空不足，請重新安排裝夾。");
-  const first=t+a-grip-1, second=t-first+0.2, depth=frame.id==="A"?first:second;
+  const first=t+a-grip-(blank.profile_gap_mm??1), second=t-first+0.2, depth=frame.id==="A"?first:second;
   const reach=Math.max(first,second,a);
   // At the initial diagonal corner even the plunge must be outside the stock.
   const clear=d=>Math.SQRT2*(d/2-a)>d/2+0.05;
@@ -116,9 +116,9 @@ function factoryAddGroup(project, setup, group, groups, virtual, blank) {
   return next;
 }
 
-async function factoryProgram(source, cad, setups) {
+function factoryProgramDraft(source,cad,setups,options={}) {
   const blank=setups?.[0]?.blank?.kind==="box" ? setups[0].blank : null;
-  if (!setups?.length || (!blank && setups.some(s => !s.groups?.length)))
+  if (!setups?.length || (!options.complex && !blank && setups.some(s => !s.groups?.length)))
     throw Error("沒有可預覽的裝夾與孔組。");
   if (blank && (setups.length!==2 || setups[0].id!=="A" || setups[1].id!=="B"))
     throw Error("方料必須先加工 A 面再翻至 B 面。");
@@ -147,10 +147,30 @@ async function factoryProgram(source, cad, setups) {
       catch (e) { throw Error(s.id+" · "+group.no+" · "+e.message); }
     }
   }
+  // Keep the shop's original sequence as a separate candidate. Never move a
+  // drill before its spot or a tap before its own pilot. Each variant posts
+  // and replays from a clean copy, including the whole tool life reservation.
+  const grouped=factoryGroupSpots(project.operations);
+  if(options.grouped)project.operations=grouped??project.operations;
+  if(options.sample)for(const t of project.tools)
+    if(virtual_tools.includes(t.id))t.shank_diameter_mm=t.diameter_mm;
+  return {project,groups,virtual_tools,inferred_setups,inferred_stock,blank,canGroup:!!grouped&&!options.grouped};
+}
+async function factoryProgram(source, cad, setups, guard, diagnostics=false, options={}) {
+  const {project,groups,virtual_tools,inferred_setups,inferred_stock,blank,canGroup}=
+    factoryProgramDraft(source,cad,setups,options);
   checkWorkpieceFile(project);
   const issue = millPostProblem(project, project.project_post);
   if (issue) throw Error(issue);
-  const metadata = {groups,virtual_tools,inferred_setups,inferred_stock,blank};
-  const result = await nativeCall("factory-program", {project,...metadata});
-  return {project,...metadata,...result};
+  const metadata = {groups,virtual_tools,inferred_setups,inferred_stock,blank,guard};
+  const result = await nativeCall("factory-program", {project,...metadata,diagnostics});
+  // Never treat a diagnostic envelope (even after an earlier setup passed)
+  // as a usable program. Discard the entire output chain on failure.
+  if(result.verified!==true||result.programs?.length!==setups.length||result.programs.some((p,i)=>
+      !p.verified||!p.nc||p.id!==setups[i].id||p.guard?.status==="collision")){
+    const failure=Error(result.message||uiText("分面程式未通過防撞檢查。"));
+    if(result.guard)failure.diagnostic={guard:result.guard,tools:project.tools};
+    throw failure;
+  }
+  return {project,...metadata,...result,canGroup};
 }

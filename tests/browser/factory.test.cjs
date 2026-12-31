@@ -26,6 +26,18 @@ h.run(async({cleanup})=>{
   await d.locator('[data-factory=blank] summary').click();
   await field('pairs').fill('95×12×37');
   await expect(panel).toContainText('通孔避空');
+  await expect(panel).toContainText('建議另備兩支 100 × 5 × 37 mm');
+  await expect(panel).toContainText('暫停排程');
+  await field('pairs').fill('95×12×37, 90×4×37, 92×4×38');
+  const candidate=d.locator('[data-factory=parallel]');
+  const dimensions=d.locator('[data-factory=blank] .fac-metrics');
+  await expect(candidate.locator('option')).toHaveCount(3);
+  await expect(dimensions).toContainText('90 × 4 × 37');
+  await candidate.selectOption('92x4x38');
+  await expect(dimensions).toContainText('92 × 4 × 38');
+  await expect(panel).toContainText('夾持 2 ＝ 墊高 38 mm');
+  await candidate.selectOption('');
+  await expect(dimensions).toContainText('90 × 4 × 37');
   await field('pairs').fill('95×12×37, 90×4×37');
   await expect(panel).toContainText('90 × 4 × 37');
   await field('opening').fill('65');
@@ -42,6 +54,9 @@ h.run(async({cleanup})=>{
   await expect(ops.first()).toContainText('攻牙');
   await stage(2);
   await expect(panel).toContainText('合格件單價');
+  await field('confirm_scope').check();
+  await expect(panel.locator('[data-quote=hold]')).toContainText('近接待覆核');
+  await expect(panel.locator('[data-offer=download]')).toHaveCount(0);
   await field('flip_s').fill('');
   await action('更新試算');
   await expect(panel).toContainText('翻面與找正時間');
@@ -51,26 +66,19 @@ h.run(async({cleanup})=>{
   const sheet=await download('下載可列印作業單');
   for(const token of ['OP10','OP20','90 × 4 × 37','103 × 67 × 15','stroke-dasharray','<svg'])
     expect(sheet).toContain(token);
-  const code=(await panel.innerText()).match(/程式 ([0-9a-f]{12})/)[1];
-  await field('side').selectOption('B');
-  await field('rev').fill('old');
-  await field('code').fill(code);
-  for(const k of ['tools','fixture','zero'])await field(k).check();
-  await field('actual').fill('8.05');
-  await action('核對本步');
-  await expect(panel).toContainText('停止並通知負責人');
-  await expect(button('下一步演練')).toHaveCount(0);
-  await field('actual').fill('8');
-  await field('rev').fill('A');
-  await action('核對本步');
-  await expect(button('下一步演練')).toHaveCount(0);
-  await field('side').selectOption('A');await action('核對本步');
-  await action('下一步演練');await expect(panel).toContainText('OP20');
+  // OP10 has a 1 mm warning and incomplete machine coverage. The former
+  // free-form acknowledgements must not let it advance to the second face.
+  await expect(panel.locator('[data-floor=blocked]')).toBeVisible();
+  await expect(panel).toContainText('停止演練，先排除風險');
+  await expect(panel).toContainText('近接待覆核');
+  await expect(panel.locator('[data-floor-action=next]')).toHaveCount(0);
+  expect(sheet).toContain('暫停演練，請覆核');
   await stage(4);
   await field('name').fill('reviewer-1');
   const old=JSON.parse(await download('儲存已覆核工法'));
   expect(old.report.release.allowed).toBe(false);
-  expect(old.events.length).toBe(2);
+  expect(old.report.floor.can_advance).toBe(false);
+  expect(old.report.floor.training_only).toBe(true);
   expect(old.programs[0].stock.after_sha256).toBe(old.programs[1].stock.before_sha256);
   expect(old.order.actual_min).toBe(920);
   // A changed drawing revision forces re-verification, even on the same CAD.
