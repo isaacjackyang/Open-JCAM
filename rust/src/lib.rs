@@ -15,8 +15,15 @@ mod preview_cache;
 mod spindle;
 pub mod adaptive;
 pub mod factory_scan;
+pub mod factory_guard;
 pub mod factory_program;
 pub mod factory_order;
+pub mod factory_prove;
+pub mod factory_watch;
+mod factory_floor;
+mod factory_quote;
+mod factory_feedback;
+mod factory_strategy;
 mod feature_nc;
 mod direction;
 mod feature_stock;
@@ -62,6 +69,11 @@ type Result<T> = std::result::Result<T, String>;
 pub fn validate_machine(machine: &Value) -> Result<()> {
     let schema: Value = serde_json::from_str(parts::SCHEMA).map_err(|e| e.to_string())?;
     validate(&schema["properties"]["machine"], machine, "$.machine")
+}
+
+pub fn validate_tools(tools: &Value) -> Result<()> {
+    let schema: Value = serde_json::from_str(parts::SCHEMA).map_err(|e| e.to_string())?;
+    validate(&schema["properties"]["tools"], tools, "$.tools")
 }
 
 // Validate the portable project schema. Its complete vocabulary is exercised by parity tests.
@@ -392,8 +404,12 @@ impl LinearOutput<'_> {
 pub fn run(command: &str, input: &Value) -> Result<Value> {
     match command {
         "factory-scan" => return factory_scan::scan(input.get("cad").unwrap_or(input)),
+        "factory-fixture" => return factory_guard::preview(input),
         "factory-program" => return factory_program::run(input),
+        "factory-compose" => return factory_program::compose(input),
         "factory-order" => return factory_order::run(input),
+        "factory-prove" => return factory_prove::run(input),
+        "factory-watch" => return factory_watch::run(input),
         _ => {}
     }
     if command == "profile-pass" {

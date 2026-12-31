@@ -608,6 +608,11 @@ body[data-page="12"] .cad-layout,body[data-page="12"] .cad-layout.with-tree,.pro
 #content .machine-modes button:hover{background:#d5e5e5}
 #content .machine-modes button[aria-pressed=true]{color:white;background:#126a64}
 #content>.project-head .project-head-row>nav+div{flex:1;overflow:hidden}
+/* Keep the part identity visible when translated toolbar actions grow. */
+@media(min-width:1251px){
+  #content>.project-head .project-head-row>nav+div{min-width:170px}
+  #content>.project-head .project-head-row>.row{min-width:0;flex-wrap:wrap;justify-content:flex-end}
+}
 .compound-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 .compound-tools button{font-size:12px;text-align:left;padding:6px 8px;line-height:1.4}
 .compound-panel h3{font-size:13px;margin:14px 0 5px;color:var(--accent-dark)}

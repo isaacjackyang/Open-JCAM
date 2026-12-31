@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "asOf": 1767225600000,
+  "warehouse": [
+    {"kind":"material","id":"S45C","capacity":8},
+    {"kind":"tool","id":"D10","capacity":1},
+    {"kind":"fixture","id":"V-150","capacity":1}
+  ],
+  "staff": [{"kind":"operator","id":"CNC","capacity":2}],
+  "inbound": [{"kind":"material","id":"S45C","receipts":[{"at":1767398400000,"qty":4}]}],
+  "orders": [
+    {"id":"PO-120","label":"MC-120","qty":24,"eligible":["VMC-01","VMC-02"],"minutes":180,
+     "setup":15,"cost":1640,"revenue":8500,"due":1767744000000,"penalty":500,
+     "needs":[{"kind":"material","id":"S45C","qty":0,"minutes":0},
+       {"kind":"operator","id":"CNC","qty":1,"minutes":15},
+       {"kind":"tool","id":"D10","qty":1,"minutes":0},
+       {"kind":"fixture","id":"V-150","qty":1,"minutes":0}]}
+  ],
+  "suppliers": [
+    {"kind":"material","id":"S45C","vendor":"S-01","lead":4,"pack":5,"minimum":10,"price":70,"express":1,"rushPrice":90}
+  ],
+  "tools": [{"id":"D10","life":120,"used":85,"reserve":1,"since":1767225600000}],
+  "service": [{"id":"VMC-01","interval":500,"last":0,"duration":60,"until":0}],
+  "sales": [{"id":"PO-120","customer":"A-01","received":null,"externalCost":7500,"externalHours":24}],
+  "quality": [{"id":"B-118","code":"QC-02","tool":"D10","operator":"OP-05","defects":1}]
+}

@@ -4,9 +4,33 @@
 
 > **[進步 License](PROGRESS.md)**　Open-JCAM 免費開源。工廠賺了錢，在老闆買下一棟房子以前，先讓員工的薪資單上看得見這份進步。
 
-Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模型開始，規劃銑削、車削與車銑複合工序，再回讀 NC 檢查去料與干涉。桌面工作台使用 Rust 和 Open CASCADE，可直接匯入 STEP、IGES 與 STL。離線 HTML 可用於工件編輯和模擬。可先[比較兩種啟動方式](#開啟工作台)支援的檔案。AI Agent 也能透過 MCP 呼叫本機引擎。
+Open-JCAM 是給加工廠用的開源 CAD/CAM 工作台。從一個零件模型開始，先看怎麼夾、要翻幾次面、用哪些刀，再回讀每一支 NC，找出可能碰到工件或治具的動作。工作台也能估算換刀、翻面、刀耗和批次毛利。
 
-[下載發行版](#下載發行版) · [快速試跑](#在-windows-試跑) · [A 銑床](#銑床模式) · [B 車床](#車床模式) · [C 車銑複合](#車銑複合模式) · [雙通道加工](#雙通道加工) · [精度與干涉](#精度與干涉檢查) · [工序與選刀](#工序與選刀) · [自動加工](#自動加工) · [AI 與 MCP](#用-ai-agent-做-cam) · [測試報告](docs/test-reports/README.md)
+[試用離線工作台](dist/Open-JCAM-Setup.html) · [直接匯入 STEP](#開啟工作台) · [切削模擬](#切削模擬) · [現場演練](#現場演練) · [估價與排程](#估價與排程) · [測試報告](docs/test-reports/README.md)
+
+## 整件自動編程
+
+**先試一塊雙面板。** 下載 [Open-JCAM-Setup.html](dist/Open-JCAM-Setup.html)（在 GitHub 點 **Download raw file**），用瀏覽器開啟，選「整件加工規劃」→「整件編程範例」。範例內建模型與虛擬刀具，不用先填刀表。
+
+[![雙面板的 A、B 面裝夾預覽，右側列出兩支程式及 T2 在 NC 第 77 行的近接警示](docs/demos/whole-part-cam.gif)](docs/demos/whole-part-cam.png)
+
+這塊 100 × 64 × 12 mm 的板件，每面留 1.5 mm。工作台試排 **11 道工序、2 支程式**，並建議兩支 100 × 5 × 37 mm 的平行墊塊。切到 B 面，可以對照翻面後的定位與孔位。
+
+**為什麼工序對應 10／10，畫面仍顯示「有風險」？** 10 個檢查項目都找得到對應工序，但 A 面的 T2 在 NC 第 77 行掃過剩料網格邊界，仍無法排除局部干涉。此時現場步驟會停下，下載的覆核資料包只含診斷資料。這是虛擬演練，不能據此放行加工。
+
+[查看靜態畫面](docs/demos/whole-part-cam.png) · [雙面板 STEP](docs/demos/factory/two-side.step) · [整件編程指南](docs/factory-auto.zh-TW.md) · [加工品質與檢查範圍](docs/factory-quality.zh-TW.md)
+
+### 換成帶島口袋與側孔
+
+在[桌面工作台](#開啟工作台)選「整件加工規劃」→「整件自動編程」，拖入[帶島口袋 STEP](docs/demos/factory/pocket.step)。有圖面時，可一起加入同名 PDF、DXF。工作台會比對孔位、排出粗銑和清角順序，並列出需要補刀或重新裝夾的位置。
+
+| 3D 裝夾與工序摘要 | 加工方案比較 |
+| :---: | :---: |
+| [![帶島口袋、四個通孔和側孔的方料裝夾與待覆核事項](docs/demos/pocket-setup.png)](docs/demos/pocket-setup.png) | [![四個方案分別要換刀 5 或 6 次，全部仍待覆核](docs/demos/pocket-routes.png)](docs/demos/pocket-routes.png) |
+
+工作台比較自適應粗銑與一般粗銑，並分別試算從兩面鑽通孔的結果。四個方案中，有兩個能把換刀次數從 6 次降到 5 次。側孔還缺一支能到達孔底的鑽頭，裝夾和防撞檢查也還沒通過，因此工作台暫不推薦任何方案。
+
+[銑床](#銑床模式) · [車床](#車床模式) · [車銑複合](#車銑複合模式) · [雙通道加工](#雙通道加工) · [精度與干涉](#精度與干涉檢查) · [工序與選刀](#工序與選刀) · [自動加工](#自動加工) · [AI 與 MCP](#用-ai-agent-做-cam) · [下載發行版](#下載發行版)
 
 ## 切削模擬
 
@@ -24,7 +48,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模�
 
 ### 在 Windows 試跑
 
-解壓縮發行版，雙擊 `START_UI.cmd`，使用期間保留命令視窗。上方的動畫各有對應範例，解壓後可從 `docs/demos/` 或 `examples/` 取用。
+若使用原始碼，先依[建置說明](#重建與驗收)準備內建 Open CASCADE 的原生引擎。若已有 Windows 發行包，先解壓縮。雙擊 `START_UI.cmd`，使用期間保留命令視窗。下表的範例放在 `docs/demos/` 或 `examples/`。
 
 | 想試的功能 | 開啟方式 | 觀察重點 |
 | --- | --- | --- |
@@ -106,7 +130,47 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模�
 
 ## 自動加工
 
-**整件加工規劃**　匯入 STEP 後選方形素材、鑄件或其他素材。方料預設每面留 1.5 mm，自動建議夾持高度與兩支等高墊塊。可比較雙面工序、逐支回讀 NC、估算批量成本、列印作業單及比對舊工法。目前僅供虛擬演練。[操作指南與範例](docs/factory-workbench.zh-TW.md) · [規劃與驗收](docs/factory-planning.zh-TW.md)
+**整件加工規劃**　匯入 STEP 後選方料、圓料、鑄件、鍛件、預加工料或其他素材。方料預設每面留 1.5 mm，自動建議夾持高度與兩支等高墊塊。非方料的整件程式限孔加工預覽。可比較雙面工序、逐支回讀 NC、估算批量成本、列印作業單及比對舊工法。目前僅供虛擬演練。[操作指南與範例](docs/factory-workbench.zh-TW.md) · [規劃與驗收](docs/factory-planning.zh-TW.md)
+
+**P4～P6 加工工程**　按「整件加工規劃」→「工程範例」，從 MC-120 的[裝夾試配](docs/factory-engineering.zh-TW.md)看出哪一邊有開口，再[核對圖面](docs/factory-drawing.zh-TW.md)、檢視[選刀與口袋試排](docs/factory-machining.zh-TW.md)，到[防撞模擬](docs/factory-twin.zh-TW.md)找出壓板干涉。試排刀路不能直接上機。
+
+**P7 上機核對**　從「整件加工規劃」→「上機核對範例」找出刀補差異。依[核對指南](docs/factory-prove.zh-TW.md)比對[機台快照範例](examples/factory-station.json)，檢視[刀路](docs/factory-prove-paths.zh-TW.md)、[裝夾](docs/factory-prove-fixture.zh-TW.md)與[防撞範圍](docs/factory-prove-collision.zh-TW.md)。[現場掃碼與首件量測](docs/factory-prove-floor.zh-TW.md)和[實機核對紀錄](docs/factory-prove-native.zh-TW.md)只供覆核，無法啟動機台或核准加工。
+
+**P8 辨識與防護**　先看[現場核對指南](docs/factory-watch.zh-TW.md)和[第二版機台快照範例](examples/factory-watch.json)。對照[特徵辨識](docs/factory-recognition.zh-TW.md)、[剩料邊界與控制器快移](docs/factory-rapid.zh-TW.md)及[改善建議](docs/factory-improve.zh-TW.md)，追查需要複核的工序與風險位置。僅供分析，不會控制機台。
+
+**整件編程與改版**　「專業 CAM」可在 3D 點選孔口，選擇只修改該孔或套用至同組孔。遇到改版件，先看[工法庫與差異](docs/factory-reuse.zh-TW.md)，確認要沿用的加工要求，再重算[複合工序](docs/factory-complex.zh-TW.md)並重新回讀各面程式。舊刀補、量測與簽核不沿用。[P9 操作指南](docs/factory-auto.zh-TW.md) · [完整畫面](docs/demos/factory/auto.png)
+
+在「管理設備、刀庫與壓板」儲存常用組合，新零件會自動帶入。核對直孔後可一次試排。按「定位到 3D」檢視刀刃、刀桿或刀柄與治具的最近位置。若翻面後發現干涉，整個方案都會被擋下。[查看 B 面刀柄干涉範例](docs/demos/factory/collision.png)
+
+## 現場演練
+
+「整件加工規劃」→「3D 現場範例」提供一份獨立的雙面板教學工單。跟著畫面核對裝夾、工作原點、刀號和程式，再查看旋轉方向與量測孔。這個範例不會解除上方整件編程案例的警示。
+
+[![雙面板現場演練，依序顯示虎鉗、刀具、量測點、翻面方向和 B 面孔位](docs/demos/floor-guide.zh-TW.gif)](docs/demos/floor-guide.png)
+
+[裝夾](docs/demos/factory/guide.png) · [刀具](docs/demos/factory/tooling.png) · [翻面](docs/demos/factory/flip.png) · [量測孔](docs/demos/floor-guide.png) · [量測明細](docs/demos/factory/measure.png) · [作業單](docs/demos/factory/guide-sheets.html)
+
+可貼上作業單核對碼代填版次與程式。發現近接、缺項或資料不符時，演練會停止。工作台不控制實機。
+
+## 估價與排程
+
+按「獲利比較範例」查看[兩種裝夾的成本與毛利](docs/demos/factory/strategy.png)。先核對防撞與工序，再比較加工、換刀及翻面成本。費率或售價不齊時，畫面會顯示可比較的範圍。
+
+按「報價範例」直接查看 P3-4 [批量估價](docs/demos/factory/quote.png)。設定目標毛利率，工作台會按毛坯重量、占機時間、逐刀切削時間、治具分攤及外包費估算每件成本，依合格交貨量給出未稅單價與總價。可儲存常用費率，另下載[客戶報價草稿](docs/demos/factory/quote-draft.html)。防撞或成本有缺項時會提示補齊。
+
+按「實績範例」試用 P3-6。查看[三批占機、刀耗、良率與成本差異](docs/demos/factory/feedback.png)，按「核准校正」後，範例交貨 100 件的建議未稅單價由 149 元調整為 169 元。正式工單可用計時與計數按鈕，或[接入工廠報工資料](docs/factory-observations.zh-TW.md)。每項至少三批同類實績經具名覆核，核准後才自動套用到後續估價。試算不更改程式或量產鎖定。
+
+按「機台監看」→「監看範例」查看 P3-7 的[一小時班報](docs/demos/factory/monitor.png)。工作台可唯讀連接 CNC 的 MTConnect Agent 與 MES 派工 JSON，比對機台、工單和程式，統計運轉、停機原因、換刀、產量與稼動率。從「實績回饋」登錄派工，完整的 MES 完工資料可自動寫入本機實績庫。[連線與欄位說明](docs/factory-connections.zh-TW.md)
+
+**P3-8 全廠看板**　按「全廠看板」→「看板範例」查看[六台 CNC 的模擬現場](docs/demos/factory/fleet.png)。依[部署指南](docs/factory-fleet.zh-TW.md)整欄貼上 MTConnect 網址，下載設定檔到執行檔旁，啟動一次背景採集，關閉工作台後仍可記錄。1～32 台 CNC 各自重連，逐筆補讀 Agent 保留的短停和換刀，已遺失的區段標為缺口。看板集中顯示機台警報、離線、長停與派工異常，Windows 可選用背景桌面通知。
+
+**P3-9 生產排程**　選「生產排程」→「排程範例」，查看[試排結果](docs/demos/factory/schedule.png)。也能從批量估價帶入新單，沿用已登錄派工、設備費率、實際工時與稼動率，逐台比較可交貨時間和利潤。急單會列出哪些舊單延後及新增違約金。有延誤風險時可預覽改善順序，確認後只儲存到本機。詳見[生產排程與插單試算](docs/factory-schedule.zh-TW.md)。
+
+**P3-10 全廠資源**　按「生產排程」→「資源範例」查看[缺料、缺刀與缺人的試排畫面](docs/demos/factory/resources.png)。在「全廠資源」從工單帶入刀具和毛坯，貼上盤點量，設定共用治具、人力、委外熱處理及檢驗站。儲存後會自動避開資源衝突、填補等料空檔，跨機重算可交貨時間及插單損失。詳見[全廠資源指南](docs/factory-resources.zh-TW.md)。
+
+**P3-11～18 工廠營運**　按「工廠營運」→「營運範例」。從[今日看板](docs/factory-business.zh-TW.md)查看採購與催料、刀具壽命、設備保養、品質和客戶毛利。遇到交期風險可[比較加班、轉機、委外與拆批](docs/factory-alternatives.zh-TW.md)。採購草稿與排程試算都需另行確認。
+
+## 單件刀路預覽
 
 擺好工件後按「自動加工」，選擇裝夾及單刀或多刀模式。以斜面板為例，預覽依序列出等高降層、投影和小刀投影。點選每道工序可核對刀具、留量與刀路，再按「套用 3 道工序」加入專案。
 
@@ -116,7 +180,7 @@ Open-JCAM 是開源多軸 CAD/CAM 工作台，可從方料、圓棒或 CAD 模�
 
 ## 用 AI Agent 做 CAM
 
-原生引擎的 MCP 服務（`open-jcam mcp`）提供 53 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
+原生引擎的 MCP 服務（`open-jcam mcp`）提供 54 個工具。Agent 可先查詢支援的工法，依材料牌號與刀徑取得切削參數建議，再把工件的機台、刀具與工序設定傳給加工工具。每一步都會傳回結構化結果，因此你可以追問「哪一道工序最花時間？」或請它指出 NC 回讀報告對應的工序。
 
 **試跑雙通道**　附上[車銑同切範例](examples/xyzc-dual-turn-mill.part.json)，請 Agent 用 `inspect_part` 比較同時加工與分開加工的運動時間，列出干涉項目和未檢查的機件。範例的模擬運動時間為同時加工 **74.04 秒**、分開加工 **102.16 秒**，兩刀同時進給 **22.90 秒**。
 
@@ -147,7 +211,7 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 | 項目 | 現況 | 下一步 |
 |---|---|---|
 | 計算核心 | 規劃、模擬、後處理、NC 回讀、運動學、大型網格與 B-rep 全在原生引擎 | 新功能只在 Rust 實作 |
-| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 53 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI 與 MCP | `open-jcam` 與 `open-jcam mcp` 提供完整命令與 54 個工具，契約錄在 `acceptance/golden/contract/mcp-tools.json` | — |
 | 本機工作台 | `open-jcam serve` 原生主機；`START_UI.cmd` 直接啟動原生執行檔 | — |
 | CAD 核心 | `--features occt` 內建 Open CASCADE 7.8.1，是唯一的 CAD 核心 | — |
 | 工法配方 | `rust/recipes/*.recipe`（Python 語法子集）由 `build.rs` 在建置時編譯 | — |
@@ -165,7 +229,9 @@ Windows 使用者可雙擊 `INSTALL_HERMES_MCP.cmd` 連接 Hermes。其他支援
 
 ## 下載發行版
 
-[發行頁](https://github.com/isaacjackyang/Open-JCAM/releases)提供三個平台的壓縮檔，內含內建 Open CASCADE 的 `open-jcam` 執行檔、離線工作台、啟動程式、範例、`schemas/`、授權與 `THIRD-PARTY/` 第三方聲明，以及列出每個檔案 SHA-256 的 `manifest.json`。不需要 Python、FreeCAD 或網路。
+可在[發行頁](https://github.com/isaacjackyang/Open-JCAM/releases)查找已發布的版本。若沒有合適的壓縮檔，可先[下載離線工作台](dist/Open-JCAM-Setup.html)試用內建範例，或[從原始碼建置](#重建與驗收)支援 STEP、IGES 和大型 STL 的桌面版。
+
+發行包包含內建 Open CASCADE 的 `open-jcam` 執行檔、離線工作台、啟動程式、範例、`schemas/`、授權、第三方聲明與列出每個檔案 SHA-256 的 `manifest.json`。執行時不需要 Python、FreeCAD 或網路。
 
 | 壓縮檔 | 平台 |
 |---|---|

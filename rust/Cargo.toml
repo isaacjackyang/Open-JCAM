@@ -28,3 +28,5 @@ occt = ["dep:occt-sys", "dep:cc"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+roxmltree = "0.20"
+chrono = { version = "0.4", default-features = false, features = ["std"] }

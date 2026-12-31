@@ -559,7 +559,7 @@ function cadWorkspace(host) {
   if(cadModel?.kind==="step_topology"&&cadModel.components?.length===1&&!isLathe(partDraft.machine.model)){
     const pick=el("div",undefined,"fac-import");
     pick.append(el("strong","素材與裝夾建議"));
-    for(const [kind,label] of [["box","方形素材"],["casting","鑄件素材"],["other","其他素材"]])
+    for(const [kind,label] of [["box","方形素材"],["round","圓料"],["casting","鑄件素材"],["forging","鍛件"],["precut","預加工料"],["other","其他素材"]])
       projectButton(pick,label,()=>factoryPlanner(partDraft,kind)).dataset.factoryStock=kind;
     host.prepend(pick);
   }

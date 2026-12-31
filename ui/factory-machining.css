@@ -1,0 +1,62 @@
+.fmc{--fc-line:#cfdee3;--fc-ink:#15394a;--fc-mute:#536f7d;--fc-good:#087267;display:grid;gap:12px;
+  color:var(--fc-ink);font-size:13px;font-variant-numeric:tabular-nums;container-type:inline-size}
+.fmc *{box-sizing:border-box;min-width:0}
+.fmc [hidden]{display:none!important}
+.fmc .fmc-summary,.fmc .fmc-split section,.fmc .fmc-table{background:white;border:1px solid var(--fc-line);border-radius:10px;overflow:hidden}
+.fmc-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:12px 0;gap:6px 0}
+.fmc-summary div{padding:0 16px;display:grid;align-content:space-between;gap:4px}
+.fmc-summary div+div{border-left:1px solid var(--fc-line)}
+.fmc small{font-size:12px;color:var(--fc-mute)}
+.fmc-summary b{font-size:21px;color:var(--fc-good);line-height:1.2;overflow-wrap:anywhere}
+.fmc-summary div:first-child b{font-size:17px}
+.fmc-notice{display:flex;gap:6px 12px;align-items:baseline;flex-wrap:wrap;padding:9px 14px;border-radius:8px;background:#fff4e1;
+  border:1px solid #eac69c;color:#814213}
+.fmc-notice details{margin-left:auto}
+.fmc-notice details[open]{width:100%}
+.fmc-notice summary{cursor:pointer;font-weight:600}
+.fmc-notice p{margin:4px 0;overflow-wrap:anywhere}
+.fmc-split{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr);gap:12px}
+.fmc .fmc-split h3{margin:0;font-size:15px;color:var(--fc-ink)}
+.fmc-split section:first-child>h3,.fmc .fmc-row{padding:10px 14px}
+.fmc .fmc-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.fmc-row h3,.fmc-row output{margin-right:auto}
+.fmc .fmc-row output{color:var(--fc-mute)}
+.fmc .fmc-row select,.fmc button{font:inherit;font-weight:600;color:var(--fc-ink);padding:6px 11px;border:1px solid var(--fc-line);
+  border-radius:6px;background:white;cursor:pointer;max-width:100%}
+.fmc button:hover{background:#eff7f6;color:var(--fc-good)}
+.fmc button:disabled{opacity:.6;cursor:wait}
+.fmc .fmc-features{overflow-y:auto;max-height:348px}
+.fmc .fmc-features button{display:grid;width:100%;grid-template-columns:1fr auto auto;align-items:center;gap:8px;
+  text-align:left;margin:0;padding:8px 13px;border-radius:0;border:0;border-top:1px solid #e1ebef;font-size:12px;overflow-wrap:anywhere}
+.fmc .fmc-features button span:first-child{display:grid;gap:2px;font-size:13px}
+.fmc .fmc-features small{font-weight:400}
+.fmc .fmc-features button[aria-pressed=true]{background:#e1f3f0;box-shadow:inset 4px 0 var(--fc-good);color:#075e56}
+.fmc-legend{display:flex;gap:14px;padding:12px;font-size:12px;color:var(--fc-mute);border-top:1px solid var(--fc-line)}
+.fmc-legend span:before{content:"";display:inline-block;width:13px;height:3px;margin-right:5px;vertical-align:middle;background:#087c74}
+.fmc-legend .rapid:before{background:repeating-linear-gradient(90deg,#627f98 0 4px,transparent 4px 6px)}
+.fmc-legend .island:before{background:#c47916}
+.fmc-preview{background:#edf4f7;background-image:radial-gradient(#bcd3db 0.7px,transparent 0.7px);background-size:16px 16px}
+.fmc-preview svg{display:block;width:100%;height:clamp(220px,39vh,325px)}
+.fmc-preview svg :is(path,polygon,polyline,circle,rect){vector-effect:non-scaling-stroke;stroke-width:1.4;stroke:#628698;fill:#f7fcfe}
+.fmc-preview svg .stock{fill:#afc7d7;stroke-dasharray:4 2}
+.fmc-preview svg .part,.fmc-preview svg .contour{fill:#dceaf0}
+.fmc-preview svg .active{stroke:#007669;fill:#c3ede3;stroke-width:2.2}
+.fmc-preview svg .island{stroke:#a56514;fill:#ffdd9d}
+.fmc-preview svg .rapid{stroke:#627f98;stroke-dasharray:4 3;stroke-width:1;fill:none}
+.fmc-preview svg .feed{stroke:#087c74;fill:none}
+.fmc-preview svg .start{fill:#075249;stroke:white}
+.fmc .fmc-info{background:#f4f9fb;color:#255168}
+.fmc .fmc-info strong{color:var(--fc-good)}
+.fmc .fmc-table{overflow:auto;max-height:290px}
+.fmc table{width:100%;border-collapse:collapse;white-space:nowrap}
+.fmc table :is(td,th){padding:6px 10px;text-align:right;border-bottom:1px solid #e3ecef;color:var(--fc-ink)}
+.fmc table th{position:sticky;top:0;background:#eaf2f5;font-weight:600;font-size:12px}
+.fmc table :is(td,th):nth-child(-n+5){text-align:left}
+.fmc table button{padding:3px 7px;font-weight:650;color:var(--fc-good)}
+@container(max-width:780px){
+  .fmc-split{grid-template-columns:1fr}
+  .fmc .fmc-features{max-height:174px}
+  .fmc-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fmc-summary div{padding:0 9px}
+  .fmc-summary b{font-size:17px}
+}

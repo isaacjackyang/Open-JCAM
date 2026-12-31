@@ -1,0 +1,66 @@
+'use strict';
+const h=require('./harness.cjs');
+const {expect}=h;
+h.run(async({cleanup})=>{
+  const browser=await h.launch();cleanup(()=>browser.close());
+  const page=await h.newPage(browser,{viewport:{width:1520,height:1040}});
+  page.setDefaultTimeout(50000);
+  await page.goto(require('url').pathToFileURL(h.path.join(h.ROOT,'dist/Open-JCAM-Setup.html')).href);
+  const d=page.locator('.factory-dialog'),summary=d.locator('.fac-strategy');
+  const field=k=>d.locator('[data-field="'+k+'"]');
+  const click=async b=>{
+    await b.click();
+    await page.waitForFunction(()=>!document.querySelector('.fac-body').inert,null,{timeout:90000});
+    if(await d.locator('output').evaluate(n=>n.classList.contains('bad')))throw Error(await d.locator('output').textContent());
+  };
+  const button=name=>d.getByRole('button',{name,exact:true});
+  const stage=i=>click(d.locator('[data-stage="'+i+'"]'));
+  await page.locator('[data-factory=open]').click();
+  await click(d.locator('[data-factory=profit]'));
+  await expect(summary).toHaveAttribute('data-basis','margin');
+  await expect(summary).toHaveAttribute('data-best','1');
+  await expect(d.locator('[data-route="1"]')).toContainText('目前方案');
+  await expect(d.locator('[data-route="0"]')).toContainText('1,333.33');
+  await expect(d.locator('[data-program]')).toHaveCount(1);
+  await expect(d.locator('[data-program]')).toContainText(['B 背面']);
+  if(process.env.OPEN_JCAM_GUARD_CAPTURE)
+    await d.screenshot({path:h.path.join(process.env.OPEN_JCAM_GUARD_CAPTURE,'strategy.png')});
+  const download=async()=>JSON.parse(await h.download(page,()=>button('儲存工單草稿').click()));
+  const a=await download();
+  const result=a.report.strategies;
+  expect(result.eligible_count).toBe(2);
+  expect(result.rows[1].changes).toBe(7);
+  expect(result.rows[1].change_s).toBe(42);
+  expect(result.rows[1].flips).toBe(0);
+  expect(result.delta).toBeCloseTo(1350.25,2);
+  expect(a.strategy.selected).toBe(1);
+  expect(a.report.release.allowed).toBe(false);
+  expect(a.programs[0].scope.not_checked).toEqual([]);
+  await click(d.locator('[data-route="0"] button').first());
+  await expect(d.locator('[data-program]')).toHaveCount(2);
+  await stage(2);
+  await field('price').fill('0');
+  await expect(summary).toContainText('沒有正毛利方案');
+  await field('price').fill('');
+  await expect(summary).toHaveAttribute('data-basis','cost');
+  await field('rate').fill('');
+  await expect(summary).toHaveAttribute('data-basis','time');
+  await field('flip_s').fill('');
+  await expect(summary).toHaveAttribute('data-basis','incomplete');
+  await field('rate').fill('1200');
+  await field('flip_s').fill('40');
+  await field('price').fill('180');
+  await expect(summary).toHaveAttribute('data-basis','margin');
+  await click(d.locator('[data-strategy=apply]'));
+  const b=await download();
+  expect(b.report.strategies.rows[1].cost.margin-result.rows[1].cost.margin).toBeCloseTo(1000);
+  expect(b.programs[0].revision).toBe(a.programs[0].revision);
+  expect(b.report.release.allowed).toBe(false);
+  const order=await page.evaluate(()=>{
+    const op=(setup,method,tool)=>({setup,tool,job:{method}});
+    return factoryGroupSpots([op('A','spot','s'),op('A','drill','a'),op('A','spot','s'),
+      op('A','drill','b'),op('A','tap','c'),op('B','spot','s')]).map(o=>o.setup+o.tool);
+  });
+  expect(order).toEqual(['As','As','Aa','Ab','Ac','Bs']);
+  expect(page.errors).toEqual([]);
+});

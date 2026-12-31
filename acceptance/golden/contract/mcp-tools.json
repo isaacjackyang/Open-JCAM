@@ -24,6 +24,22 @@
    "name": "factory_scan"
   },
   {
+   "description": "Preview local fixture envelopes for a plate setup using request.side, request.blank and request.guard. Geometry only, no clearance verdict.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "request": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "factory_fixture"
+  },
+  {
    "description": "Post and verify an ordered XYZ hole project per setup, replaying stock. Pass request.project and optionally request.programs to check supplied NC. Virtual only.",
    "inputSchema": {
     "additionalProperties": false,

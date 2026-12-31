@@ -2,6 +2,7 @@
 // and physical bounds define one shape for both drawing and conservative routing.
 let sceneMode=false, sceneSelection=null, sceneCommand=null;
 const sceneCameraByPart=new WeakMap();
+const sceneViseByPart=new WeakMap();
 function sceneFace(object){
   const lo=object.min_mm,hi=object.max_mm;
   return {id:object.id,surface:object.name,rgb:object.role==="fixture"?[230,153,77]:[133,149,178],
@@ -71,6 +72,48 @@ function fixtureScene(stage,inspector){
   function number(parent,title,v,lo,hi){const n=el("input");n.type="number";n.step="any";n.required=true;n.min=lo;n.max=hi;n.value=v;return field(parent,title,n);}
   settings.append(el("h3","自動避讓"),fields);
   const chuck=isLathe(part.machine.model);
+  if(!staged&&!chuck&&CAM_VISES.length){
+    // Keep the last choice across inspector redraws. The saved project owns
+    // the actual positioned mesh, independent of the catalog or a local host.
+    const last=sceneViseByPart.get(part);
+    let preset=last?.preset??CAM_VISES[0];
+    const box=el("section"),grid=el("div",undefined,"grid"),actions=el("div",undefined,"row");
+    box.dataset.scene="vise";
+    const model=field(grid,"虎鉗型號",el("select"));
+    choices(model,Object.fromEntries(CAM_VISES.map(p=>[p.id,p.brand+" "+p.model])),preset.id);
+    const opening=number(grid,"內鉗口開口 mm",last?.opening??preset.opening_mm,0,preset.mm.O);
+    const info=el("small");
+    function describe(){
+      uiBind(info,"開口 0–{max} mm。STP 固定為 {gap} mm。鉗口中心線 X=0，固定面 Y=0，承靠面 Z={bed} mm，工作台 Z=0。",
+        ()=>({max:preset.mm.O,gap:preset.opening_mm,bed:preset.mm.H}));
+    }
+    model.onchange=()=>{
+      preset=CAM_VISES.find(p=>p.id===model.value);
+      opening.max=preset.mm.O;opening.value=preset.opening_mm;
+      describe();
+    };
+    describe();
+    const insert=projectButton(actions,"加入虎鉗",async()=>{
+      if(upload.disabled||!opening.reportValidity())return;
+      if(objects.length+4>64)throw Error("每個工件最多 64 個場景物件。");
+      const ticket=partTicket,gap=opening.valueAsNumber;
+      upload.disabled=insert.disabled=model.disabled=opening.disabled=true;
+      try{
+        const parts=await viseSceneObjects(preset,gap);
+        if(!insert.isConnected||part!==partDraft||ticket!==partTicket)return;
+        if(parts.length!==4)throw Error("場景 CAD 格式無效。");
+        // Each insertion gets its own group, even if two vises share a
+        // model and opening. Stable object IDs survive renaming and reload.
+        const group="vise-"+parts[0].id;
+        parts.forEach((item,i)=>{item.id=group+"-"+i;});
+        ownScene();part.scene_objects=[...objects,...parts];sceneSelection=parts[0].id;
+        sceneViseByPart.set(part,{preset,opening:gap});
+        partTicket++;render();note("已加入簡化虎鉗模型，請核對實際位置與避讓間隙。");
+      }finally{upload.disabled=insert.disabled=model.disabled=opening.disabled=false;}
+    });
+    projectButton(actions,"下載虎鉗 STP",()=>downloadViseStep(preset));
+    box.append(el("h3","虎鉗庫"),grid,info,actions);inspector.append(box);
+  }
   const strategy=field(fields,"遇到治具時",el("select"));
   choices(strategy,chuck?{lift:"依裝夾方向沿 X 或 Z 退刀"}:{lift:"自動提刀越過",detour:"優先側繞，必要時提刀"},chuck?"lift":cfg.strategy);
   strategy.disabled=chuck;
@@ -102,10 +145,10 @@ function fixtureScene(stage,inspector){
   if(!sceneFaces.some(f=>f.id===sceneSelection))sceneSelection=objects[0]?.id??sceneFaces[0].id;
   const viewer=el("section"),editor=el("section");stage.append(viewer);inspector.prepend(editor);
   let camera, pathControls, pathStatus, snap=null, editing=false;
-  function place(kind, object){
+  function place(kind, object, group=object?[object]:[]){
     const subject=sceneSelection,main=!object;
-    const face=sceneFaces.find(f=>f.id===subject);
-    const centre=assembly && main ? modelBounds(cad) : modelBounds({faces:[face]});
+    const moving=f=>main?(assembly?f.id.startsWith("primary-"):f.id===subject):group.some(item=>item.id===f.id);
+    const centre=assembly && main ? modelBounds(cad) : modelBounds({faces:sceneFaces.filter(moving)});
     const start=centre.lo.map((v,i)=>(v+centre.hi[i])/2);
     const originalFaces=sceneFaces.slice();
     editing=true;combined.edges=[];editor.replaceChildren();
@@ -127,7 +170,7 @@ function fixtureScene(stage,inspector){
       pick(request){
         restore();
         if(request){
-          const faces=request.source?originalFaces.filter(f=>f.id===subject || (main&&assembly&&f.id.startsWith("primary-"))):originalFaces;
+          const faces=request.source?originalFaces.filter(moving):originalFaces;
           snap={points:uniqueScenePoints(faces.flatMap(f=>pointsFor(f,request.type))),pick:request.accept,
             construction:["circle","center"].includes(request.type)};
         }
@@ -135,7 +178,7 @@ function fixtureScene(stage,inspector){
       },
       preview(change){
         restore();
-        combined.faces=originalFaces.map(f=>(f.id===subject || (main&&assembly&&f.id.startsWith("primary-")))
+        combined.faces=originalFaces.map(f=>moving(f)
           ? {...f,triangles_mm:f.triangles_mm.map(t=>t.map(p=>scenePoint(change,p)))}:f);
         draw();
       },
@@ -145,9 +188,9 @@ function fixtureScene(stage,inspector){
           if(!CAM_VALIDATE_CAD(next))throw Error("定位超出 CAD 支援範圍。");
           if(!staged)part.cad=next;cadModel=next;cadRevision++;
         }else{
-          const next=composeScenePose(change,object);
-          if(next.offset_mm.some(n=>!Number.isFinite(n)||Math.abs(n)>100000))throw Error("定位超出模型座標範圍。");
-          Object.assign(object,next);
+          const poses=group.map(item=>composeScenePose(change,item));
+          if(poses.some(p=>p.offset_mm.some(n=>!Number.isFinite(n)||Math.abs(n)>100000)))throw Error("定位超出模型座標範圍。");
+          group.forEach((item,i)=>Object.assign(item,poses[i]));
         }
         if(!staged){ownScene();partTicket++;}
         sceneCameraByPart.set(part,camera());render();note(staged?"已定位待套用模型。":"已套用定位，請重新檢查工序與治具避讓。");
@@ -159,6 +202,14 @@ function fixtureScene(stage,inspector){
   function properties(){
     editor.replaceChildren();const o=objects.find(x=>x.id===sceneSelection);
     const poseButtons=el("div",undefined,"row");editor.append(poseButtons);
+    const prefix=o?.id.match(/^(vise-.+)-[0-3]$/)?.[1];
+    if(prefix){
+      const group=[0,1,2,3].map(i=>objects.find(item=>item.id===prefix+"-"+i));
+      if(group.every(Boolean)){
+        projectButton(poseButtons,"移動整組虎鉗",()=>place("move",o,group));
+        projectButton(poseButtons,"旋轉整組虎鉗",()=>place("rotate",o,group));
+      }
+    }
     projectButton(poseButtons,assembly&&!o?"移動整個組立":"移動物件",()=>place("move",o));
     projectButton(poseButtons,assembly&&!o?"旋轉整個組立":"旋轉物件",()=>place("rotate",o));
     if(cad && !assembly && !o && !isLathe(part.machine.model))autoMachiningButton(poseButtons,cad);

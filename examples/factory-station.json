@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "lot": "SAMPLE-ONLY-01",
+  "qty": 10,
+  "actual": {
+    "captured_at": 1767225600000,
+    "machine": "SAMPLE-VMC-01",
+    "controller": "SAMPLE",
+    "firmware": "TEST-1",
+    "fixture": "TEST-V150@1",
+    "fixture_origin_mm": [0,0,0],
+    "post": "linuxcnc@TEST",
+    "tools": [
+      {"id":"T1","slot":1,"length_mm":85.2,"diameter_mm":10,"offset_mm":0}
+    ],
+    "programs": [
+      {"id":"A","wcs":54,"origin_mm":[0,0,0],"nc":"(TEST DATA ONLY - NO MACHINING)\n"},
+      {"id":"B","wcs":55,"origin_mm":[0,0,0],"nc":"(TEST DATA ONLY - NO MACHINING)\n"}
+    ]
+  }
+}

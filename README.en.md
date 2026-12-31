@@ -4,9 +4,33 @@ English · [繁體中文](README.md)
 
 > **[Progress License](PROGRESS.md#progress-license)**　Open-JCAM is free and open source. Before the owner buys another house, let the people who made the shop profitable see that progress in their paychecks.
 
-Open-JCAM is an open-source CAD/CAM workbench for milling, turning and mill-turn machining. Start with stock or a CAD model, plan operations, then replay the NC program to inspect material removal and interference. The desktop workbench uses Rust and Open CASCADE to import STEP, IGES and STL files. The offline page also supports project editing and simulation. See [how to open the workbench](#open-the-workbench) for file support. AI agents can call the local engine through MCP.
+Open-JCAM is an open-source CAD/CAM workbench for machine shops. Start with a part model, compare setups and tool changes, then replay each NC program to check clearance against the stock and fixtures. The same job can feed a batch estimate that includes machine time, tooling and fixture costs.
 
-[Downloads](#download-a-release) · [Quick start](#try-it-on-windows) · [A Mill](#mill-mode) · [B Lathe](#lathe-mode) · [C Mill-turn](#mill-turn-mode) · [Dual channels](#dual-channels) · [Precision and interference](#precision-and-interference-checks) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [AI and MCP](#cam-with-an-ai-agent) · [Test reports](docs/test-reports/README.md)
+[Try the offline workbench](dist/Open-JCAM-Setup.html) · [Import STEP](#open-the-workbench) · [Cutting simulation](#cutting-simulation) · [Shop floor rehearsal](#shop-floor-rehearsal) · [Quoting and scheduling](#quoting-and-scheduling) · [Test reports](docs/test-reports/README.md)
+
+## Whole-part CAM
+
+**Try the two-sided plate.** Open [Open-JCAM-Setup.html](dist/Open-JCAM-Setup.html) on GitHub, select **Download raw file**, then open the saved file in a browser. Choose **English**, then **Part planning → Whole-part CAM demo**. The model and virtual tools are included.
+
+[![The vise rotates to show setups A and B. The review flags tool T2 at NC line 77.](docs/demos/whole-part-cam.en.gif)](docs/demos/whole-part-cam.en.png)
+
+The plate measures 100 × 64 × 12 mm with 1.5 mm of stock per side. The demo plans **11 operations in two programs** and suggests two 100 × 5 × 37 mm parallels. Switch to side B to inspect the locating face and hole positions after the flip.
+
+**Why does the job stop at 10/10 coverage?** All ten checks have corresponding operations. On side A, the cutting edge of T2 sweeps across a remaining-stock cell boundary at NC line 77. The simulation cannot rule out contact. The shop floor guide stops and the review kit contains diagnostics only. The simulation cannot authorize machining.
+
+[Full-size screenshot](docs/demos/whole-part-cam.en.png) · [Plate STEP file](docs/demos/factory/two-side.step) · [Workflow guide](docs/factory-auto.zh-TW.md) · [Quality checks](docs/factory-quality.zh-TW.md)
+
+### Try a pocket with an island and a side bore
+
+In the [desktop workbench](#open-the-workbench), open **Part planning → Whole-part CAM** and drop in the [pocket STEP file](docs/demos/factory/pocket.step). Include a PDF or DXF with the same file stem if available. The planner checks hole locations, sequences roughing and rest machining, and flags missing tools or additional setups.
+
+| Workholding and operations | Route comparison |
+| :---: | :---: |
+| [![A rectangular blank with a pocket, central island, four through holes and a side bore](docs/demos/pocket-setup.en.png)](docs/demos/pocket-setup.en.png) | [![Four alternatives with five or six tool changes. All remain on hold.](docs/demos/pocket-routes.en.png)](docs/demos/pocket-routes.en.png) |
+
+This example compares adaptive and conventional roughing and two drilling directions. Two routes save a tool change, but all four remain on hold. The side bore still needs a drill with sufficient reach and a verified setup. The workbench withholds a recommendation while clearance and coverage remain unresolved.
+
+[Mill](#mill-mode) · [Lathe](#lathe-mode) · [Mill-turn](#mill-turn-mode) · [Dual channels](#dual-channels) · [Precision and interference](#precision-and-interference-checks) · [Operations and tools](#operations-and-tools) · [Automatic machining](#automatic-machining) · [AI and MCP](#cam-with-an-ai-agent) · [Downloads](#download-a-release)
 
 ## Cutting simulation
 
@@ -24,7 +48,7 @@ Click a GIF to enlarge it. The mill uses one color for the slot and another for 
 
 ### Try it on Windows
 
-Unpack the release, double-click `START_UI.cmd` and keep the terminal open. Choose **English** at the top right. The examples shown above are in `docs/demos/` and `examples/`.
+If you are working from source, [build the native engine with Open CASCADE](#rebuild-and-verify) first. If you have a Windows release archive, extract it. Double-click `START_UI.cmd` and leave the console open while you work. The examples below are in `docs/demos/` and `examples/`.
 
 | Try | How to open it | What to look for |
 | --- | --- | --- |
@@ -102,7 +126,45 @@ Edit sketches, project lettering or [modify computed toolpath segments](docs/pat
 
 Open **Manufacturing center** in the project header for G54–G59 layouts, rectangular sheet nesting, hole process rules, feed analysis, profiled cutter locations, NC review and inspection reports. The [workflow guide in Traditional Chinese](docs/production-center.zh-TW.md) includes examples and validation limits.
 
-**Part planning** supports rectangular, cast and custom stock. For rectangular plates, start with 1.5 mm of stock per side, preview the grip and parallel dimensions, compare A/B machining routes, replay per-setup NC, estimate a batch, print setup sheets and compare repeat orders. Virtual review only. [Factory guide in Traditional Chinese](docs/factory-workbench.zh-TW.md)
+**Part planning** supports rectangular, round, cast, forged, precut and custom stock. For rectangular plates, start with 1.5 mm of stock per side, preview the grip and parallel dimensions, compare A/B machining routes, replay per-setup NC, estimate a batch, print setup sheets and compare repeat orders. Other stock types support hole operations only in the part planner. Virtual review only. [Factory guide in Traditional Chinese](docs/factory-workbench.zh-TW.md)
+
+**P4–P6 process engineering** is available under **Part planning → Engineering demo**. Compare [fixture orientations](docs/factory-engineering.zh-TW.md) on MC-120, [check drawing dimensions](docs/factory-drawing.zh-TW.md), review [tool selection and pocket passes](docs/factory-machining.zh-TW.md), then [locate a clamp collision](docs/factory-twin.zh-TW.md). Trial paths cannot authorize machining.
+
+**P7 machine preflight** · Open **Part planning → Preflight demo** to find a tool offset mismatch. Follow the [preflight guide](docs/factory-prove.zh-TW.md) to compare a [station snapshot](examples/factory-station.json), [toolpaths](docs/factory-prove-paths.zh-TW.md), [fixtures](docs/factory-prove-fixture.zh-TW.md) and [collision coverage](docs/factory-prove-collision.zh-TW.md). [Step scans and first-piece measurements](docs/factory-prove-floor.zh-TW.md) and [station records](docs/factory-prove-native.zh-TW.md) support review only. They cannot start or authorize machining.
+
+**P8 recognition and safeguards** · Start with the [shop-floor review guide](docs/factory-watch.zh-TW.md) and [version 2 station example](examples/factory-watch.json). Check [feature recognition](docs/factory-recognition.zh-TW.md), [stock boundaries and rapid motion](docs/factory-rapid.zh-TW.md) and [improvement suggestions](docs/factory-improve.zh-TW.md) to identify operations that need review. These checks cannot control a machine.
+
+**Whole-part CAM and revisions** · Pick a hole in the 3D **CAM editor** to edit it individually or apply a rule to its group. [Compare a revised part with saved methods](docs/factory-reuse.zh-TW.md), confirm the machining requirements to carry over and recalculate the [complex operations](docs/factory-complex.zh-TW.md). Each program is replayed again. Tool offsets, measurements and approvals stay with the original order. [P9 guide](docs/factory-auto.zh-TW.md) · [Full view in Chinese](docs/demos/factory/auto.png)
+
+Save a machine, tool library, vise, parallels and clamps as the default for new parts. Confirm straight holes in one step and inspect cutter, shank and holder clearance in 3D. A collision on the second setup blocks the entire route. [Example of holder interference on side B](docs/demos/factory/collision.png)
+
+## Shop floor rehearsal
+
+Choose **Part planning → 3D shop floor demo** for a separate training order. Follow the clamping, work zero, tool and program checks, then see the flip direction and inspection points. This demonstration leaves the hold on the whole-part CAM example in place.
+
+[![The 3D guide shows clamping, tools, inspection points, the flip to side B and the next measurements](docs/demos/floor-guide.gif)](docs/demos/floor-guide.en.png)
+
+[Clamping](docs/demos/factory/guide.png) · [Tooling](docs/demos/factory/tooling.png) · [Flip direction](docs/demos/floor-guide.en.png) · [Inspection points](docs/demos/factory/measure.png) · [Setup sheets](docs/demos/factory/guide-sheets.html)
+
+Paste the code from a setup sheet to fill the revision and program ID. Clearance warnings, missing checks or mismatches stop the rehearsal. The guide has no machine control.
+
+## Quoting and scheduling
+
+Open **Profit comparison demo** to compare [two setup strategies](docs/demos/factory/strategy.png). Check clearance and operation coverage before comparing machining time, tool changes, flips and estimated gross profit. Missing shop rates or selling prices limit what can be compared.
+
+Open **Quote example** to try the P3-4 [batch estimate](docs/demos/factory/quote.png). Set a target gross margin. The planner uses starting stock mass, occupied machine time, tool wear, fixture allocation and outside costs to calculate a pre-tax unit price for the expected good quantity. Save recurring shop rates and download a [customer draft](docs/demos/factory/quote-draft.html) without the internal breakdown. Incomplete pricing or clearance checks put the quote on hold.
+
+Choose **Actuals demo** for P3-6. [Compare machine time, tooling, yield and cost](docs/demos/factory/feedback.png) against the original estimates. In this example, approving the correction changes the suggested price from TWD 149 to TWD 169 for each of 100 delivered parts. Real jobs can use a timer, counters or a [read-only shop feed](docs/factory-observations.zh-TW.md). Each factor requires at least three comparable reviewed batches and explicit approval before reuse. Corrections leave toolpaths and the production lock intact.
+
+Open **Machine monitor → Monitor demo** to replay [one simulated hour](docs/demos/factory/monitor.png) in P3-7. Read-only MTConnect and MES JSON feeds identify the machine, order and program, then track running time, downtime reasons, tool transitions, output and utilization. Register a dispatch under **Actuals** to save matching, complete MES results to local history. [Connection and data guide in Traditional Chinese](docs/factory-connections.zh-TW.md)
+
+Open **Shop dashboard → Dashboard demo** to explore [six simulated CNCs](docs/demos/factory/fleet.png) in P3-8. Paste the MTConnect URLs into **First-time setup** and save the configuration beside the executable. Start background collection once. The collector keeps recording after the workbench closes. Each of 1–32 machines reconnects independently and replays retained stops and tool changes. Lost intervals are flagged. Review alarms, outages, long stops and dispatch conflicts on the dashboard or enable Windows desktop alerts. [Deployment guide in Traditional Chinese](docs/factory-fleet.zh-TW.md)
+
+**P3-9 production scheduling** combines registered dispatches, quotes, verified batch history and observed CNC utilization. Open the [scheduling demo](docs/demos/factory/schedule.png) to compare machine availability, delivery dates, penalties and net incremental profit for regular and rush orders. When a delay is forecast, review the proposed sequence before saving locally. Scheduling does not send commands to machines or change MES dispatches. [Scheduling guide in Traditional Chinese](docs/factory-schedule.zh-TW.md)
+
+**P3-10 shared resources** extends the schedule to material deliveries, tools, fixtures, operators, outsourced heat treatment and inspection. Open **Production schedule → Resource demo** for [a shortage and gap-filling example](docs/demos/factory/resources.png). Use **Shop resources** to import counts, review order requirements and set shared capacity. Saving enables automatic conflict checks and shop-wide rush order comparisons. [Resource guide in Traditional Chinese](docs/factory-resources.zh-TW.md)
+
+**P3-11 through P3-18 factory operations** are available under **Factory operations → Operations demo**. [Review today's priorities](docs/factory-business.zh-TW.md) for purchases, late supplies, tool life, maintenance, quality and customer margins. [Compare overtime, machine changes, outsourcing and split batches](docs/factory-alternatives.zh-TW.md) before committing to delivery. Purchase drafts and schedule comparisons leave orders and dispatches unchanged.
 
 ## Automatic machining
 
@@ -116,7 +178,7 @@ The design documents linked below are in Traditional Chinese.
 
 ## CAM with an AI agent
 
-The native engine's MCP server (`open-jcam mcp`) provides 53 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
+The native engine's MCP server (`open-jcam mcp`) provides 54 tools. An agent can first ask which machining methods are supported, get cutting-data recommendations for a material grade and tool diameter, then pass the workpiece's machine, tools and operation settings to the machining tools. Every step returns structured results, so you can follow up with "Which operation takes the longest?" or ask it which operation a line in the NC readback report belongs to.
 
 **Try both channels.** Attach the [turning and milling example](examples/xyzc-dual-turn-mill.part.json) and ask the agent to run `inspect_part`, compare simultaneous and serial motion times, then list the issues and unchecked components. The example takes **74.04 s** in parallel and **102.16 s** in sequence, with **22.90 s** of concurrent feed in the simulation.
 
@@ -149,7 +211,7 @@ As of 2026-12-04, feature development of the Python edition has stopped, and the
 | Area | Now | Next |
 |---|---|---|
 | Computing core | Planning, simulation, post-processing, NC readback, kinematics, large meshes and B-rep all run in the native engine | New features are implemented in Rust only |
-| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 53 tools. See `acceptance/golden/contract/mcp-tools.json` | — |
+| CLI and MCP | `open-jcam` and `open-jcam mcp` provide every command and 54 tools. See `acceptance/golden/contract/mcp-tools.json` | — |
 | Local workbench | Native host `open-jcam serve`; `START_UI.cmd` starts the native executable directly | — |
 | CAD kernel | `--features occt` links Open CASCADE 7.8.1, the only CAD kernel | — |
 | Machining recipes | `rust/recipes/*.recipe` (a Python-syntax subset) compiled by `build.rs` at build time | — |
@@ -165,7 +227,9 @@ Physical commissioning still requires axis directions and travel, measured rotar
 
 ## Download a release
 
-The [releases page](https://github.com/isaacjackyang/Open-JCAM/releases) has an archive for each of three platforms with the `open-jcam` executable with Open CASCADE linked in, the offline workbench, a start script, the examples, `schemas/`, the license and the `THIRD-PARTY/` notices, and a `manifest.json` listing every file's SHA-256. No Python, FreeCAD or network is needed.
+Check [GitHub Releases](https://github.com/isaacjackyang/Open-JCAM/releases) for published builds. If an archive is unavailable, [download the offline workbench](dist/Open-JCAM-Setup.html) to try the built-in examples, or [build from source](#rebuild-and-verify) for STEP, IGES and large STL imports.
+
+Each platform archive includes the `open-jcam` executable linked with Open CASCADE, the offline workbench, a launcher, examples, `schemas/`, the license, third-party notices and a `manifest.json` listing each file’s SHA-256 digest. No Python, FreeCAD or network is needed at runtime.
 
 | Archive | Platform |
 |---|---|

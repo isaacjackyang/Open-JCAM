@@ -187,6 +187,22 @@ fn f10_setup_changes_expire_downstream_only_and_ignore_price() {
 }
 
 #[test]
+fn guard_edits_expire_all_setups_and_stale_or_missing_reports_are_blocked() {
+    let mut input = json!({"snapshot":snapshot(),"previous":snapshot(),"programs":[{},{}]});
+    input["previous"]["guard"] = json!({"warning_mm":1});
+    input["snapshot"]["guard"] = json!({"warning_mm":1.5});
+    let result = report(&input);
+    assert_eq!(result["reuse"]["reverify"], json!(["A", "B"]));
+    assert!(result["reuse"]["changed"].to_string().contains("防撞設定"));
+    blocked(&result, "門檻已變更");
+    input["programs"][0]["guard"] = json!({"status":"clear","segments":3,"side":"A",
+        "warning_mm":1.5,"closest":{"clearance_mm":1.2},"bodies":[{"id":"vice"}]});
+    blocked(&report(&input), "有近接風險");
+    input["programs"][0]["guard"]["first"] = json!({"component":"holder"});
+    blocked(&report(&input), "禁止使用本版程式");
+}
+
+#[test]
 fn f10_matching_stock_alone_does_not_validate_revision_or_work_offset() {
     let mut input = json!({"snapshot":snapshot(),"programs":[]});
     let digests = report(&input)["setup_digests"].clone();

@@ -7,3 +7,8 @@ __pycache__/
 build/
 !rust/build/
 .venv/
+# Keep deployment URLs and production records local. The example ships in examples/.
+/factory-fleet.json
+fleet.sqlite3
+fleet.sqlite3-wal
+fleet.sqlite3-shm

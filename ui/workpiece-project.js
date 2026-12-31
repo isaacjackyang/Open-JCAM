@@ -147,6 +147,11 @@ function projectToolbar(host){
   row.append(modes,info,actions);head.append(row);host.append(head);
   projectHistoryButtons(actions);
   if(!isLathe(p.machine.model))projectButton(actions,"整件加工規劃",()=>factoryPlanner(p)).dataset.factory="open";
+  projectButton(actions,"機台監看",()=>factoryMonitorDialog()).dataset.factory="monitor";
+  projectButton(actions,"全廠看板",()=>factoryFleetDialog()).dataset.factory="fleet";
+  projectButton(actions,"生產排程",()=>factoryScheduleDialog()).dataset.factory="schedule";
+  projectButton(actions,"工廠營運",()=>factoryBusinessDialog()).dataset.factory="business";
+  factoryScheduleWatch();
   projectButton(actions,"製造中心",()=>productionCenter(p)).dataset.production="open";
   projectButton(actions,"新增工件專案",()=>newProjectDialog(host,isLathe(p.machine.model)?p.machine.model:
     preferredMill()?undefined:p.machine_profile_architecture ?? "xyz"));
